@@ -247,12 +247,13 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             if (!intent.acceptsProRata) revert InstantSlotNeedsProRata();
             if (intent.requiresKeeperAuth) revert InstantSlotSolverOnly();
         }
-        s.instantSlot[msg.sender][lendingAsset][collateralAsset][slot] = LibVaipakam.InstantSlot({
-            fills: fills,
-            renewal: renewal,
-            takeover: takeover,
-            setAt: uint64(block.timestamp)
-        });
+        // Field by field: the flash consent (#3748) is its own setter's and
+        // stays as it is.
+        LibVaipakam.InstantSlot storage c = s.instantSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        c.fills = fills;
+        c.renewal = renewal;
+        c.takeover = takeover;
+        c.setAt = uint64(block.timestamp);
         emit InstantSlotSet(msg.sender, lendingAsset, collateralAsset, slot, fills, renewal, takeover);
     }
 

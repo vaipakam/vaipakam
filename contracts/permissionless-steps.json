@@ -1180,6 +1180,18 @@
     "RateReference.executeChange(enum:IRateReference.Kind,bytes32)": {
       "class": "user",
       "why": "governance applies a change it proposed (a setting, a series opening, an unmute) once the reference's own delay has passed; a change nobody executes leaves the current state in place"
+    },
+    "FlashLoanFacet.flashLoan(address,uint256,uint16,struct:FlashLoanFacet.FlashSource[],bytes)": {
+      "class": "user",
+      "why": "the borrower's own flash loan; it lends to the caller only, and the caller repays within the call"
+    },
+    "FlashLoanFacet.setFlashSlot(address,address,uint8,bool,uint16,bool,uint64)": {
+      "class": "user",
+      "why": "the slot owner's own flash consent"
+    },
+    "FlashLoanFacet.flashContinue()": {
+      "class": "gated",
+      "gate": "accepts only the lending vault the open flash plan expects next, once, and only while flashLoan holds the flash lock; outside a plan it reverts"
     }
   }
 }

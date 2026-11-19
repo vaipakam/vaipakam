@@ -343,6 +343,8 @@ FACETS=(
   "RateLinkFacet"
   # The backstop's Role B (absorb) governance, split off BackstopFacet (EIP-170).
   "BackstopAbsorbFacet"
+  # #3748 — flash lending from Auto-lend slots.
+  "FlashLoanFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

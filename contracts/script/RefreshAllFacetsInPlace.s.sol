@@ -81,6 +81,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -383,7 +384,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 137 -> 138: BackstopAbsorbFacet - the backstop's Role B governance,
     // split off BackstopFacet for EIP-170. Its selectors move hosts, so the
     // Replace cut repoints them.
-    uint256 public constant EXPECTED_FACETS = 138;
+    // 138 -> 139: FlashLoanFacet (#3748). Its selectors are new (Adds).
+    uint256 public constant EXPECTED_FACETS = 139;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1535,6 +1537,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name),
             _getBackstopAbsorbFacetSelectors()
         );
+        items[138] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

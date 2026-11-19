@@ -158,7 +158,8 @@ abstract contract DiamondFacetNames {
     ///      136 → 137 with `RateLinkFacet` (#3635 A, #3713).
     ///      137 → 138 with `BackstopAbsorbFacet` (the backstop's Role B
     ///      governance, split off BackstopFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[138] memory) {
+    ///      138 → 139 with `FlashLoanFacet` (#3748, flash lending).
+    function cutFacetNames() internal pure returns (string[139] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -359,6 +360,8 @@ abstract contract DiamondFacetNames {
             "ReferralFacet",
             // The backstop's Role B (absorb) governance, split off BackstopFacet.
             "BackstopAbsorbFacet",
+            // Flash lending from Auto-lend slots (#3748).
+            "FlashLoanFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

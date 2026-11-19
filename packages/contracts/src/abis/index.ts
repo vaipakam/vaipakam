@@ -102,6 +102,7 @@ import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
 import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
+import FlashLoanFacetABI from './FlashLoanFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -319,6 +320,7 @@ export {
   ReferralFacetABI,
   RateLinkFacetABI,
   BackstopAbsorbFacetABI,
+  FlashLoanFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

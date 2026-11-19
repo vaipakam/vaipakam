@@ -69,6 +69,7 @@
     "StandingOfferCheckFacet",
     "ReferralFacet",
     "BackstopAbsorbFacet",
+    "FlashLoanFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",

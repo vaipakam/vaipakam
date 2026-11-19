@@ -1680,6 +1680,28 @@ library LibVaipakam {
         bool renewal;
         bool takeover;
         uint64 setAt;
+        /// @dev #3748 — the owner's consent to lend this slot's un-lent
+        ///      capital for a single transaction (`FlashLoanFacet`), the fee
+        ///      it asks in basis points of the amount drawn, and when the
+        ///      consent was given (a draw waits the slot minimum age from it,
+        ///      #3443). Written only by `FlashLoanFacet.setFlashSlot`; the
+        ///      instant-market setter leaves them as they are, and setting the
+        ///      slot's terms again clears them with the rest. Appended.
+        bool flash;
+        uint16 flashFeeBps;
+        uint64 flashSetAt;
+    }
+
+    /// @dev #3748 — flash lending's governed settings. `enabled` is the
+    ///      master switch (off by default). `minFeeBps` / `maxFeeBps` bound a
+    ///      slot's fee (0 = the defaults, 1 and 100). `maxSources` bounds the
+    ///      slots one flash loan may name (0 = the instant market's fill
+    ///      bound). Written only by `FlashLoanFacet`'s ADMIN setters.
+    struct FlashLendingConfig {
+        bool enabled;
+        uint16 minFeeBps;
+        uint16 maxFeeBps;
+        uint8 maxSources;
     }
 
     /// @dev #3328 — the kind of collateral set a collection offer names.
@@ -9065,6 +9087,12 @@ library LibVaipakam {
         ///      while the count is unchanged, so a round trip (away and back)
         ///      lapses it too. Appended — append-only.
         mapping(uint256 => uint256) offerFullTariffMoves;
+        /// @dev #3748 — flash lending's governed settings. Appended.
+        FlashLendingConfig flashCfg;
+        /// @dev #3748 — per lending asset, governance's off switch for flash
+        ///      lending. It can only remove an asset that is otherwise
+        ///      eligible; it never makes one eligible. Appended.
+        mapping(address => bool) flashAssetOff;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See

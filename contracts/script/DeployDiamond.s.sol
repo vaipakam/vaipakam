@@ -46,6 +46,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
@@ -640,6 +641,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // Role B (absorb) governance, split off BackstopFacet for EIP-170.
         BackstopAbsorbFacet backstopAbsorbFacet =
             BackstopAbsorbFacet(ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name));
+        // #3748 — flash lending from Auto-lend slots.
+        FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -686,7 +689,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](138);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](139);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -832,6 +835,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[135] = _buildCut(address(referralFacet), _getReferralSelectors());
         cuts[136] = _buildCut(address(rateLinkFacet), _getRateLinkSelectors());
         cuts[137] = _buildCut(address(backstopAbsorbFacet), _getBackstopAbsorbFacetSelectors());
+        cuts[138] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1617,6 +1621,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("referralFacet", address(referralFacet));
         Deployments.writeFacet("rateLinkFacet", address(rateLinkFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
+        Deployments.writeFacet("flashLoanFacet", address(flashLoanFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -2962,6 +2967,23 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = BackstopAbsorbFacet.releaseBackstopAbsorbExposure.selector;
         s[5] = BackstopAbsorbFacet.getBackstopAbsorbInfo.selector;
         s[6] = BackstopAbsorbFacet.withdrawBackstopAbsorbToTreasury.selector;
+    }
+
+    /// @dev Selectors for `FlashLoanFacet` — flash lending from Auto-lend
+    ///      slots (#3748).
+    function _getFlashLoanFacetSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](11);
+        s[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
+        s[1] = FlashLoanFacet.setFlashFeeBounds.selector;
+        s[2] = FlashLoanFacet.setFlashMaxSources.selector;
+        s[3] = FlashLoanFacet.setFlashAssetOff.selector;
+        s[4] = FlashLoanFacet.getFlashLendingConfig.selector;
+        s[5] = FlashLoanFacet.isFlashEligible.selector;
+        s[6] = FlashLoanFacet.setFlashSlot.selector;
+        s[7] = FlashLoanFacet.flashLoan.selector;
+        s[8] = FlashLoanFacet.flashContinue.selector;
+        s[9] = FlashLoanFacet.flashFee.selector;
+        s[10] = FlashLoanFacet.maxFlashLoan.selector;
     }
 
     /// #594 — Diamond NFT receiver hooks (gated+pinned, D-6).

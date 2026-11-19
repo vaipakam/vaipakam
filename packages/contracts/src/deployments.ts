@@ -276,6 +276,8 @@ export interface DeploymentFacets {
   rateLinkFacet?: HexAddress;
   /** The backstop's Role B (absorb) governance, split off backstopFacet. */
   backstopAbsorbFacet?: HexAddress;
+  /** #3748 — flash lending from Auto-lend slots. */
+  flashLoanFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */

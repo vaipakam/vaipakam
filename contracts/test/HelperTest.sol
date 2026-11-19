@@ -141,6 +141,7 @@ import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -1599,6 +1600,22 @@ contract HelperTest {
         selectors[4] = BackstopAbsorbFacet.releaseBackstopAbsorbExposure.selector;
         selectors[5] = BackstopAbsorbFacet.getBackstopAbsorbInfo.selector;
         selectors[6] = BackstopAbsorbFacet.withdrawBackstopAbsorbToTreasury.selector;
+    }
+
+    /// @dev Flash lending from Auto-lend slots (#3748).
+    function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](11);
+        selectors[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
+        selectors[1] = FlashLoanFacet.setFlashFeeBounds.selector;
+        selectors[2] = FlashLoanFacet.setFlashMaxSources.selector;
+        selectors[3] = FlashLoanFacet.setFlashAssetOff.selector;
+        selectors[4] = FlashLoanFacet.getFlashLendingConfig.selector;
+        selectors[5] = FlashLoanFacet.isFlashEligible.selector;
+        selectors[6] = FlashLoanFacet.setFlashSlot.selector;
+        selectors[7] = FlashLoanFacet.flashLoan.selector;
+        selectors[8] = FlashLoanFacet.flashContinue.selector;
+        selectors[9] = FlashLoanFacet.flashFee.selector;
+        selectors[10] = FlashLoanFacet.maxFlashLoan.selector;
     }
 
     /// #594 — Diamond NFT receiver hooks (gated+pinned, D-6).

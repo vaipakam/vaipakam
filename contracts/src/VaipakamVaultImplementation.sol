@@ -44,6 +44,12 @@ interface IVaultBeaconInitHash {
     function PROXY_INIT_CODE_HASH() external view returns (bytes32);
 }
 
+/// @dev #3748 — the Diamond's continuation a lending vault calls between its
+///      send and its closing check.
+interface IFlashContinue {
+    function flashContinue() external;
+}
+
 /**
  * @title VaipakamVaultImplementation
  * @author Vaipakam Developer Team
@@ -660,6 +666,7 @@ contract VaipakamVaultImplementation is
     function transferOut(VaultOutflowTypes.Outflow calldata o) external onlyDiamond {
         if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
         if (_swapping) revert SwapOutcomeRefused();
+        if (_flashing) revert FlashRunning();
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
@@ -683,6 +690,7 @@ contract VaipakamVaultImplementation is
     function grantAllowance(VaultOutflowTypes.Grant calldata g) external onlyDiamond {
         if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
         if (_swapping) revert SwapOutcomeRefused();
+        if (_flashing) revert FlashRunning();
         if (g.kind == VaultOutflowTypes.AssetKind.ERC1155) revert GrantRefused(g.class_, g.spender);
         _requireSpender(g.class_, g.spender);
         _openGrant = OpenGrant({kind: g.kind, asset: g.asset, tokenId: g.tokenId, amount: g.amount, spender: g.spender, ref: g.ref});
@@ -759,6 +767,7 @@ contract VaipakamVaultImplementation is
     {
         if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
         if (_swapping) revert SwapOutcomeRefused();
+        if (_flashing) revert FlashRunning();
         address adapter = w.adapter;
         if (
             w.maxIn == 0 || w.assetIn == w.assetOut || adapter.code.length == 0 || adapter == address(this)
@@ -783,6 +792,64 @@ contract VaipakamVaultImplementation is
         received = outAfter - outBefore;
         if (spent == 0 || spent > w.maxIn || received < w.minOut) revert SwapOutcomeRefused();
         emit VaultSwapOut(w.assetIn, w.assetOut, to, adapter, spent, received, w.ref);
+    }
+
+    // ─── #3748 — lend for one transaction, judged by the outcome ─────────
+
+    /// @notice #3748 — this vault lent `amount` of `asset` to `receiver` for
+    ///         one transaction and ended it `gained` richer.
+    event VaultFlashOut(address indexed asset, address indexed receiver, uint256 amount, uint256 fee, uint256 gained);
+
+    /// @dev A flash call is running on this vault.
+    error FlashRunning();
+    /// @dev The flash call's receiver, delivery or closing balance was refused.
+    error FlashOutcomeRefused();
+
+    /// @dev #3748 — set for the length of a {flashOut}: no other outflow,
+    ///      grant, swap or flash may run while this vault's lent amount is out.
+    bool private transient _flashing;
+
+    /**
+     * @notice #3748 — lend `amount` of one ERC-20 to `receiver` for the rest
+     *         of this call, and end the call holding at least what this vault
+     *         held plus `fee`, or revert.
+     * @dev    Diamond-gated (layer 1 chose the source and its consent). This
+     *         is the whole of layer 2 for a flash loan: the vault measures
+     *         its own balance before and after, so a faulty or hostile caller
+     *         gains nothing. The receiver must be a contract and not this
+     *         vault, the Diamond or the asset; it must see its balance rise by
+     *         the whole `amount` (a token that takes a fee on transfer fails
+     *         here). Between the send and the closing check the vault calls
+     *         its own Diamond's `flashContinue()`, never an address a caller
+     *         supplies, so the next vault's draw and the borrower's callback
+     *         all run inside this call. Refused while a grant is open, a swap
+     *         runs or another flash runs on this vault.
+     * @return gained What this vault's balance rose by over the call (at
+     *         least `fee`).
+     */
+    function flashOut(address asset, uint256 amount, uint256 fee, address receiver)
+        external
+        onlyDiamond
+        returns (uint256 gained)
+    {
+        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
+        if (_swapping || _flashing) revert FlashRunning();
+        if (
+            amount == 0 || fee == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
+                || receiver == asset
+        ) revert FlashOutcomeRefused();
+        IERC20 token = IERC20(asset);
+        uint256 before = token.balanceOf(address(this));
+        uint256 receiverBefore = token.balanceOf(receiver);
+        _flashing = true;
+        token.safeTransfer(receiver, amount);
+        if (token.balanceOf(receiver) < receiverBefore + amount) revert FlashOutcomeRefused();
+        IFlashContinue(diamond).flashContinue();
+        _flashing = false;
+        uint256 afterBal = token.balanceOf(address(this));
+        if (afterBal < before + fee) revert FlashOutcomeRefused();
+        gained = afterBal - before;
+        emit VaultFlashOut(asset, receiver, amount, fee, gained);
     }
 
     /// @notice The open allowance, if any (`spender` 0 = none).
