@@ -49,6 +49,33 @@ contract MarketLedgerFacet {
     ///         rather than guessing a slot; the close-out paths never raise it.
     error SlotOriginMissing(uint256 loanId);
 
+    /// @notice One Auto-lend slot's live principal and reserved capital, as
+    ///         stored after a step that may have moved either. Emitted every
+    ///         time the slot's figures are reconciled, which every writer of
+    ///         either figure does in the same step, so the last event for a
+    ///         slot always states its stored figures.
+    /// @param owner           The slot's owner.
+    /// @param lendingAsset    The asset the slot lends.
+    /// @param collateralAsset The collateral asset the slot accepts.
+    /// @param slot            The slot index.
+    /// @param loanId          The loan whose move caused it (a fill, a
+    ///         release, a principal move inside a repayment, default, claim,
+    ///         liquidation or sale), or 0 when no loan moved (the slot's
+    ///         terms or capital changed).
+    /// @param live            The outstanding principal of the loans the slot
+    ///         holds, after the step.
+    /// @param capital         The slot's reserved capital, after the step.
+    /// @custom:event-category state-change/market-ledger
+    event SlotLedgerSet(
+        address indexed owner,
+        address indexed lendingAsset,
+        address indexed collateralAsset,
+        uint8 slot,
+        uint256 loanId,
+        uint256 live,
+        uint256 capital
+    );
+
     // ─── Diamond-internal writers ─────────────────────────────────────────
 
     /// @notice Reconcile one Auto-lend slot's share of Declared and Available
@@ -56,7 +83,7 @@ contract MarketLedgerFacet {
     /// @dev    Diamond-internal. Idempotent.
     function syncSlot(address owner, address lendingAsset, address collateralAsset, uint8 slot) external {
         _onlyDiamond();
-        _sync(LibVaipakam.storageSlot(), owner, lendingAsset, collateralAsset, slot);
+        _sync(LibVaipakam.storageSlot(), owner, lendingAsset, collateralAsset, slot, 0);
     }
 
     /// @notice `loanId` joined the slot its origin names (a fill opened it or
@@ -71,7 +98,7 @@ contract MarketLedgerFacet {
         LibVaipakam.IntentOrigin storage io = _origin(s, loanId);
         uint256 amount = LibMarketLedger.markFromSlot(s, s.loans[loanId]);
         s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset][io.slot] += amount;
-        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot);
+        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 
     /// @notice `loanId` is leaving the slot its origin names (its exposure is
@@ -90,7 +117,7 @@ contract MarketLedgerFacet {
             s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset];
         uint256 l = live[io.slot];
         live[io.slot] = l > amount ? l - amount : 0;
-        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot);
+        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 
     /// @notice The outstanding principal a slot's loan counts for moved from
@@ -111,7 +138,7 @@ contract MarketLedgerFacet {
             s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset];
         uint256 l = live[io.slot];
         live[io.slot] = (l > from ? l - from : 0) + to;
-        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot);
+        _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 
     // ─── Permissionless housekeeping ──────────────────────────────────────
@@ -233,21 +260,29 @@ contract MarketLedgerFacet {
         if (io.owner == address(0)) revert SlotOriginMissing(loanId);
     }
 
+    /// @dev The one place every slot figure passes through: reconciles the
+    ///      slot's Declared and Available shares, then states its stored live
+    ///      principal and reserved capital in {SlotLedgerSet}. `loanId` is the
+    ///      loan that moved, or 0.
     function _sync(
         LibVaipakam.Storage storage s,
         address owner,
         address lendingAsset,
         address collateralAsset,
-        uint8 slot
+        uint8 slot,
+        uint256 loanId
     ) private {
+        uint256 capital = s.lenderIntentCapital[owner][lendingAsset][collateralAsset][slot];
+        uint256 live = s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset][slot];
         LibMarketLedger.syncIntent(
             s,
             s.lenderIntent[owner][lendingAsset][collateralAsset][slot],
             lendingAsset,
             collateralAsset,
             LibVaipakam.intentKeyHash(owner, lendingAsset, collateralAsset, slot),
-            s.lenderIntentCapital[owner][lendingAsset][collateralAsset][slot],
-            s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset][slot]
+            capital,
+            live
         );
+        emit SlotLedgerSet(owner, lendingAsset, collateralAsset, slot, loanId, live, capital);
     }
 }
