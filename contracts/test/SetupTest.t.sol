@@ -67,6 +67,7 @@ import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -696,7 +697,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](141);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](142);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1334,6 +1335,12 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderSideFacetSelectors()
+        });
+        // #3667 part D — the one public read of a position's worth.
+        cuts[141] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPositionWorthFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

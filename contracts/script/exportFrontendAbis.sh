@@ -339,6 +339,7 @@ FACETS=(
   "StandingOfferCheckFacet"
   "ReferralFacet"
   "LenderCashOutFacet"
+  "PositionWorthFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,

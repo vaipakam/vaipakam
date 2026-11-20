@@ -158,7 +158,8 @@ abstract contract DiamondFacetNames {
     ///      136 → 139 with `LenderCashOutFacet`, `LenderAdvanceFacet` and
     ///      `LenderSideFacet` (#3760).
     ///      139 → 140 with `RateLinkFacet` (#3635 A, #3713).
-    function cutFacetNames() internal pure returns (string[140] memory) {
+    ///      140 → 141 with `PositionWorthFacet` (#3667 part D).
+    function cutFacetNames() internal pure returns (string[141] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -360,6 +361,8 @@ abstract contract DiamondFacetNames {
             "LenderCashOutFacet",
             "LenderAdvanceFacet",
             "LenderSideFacet",
+            // The one public read of a position's worth (#3667 part D).
+            "PositionWorthFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

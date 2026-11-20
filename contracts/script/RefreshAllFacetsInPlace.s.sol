@@ -109,6 +109,7 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -384,7 +385,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 136 -> 137: RateLinkFacet (#3635 A, #3713). Its selectors are new.
     // 137 -> 140: LenderCashOutFacet, LenderAdvanceFacet and LenderSideFacet
     // (#3760, the lender cash-out). Their selectors are new (Adds).
-    uint256 public constant EXPECTED_FACETS = 140;
+    // 140 -> 141: PositionWorthFacet (#3667 part D). Its selector is new.
+    uint256 public constant EXPECTED_FACETS = 141;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1538,6 +1540,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "lenderAdvanceFacet", ArtifactDeploy.deploy(type(LenderAdvanceFacet).name), _getLenderAdvanceSelectors()
         );
         items[139] = Item("lenderSideFacet", ArtifactDeploy.deploy(type(LenderSideFacet).name), _getLenderSideSelectors());
+        items[140] = Item(
+            "positionWorthFacet", ArtifactDeploy.deploy(type(PositionWorthFacet).name), _getPositionWorthSelectors()
+        );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

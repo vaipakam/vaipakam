@@ -101,6 +101,7 @@ import IntegratorFacetABI from './IntegratorFacet.json';
 import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
 import LenderCashOutFacetABI from './LenderCashOutFacet.json';
+import PositionWorthFacetABI from './PositionWorthFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -320,6 +321,7 @@ export {
   StandingOfferCheckFacetABI,
   ReferralFacetABI,
   LenderCashOutFacetABI,
+  PositionWorthFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

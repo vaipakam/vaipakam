@@ -82,6 +82,7 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -644,6 +645,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         LenderCashOutFacet lenderCashOutFacet = LenderCashOutFacet(ArtifactDeploy.deploy(type(LenderCashOutFacet).name));
         LenderAdvanceFacet lenderAdvanceFacet = LenderAdvanceFacet(ArtifactDeploy.deploy(type(LenderAdvanceFacet).name));
         LenderSideFacet lenderSideFacet = LenderSideFacet(ArtifactDeploy.deploy(type(LenderSideFacet).name));
+        PositionWorthFacet positionWorthFacet = PositionWorthFacet(ArtifactDeploy.deploy(type(PositionWorthFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -690,7 +692,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](140);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](141);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -839,6 +841,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[137] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
         cuts[138] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
         cuts[139] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
+        // #3667 part D — the one public read of a position's worth.
+        cuts[140] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1626,6 +1630,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("lenderCashOutFacet", address(lenderCashOutFacet));
         Deployments.writeFacet("lenderAdvanceFacet", address(lenderAdvanceFacet));
         Deployments.writeFacet("lenderSideFacet", address(lenderSideFacet));
+        Deployments.writeFacet("positionWorthFacet", address(positionWorthFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -2533,6 +2538,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = LenderCashOutFacet.getBuyingSlot.selector;
         s[8] = LenderCashOutFacet.setSlotSaleFloor.selector;
         s[9] = LenderCashOutFacet.getSlotSaleFloor.selector;
+    }
+
+    /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
+    ///      public read of a position token's worth and its blocks.
+    function _getPositionWorthSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = PositionWorthFacet.positionWorth.selector;
     }
 
     /// @dev Selectors for `LenderAdvanceFacet` (#3760) — the advance's

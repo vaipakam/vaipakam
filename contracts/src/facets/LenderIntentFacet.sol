@@ -331,6 +331,10 @@ contract LenderIntentFacet is
         if (lendingAsset == collateralAsset) {
             revert LenderIntentSelfCollateralized();
         }
+        // #3667 part A: a position token is never a slot's asset, the same
+        // refusal every offer meets.
+        LibPositionNFT.requireNotPositionToken(lendingAsset);
+        LibPositionNFT.requireNotPositionToken(collateralAsset);
         if (slot >= LibVaipakam.MAX_INTENT_SLOTS) revert LenderIntentSlotOutOfRange(slot);
         // #393 v1-c — `requiresKeeperAuth` is now honoured: a true intent is
         // fillable only by the lender or a solver they've authorized for

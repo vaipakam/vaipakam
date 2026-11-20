@@ -275,6 +275,7 @@ export interface DeploymentFacets {
   lenderCashOutFacet?: HexAddress;
   lenderAdvanceFacet?: HexAddress;
   lenderSideFacet?: HexAddress;
+  positionWorthFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   signedOfferFacet?: HexAddress;

@@ -36,6 +36,11 @@ import {MockProtocolRegistry} from "./mocks/MockProtocolRegistry.sol";
 import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -803,5 +808,114 @@ contract LenderAdvanceTest is InstantMarketBase {
         vm.prank(lender);
         vm.expectRevert();
         ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    // ─── #3667 part D: the position's worth, and part A ─────────────────
+
+    function _worth(uint256 id) internal view returns (PositionWorthFacet.PositionWorth memory) {
+        return PositionWorthFacet(address(diamond)).positionWorth(id);
+    }
+
+    /// @dev Every figure is the one the settlement path reads.
+    function test_positionWorthStatesTheLoan() public {
+        _open();
+        PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
+        assertEq(w.loanId, loanId, "loan");
+        assertTrue(w.isLender, "lender side");
+        assertEq(w.holder, lender, "holder");
+        assertEq(w.principal, PRINCIPAL, "principal");
+        assertTrue(w.owedKnown, "owed known");
+        assertEq(w.owedNow, RepayFacet(address(diamond)).calculateRepaymentAmount(loanId), "the repayment figure");
+        (,, uint256 due, uint256 grace) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+        assertEq(w.dueAt, due, "due");
+        assertEq(w.graceEnd, grace, "grace");
+        assertFalse(w.pastDue, "not past due");
+        assertTrue(w.claimKnown, "nothing recorded");
+        assertEq(w.claimableNow, 0, "nothing claimable yet");
+        assertFalse(w.advanceOpen, "no advance");
+        assertEq(w.blocks.length, 0, "free to move");
+
+        PositionWorthFacet.PositionWorth memory b = _worth(_loan(loanId).borrowerTokenId);
+        assertFalse(b.isLender, "borrower side");
+        assertEq(b.holder, taker, "borrower holder");
+        assertEq(b.owedNow, w.owedNow, "one figure for both sides");
+    }
+
+    /// @dev A price the platform cannot read is unknown, never a guess.
+    function test_positionWorthUnknownPrice() public {
+        _open();
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(NumeraireValueFacet.getNumeraireValue.selector), "no price"
+        );
+        PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
+        assertFalse(w.valueKnown, "unknown");
+        assertEq(w.collateralValue, 0, "no figure");
+        assertEq(w.debtValue, 0, "no figure");
+    }
+
+    function test_positionWorthNeverMintedToken() public {
+        _open();
+        vm.expectRevert(abi.encodeWithSelector(PositionWorthFacet.PositionWorthNoToken.selector, 999_999));
+        _worth(999_999);
+    }
+
+    /// @dev An open advance is stated, with what is owed on it ahead of the
+    ///      holder, in the read and in the metadata's summary; and it blocks
+    ///      the token as the transfer check does.
+    function test_positionWorthStatesTheAdvance() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        (LibVaipakam.Advance memory a, uint256 interestNow) = _advance();
+        PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
+        assertTrue(w.advanceOpen, "open");
+        assertEq(w.advanceOwed, a.principalOwed + interestNow, "owed now");
+        bool locked;
+        for (uint256 i; i < w.blocks.length; ++i) {
+            if (keccak256(w.blocks[i]) == keccak256(abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, loanId))) {
+                locked = true;
+            }
+        }
+        assertTrue(locked, "the advance lock is named");
+        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        assertTrue(sm.advanceOpen, "summary open");
+        assertEq(sm.advanceOwed, w.advanceOwed, "summary owed");
+    }
+
+    /// @dev A recorded lender claim the advance has not split yet is never
+    ///      reported whole: its holder part is unknown until the split.
+    function test_claimNotReportedWholeBeforeTheSplit() public {
+        _open();
+        _take(300 ether);
+        _fallback(2, 1, 2000 ether);
+        PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
+        assertFalse(w.claimKnown, "unknown until split");
+        assertEq(w.claimableNow, 0, "never the whole row");
+        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        assertTrue(sm.claimSplitPending, "summary says why");
+        assertEq(sm.claimableAmount, 0, "summary never the whole row");
+    }
+
+    /// @dev Part A: no vault route takes a position token, and no Auto-lend
+    ///      slot names one as its asset.
+    function test_positionTokenRefusedAsDepositAndSlotAsset() public {
+        _open();
+        address record = VaipakamNFTFacet(address(diamond)).positionNFT();
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
+        VaultDepositoryFacet(address(diamond)).depositToVault(
+            uint8(LibVaipakam.AssetType.ERC721), record, tokenId, 1
+        );
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
+        VaultDepositoryFacet(address(diamond)).depositToVault(
+            uint8(LibVaipakam.AssetType.ERC20), record, 0, tokenId
+        );
+        vm.prank(lender2);
+        vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            record, mockCollateralERC20, 1, PRINCIPAL, 500, MAX_INIT_LTV_BPS,
+            TERM, MIN_FILL, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
     }
 }

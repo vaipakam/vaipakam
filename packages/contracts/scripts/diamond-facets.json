@@ -69,6 +69,7 @@
     "StandingOfferCheckFacet",
     "ReferralFacet",
     "LenderCashOutFacet",
+    "PositionWorthFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ClaimFacet",

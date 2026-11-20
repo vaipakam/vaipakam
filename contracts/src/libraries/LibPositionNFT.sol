@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibReentrancyGuard} from "./LibReentrancyGuard.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /// @dev The PositionNFT surface the Diamond reaches (#3205). Declared here
 ///      rather than imported from the contract so every facet that reads a
@@ -175,6 +176,20 @@ library LibPositionNFT {
         assembly {
             es.slot := position
         }
+    }
+
+    /// @notice #3667 part A — the platform's own position tokens are not an
+    ///         asset it admits: not an offer's or a standing intent's lending
+    ///         or collateral asset (a rental's asset is its lending asset), and
+    ///         not a plain vault deposit (SecondaryDebtMarketDesign §4). A
+    ///         position held by a vault has no wallet to claim it, and pledging
+    ///         one is a later owner decision, so the safe state is a refusal.
+    ///         The one check every admission point calls.
+    /// @dev    The record's address is the one the Diamond was wired with,
+    ///         never a per-call setting. Before it is wired nothing is one.
+    function requireNotPositionToken(address asset) internal view {
+        address record = _storage().core;
+        if (record != address(0) && asset == record) revert IVaipakamErrors.PositionTokenNotAccepted();
     }
 
     // ─── #3413 transfer cooldown, #3710 state number ─────────────────────
