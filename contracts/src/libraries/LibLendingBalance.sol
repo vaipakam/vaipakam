@@ -34,7 +34,7 @@ library LibLendingBalance {
     uint8 internal constant MAX_MAX_SLOTS_PER_ASSET = 32;
     uint8 internal constant DEFAULT_MAX_CLOSING_DAYS = 4;
     uint8 internal constant MIN_MAX_CLOSING_DAYS = 2;
-    uint8 internal constant MAX_MAX_CLOSING_DAYS = 8; // == LibVaipakam.LEDGER_DAY_SLOTS
+    uint8 internal constant MAX_MAX_CLOSING_DAYS = 4; // == LibVaipakam.LEDGER_DAY_SLOTS
 
     /// @notice Setting the slot would make more active slots on the lending
     ///         asset than the owner may have.

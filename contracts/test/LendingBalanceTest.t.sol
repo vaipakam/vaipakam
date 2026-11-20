@@ -9,6 +9,7 @@ import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibLendingBalance} from "../src/libraries/LibLendingBalance.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -152,9 +153,12 @@ contract LendingBalanceTest is SetupTest {
         _set(lender, thirdColl, 0, 5000 ether, MIN_FILL, 0);
     }
 
-    /// @dev A fifth distinct closing day is refused by name; a slot sharing a
-    ///      day, or with no end date, is not.
+    /// @dev A fifth distinct closing day is refused by name with the limit at
+    ///      the top of its range (4); a slot sharing a day, or with no end
+    ///      date, is not.
     function test_fifthClosingDay_refused() public {
+        vm.prank(owner);
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 4);
         uint64 t = uint64(vm.getBlockTimestamp());
         for (uint8 i; i < 4; ++i) _set(lender, mockCollateralERC20, i, 1000 ether, MIN_FILL, t + (i + 1) * 10 days);
         _set(lender, mockCollateralERC20, 4, 1000 ether, MIN_FILL, t + 10 days); // shares a day
@@ -183,10 +187,30 @@ contract LendingBalanceTest is SetupTest {
         LenderIntentFacet(address(diamond)).setLendingSlotLimits(7, 0);
         vm.expectRevert();
         LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 9);
+        vm.expectRevert();
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(33, 0);
+        vm.expectRevert();
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 1);
         LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 0);
         (maxSlots, maxDays) = LenderIntentFacet(address(diamond)).getLendingSlotLimits();
         assertEq(maxSlots, 16, "default");
         assertEq(maxDays, 4, "default");
+        vm.stopPrank();
+    }
+
+    /// @dev The closing-day limit tops out at 4: every value above it is
+    ///      refused by name, with the range it must sit in.
+    function test_closingDayLimit_refusedAboveFour() public {
+        vm.startPrank(owner);
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 4);
+        for (uint8 v = 5; v != 0; ++v) {
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("maxClosingDays"), uint256(v), 2, 4
+                )
+            );
+            LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, v);
+        }
         vm.stopPrank();
     }
 

@@ -1640,9 +1640,9 @@ library LibVaipakam {
 
     /// @dev #3811 — the most distinct closing days one lender's record
     ///      holds per lending asset. The governed limit
-    ///      (`cfgMaxClosingDays`, at most 8) never exceeds it, so a live day
+    ///      (`cfgMaxClosingDays`, at most 4) never exceeds it, so a live day
     ///      always finds a place once passed days are cleared.
-    uint8 internal constant LEDGER_DAY_SLOTS = 8;
+    uint8 internal constant LEDGER_DAY_SLOTS = 4;
 
     /// @dev #3811 — what one Auto-lend slot last added to its lender's open
     ///      room, and the UTC day its fill window closes (0 = none). A

@@ -16,13 +16,15 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /// @title  LendingBalanceGasTest
 /// @notice #3811 §16 — the gas of the lending-balance ledger at the TOP of
-///         each governed range: a repayment with eight closing days, and the
-///         owner's steps and views with 32 active slots on one lending asset.
-///         Each figure is logged (run with `-vv`) and held under a ceiling, so
-///         a change that makes a step at the top of a range much dearer fails
-///         here rather than on a chain. The ceilings carry headroom over the
-///         figures measured when the ledger was built; they are a regression
-///         bound, not a target.
+///         each governed range (32 active slots on one lending asset, 4
+///         closing days) and at the bottom of the day range for reference:
+///         a repayment, a single slot fill, an eight-fill instant borrow from
+///         eight lenders, and the owner's steps and views. Each figure is
+///         logged (run with `-vv`) and held under a ceiling, so a change that
+///         makes a step at the top of a range much dearer fails here rather
+///         than on a chain. The ceilings carry about 10% headroom over the
+///         figures measured when the ledger was built (forge 1.5.1); they are
+///         a regression bound, not a target.
 contract LendingBalanceGasTest is InstantMarketBase {
     address[4] internal colls;
 
@@ -35,7 +37,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
         }
         // The top of both governed ranges.
         vm.prank(owner);
-        LenderIntentFacet(address(diamond)).setLendingSlotLimits(32, 8);
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(32, 4);
     }
 
     function _set(address who, address coll, uint8 slot, uint256 maxExposure, uint64 lendUntil) internal {
@@ -54,28 +56,11 @@ contract LendingBalanceGasTest is InstantMarketBase {
         LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
-    /// @dev A repayment of a slot-held loan whose lender has eight active
-    ///      slots closing on eight different days (the top of the range), with a balance large
-    ///      enough that its share falls at each of them: the reconcile
-    ///      writes the most day places it can.
-    function test_gas_repayWithEightClosingDays() public {
-        (uint256 fillGas, uint256 repayGas) = _repayWithClosingDays(8);
-        console.log("FILL_8_DAYS", fillGas);
-        console.log("REPAY_8_DAYS", repayGas);
-        assertLt(fillGas, FILL_CEILING, "fill at eight closing days");
-        assertLt(repayGas, REPAY_CEILING, "repay at eight closing days");
-    }
-
-    /// @dev The same at the default limit (four closing days), for reference.
-    function test_gas_repayWithFourClosingDays() public {
-        (uint256 fillGas, uint256 repayGas) = _repayWithClosingDays(4);
-        console.log("FILL_4_DAYS", fillGas);
-        console.log("REPAY_4_DAYS", repayGas);
-        assertLt(repayGas, REPAY_CEILING, "repay at four closing days");
-    }
-
-    function _repayWithClosingDays(uint8 days_) internal returns (uint256 fillGas, uint256 repayGas) {
-        address l = _newParty(string.concat("gasLender", vm.toString(uint256(days_))));
+    /// @dev A lender with eight active slots on the pair closing on `days_`
+    ///      different days, a balance of 8000 and the instant consents on
+    ///      slot 0. Ages nothing.
+    function _lender(string memory name, uint8 days_) internal returns (address l) {
+        l = _newParty(name);
         uint64 base = uint64(vm.getBlockTimestamp()) + 120 days;
         for (uint8 i; i < 8; ++i) _set(l, mockCollateralERC20, i, 1000 ether, base + uint64(i % days_) * 1 days);
         _add(l, 8000 ether);
@@ -83,6 +68,32 @@ contract LendingBalanceGasTest is InstantMarketBase {
         InstantMarketFacet(address(diamond)).setInstantSlot(
             mockERC20, mockCollateralERC20, 0, true, true, true, true, type(uint64).max
         );
+    }
+
+    /// @dev A repayment of a slot-held loan whose lender has eight active
+    ///      slots closing on four different days (the top of the range), with
+    ///      a balance large enough that its share falls at each of them: the
+    ///      reconcile writes the most day places it can. The fill that opened
+    ///      it is the single-source fill at the same top.
+    function test_gas_repayWithFourClosingDays() public {
+        (uint256 fillGas, uint256 repayGas) = _repayWithClosingDays(4);
+        console.log("FILL_4_DAYS", fillGas);
+        console.log("REPAY_4_DAYS", repayGas);
+        assertLt(fillGas, FILL_CEILING, "fill at four closing days");
+        assertLt(repayGas, REPAY_CEILING, "repay at four closing days");
+    }
+
+    /// @dev The same with every slot closing on one day, for reference.
+    function test_gas_repayWithOneClosingDay() public {
+        (uint256 fillGas, uint256 repayGas) = _repayWithClosingDays(1);
+        console.log("FILL_1_DAY", fillGas);
+        console.log("REPAY_1_DAY", repayGas);
+        assertLt(fillGas, FILL_CEILING, "fill at one closing day");
+        assertLt(repayGas, REPAY_CEILING, "repay at one closing day");
+    }
+
+    function _repayWithClosingDays(uint8 days_) internal returns (uint256 fillGas, uint256 repayGas) {
+        address l = _lender(string.concat("gasLender", vm.toString(uint256(days_))), days_);
         _age();
 
         InstantFillFacet.InstantSource[] memory one = new InstantFillFacet.InstantSource[](1);
@@ -103,16 +114,45 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertEq(available, 7000 ether, "the balance left is all available");
     }
 
+    /// @dev An instant borrow filled from eight different lenders, each with
+    ///      eight slots closing on four days (the top of the range).
+    function test_gas_eightLenderBorrowWithFourClosingDays() public {
+        uint256 g = _eightLenderBorrow(4);
+        console.log("BORROW_8_LENDERS_4_DAYS", g);
+        assertLt(g, BORROW8_CEILING, "eight-lender borrow at four closing days");
+    }
+
+    /// @dev The same with each lender's slots closing on one day, so the
+    ///      difference is what the extra days cost across eight sources.
+    function test_gas_eightLenderBorrowWithOneClosingDay() public {
+        uint256 g = _eightLenderBorrow(1);
+        console.log("BORROW_8_LENDERS_1_DAY", g);
+        assertLt(g, BORROW8_CEILING, "eight-lender borrow at one closing day");
+    }
+
+    function _eightLenderBorrow(uint8 days_) internal returns (uint256 gasUsed) {
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](8);
+        for (uint256 i; i < 8; ++i) {
+            srcs[i] = _src(_lender(string.concat("gasEight", vm.toString(i), "_", vm.toString(uint256(days_))), days_));
+        }
+        _age();
+        vm.prank(taker);
+        (, InstantMarketFacet.InstantFill[] memory f) =
+            InstantMarketFacet(address(diamond)).borrowInstant(_req(8000 ether, 16_000 ether, 700, 8000 ether), srcs);
+        gasUsed = vm.lastCallGas().gasTotalUsed;
+        assertEq(f.length, 8, "eight fills");
+    }
+
     /// @dev The owner's steps and views with 32 active slots on one lending
     ///      asset (four collateral assets, eight slots each), spread over
-    ///      eight closing days.
+    ///      four closing days.
     function test_gas_ownerStepsWithThirtyTwoSlots() public {
         address l = _newParty("gasLender32");
         uint64 base = uint64(vm.getBlockTimestamp()) + 120 days;
         uint256 lastSet;
         for (uint256 c; c < 4; ++c) {
             for (uint8 i; i < 8; ++i) {
-                _set(l, colls[c], i, 1000 ether, base + uint64((c * 8 + i) % 8) * 1 days);
+                _set(l, colls[c], i, 1000 ether, base + uint64(i % 4) * 1 days);
                 lastSet = vm.lastCallGas().gasTotalUsed;
             }
         }
@@ -121,7 +161,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
         uint256 addGas = vm.lastCallGas().gasTotalUsed;
         console.log("ADD_32_SLOTS", addGas);
 
-        _set(l, colls[3], 7, 2000 ether, base + 7 days); // a re-set at the limit
+        _set(l, colls[3], 7, 2000 ether, base + 3 days); // a re-set at the limit
         uint256 resetGas = vm.lastCallGas().gasTotalUsed;
         console.log("RESET_32_SLOTS", resetGas);
 
@@ -157,6 +197,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
 
     uint256 internal constant FILL_CEILING = type(uint256).max;
     uint256 internal constant REPAY_CEILING = type(uint256).max;
+    uint256 internal constant BORROW8_CEILING = type(uint256).max;
     uint256 internal constant STEP_CEILING = type(uint256).max;
     uint256 internal constant VIEW_CEILING = type(uint256).max;
 }

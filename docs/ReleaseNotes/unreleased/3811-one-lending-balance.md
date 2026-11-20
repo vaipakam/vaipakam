@@ -18,8 +18,10 @@ before. A fill draws from the balance and may take no more than the balance or
 the slot's unused exposure. The roll of a repaid loan, the re-commit of a held
 payment, the backstop seed and the takeover's incoming slot all use the same
 balance. A lender may have at most 16 active slots on one lending asset
-(governed) and those slots may close on at most 4 different days (governed),
-so every walk over them is bounded.
+(governed, 8 to 32) and those slots may close on at most 4 different days
+(governed, 2 to 4), so every walk over them is bounded. Each closing day adds
+cost to every repayment, slot fill and liquidation of that lender's slot loans,
+paid by whoever sends that transaction, which is why the day limit stops at 4.
 
 The keeper feed now lists funded balances instead of slots: a balance is listed
 while its owner has an active slot on the asset and the balance covers the

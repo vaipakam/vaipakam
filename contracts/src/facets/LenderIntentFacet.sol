@@ -551,9 +551,10 @@ contract LenderIntentFacet is
     /// @notice #3811 — set the two governed limits on a lender's active slots
     ///         on one lending asset: at most `maxSlots` across all pairs
     ///         (8–32, default 16) and closing on at most `maxClosingDays`
-    ///         distinct days (2–8, default 4). 0 restores a default. A lowered
-    ///         limit binds the next setting of a slot; slots already active
-    ///         stay as they are.
+    ///         distinct days (2–4, default 4; every day is paid for by each
+    ///         repay, fill and liquidation of the lender's slot loans). 0
+    ///         restores a default. A lowered limit binds the next setting of
+    ///         a slot; slots already active stay as they are.
     function setLendingSlotLimits(uint8 maxSlots, uint8 maxClosingDays)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
