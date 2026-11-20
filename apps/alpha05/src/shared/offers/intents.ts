@@ -69,10 +69,15 @@ export interface IntentsRead {
   /** The read block's time (unix seconds): each lender's end date is
    *  counted from it, so the terms shown are as of this reading. */
   at: bigint;
-  /** How many of those balances were read: fewer than `total` when the list
-   *  is longer than this view reads, which the page states. Counts balances
-   *  read, so one whose intents could fill nothing now still counts. */
+  /** How many of those balances were read with their intents: fewer than
+   *  `total` when the list is longer than this view reads, or when one
+   *  balance's intents could not be read, which the page states. Counts
+   *  balances read, so one whose intents could fill nothing now still counts. */
   scanned: number;
+  /** Each read balance (key {@link balanceKey}): every intent of the owner on
+   *  the asset lends from it, so what they can lend together is at most
+   *  this, however many there are (#3811). */
+  balances: ReadonlyMap<string, bigint>;
   /** Each network gate below, read at the same block as the list: true when
    *  it is closed, null when it could not be read. */
   closed: Record<IntentGate, boolean | null>;
@@ -153,21 +158,27 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
   const gatesRead = readIntentGates(client, diamond, blockNumber);
   const intents: IntentSummary[] = [];
+  const balances = new Map<string, bigint>();
   let total = 0n;
   let scanned = 0;
   for (let page = 0; page < INTENT_PAGES; page++) {
     const offset = BigInt(page * INTENT_PAGE);
     const [rows, all] = await read<readonly [readonly FundedBalance[], bigint]>(INTENT_VIEW, 'getFundedBalances', [offset, BigInt(INTENT_PAGE)]);
     total = all;
-    // Each listed balance, then the owner's intents on that asset. A slot
-    // whose lend-until time has closed, or whose share of the balance is
-    // below its smallest fill, could fill nothing now and is left out.
-    const slots = await Promise.all(
-      rows.map((b) => read<readonly IntentSummary[]>(INTENT_VIEW, 'getOwnerAssetSlots', [b.owner, b.lendingAsset])),
-    );
-    for (const list of slots) intents.push(...list.filter((i) => i.couldFill > 0n));
-    scanned = Number(all < offset + BigInt(INTENT_PAGE) ? all : offset + BigInt(INTENT_PAGE));
-    if (BigInt(scanned) >= all) break;
+    // Each listed balance, then the owner's intents on that asset, at the
+    // same block. A slot whose lend-until time has closed, or whose share of
+    // the balance is below its smallest fill, could fill nothing now and is
+    // left out. A balance whose intents could not be read is not counted as
+    // read, so the list reads as incomplete rather than as fewer lenders.
+    const slots = await Promise.allSettled(rows.map((b) => read<readonly IntentSummary[]>(INTENT_VIEW, 'getOwnerAssetSlots', [b.owner, b.lendingAsset])));
+    slots.forEach((r, k) => {
+      if (r.status !== 'fulfilled') return;
+      const b = rows[k]!;
+      balances.set(balanceKey(b.owner, b.lendingAsset), b.balance);
+      intents.push(...r.value.filter((i) => i.couldFill > 0n));
+      scanned += 1;
+    });
+    if (offset + BigInt(INTENT_PAGE) >= all) break;
   }
   const closed = await gatesRead;
   let pausedOwners: string[] | null = [];
@@ -181,7 +192,12 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
     }
   }
   const at = await atRead;
-  return { intents, total, at, scanned, closed, pausedOwners };
+  return { intents, total, at, scanned, balances, closed, pausedOwners };
+}
+
+/** The key of one owner's lending balance in one asset (#3811). */
+export function balanceKey(owner: string, lendingAsset: string): string {
+  return `${owner.toLowerCase()}:${lendingAsset.toLowerCase()}`;
 }
 
 /** What lenders hold ready for one pair, from their intents on it. */

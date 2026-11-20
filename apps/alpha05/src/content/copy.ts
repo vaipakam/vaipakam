@@ -5426,6 +5426,8 @@ export const copy = {
     rowAdd: B('Added from your wallet to your own vault'),
     addNone: B('Nothing: no money is added'),
     rowSetAside: B('Your Auto-lend balance after this'),
+    rowFromVault: B('Taken from money already free in your vault'),
+    rowFromWallet: B('Taken from your wallet'),
     fillerAllowed: B('Only matching services you have allowed, within your limits'),
     loseTermsAgeRestart: A('New terms wait {{wait}} before the next loan, so this change restarts that wait, even for limits you keep.'),
     loseChangeOpen: A('Loans already made keep the terms they were made on. The new limits apply to new loans only.'),

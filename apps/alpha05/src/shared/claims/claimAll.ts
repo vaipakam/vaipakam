@@ -540,11 +540,15 @@ export function claimAllReceipt(r: ClaimAllReview, copy: Copy, describe: { symbo
 
 // ─── The transaction's own record ─────────────────────────────────────────
 
-const LEG_EVENTS = parseAbi([
-  'event LendingBalanceWithdrawn(address indexed owner, address indexed lendingAsset, address indexed by, uint256 amount, uint256 newBalance)',
-  'event VPFIWithdrawnFromVault(address indexed user, uint256 amount, uint256 newVaultBalance)',
-  'event SalaryWithdrawn(uint256 indexed streamId, address indexed beneficiary, uint256 amount)',
-]);
+// The lending balance's event comes from the compiled ABI (#3811), so its
+// argument names cannot drift from the contract's.
+const LEG_EVENTS = [
+  ...(BALANCE as readonly { type: string; name?: string }[]).filter((x) => x.type === 'event' && x.name === 'LendingBalanceWithdrawn'),
+  ...parseAbi([
+    'event VPFIWithdrawnFromVault(address indexed user, uint256 amount, uint256 newVaultBalance)',
+    'event SalaryWithdrawn(uint256 indexed streamId, address indexed beneficiary, uint256 amount)',
+  ]),
+] as Abi;
 
 type LegArgs = Record<string, unknown>;
 

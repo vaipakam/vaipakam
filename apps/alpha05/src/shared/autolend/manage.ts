@@ -8,8 +8,8 @@
  *   one lending balance for the lending asset, which every Auto-lend offer
  *   on that asset lends from. Money already free in the vault is taken
  *   first, then the rest from the wallet. This screen offers it on a running
- *   instruction, with both assets and the protocol not paused, and asks an
- *   approval of exactly the amount;
+ *   instruction, with both assets and the protocol not paused, states the
+ *   two parts, and asks an approval of exactly the wallet's part;
  * - taking money back (`withdrawLendingBalance`) reaches only the money set
  *   aside and not lent, for the whole lending asset: it leaves every offer on
  *   the asset less to lend. Money lent out comes back when each loan is
@@ -28,6 +28,7 @@ import { AdminFacetABI } from '@vaipakam/contracts/abis';
 import { readIntentGates } from '../offers/intents';
 import { readProtection, type Protection } from '../protection/payout';
 import { batchCall } from '../tx/batch';
+import { addSplit, readVaultSpendable } from '../vault/spendable';
 import { BALANCE, INTENT, INTENT_VIEW, readIntent, type IntentRecord } from './autoLend';
 
 type Hex = `0x${string}`;
@@ -65,6 +66,9 @@ export interface ManageFacts {
   /** The wallet's balance and allowance to the protocol, for adding. */
   balance: bigint;
   allowance: bigint;
+  /** What the vault can spend of the lending asset now: an addition takes
+   *  this first, and only the rest from the wallet (#3811). */
+  vaultSpendable: bigint;
   /** The account's protected mode, for a payment back; null when unread. */
   protection: Protection | null;
 }
@@ -75,7 +79,7 @@ export async function readManageFacts(c: PublicClient, diamond: Hex, account: He
   const block = await c.getBlock({ blockTag: 'latest' });
   const blockNumber = block.number;
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
-  const [intent, unlent, lent, gates, lendingPaused, collateralPaused, balance, allowance, protection] = await Promise.all([
+  const [intent, unlent, lent, gates, lendingPaused, collateralPaused, balance, allowance, protection, vaultSpendable] = await Promise.all([
     readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
     read<bigint>(BALANCE, 'getLendingBalance', [account, lending]),
     read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, collateral, slot]),
@@ -85,6 +89,7 @@ export async function readManageFacts(c: PublicClient, diamond: Hex, account: He
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber }),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'allowance', args: [account, diamond], blockNumber }),
     orNull(readProtection(c, diamond, account, blockNumber)),
+    readVaultSpendable(c, diamond, account, lending, blockNumber),
   ]);
   return {
     blockNumber,
@@ -97,6 +102,7 @@ export async function readManageFacts(c: PublicClient, diamond: Hex, account: He
     collateralPaused,
     balance,
     allowance,
+    vaultSpendable,
     protection,
   };
 }
@@ -126,7 +132,8 @@ export function manageBlocks(d: ManageDraft, f: ManageFacts): ManageBlock[] {
     if (!running) out.push({ kind: 'stopped' });
     else if (hasEnded(f.intent, f.chainNow)) out.push({ kind: 'ended' });
     if (d.amount === 0n) out.push({ kind: 'zero' });
-    if (f.balance < d.amount) out.push({ kind: 'balance', balance: f.balance });
+    // Only the wallet's part must be in the wallet: the vault pays first.
+    if (f.balance < addSplit(d.amount, f.vaultSpendable).fromWallet) out.push({ kind: 'balance', balance: f.balance });
     if (f.lendingPaused === true || f.collateralPaused === true) out.push({ kind: 'assetPaused' });
     if (f.protocolPaused === true) out.push({ kind: 'protocolPaused' });
     if (f.protocolPaused === null || f.lendingPaused === null || f.collateralPaused === null) out.push({ kind: 'unread' });

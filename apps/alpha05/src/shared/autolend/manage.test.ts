@@ -38,6 +38,7 @@ const facts = (over: Partial<ManageFacts> = {}): ManageFacts => ({
   collateralPaused: false,
   balance: 1000n,
   allowance: 0n,
+  vaultSpendable: 0n,
   protection: null,
   ...over,
 });
@@ -51,6 +52,13 @@ describe('manageBlocks', () => {
     expect(kinds(draft('add', 100n), facts({ intent: intent({ lendUntil: NOW + DAY - 1n }) }))).toEqual(['ended']);
     expect(kinds(draft('add', 2000n), facts())).toEqual(['balance']);
     expect(kinds(draft('add', 0n), facts())).toEqual(['zero']);
+  });
+
+  it('needs in the wallet only what the vault does not pay (#3811)', () => {
+    // The vault's spendable money is taken first, so 2000 with 1500 there
+    // needs only 500 of the wallet's 1000.
+    expect(kinds(draft('add', 2000n), facts({ vaultSpendable: 1500n }))).toEqual([]);
+    expect(kinds(draft('add', 2000n), facts({ vaultSpendable: 500n }))).toEqual(['balance']);
   });
 
   it('a paused asset stops adding but not taking back; a paused protocol stops both', () => {

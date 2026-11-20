@@ -36,7 +36,7 @@ export interface MyAutoLendRead {
 
 export async function readMyAutoLend(c: PublicClient, diamond: Hex, owner: Hex): Promise<MyAutoLendRead> {
   const block = await c.getBlock({ blockTag: 'latest' });
-  const [[rows, total], gates, [assets, amounts]] = await Promise.all([
+  const [[rows, total], gates, balances] = await Promise.all([
     c.readContract({
       address: diamond,
       abi: INTENT_VIEW,
@@ -45,16 +45,34 @@ export async function readMyAutoLend(c: PublicClient, diamond: Hex, owner: Hex):
       blockNumber: block.number,
     }) as Promise<readonly [readonly MyAutoLend[], bigint]>,
     readIntentGates(c, diamond, block.number),
-    c.readContract({
+    readOwnerLendingBalances(c, diamond, owner, block.number),
+  ]);
+  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, at: block.timestamp, posture: fillPosture(gates), balances };
+}
+
+/** Pages one call reads of the wallet's lending assets. */
+export const MY_BALANCE_PAGES = 20;
+
+/**
+ * Every lending balance of the wallet, all pages, at one block (#3811). An
+ * asset missing from the map must mean no balance, never an unread one, so
+ * the list is read to its end or not at all: past the page bound the read
+ * throws and the section offers a retry instead of showing 0.
+ */
+export async function readOwnerLendingBalances(c: PublicClient, diamond: Hex, owner: Hex, blockNumber: bigint): Promise<ReadonlyMap<string, bigint>> {
+  const out = new Map<string, bigint>();
+  for (let page = 0; page < MY_BALANCE_PAGES; page++) {
+    const [assets, amounts, , total] = (await c.readContract({
       address: diamond,
       abi: BALANCE,
       functionName: 'getOwnerLendingAssets',
-      args: [owner, 0n, BigInt(MY_AUTOLEND_LIMIT)],
-      blockNumber: block.number,
-    }) as Promise<readonly [readonly Hex[], readonly bigint[], readonly bigint[], bigint]>,
-  ]);
-  const balances = new Map(assets.map((a, k) => [a.toLowerCase(), amounts[k]!] as const));
-  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, at: block.timestamp, posture: fillPosture(gates), balances };
+      args: [owner, BigInt(page * MY_AUTOLEND_LIMIT), BigInt(MY_AUTOLEND_LIMIT)],
+      blockNumber,
+    })) as readonly [readonly Hex[], readonly bigint[], readonly bigint[], bigint];
+    assets.forEach((a, k) => out.set(a.toLowerCase(), amounts[k]!));
+    if (BigInt((page + 1) * MY_AUTOLEND_LIMIT) >= total) return out;
+  }
+  throw new Error('the lending balance list is longer than one read covers');
 }
 
 /** Where one instruction stands: lending; ended (active, but its end date
@@ -108,10 +126,17 @@ export interface ShareLent {
 export function shareLentByAsset(rows: readonly MyAutoLend[], at: bigint, balances: ReadonlyMap<string, bigint>): ShareLent[] {
   const by = new Map<string, ShareLent>();
   const lending = new Set<string>();
+  // Every balance, with a setting or not: money set aside in an asset no
+  // listed setting lends is still waiting, and is named idle below.
+  for (const [k, waiting] of balances) {
+    if (waiting > 0n) by.set(k, { lendingAsset: k as Hex, lent: 0n, waiting, idle: 0n, shareBps: null, settings: 0 });
+  }
   for (const r of rows) {
     const i = r.intent;
     const k = i.lendingAsset.toLowerCase();
     const s = by.get(k) ?? { lendingAsset: i.lendingAsset, lent: 0n, waiting: balances.get(k) ?? 0n, idle: 0n, shareBps: null, settings: 0 };
+    // The asset as the setting names it (checksummed), over the balance key.
+    s.lendingAsset = i.lendingAsset;
     s.lent += i.livePrincipal;
     if (autoLendState(r, at) === 'active') lending.add(k);
     s.settings += 1;

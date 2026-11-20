@@ -29,6 +29,7 @@
  * Everything here is pure or a read: the page's review and flow build on it.
  */
 import { erc20Abi, formatUnits, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
+import { addSplit, readVaultSpendable } from '../vault/spendable';
 import { LenderIntentFacetABI, LenderIntentViewFacetABI, LendingBalanceFacetABI, NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import { CONFIG, RISK_PREVIEW } from '../offers/reads';
 import { readIntentGates, type IntentGate } from '../offers/intents';
@@ -379,13 +380,16 @@ export interface SetupFacts {
   gates: Record<IntentGate, boolean | null>;
   balance: bigint;
   allowance: bigint;
+  /** What the vault can spend of the lending asset now: funding takes this
+   *  first, and only the rest from the wallet (#3811). */
+  vaultSpendable: bigint;
 }
 
 export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<SetupFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const blockNumber = block.number;
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
-  const [existing, minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, lent, priority] = await Promise.all([
+  const [existing, minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, lent, priority, vaultSpendable] = await Promise.all([
     readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
     read<bigint>(INTENT, 'getMinIntentFillNumeraire').catch(() => null),
     read<bigint>(CONFIG, 'getMinTermsAgeSec'),
@@ -398,6 +402,7 @@ export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex
       (x) => x[0],
       () => null,
     ),
+    readVaultSpendable(c, diamond, account, lending, blockNumber),
   ]);
   let floor: bigint | null = null;
   if (minFillValue !== null) {
@@ -417,6 +422,7 @@ export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex
     gates,
     balance,
     allowance,
+    vaultSpendable,
   };
 }
 
@@ -475,7 +481,8 @@ export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
   if (minFill !== null && minFill > setAsideAfter(draft, f)) out.push({ kind: 'minAboveFund', minFill });
   // The protocol refuses a smallest loan above the most at once.
   else if (minFill !== null && minFill > exposureOf(draft.parsed, base)) out.push({ kind: 'minAboveExposure', minFill });
-  if (f.balance < draft.parsed.fund) out.push({ kind: 'balance', balance: f.balance });
+  // Only the wallet's part must be in the wallet: the vault pays first.
+  if (f.balance < addSplit(draft.parsed.fund, f.vaultSpendable).fromWallet) out.push({ kind: 'balance', balance: f.balance });
   return out;
 }
 

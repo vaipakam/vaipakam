@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicClient } from 'viem';
 import { DEFAULT_INPUT, lifecycleTerms } from '../post/postModel';
-import { INTENT_PAGE, intentMatching, intentRequestBlock, intentTermDays, intentTermsBlock, readLenderIntents, standingReady, type IntentSummary } from './intents';
+import { balanceKey, INTENT_PAGE, intentMatching, intentRequestBlock, intentTermDays, intentTermsBlock, readLenderIntents, standingReady, type IntentSummary } from './intents';
 
 type Hex = `0x${string}`;
 const WETH = '0x4200000000000000000000000000000000000006' as Hex;
@@ -189,6 +189,20 @@ describe('reading the intents', () => {
     expect(r.intents).not.toContain(closed);
     expect(r.scanned).toBe(all.length);
     expect(r.total).toBe(BigInt(all.length));
+  });
+
+  it('one balance whose intents could not be read leaves the list incomplete, not the whole read failed', async () => {
+    const bad = intent({ owner: '0x4444444444444444444444444444444444444444' });
+    const good = intent();
+    const { client } = gated({}, [bad, good], [], (r) => {
+      if (r === bad) throw new Error('rpc timeout');
+      return true;
+    });
+    const r = await readLenderIntents(client, WETH);
+    expect(r.intents).toEqual([good]);
+    expect(r.scanned).toBe(1);
+    expect(r.total).toBe(2n);
+    expect(r.balances.get(balanceKey('row:1', good.lendingAsset))).toBe(good.couldFill);
   });
 
   it('says halted, off, paused or unknown from the gates, in the protocol’s order', async () => {

@@ -83,6 +83,7 @@ function facts(over: Partial<SetupFacts> = {}): SetupFacts {
     gates: { protocolPaused: false, matching: false, intents: false, keepers: false, aggregators: false },
     balance: 5000n * E6,
     allowance: 0n,
+    vaultSpendable: 0n,
     ...over,
   };
 }
@@ -390,5 +391,10 @@ describe('the Auto-lend cards on Positions', () => {
       { lendingAsset: USDC, lent: 500n, waiting: 800n, idle: 0n, shareBps: 3846, settings: 3 },
       { lendingAsset: WETH, lent: 1n, waiting: 2n, idle: 2n, shareBps: 3333, settings: 1 },
     ]);
+  });
+
+  it('shows a balance in an asset with no listed setting as waiting and idle', () => {
+    const balances = new Map([[ME.toLowerCase(), 50n]]);
+    expect(shareLentByAsset([], NOW, balances)).toEqual([{ lendingAsset: ME.toLowerCase(), lent: 0n, waiting: 50n, idle: 50n, shareBps: 0, settings: 0 }]);
   });
 });
