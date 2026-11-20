@@ -224,6 +224,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         if (on) {
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.flashCfg.enabled) revert FlashLendingDisabled();
+            _requireNetworkOpen();
             LibVaipakam._assertNotSanctioned(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             LibTerms.requireCurrent(msg.sender);
@@ -278,6 +279,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ) external nonReentrant whenNotPaused returns (uint256 totalFee) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.flashCfg.enabled) revert FlashLendingDisabled();
+        _requireNetworkOpen();
         LibFacet.requireAssetNotPaused(asset);
         LibVaipakam._assertNotSanctioned(msg.sender);
         LibTerms.requireCurrent(msg.sender);
@@ -460,6 +462,13 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             total += s.lenderIntentCapital[lender][asset][k.collateralAsset][k.slot];
         }
     }
+
+    /// @dev The network's closing question, asked by every opening step
+    ///      here: a new flash loan and turning a consent on. #3864 adds the
+    ///      network closing switch and its one view; this check calls that
+    ///      view once it exists. Turning a consent off never asks it.
+    // TODO(#3864): refuse here when the network is closing.
+    function _requireNetworkOpen() private view {}
 
     /// @dev Whether `owner` may open commitments (not locked, retired or
     ///      recovered), asked of the rule's one host.
