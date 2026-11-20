@@ -171,6 +171,10 @@
       "class": "user",
       "why": "the slot owner's own instant-market consents"
     },
+    "InstantTakeoverFacet.sellToSlot(uint256,address,uint8,uint256,uint64)": {
+      "class": "user",
+      "why": "the lender sells its own position to a slot that buys existing loans, at the slot's price and at or above its own least; the caller is gated by the direct-sale verdict (the holder, or a keeper holding the holder's direct-sale mandate, and then only at or above the holder's own floor); no step waits on it"
+    },
     "InstantTakeoverFacet.takeoverInstant(uint256,address,uint8,uint64)": {
       "class": "user",
       "why": "the lender hands its own loan to a consenting slot; the caller is gated by the direct-sale verdict (the holder, or a keeper holding the holder's direct-sale mandate)"
@@ -1111,6 +1115,10 @@
     "LenderAdvanceFacet.takeAdvance(uint256,address,uint8,uint256,uint256,uint256,uint64)": {
       "class": "user",
       "why": "the lender position's holder borrows against its own position (refused for anyone else by the rule the entry runs); no step waits on it"
+    },
+    "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool)": {
+      "class": "user",
+      "why": "a slot owner sets or clears its own slot's consent to buy existing loans; no step waits on it"
     },
     "LenderCashOutFacet.previewSellNow(uint256,address,struct:LenderCashOutFacet.CashSource[],uint256)": {
       "class": "user",

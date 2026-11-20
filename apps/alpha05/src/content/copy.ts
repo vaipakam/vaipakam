@@ -2596,6 +2596,10 @@ export const copy = {
         yes: B('An Auto-lend standing order was opened to giving advances.'),
         no: B('An Auto-lend standing order stopped giving advances.'),
       },
+      BuyingSlotSet: {
+        yes: B('An Auto-lend standing order was opened to buying existing loans.'),
+        no: B('An Auto-lend standing order stopped buying existing loans.'),
+      },
       AdvancesEnabledSet: {
         yes: B('Advances against lender positions were switched on.'),
         no: B('Advances against lender positions were switched off.'),
@@ -2663,6 +2667,7 @@ export const copy = {
       AdvancePayoutDeferred: B('An advance payout to an Auto-lend owner failed this time; it stays set aside for a later payment.'),
       AdvanceRepaidByHolder: B('A lender repaid an advance on their position.'),
       AdvanceSlotSet: B('Consent to give advances from an Auto-lend standing order changed.'),
+      BuyingSlotSet: B('Consent to buy existing loans from an Auto-lend standing order changed.'),
       AdvanceTaken: B('A lender took an advance against a loan they made.'),
       AdvancesEnabledSet: B('Advances against lender positions were switched on or off.'),
       AllowlistAddCancelled: B('A pending addition to the allowed destinations was cancelled.'),
@@ -2714,6 +2719,8 @@ export const copy = {
       InstantLoanOpened: B('A loan opened as part of an instant borrow.'),
       InstantSlotSet: B('The instant market settings of a lending slot changed.'),
       InstantTakenOver: B('Another lender took over a loan for the principal outstanding.'),
+      LoanSoldToSlot: B('A lender sold a loan to an Auto-lend standing order that buys loans, at its price.'),
+      SlotSaleFloorSet: B('A lender set the lowest price a keeper may sell their loan for.'),
       IntegratorShareSettled: B('An integrator’s share of a loan’s fee was settled.'),
       IntentCalmCheckSet: B('An auto-lend standing order’s fast-price pause was changed.'),
       IntentLoanRolled: B('A repaid auto-lend loan returned its proceeds to the standing order, ready to lend again.'),

@@ -397,6 +397,8 @@ contract LenderIntentFacet is
         delete s.instantSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // #3760 — so was its consent to advance on loans.
         delete s.advanceSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        // #3667 Part B — and its consent to buy existing loans.
+        delete s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot];
 
         emit LenderIntentSet(
             msg.sender,
@@ -458,6 +460,8 @@ contract LenderIntentFacet is
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, false);
         // #3760 — a cancelled slot advances nothing.
         delete s.advanceSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        // #3667 Part B — and buys nothing.
+        delete s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // A new intent in the slot starts with the calm-price check on.
         if (s.intentCalmCheckOff[msg.sender][lendingAsset][collateralAsset][slot]) {
             delete s.intentCalmCheckOff[msg.sender][lendingAsset][collateralAsset][slot];

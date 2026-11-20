@@ -2522,13 +2522,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      lender's cash choices, "Sell now", its preview, and the
     ///      Diamond-internal fill entries.
     function _getLenderCashOutSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](10);
         s[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         s[1] = LenderCashOutFacet.cashOptions.selector;
         s[2] = LenderCashOutFacet.sellNow.selector;
         s[3] = LenderCashOutFacet.previewSellNow.selector;
         s[4] = LenderCashOutFacet.sellNowFill.selector;
         s[5] = LenderCashOutFacet.simulateSellNowFill.selector;
+        s[6] = LenderCashOutFacet.setBuyingSlot.selector;
+        s[7] = LenderCashOutFacet.getBuyingSlot.selector;
+        s[8] = LenderCashOutFacet.setSlotSaleFloor.selector;
+        s[9] = LenderCashOutFacet.getSlotSaleFloor.selector;
     }
 
     /// @dev Selectors for `LenderAdvanceFacet` (#3760) — the advance's
@@ -2829,7 +2833,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `InstantTakeoverFacet` — a lender's takeover at
     ///      face value into another lender's slot.
     function _getInstantTakeoverSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](11);
         s[0] = InstantTakeoverFacet.takeoverInstant.selector;
         // #3761 — the takeover's admission as a preview and its revert form.
         s[1] = InstantTakeoverFacet.previewTakeover.selector;
@@ -2838,6 +2842,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[3] = InstantTakeoverFacet.takeoverInstantFor.selector;
         // #3760 — the position-level takeover rule, read by cashOptions.
         s[4] = InstantTakeoverFacet.takeoverPositionRefusal.selector;
+        // #3667 Part B — the sale to a slot that buys existing loans, its
+        // preview and the two rules the cash-out door reads.
+        s[5] = InstantTakeoverFacet.sellToSlot.selector;
+        s[6] = InstantTakeoverFacet.sellToSlotFor.selector;
+        s[7] = InstantTakeoverFacet.previewSellToSlot.selector;
+        s[8] = InstantTakeoverFacet.requireSellToSlotAdmissible.selector;
+        s[9] = InstantTakeoverFacet.slotSalePositionRefusal.selector;
+        s[10] = InstantTakeoverFacet.keeperSlotSaleFloor.selector;
     }
 
     function _getLenderIntentFacetSelectors() internal pure returns (bytes4[] memory s) {

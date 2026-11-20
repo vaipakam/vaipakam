@@ -6423,7 +6423,13 @@ export async function processLoanLogs(
         'lender',
         chainTimeOf(blockTimestamps, log.blockNumber),
       );
-    } else if (log.eventName === 'LoanSaleCompleted' || log.eventName === 'InstantTakenOver') {
+    } else if (
+      log.eventName === 'LoanSaleCompleted' ||
+      log.eventName === 'InstantTakenOver' ||
+      log.eventName === 'LoanSoldToSlot'
+    ) {
+      // #3667 Part B — the sale to a buying slot is the takeover with a price,
+      // the same position move and the same block-pinned read.
       // #3656 — an instant-market takeover moves the lender position the same
       // way (`LibLoan.migrateLenderPosition`, burn + fresh mint) and its event
       // carries no new token id either, so it shares this block-pinned read.

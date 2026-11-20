@@ -166,6 +166,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InstantLoanOpened: { label: 'Loan started by an instant borrow', category: 'loan-open', priority: 60 },
   InstantSlotSet: { label: 'Instant market settings updated', category: 'offer', priority: 40 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
   ReadyTopUpRequested: { label: 'Ready balance top-up requested', category: 'other', priority: 40 },
@@ -235,6 +236,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
+  BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SlotSaleFloorSet: { label: 'Keeper sale floor updated', category: 'other', priority: 40 },
   AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },
   SellNowFilled: { label: 'Position sold', category: 'loan-modify', priority: 75 },
   SellNowSourceSkipped: { label: 'Buyer skipped', category: 'loan-modify', priority: 15 },

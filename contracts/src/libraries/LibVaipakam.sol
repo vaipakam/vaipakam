@@ -1698,6 +1698,35 @@ library LibVaipakam {
         uint64 setAt;
     }
 
+    /// @notice #3667 Part B — an Auto-lend slot owner's consent to buy the
+    ///         lender side of existing loans at a price
+    ///         (SecondaryDebtMarketDesign §5). Its own record beside the slot,
+    ///         separate from the instant market's takeover consent (which
+    ///         stays face value only), cleared whenever the slot's terms are
+    ///         set again or the slot is cancelled, so a consent never outlives
+    ///         the terms it was given against.
+    /// @param consent The slot buys existing loans.
+    /// @param setAt   When the consent was given (a fill waits the intent age).
+    struct BuyingSlot {
+        bool consent;
+        uint64 setAt;
+    }
+
+    /// @notice #3667 Part B — the lowest price a lender position's holder
+    ///         lets a keeper sell it to a buying slot for, in basis points of
+    ///         the outstanding principal at the sale. A keeper never sets or
+    ///         lowers a price (§5); without a live record for the current
+    ///         holder it cannot sell to a buying slot at all.
+    /// @param holder     The holder who set it; it lapses when the position
+    ///                   has another holder.
+    /// @param floorBps   The floor, 1 to 10,000.
+    /// @param validUntil The last moment it may be used.
+    struct SlotSaleFloor {
+        address holder;
+        uint16 floorBps;
+        uint64 validUntil;
+    }
+
     /// @notice #3760 — an advance against a lender position, kept BY LOAN
     ///         (LenderCashOutDesign §6.5): the final claim retires the lender
     ///         token while the advance may still be owed from it. Opened by
@@ -9179,6 +9208,18 @@ library LibVaipakam {
         ///      than its custody, by vault ({AdvanceHold}). Written only by
         ///      `LenderSideFacet`. Appended — append-only.
         mapping(uint256 => AdvanceHold[]) advanceHolds;
+        /// @dev #3667 Part B — each Auto-lend slot's consent to buy existing
+        ///      loans at a price ({BuyingSlot}), keyed like `lenderIntent`.
+        ///      Written only by `LenderCashOutFacet.setBuyingSlot` and
+        ///      cleared by `LenderIntentFacet.setLenderIntent` /
+        ///      `cancelLenderIntent`.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => BuyingSlot)))) buyingSlot;
+        /// @dev #3667 Part B — per loan, the lowest price its lender
+        ///      position's holder lets a keeper sell it to a buying slot for
+        ///      ({SlotSaleFloor}). Written only by
+        ///      `LenderCashOutFacet.setSlotSaleFloor`; deleted by the sale
+        ///      (`InstantTakeoverFacet.sellToSlot`).
+        mapping(uint256 => SlotSaleFloor) slotSaleFloor;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See

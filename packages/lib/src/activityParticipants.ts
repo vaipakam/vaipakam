@@ -78,6 +78,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvancePayoutDeferred', ['slotOwner']],
   ['AdvanceClosed', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
+  ['BuyingSlotSet', ['owner']],
+  ['SlotSaleFloorSet', ['holder']],
   ['SettlementLegReleased', ['payer']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
@@ -179,6 +181,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['InstantBorrowed', ['borrower']],
   ['InstantSlotSet', ['owner']],
   ['InstantTakenOver', ['outgoingLender', 'incomingLender']],
+  ['LoanSoldToSlot', ['seller', 'buyer']],
   // ── Collection offers (#3328).
   ['CollectionOfferCreated', ['lender']],
   ['SignedCollectionOfferFilled', ['signer', 'borrower']],

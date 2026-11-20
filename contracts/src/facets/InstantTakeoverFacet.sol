@@ -18,6 +18,8 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibSlotSale} from "../libraries/LibSlotSale.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -46,6 +48,12 @@ import {InstantMarketFacet} from "./InstantMarketFacet.sol";
  *         compiler's memory guard, which the borrow loop's frame needs.
  *         Refreshed together with SaleExitVerdictFacet, LenderIntentFacet and
  *         InstantMarketFacet (the switch and the consent it reads).
+ *
+ *         #3667 Part B — the same host sells any lender position with
+ *         interest by time to a slot that BUYS existing loans, at a price
+ *         ({sellToSlot}): one sale, one admission and one draw, with the
+ *         price of `LibSlotSale` in place of face value. The takeover stays
+ *         face value only, for instant-market loans.
  */
 contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice A lender left an instant-market loan: another lender's slot
@@ -82,6 +90,34 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         longest term, or its due date is past the slot's lend-until.
     error InstantTakeoverTermPastSlot(uint256 maturity);
 
+    /// @notice #3667 Part B — a lender position was sold to a slot that buys
+    ///         existing loans, at the slot's price.
+    /// @custom:event-category state-change/loan-mutation
+    /// @param principal   The principal outstanding the buyer now holds.
+    /// @param pricePaid   What reached the seller's vault, measured.
+    /// @param interestLeftAsSellerClaim The seller's earned, unpaid interest,
+    ///        paid to them first out of the borrower's next interest payment.
+    event LoanSoldToSlot(
+        uint256 indexed loanId,
+        address indexed seller,
+        address indexed buyer,
+        uint8 slot,
+        uint256 principal,
+        uint256 pricePaid,
+        uint256 interestLeftAsSellerClaim
+    );
+    /// @notice The loan is not one a slot may buy: lending and collateral
+    ///         assets must be ERC-20s, interest by time, no periodic cadence.
+    error SlotSaleLoanNotEligible(uint256 loanId);
+    /// @notice The slot has not given the consent to buy existing loans, or
+    ///         gave it too recently.
+    error SlotNotBuying();
+    /// @notice What reached the seller is below their least.
+    error SlotSaleBelowLeast(uint256 paid, uint256 least);
+    /// @notice A keeper sells only with the holder's live floor for this
+    ///         position, and only at or above it.
+    error SlotSaleKeeperFloor(uint256 loanId, uint256 price, uint256 floorAmount);
+
     /// @notice Hand an instant-market loan to another lender's slot at face
     ///         value (design §7).
     /// @dev    Started by the lender position's holder (or a keeper holding
@@ -111,7 +147,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         whenNotPaused
     {
         LibTiming.requireDeadline(validUntil);
-        _takeover(msg.sender, loanId, incoming, slot);
+        _takeover(msg.sender, loanId, incoming, slot, false, 0);
     }
 
     /**
@@ -128,7 +164,83 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         whenNotPaused
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        _takeover(caller, loanId, incoming, slot);
+        _takeover(caller, loanId, incoming, slot, false, 0);
+    }
+
+    // ─── #3667 Part B: the sale to a buying slot ────────────────────────
+
+    /**
+     * @notice Sell the lender side of loan `loanId` to `incoming`'s slot
+     *         `slot`, which buys existing loans, at the slot's price
+     *         (SecondaryDebtMarketDesign §5).
+     * @dev    The takeover with a price in place of face value: the same
+     *         opening checks (the direct-sale exit), the same as-new test of
+     *         the slot except the rate, the same draw and the same position
+     *         move. The rate is judged through the price ({LibSlotSale}): par
+     *         when the loan's rate is at or above the slot's minimum, else par
+     *         less the interest the slot would miss, never above par. The
+     *         buyer's capital pays the price into the seller's vault, measured
+     *         on arrival; the seller's earned interest stays a seller claim;
+     *         the borrower signs nothing. No fee: no loan is opened. Started by
+     *         the holder, or by a keeper holding the holder's direct-sale
+     *         mandate, and then only at or above the holder's live floor
+     *         (`LenderCashOutFacet.setSlotSaleFloor`).
+     * @param loanId     The loan.
+     * @param incoming   The buying slot's owner.
+     * @param slot       The buying slot.
+     * @param least      The least that must reach the seller's vault.
+     * @param validUntil The transaction deadline.
+     * @return paid      What reached the seller's vault.
+     */
+    function sellToSlot(uint256 loanId, address incoming, uint8 slot, uint256 least, uint64 validUntil)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 paid)
+    {
+        LibTiming.requireDeadline(validUntil);
+        return _takeover(msg.sender, loanId, incoming, slot, true, least);
+    }
+
+    /// @notice {sellToSlot} run by the Diamond for `caller`, as the buying-slot
+    ///         source of `LenderCashOutFacet.sellNow`. `address(this)`-gated.
+    function sellToSlotFor(address caller, uint256 loanId, address incoming, uint8 slot, uint256 least)
+        external
+        whenNotPaused
+        returns (uint256 paid)
+    {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        return _takeover(caller, loanId, incoming, slot, true, least);
+    }
+
+    /// @notice Whether {sellToSlot} would accept selling `loanId` to
+    ///         `incoming`'s slot `slot` if `caller` sent it now, and the
+    ///         price. Runs the sale's own admission. What it does not cover:
+    ///         the deadline, the pause, the seller's least and the keeper's
+    ///         capacity charge. A token that charges on transfer delivers
+    ///         less than the price; the sale measures what arrives.
+    function previewSellToSlot(uint256 loanId, address caller, address incoming, uint8 slot)
+        external
+        view
+        returns (bool accepted, bytes memory refusal, uint256 price)
+    {
+        try this.requireSellToSlotAdmissible(loanId, caller, incoming, slot) returns (uint256 p) {
+            return (true, "", p);
+        } catch (bytes memory reason) {
+            return (false, reason, 0);
+        }
+    }
+
+    /// @notice Reverts with the first reason {sellToSlot} would refuse;
+    ///         otherwise returns the price. The revert form of
+    ///         {previewSellToSlot}.
+    function requireSellToSlotAdmissible(uint256 loanId, address caller, address incoming, uint8 slot)
+        external
+        view
+        returns (uint256 price)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        (, , , price) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, true);
     }
 
     /**
@@ -143,23 +255,54 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
      *         so the read and the execution cannot disagree.
      */
     function takeoverPositionRefusal(uint256 loanId) public view returns (bytes memory) {
+        return _positionRefusal(loanId, false);
+    }
+
+    /**
+     * @notice #3667 Part B — whether loan `loanId` can be sold to any buying
+     *         slot at all: ERC-20 lending and collateral assets, interest by
+     *         time, no periodic cadence, and nothing held for the lender
+     *         position. Returns the ABI-encoded refusal the sale would raise,
+     *         or empty. The position-level half of {sellToSlot}'s admission.
+     */
+    function slotSalePositionRefusal(uint256 loanId) public view returns (bytes memory) {
+        return _positionRefusal(loanId, true);
+    }
+
+    /// @dev The one position-level rule of both slot routes.
+    function _positionRefusal(uint256 loanId, bool buy) private view returns (bytes memory) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.instantCfg.enabled) {
-            return abi.encodeWithSelector(InstantMarketFacet.InstantMarketDisabled.selector);
-        }
-        if (!s.loanLentRecord[loanId].instant || s.loans[loanId].useFullTermInterest) {
-            return abi.encodeWithSelector(InstantLoanNotEligible.selector, loanId);
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (buy) {
+            if (
+                loan.useFullTermInterest || loan.assetType != LibVaipakam.AssetType.ERC20
+                    || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                    || loan.periodicInterestCadence != LibVaipakam.PeriodicInterestCadence.None
+            ) return abi.encodeWithSelector(SlotSaleLoanNotEligible.selector, loanId);
+        } else {
+            if (!s.instantCfg.enabled) {
+                return abi.encodeWithSelector(InstantMarketFacet.InstantMarketDisabled.selector);
+            }
+            if (!s.loanLentRecord[loanId].instant || loan.useFullTermInterest) {
+                return abi.encodeWithSelector(InstantLoanNotEligible.selector, loanId);
+            }
         }
         uint256 held = s.heldForLender[loanId];
         if (held != 0) return abi.encodeWithSelector(InstantTakeoverHeld.selector, loanId, held);
         return "";
     }
 
-    /// @dev The takeover body. `caller` is who started it.
-    function _takeover(address caller, uint256 loanId, address incoming, uint8 slot) private {
+    /// @dev The one body of both slot routes. `caller` is who started it;
+    ///      `buy` selects the sale at a price (else the face-value takeover);
+    ///      `least` is the seller's least (the sale only).
+    function _takeover(address caller, uint256 loanId, address incoming, uint8 slot, bool buy, uint256 least)
+        private
+        returns (uint256 paid)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        (address holder, , bool byKeeper) = _requireAdmissible(s, loan, loanId, caller, incoming, slot);
+        (address holder, , bool byKeeper, uint256 price) =
+            _requireAdmissible(s, loan, loanId, caller, incoming, slot, buy);
         // One keeper action (#1219), charged to the keeper that started it,
         // also when the cash-out door runs it through a self-call.
         if (byKeeper) LibServiceCapacity.chargeKeeperFor(caller);
@@ -170,13 +313,20 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             bytes4(0)
         );
 
-        // The incoming slot's capital pays the principal outstanding into the
-        // outgoing holder's vault, measured on arrival.
+        // The incoming slot's capital pays the price (face value on a
+        // takeover) into the outgoing holder's vault, measured on arrival.
         uint256 principal = loan.principal;
-        LibEncumbrance.unlienIntentCapital(incoming, loan.principalAsset, loan.collateralAsset, slot, principal);
+        LibEncumbrance.unlienIntentCapital(incoming, loan.principalAsset, loan.collateralAsset, slot, price);
         LibVaipakam.syncIntentRegistry(incoming, loan.principalAsset, loan.collateralAsset, slot);
-        LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, principal, loanId, OutflowReason.SALE);
-        uint256 paid = LibFacet.creditOwnVault(loan.principalAsset, holder, principal);
+        LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, price, loanId, OutflowReason.SALE);
+        paid = LibFacet.creditOwnVault(loan.principalAsset, holder, price);
+        if (buy) {
+            if (paid < least) revert SlotSaleBelowLeast(paid, least);
+            // A keeper's floor holds against what arrived, not only the quote.
+            if (byKeeper) _requireKeeperFloor(loanId, holder, paid);
+        }
+        // The holder's keeper floor goes with the holder.
+        delete s.slotSaleFloor[loanId];
 
         // Any reservation on the outgoing holder's proceeds and the loan's
         // active-held reservation move as on a direct sale.
@@ -200,7 +350,8 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         LibIntentFill.recordSlotLoan(
             s, loanId, incoming, loan.principalAsset, loan.collateralAsset, slot, principal
         );
-        emit InstantTakenOver(loanId, holder, incoming, slot, paid, earned);
+        if (buy) emit LoanSoldToSlot(loanId, holder, incoming, slot, principal, paid, earned);
+        else emit InstantTakenOver(loanId, holder, incoming, slot, paid, earned);
     }
 
     /// @notice #3761 — whether {takeoverInstant} would accept handing
@@ -241,9 +392,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         returns (uint256 principal)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        _requireAdmissible(s, loan, loanId, caller, incoming, slot);
-        return loan.principal;
+        (, , , principal) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, false);
     }
 
     /// @dev The one admission rule for a takeover sent by `caller`: the
@@ -259,10 +408,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 loanId,
         address caller,
         address incoming,
-        uint8 slot
-    ) private view returns (address holder, address borrowerNow, bool byKeeper) {
+        uint8 slot,
+        bool buy
+    ) private view returns (address holder, address borrowerNow, bool byKeeper, uint256 price) {
         {
-            bytes memory refusal = takeoverPositionRefusal(loanId);
+            bytes memory refusal = _positionRefusal(loanId, buy);
             if (refusal.length != 0) {
                 assembly ("memory-safe") {
                     revert(add(refusal, 0x20), mload(refusal))
@@ -290,24 +440,57 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         }
         borrowerNow = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         if (incoming == holder || incoming == borrowerNow) revert InstantTakeoverSameParty(incoming);
-        _admitTakeover(s, loan, incoming, slot);
+        price = _admitTakeover(s, loan, incoming, slot, buy);
+        if (buy) {
+            // A locked holder's sale may not pay a rate shortfall out of the
+            // principal (#3339): the discount is that shortfall.
+            LibProtectedAccount.requireLockedSaleFloor(holder, loan.principal - price);
+            if (byKeeper) _requireKeeperFloor(loanId, holder, price);
+        }
         _screenIncoming(s, loan, holder, incoming, borrowerNow);
     }
 
-    /// @dev The incoming slot admits the loan as if it were opened now.
+    /// @notice The least a keeper may sell `loanId`'s lender position to a
+    ///         buying slot for while `holder` holds it: the holder's live
+    ///         floor applied to the outstanding principal, or the largest
+    ///         number when there is none (a keeper then cannot sell to a
+    ///         buying slot at all). The one copy of the keeper rule: the sale
+    ///         and `LenderCashOutFacet.cashOptions` both read it.
+    function keeperSlotSaleFloor(uint256 loanId, address holder) public view returns (uint256) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.SlotSaleFloor memory f = s.slotSaleFloor[loanId];
+        return f.holder == holder && f.validUntil >= block.timestamp && f.floorBps != 0
+            ? LibSlotSale.floorAmount(s.loans[loanId].principal, f.floorBps)
+            : type(uint256).max;
+    }
+
+    /// @dev A keeper sells to a buying slot only at or above that floor.
+    function _requireKeeperFloor(uint256 loanId, address holder, uint256 amount) private view {
+        uint256 floorAmt = keeperSlotSaleFloor(loanId, holder);
+        if (amount < floorAmt) revert SlotSaleKeeperFloor(loanId, amount, floorAmt);
+    }
+
+    /// @dev The incoming slot admits the loan as if it were opened now, and
+    ///      the price it pays: face value on a takeover; on a sale the rate is
+    ///      judged through the price ({LibSlotSale}) instead of refused.
     function _admitTakeover(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
         address incoming,
-        uint8 slot
-    ) private view {
+        uint8 slot,
+        bool buy
+    ) private view returns (uint256 price) {
         LibVaipakam.LenderIntent memory intent =
             s.lenderIntent[incoming][loan.principalAsset][loan.collateralAsset][slot];
         LibIntentFill.requireSlotLive(intent, incoming);
         // A paused asset opens no new exposure, as on every other slot fill.
         LibFacet.requireAssetNotPaused(loan.principalAsset);
         LibFacet.requireAssetNotPaused(loan.collateralAsset);
-        {
+        if (buy) {
+            LibVaipakam.BuyingSlot memory b = s.buyingSlot[incoming][loan.principalAsset][loan.collateralAsset][slot];
+            if (!b.consent) revert SlotNotBuying();
+            LibTiming.requireIntentAged(incoming, b.setAt);
+        } else {
             LibVaipakam.InstantSlot memory consent =
                 s.instantSlot[incoming][loan.principalAsset][loan.collateralAsset][slot];
             if (!consent.takeover) revert InstantTakeoverNotOffered();
@@ -330,7 +513,17 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             // rate, and refuses by name while the link cannot be used.
             uint256 left = maturity > block.timestamp ? maturity - block.timestamp : 0;
             uint256 floorBps = LibIntentFill.slotFloor(intent, loan.principalAsset, (left + 1 days - 1) / 1 days);
-            if (loan.interestRateBps < floorBps) revert InstantTakeoverRateBelowSlot(loan.interestRateBps, floorBps);
+            price = buy
+                ? LibSlotSale.price(
+                    loan.principal,
+                    loan.interestRateBps,
+                    floorBps,
+                    LibLoanClock.remainingInterestSeconds(loan, block.timestamp)
+                )
+                : loan.principal;
+            if (price == 0 || (!buy && loan.interestRateBps < floorBps)) {
+                revert InstantTakeoverRateBelowSlot(loan.interestRateBps, floorBps);
+            }
         }
         // The same calm-price check every other fill of a lender intent slot
         // runs (on unless the slot's owner switched it off).
@@ -343,12 +536,12 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
                 > intent.maxExposure
         ) revert LibIntentFill.LenderIntentExposureExceeded();
         {
-            // The slot pays the principal out of its funded capital, which an
+            // The slot pays the price out of its funded capital, which an
             // active slot can lack (never funded, or withdrawn).
             uint256 funded = s.lenderIntentCapital[incoming][loan.principalAsset][loan.collateralAsset][slot];
-            if (loan.principal > funded) {
+            if (price > funded) {
                 revert LibEncumbrance.IntentCapitalInsufficient(
-                    incoming, loan.principalAsset, loan.collateralAsset, slot, loan.principal, funded
+                    incoming, loan.principalAsset, loan.collateralAsset, slot, price, funded
                 );
             }
         }

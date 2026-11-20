@@ -1084,12 +1084,18 @@ contract HelperTest {
 
     /// @dev #3656 §7 — mirrors `DeployDiamond._getInstantTakeoverSelectors`.
     function getInstantTakeoverFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](11);
         selectors[0] = InstantTakeoverFacet.takeoverInstant.selector;
         selectors[1] = InstantTakeoverFacet.previewTakeover.selector;
         selectors[2] = InstantTakeoverFacet.requireTakeoverAdmissible.selector;
         selectors[3] = InstantTakeoverFacet.takeoverInstantFor.selector;
         selectors[4] = InstantTakeoverFacet.takeoverPositionRefusal.selector;
+        selectors[5] = InstantTakeoverFacet.sellToSlot.selector;
+        selectors[6] = InstantTakeoverFacet.sellToSlotFor.selector;
+        selectors[7] = InstantTakeoverFacet.previewSellToSlot.selector;
+        selectors[8] = InstantTakeoverFacet.requireSellToSlotAdmissible.selector;
+        selectors[9] = InstantTakeoverFacet.slotSalePositionRefusal.selector;
+        selectors[10] = InstantTakeoverFacet.keeperSlotSaleFloor.selector;
     }
 
     function getLoanClockFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1154,13 +1160,17 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
     function getLenderCashOutFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](10);
         selectors[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         selectors[1] = LenderCashOutFacet.cashOptions.selector;
         selectors[2] = LenderCashOutFacet.sellNow.selector;
         selectors[3] = LenderCashOutFacet.previewSellNow.selector;
         selectors[4] = LenderCashOutFacet.sellNowFill.selector;
         selectors[5] = LenderCashOutFacet.simulateSellNowFill.selector;
+        selectors[6] = LenderCashOutFacet.setBuyingSlot.selector;
+        selectors[7] = LenderCashOutFacet.getBuyingSlot.selector;
+        selectors[8] = LenderCashOutFacet.setSlotSaleFloor.selector;
+        selectors[9] = LenderCashOutFacet.getSlotSaleFloor.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderAdvanceSelectors`.
