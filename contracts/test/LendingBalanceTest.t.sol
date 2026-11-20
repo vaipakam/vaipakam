@@ -203,13 +203,12 @@ contract LendingBalanceTest is SetupTest {
     function test_closingDayLimit_refusedAboveFour() public {
         vm.startPrank(owner);
         LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 4);
-        for (uint8 v = 5; v != 0; ++v) {
+        for (uint256 v = 5; v <= type(uint8).max; ++v) {
             vm.expectRevert(
-                abi.encodeWithSelector(
-                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("maxClosingDays"), uint256(v), 2, 4
-                )
+                abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("maxClosingDays"), v, 2, 4)
             );
-            LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, v);
+            // forge-lint: disable-next-line(unsafe-typecast)
+            LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, uint8(v));
         }
         vm.stopPrank();
     }

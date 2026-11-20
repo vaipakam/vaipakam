@@ -195,9 +195,13 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertLt(feedView, VIEW_CEILING, "funded-balance feed");
     }
 
-    uint256 internal constant FILL_CEILING = type(uint256).max;
-    uint256 internal constant REPAY_CEILING = type(uint256).max;
-    uint256 internal constant BORROW8_CEILING = type(uint256).max;
-    uint256 internal constant STEP_CEILING = type(uint256).max;
-    uint256 internal constant VIEW_CEILING = type(uint256).max;
+    /// @dev Measured on forge 1.5.1 when the ledger was built (it reads
+    ///      about 3% under the CI pin): fill 6.33M at four days, repay 837k
+    ///      at four days, eight-lender borrow 39.4M, the dearest owner step
+    ///      (set the 32nd slot) 1.03M, the dearest view (owner slots) 940k.
+    uint256 internal constant FILL_CEILING = 7_000_000;
+    uint256 internal constant REPAY_CEILING = 925_000;
+    uint256 internal constant BORROW8_CEILING = 43_500_000;
+    uint256 internal constant STEP_CEILING = 1_140_000;
+    uint256 internal constant VIEW_CEILING = 1_040_000;
 }
