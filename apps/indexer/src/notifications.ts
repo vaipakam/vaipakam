@@ -305,6 +305,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'who an offer’s Full-tariff consent belongs to (#3744) — the holder’s own pre-acceptance config action, not a counterparty-facing event (dark until the fee-entitlement master switch arms)',
   LoanKeeperEnabled: 'per-loan keeper authorization — own config action',
   OffsetOfferCreated: 'own action — offset offer creation',
+  TakeoverOfferPosted: 'own action — the creator posted an offer for a named loan\'s handover (#3845)',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
   CollateralAdded: 'own action — the borrower topped up their own collateral',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',

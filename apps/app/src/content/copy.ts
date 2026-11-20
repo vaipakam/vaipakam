@@ -6648,6 +6648,8 @@ const copySource = {
       // whatever either side's Terms standing. Open loans run to their end.
       networkClosing:
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
+      takeoverOffer:
+        'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
@@ -7089,6 +7091,7 @@ const copySource = {
       BorrowerFundsClaimed: 'Collateral claimed',
       OffsetCompleted: 'Loan offset',
       OffsetOfferCreated: 'Offset offer created',
+      TakeoverOfferPosted: 'Takeover offer posted',
       LoanSold: 'Loan sold',
       LoanSaleCompleted: 'Loan sale completed',
       LoanSaleOfferLinked: 'Loan listed for sale',
