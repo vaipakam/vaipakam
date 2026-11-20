@@ -156,6 +156,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LendingBalanceAdded', ['owner']],
   ['LendingBalanceWithdrawn', ['owner', 'by']],
   ['LendingBalanceSet', ['owner']],
+  // A slot's own live principal on the common ledger, stated at each fill,
+  // repayment and release of one of its loans.
+  ['SlotLedgerSet', ['owner']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],

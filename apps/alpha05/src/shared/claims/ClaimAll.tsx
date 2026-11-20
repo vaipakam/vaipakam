@@ -127,7 +127,7 @@ export function ClaimAll({
   const data = list.data;
   const legs = data?.legs ?? [];
   const picked = picks(legs, choice, identity);
-  const assets: Hex[] = legs.flatMap((l) => [...l.payouts.map((p) => p.asset), ...(l.subject.kind === 'intent' ? [l.subject.collateralAsset] : [])]);
+  const assets: Hex[] = legs.flatMap((l) => l.payouts.map((p) => p.asset));
   const meta = useTokenMeta(assets).data;
   const w = useWords(meta);
   const { now, later } = batchOf(legs, picked);

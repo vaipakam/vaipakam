@@ -202,7 +202,7 @@ describe('the batch', () => {
     expect(calls.every((c) => c.allowFailure)).toBe(true);
     const decoded = calls.map((c) => decodeFunctionData({ abi: DIAMOND_ABI_VIEM as Abi, data: c.callData }));
     expect(decoded.map((d) => d.functionName)).toEqual(['claimAsLender', 'claimInteractionRewardsTo', 'withdrawLendingBalance', 'withdrawVPFIFromVault', 'withdrawSalary']);
-    expect((decoded[2]!.args as readonly unknown[]).map((a) => (typeof a === 'string' ? a.toLowerCase() : a))).toEqual([ME, WETH, TLIQ, 0, 40n]);
+    expect((decoded[2]!.args as readonly unknown[]).map((a) => (typeof a === 'string' ? a.toLowerCase() : a))).toEqual([ME, WETH, 40n]);
     expect(decoded[3]!.args).toEqual([70n]);
     // The gas limit is sized on the same calls each required to succeed.
     const required = batchCalls(list.legs, ME, false);
