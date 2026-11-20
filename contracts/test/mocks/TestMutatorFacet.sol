@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -419,7 +420,7 @@ contract TestMutatorFacet {
         address token,
         uint256 amount
     ) external {
-        LibVaipakam.storageSlot().protocolTrackedVaultHolding[user][token][0] = amount;
+        _setLedger(user, LibVaultLedger.TRACKED, token, 0, amount);
     }
 
     /// @notice Write one row of the per-token tracked ledger directly:
@@ -433,7 +434,7 @@ contract TestMutatorFacet {
         uint256 tokenId,
         uint256 amount
     ) external {
-        LibVaipakam.storageSlot().protocolTrackedVaultHolding[user][asset][tokenId] = amount;
+        _setLedger(user, LibVaultLedger.TRACKED, asset, tokenId, amount);
     }
 
     /// @notice Write all three per-tier liquidation-LTV slots in
@@ -1787,7 +1788,7 @@ contract TestMutatorFacet {
         uint256 tokenId,
         uint256 amount
     ) external {
-        LibVaipakam.storageSlot().encumbered[user][asset][tokenId] = amount;
+        _setLedger(user, LibVaultLedger.LIENED, asset, tokenId, amount);
     }
 
     // ─── #569 Codex #572 round-4 P2 — encumbrance-aggregate reader ──────
@@ -1802,7 +1803,7 @@ contract TestMutatorFacet {
         address asset,
         uint256 tokenId
     ) external view returns (uint256) {
-        return LibVaipakam.storageSlot().encumbered[user][asset][tokenId];
+        return LibVaultLedger.liened(user, asset, tokenId);
     }
 
     // ─── #577 — loan-collateral lien row setter / reader ────────────────
@@ -1837,7 +1838,7 @@ contract TestMutatorFacet {
             assetType: assetType,
             released: false
         });
-        s.encumbered[user][asset][tokenId] += amount;
+        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
@@ -2746,5 +2747,15 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().sellerInterestClaims[loanId].push(
             LibVaipakam.SellerInterestClaim({seller: seller, grossOwed: grossOwed})
         );
+    }
+
+    /// @dev #3379 B3 — set one figure of `user`'s vault balance record to
+    ///      `amount` (the record lives in the vault; this moves it by the
+    ///      difference through the Diamond's one route).
+    function _setLedger(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount) private {
+        (uint256 t, uint256 e, uint256 h) = LibVaultLedger.figures(user, asset, tokenId);
+        uint256 cur = figure == LibVaultLedger.TRACKED ? t : figure == LibVaultLedger.LIENED ? e : h;
+        if (amount > cur) LibVaultLedger.adjust(user, figure, asset, tokenId, amount - cur, true);
+        else if (cur > amount) LibVaultLedger.adjust(user, figure, asset, tokenId, cur - amount, false);
     }
 }

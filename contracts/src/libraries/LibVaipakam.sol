@@ -9,6 +9,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -12943,7 +12944,8 @@ library LibVaipakam {
         view
         returns (uint256)
     {
-        return storageSlot().protocolTrackedVaultHolding[user][asset][tokenId];
+        // #3379 B3 — the figure lives in the vault's own balance record.
+        return LibVaultLedger.tracked(user, asset, tokenId);
     }
 
     /// @notice Record an ERC-20 the protocol put into `user`'s vault.
@@ -12968,7 +12970,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] += amount;
+        // #3379 B3 — booked in the vault's own balance record, not here.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, true);
         // #1820 — this and {recordVaultWithdraw} are the only writers of the
         // tracked holding the VPFI fee-discount tier reads, so a change to a
         // user's tracked VPFI refreshes their tier record here, on every
@@ -12990,7 +12993,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] -= amount;
+        // #3379 B3 — the vault's record refuses a decrement past the figure.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, false);
         // #1820 — see {recordVaultDeposit}.
         if (amount != 0 && tokenId == 0 && asset == s.vpfiToken && asset != address(0)) {
             LibTierRecord.refresh(user);

@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "./LibVaipakam.sol";
+
+/// @dev The two vault entries the Diamond uses for a vault's balance record.
+interface IVaultLedgerEntry {
+    function ledger(bytes calldata data) external returns (bytes memory);
+    function ledgerFigures(address asset, uint256 tokenId)
+        external
+        view
+        returns (uint256 tracked, uint256 liened, uint256 held);
+}
+
+/// @dev The ledger code's one write, encoded by selector only.
+interface IVaultLedgerCode {
+    function adjust(uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external;
+}
+
+/**
+ * @title  LibVaultLedger
+ * @author Vaipakam Developer Team
+ * @notice #3379 Stage B3 — the Diamond's one route to a vault's balance record
+ *         (VaultOutflowPolicyDesign §3.7.2 item 1). The record lives in the
+ *         vault; the Diamond keeps no copy. Every booking the Diamond used to
+ *         make in its own tracked-holding and encumbered figures is made here,
+ *         in the vault, and every read of those figures reads the vault.
+ */
+library LibVaultLedger {
+    uint8 internal constant TRACKED = 0;
+    uint8 internal constant LIENED = 1;
+    uint8 internal constant HELD = 2;
+
+    /// @notice A booking for an account that has no vault. Every figure
+    ///         describes tokens in a vault, so this is an upstream bug.
+    error LedgerVaultMissing(address user);
+
+    /// @notice Raise or lower one figure of `user`'s vault record.
+    function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
+        if (amount == 0) return;
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) revert LedgerVaultMissing(user);
+        IVaultLedgerEntry(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.adjust, (figure, asset, tokenId, amount, up))
+        );
+    }
+
+    /// @notice `user`'s vault record for one holding; zeros with no vault.
+    function figures(address user, address asset, uint256 tokenId)
+        internal
+        view
+        returns (uint256 tracked, uint256 liened, uint256 held)
+    {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return (0, 0, 0);
+        return IVaultLedgerEntry(vault).ledgerFigures(asset, tokenId);
+    }
+
+    /// @notice What the platform put into `user`'s vault of this holding.
+    function tracked(address user, address asset, uint256 tokenId) internal view returns (uint256 t) {
+        (t,,) = figures(user, asset, tokenId);
+    }
+
+    /// @notice What liens hold of this holding in `user`'s vault.
+    function liened(address user, address asset, uint256 tokenId) internal view returns (uint256 e) {
+        (, e,) = figures(user, asset, tokenId);
+    }
+}

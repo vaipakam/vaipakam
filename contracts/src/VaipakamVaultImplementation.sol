@@ -27,6 +27,8 @@ import {ISwapAdapter} from "./interfaces/ISwapAdapter.sol";
 import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
+import {VaultLedger} from "./vault/VaultLedger.sol";
+import {LibVaultLedgerStorage} from "./vault/LibVaultLedgerStorage.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -114,6 +116,10 @@ contract VaipakamVaultImplementation is
     address public immutable PRICE_GUARD;
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
+    /// @notice #3379 B3 — the balance-record code this vault delegatecalls
+    ///         (`VaultLedger`). Created with the vault code itself, so the
+    ///         two can never be paired wrongly and no deploy can omit it.
+    address public immutable LEDGER;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -253,6 +259,7 @@ contract VaipakamVaultImplementation is
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
+        LEDGER = address(new VaultLedger());
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -662,6 +669,7 @@ contract VaipakamVaultImplementation is
         if (_swapping) revert SwapOutcomeRefused();
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
+        _requireOwnFree(o);
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(o.asset).safeTransfer(o.to, o.amount);
         } else if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {
@@ -907,6 +915,9 @@ contract VaipakamVaultImplementation is
 
     /// @dev The protection code is not set in this vault code.
     error ProtectionUnset();
+    /// @notice #3379 B3 — an outflow to the owner asked for more than this
+    ///         vault's own balance record shows as free.
+    error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     /// @dev Only the protection code, running in this vault, may write the owner.
     error NotProtection();
 
@@ -921,9 +932,59 @@ contract VaipakamVaultImplementation is
      *         from the key, or the key's signature), and it writes only this
      *         vault's protected record and, on a replacement, its owner.
      */
-    function protect(bytes calldata data) external returns (bytes memory result) {
+    function protect(bytes calldata data) external returns (bytes memory) {
         address code = PROTECTION;
         if (code == address(0)) revert ProtectionUnset();
+        return _delegate(code, data);
+    }
+
+    /**
+     * @notice #3379 B3 — run one write to this vault's balance record: this
+     *         vault delegatecalls its fixed `VaultLedger` code with `data`.
+     *         The ledger code authorizes every write itself.
+     */
+    function ledger(bytes calldata data) external returns (bytes memory) {
+        return _delegate(LEDGER, data);
+    }
+
+    /// @notice #3379 B3 — this vault's balance record for one holding: what
+    ///         the platform put in, what liens hold and what is held for a
+    ///         position. The owner's free figure is the first less the other
+    ///         two (an ERC-20 also capped at the vault's own balance).
+    function ledgerFigures(address asset, uint256 tokenId)
+        external
+        view
+        returns (uint256 tracked, uint256 liened, uint256 held)
+    {
+        LibVaultLedgerStorage.Layout storage l = LibVaultLedgerStorage.layout();
+        return (l.tracked[asset][tokenId], l.liened[asset][tokenId], l.held[asset][tokenId]);
+    }
+
+    /// @dev #3379 B3 — an outflow to the owner (its wallet, an allowlisted
+    ///      address or its recovery address) takes only what this vault's own
+    ///      balance record shows as free: what the platform put in, less what
+    ///      liens hold and what is held for positions, and for an ERC-20 no
+    ///      more than the vault's token balance less those two. The Diamond's
+    ///      own check is the tighter one (it also keeps queued payouts back);
+    ///      this one holds when the Diamond's does not.
+    function _requireOwnFree(VaultOutflowTypes.Outflow calldata o) private view {
+        VaultOutflowTypes.OutflowClass c = o.class_;
+        if (
+            c != VaultOutflowTypes.OutflowClass.Owner && c != VaultOutflowTypes.OutflowClass.OwnerAllowlisted
+                && c != VaultOutflowTypes.OutflowClass.Recovery
+        ) return;
+        LibVaultLedgerStorage.Layout storage l = LibVaultLedgerStorage.layout();
+        uint256 free = LibVaultLedgerStorage.freeOf(l, o.asset, o.tokenId);
+        if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
+            uint256 taken = l.liened[o.asset][0] + l.held[o.asset][0];
+            uint256 bal = IERC20(o.asset).balanceOf(address(this));
+            uint256 room = bal > taken ? bal - taken : 0;
+            if (room < free) free = room;
+        }
+        if (o.amount > free) revert OutflowExceedsFree(o.asset, o.tokenId, o.amount, free);
+    }
+
+    function _delegate(address code, bytes calldata data) private returns (bytes memory result) {
         bool ok;
         (ok, result) = code.delegatecall(data);
         if (!ok) {
