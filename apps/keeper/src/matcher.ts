@@ -6,7 +6,7 @@
  * pairs via the on-chain `previewMatch` view, and submit
  * `matchOffers(lenderId, borrowerId)` for every pair the preview
  * accepts; THEN run the #625 WI-2c auto-lend intent-fill pass — page the
- * funded, active lender intents (`getActiveLenderIntents`), size a fill
+ * funded lending balances and their slots (`getFundedBalances`, #3811), size a fill
  * against the same hydrated borrower book, confirm it with `previewIntent`,
  * and submit `matchIntent`; and FINALLY the auto-roll pass — page the
  * fully-repaid intent loans (`getRollableIntentLoans`) and `rollIntentLoan`
@@ -94,8 +94,8 @@ import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 // split; `previewMatch` / `matchOffers` on OfferMatchFacet. Merge the
 // relevant facet ABIs so viem can resolve every selector against the
 // Diamond.
-// `getActiveLenderIntents` lives on LenderIntentFacet (moved off MetricsFacet
-// in #3618); `previewIntent` on
+// The intent feed (`getFundedBalances` + `getOwnerAssetSlots`, #3811) lives
+// on LenderIntentViewFacet; `previewIntent` on
 // RiskPreviewFacet (split off RiskAccessFacet in #1104); `matchIntent` on OfferMatchIntentFacet (split out of
 // OfferMatchFacet in the #1219 host split) — added for the #625
 // WI-2c auto-lend intent-fill pass alongside the Range-Orders selectors.
@@ -211,7 +211,7 @@ const keepersPausedLogged = new Map<number, boolean>();
 // #625 WI-2c — auto-lend intent-fill pass
 //
 // Alongside the Range-Orders matcher, each tick also scans the funded,
-// active LENDER INTENTS (`getActiveLenderIntents`, the WI-2a discovery feed)
+// active LENDER INTENTS (`getFundedBalances` + `getOwnerAssetSlots`, #3811)
 // and, for each, looks across the already-hydrated borrower book for a fillable
 // counterparty. The keeper sizes the fill from the intent's + borrower's
 // bounds, confirms it with the gas-free `previewIntent` view (WI-2b — the SAME
@@ -222,7 +222,7 @@ const keepersPausedLogged = new Map<number, boolean>();
 // `previewIntent` `KeeperUnauthorized` code surfaces that without a revert.
 // ═══════════════════════════════════════════════════════════════════════
 
-/** Pagination size for `getActiveLenderIntents`. */
+/** Pagination size for `getFundedBalances`. */
 const INTENT_SCAN_PAGE = 100n;
 
 /** `LibVaipakam.FillMode.Aon`. */
@@ -376,7 +376,8 @@ export async function searchIntentFill<P>(
   return best;
 }
 
-/** One row of `LenderIntentFacet.getActiveLenderIntents` (`LenderIntentSummary`). */
+/** One slot as `LenderIntentViewFacet.getOwnerAssetSlots` returns it
+ *  (`LenderIntentSummary`, #3811). */
 export interface LenderIntentSummary {
   owner: Address;
   lendingAsset: Address;
@@ -391,7 +392,11 @@ export interface LenderIntentSummary {
   minFillAmount: bigint;
   requiresKeeperAuth: boolean;
   livePrincipal: bigint;
-  availableCapital: bigint;
+  /** #3811 — what the slot could lend now: the lesser of its unused exposure
+   *  and its owner's lending balance in the asset, which every slot of the
+   *  owner on the asset shares (so after one fill the others' figure is
+   *  stale until the next read; the preview is what decides). */
+  couldFill: bigint;
   /** #3618 — the lend-until time (unix seconds; 0 = none). The feed already
    *  leaves out an intent whose window cannot take a one-day loan; a longer
    *  request past it is refused by the protocol preview (`PastLendUntil`). */
@@ -409,7 +414,8 @@ interface IntentPreview {
   matchAmount: bigint;
   matchRateBps: bigint;
   reqCollateral: bigint;
-  availableCapital: bigint;
+  /** #3811 — the owner's lending balance in the asset. */
+  lendingBalance: bigint;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -923,7 +929,7 @@ function liftIntent(raw: Record<string, unknown>): LenderIntentSummary {
     minFillAmount: BigInt(raw['minFillAmount'] as bigint | number),
     requiresKeeperAuth: Boolean(raw['requiresKeeperAuth']),
     livePrincipal: BigInt(raw['livePrincipal'] as bigint | number),
-    availableCapital: BigInt(raw['availableCapital'] as bigint | number),
+    couldFill: BigInt(raw['couldFill'] as bigint | number),
     lendUntil: BigInt(raw['lendUntil'] as bigint | number),
     acceptsProRata: Boolean(raw['acceptsProRata']),
   };
@@ -937,7 +943,36 @@ async function listActiveIntents(
   // Codex #748 r3 — stop paging the registry the moment the per-chain
   // wall-time budget is spent; a large/slow registry must not delay later
   // chains in the same cron tick before any borrower scanning starts.
-  return walkRegistry(ctx, 'getActiveLenderIntents', INTENT_SCAN_PAGE, run, readsOver(ctx, overBudget), liftIntent);
+  // #3811 — the feed lists funded lending balances (owner, lending asset);
+  // each one's active slots, with what each could lend now, are one more
+  // read. A slot that could lend nothing now is left out.
+  const stop = readsOver(ctx, overBudget);
+  const balances = await walkRegistry(ctx, 'getFundedBalances', INTENT_SCAN_PAGE, run, stop, (r) => ({
+    owner: r['owner'] as Address,
+    lendingAsset: r['lendingAsset'] as Address,
+  }));
+  const out: LenderIntentSummary[] = [];
+  for (const b of balances) {
+    if (stop()) break;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const slots = (await ctx.client.readContract({
+        address: ctx.diamond,
+        abi: MATCHER_ABI,
+        functionName: 'getOwnerAssetSlots',
+        args: [b.owner, b.lendingAsset],
+      })) as readonly Record<string, unknown>[];
+      for (const s of slots) {
+        const i = liftIntent(s);
+        if (i.couldFill > 0n) out.push(i);
+      }
+    } catch (err) {
+      console.error(
+        `[matcher] chain=${ctx.chainId} getOwnerAssetSlots owner=${b.owner} asset=${b.lendingAsset} failed: ${summarizeFailure(err, 200)}`,
+      );
+    }
+  }
+  return out;
 }
 
 /** When a read phase that feeds sends must stop: the pass's own budget, or
@@ -956,7 +991,7 @@ function readsOver(ctx: KeeperContext, overBudget: () => boolean): () => boolean
  *  would do the same to everything after it. */
 async function walkRegistry<T>(
   ctx: KeeperContext,
-  functionName: 'getActiveLenderIntents' | 'getRollableIntentLoans',
+  functionName: 'getFundedBalances' | 'getRollableIntentLoans',
   pageSize: bigint,
   run: number,
   stop: () => boolean,
@@ -1011,7 +1046,7 @@ async function previewIntent(
       matchAmount: BigInt(raw['matchAmount'] as bigint | number),
       matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
       reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
-      availableCapital: BigInt(raw['availableCapital'] as bigint | number),
+      lendingBalance: BigInt(raw['lendingBalance'] as bigint | number),
     };
   } catch {
     return null;
@@ -1217,9 +1252,9 @@ function sizeIntentFill(
     b.amountMax > b.amountFilled ? b.amountMax - b.amountFilled : 0n;
   const lo = intent.minFillAmount > b.amount ? intent.minFillAmount : b.amount;
   let hi =
-    exposureHeadroom < intent.availableCapital
+    exposureHeadroom < intent.couldFill
       ? exposureHeadroom
-      : intent.availableCapital;
+      : intent.couldFill;
   if (borrowerRemaining < hi) hi = borrowerRemaining;
   if (hi === 0n || hi < lo) return null;
   if (b.fillMode === FILL_MODE_AON) {
@@ -1256,7 +1291,7 @@ export async function runIntentFillPass(
   // Codex #748 r1/r2 — don't even PAGE the intent registry unless there is
   // budget left to act on it: the wall-time budget, AND the inherited shared
   // preview/submit caps the matchOffers loop may already have drained. Either
-  // way the pass can do no legal work, so the `getActiveLenderIntents` RPCs
+  // way the pass can do no legal work, so the intent-feed RPCs
   // would be pure waste (and could themselves blow the 90s budget).
   if (
     overBudget() ||

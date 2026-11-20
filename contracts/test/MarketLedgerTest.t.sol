@@ -241,7 +241,7 @@ contract MarketLedgerTest is MarketLedgerBase {
         vm.prank(lender2);
         LenderIntentFacet(address(diamond)).setLenderIntent(
             mockERC20, mockCollateralERC20, 0, 5000 ether, MIN_RATE_BPS, MAX_INIT_LTV_BPS,
-            MAX_DURATION, MIN_FILL, false, 0, false, true, type(uint64).max
+            MAX_DURATION, MIN_FILL, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
         _fundAs(lender2, 400 ether);
         (uint256 setAside, ) = _asset();

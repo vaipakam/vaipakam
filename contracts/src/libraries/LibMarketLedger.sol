@@ -197,10 +197,14 @@ library LibMarketLedger {
     // ─── Available ─────────────────────────────────────────────────────────
 
     /// @dev Reconcile one lender's share of the Available counter of
-    ///      `lendingAsset` with its balance and open room now: take the
-    ///      schedule it last put in out, and put the new one in. The new
-    ///      schedule adds the lender's share today and, at the end of each
-    ///      closing day, takes out what the share falls by there.
+    ///      `lendingAsset` with its balance and open room now: replace the
+    ///      schedule it last put in with the one that holds now. A schedule
+    ///      adds the lender's share today and, at the end of each closing
+    ///      day, takes out what the share falls by there. Only what differs
+    ///      is written (the total once, each day's bucket once, the record's
+    ///      entries that changed), so a bucket the lender keeps is never
+    ///      emptied and refilled: a reconcile inside a repayment pays for
+    ///      the change, not for the whole schedule again.
     /// @return balance  The lender's balance.
     /// @return openRoom The lender's open room now.
     function syncLender(LibVaipakam.Storage storage s, address owner, address lendingAsset)
@@ -211,54 +215,85 @@ library LibMarketLedger {
         roll(c, MAX_ROLL_DAYS);
         LibVaipakam.LenderLedgerRecord storage r = s.lenderLedger[owner][lendingAsset];
         _clearPassedDays(r, today());
-        _takeSchedule(c, r);
 
         balance = s.lendingBalance[owner][lendingAsset];
         // Capped so `put` fits its record; no real balance reaches it.
         uint256 b = balance > type(uint128).max ? type(uint128).max : balance;
         openRoom = r.room;
         uint256 put = contribution(b, openRoom, r.floor);
-        r.put = uint128(put);
-        if (put == 0) return (balance, openRoom);
-        c.total += put;
+        (LibVaipakam.LedgerDay[] memory next, uint256 count) = _schedule(r, b, openRoom, put);
+        _replaceSchedule(c, r, put, next, count);
+    }
 
-        uint256 n = r.dayCount;
-        if (n == 0) return (balance, openRoom);
+    /// @dev The lender's new schedule: for each closing day, in day order,
+    ///      what its share falls by at the end of that day. Only the first
+    ///      `count` entries of `out` are used.
+    function _schedule(LibVaipakam.LenderLedgerRecord storage r, uint256 b, uint256 openRoom, uint256 put)
+        private
+        view
+        returns (LibVaipakam.LedgerDay[] memory out, uint256 count)
+    {
+        uint256 n = put == 0 ? 0 : r.dayCount;
+        out = new LibVaipakam.LedgerDay[](n);
+        if (n == 0) return (out, 0);
         LibVaipakam.LedgerDay[] memory ds = _sortedDays(r, n);
         uint256 room = openRoom;
         uint256 prev = put;
-        uint8 k;
         for (uint256 i; i < n; ++i) {
             room = _less(room, ds[i].amount);
             uint256 cur = b < room ? b : room;
             if (cur < prev) {
-                uint256 dec = prev - cur;
-                c.expiring[ds[i].day] += dec;
-                r.rec[k++] = LibVaipakam.LedgerDay({day: ds[i].day, amount: uint192(dec)});
+                out[count++] = LibVaipakam.LedgerDay({day: ds[i].day, amount: uint192(prev - cur)});
                 prev = cur;
             }
         }
-        r.recCount = k;
     }
 
-    /// @dev Take a lender's last schedule out of the counter: its share
-    ///      today less what has already left through rolled days, and each
-    ///      bucket it put in that has not been rolled yet.
-    function _takeSchedule(LibVaipakam.DayCounter storage c, LibVaipakam.LenderLedgerRecord storage r) private {
+    /// @dev Replace the lender's last schedule in the counter with `next`
+    ///      (its first `count` entries) and record it. The last schedule's share today is what it put in
+    ///      less what has already left through rolled days; each of its
+    ///      buckets not rolled yet is moved straight to its new amount.
+    function _replaceSchedule(
+        LibVaipakam.DayCounter storage c,
+        LibVaipakam.LenderLedgerRecord storage r,
+        uint256 put,
+        LibVaipakam.LedgerDay[] memory next,
+        uint256 count
+    ) private {
         uint256 still = r.put;
-        uint256 n = r.recCount;
-        uint64 next = c.nextDay;
-        for (uint256 i; i < n; ++i) {
-            LibVaipakam.LedgerDay storage e = r.rec[i];
-            if (e.day < next) {
+        uint256 m = r.recCount;
+        uint64 rolledTo = c.nextDay;
+        bool[] memory seen = new bool[](count);
+        for (uint256 i; i < m; ++i) {
+            LibVaipakam.LedgerDay memory e = r.rec[i];
+            if (e.day < rolledTo) {
                 still = _less(still, e.amount);
-            } else {
-                c.expiring[e.day] = _less(c.expiring[e.day], e.amount);
+                continue;
+            }
+            uint256 nu;
+            for (uint256 j; j < count; ++j) {
+                if (next[j].day == e.day) {
+                    nu = next[j].amount;
+                    seen[j] = true;
+                    break;
+                }
+            }
+            if (nu != e.amount) c.expiring[e.day] = _less(c.expiring[e.day], e.amount) + nu;
+        }
+        for (uint256 j; j < count; ++j) {
+            if (!seen[j]) c.expiring[next[j].day] += next[j].amount;
+        }
+        if (still != put) c.total = _less(c.total, still) + put;
+        if (r.put != put) r.put = uint128(put);
+        for (uint256 j; j < count; ++j) {
+            LibVaipakam.LedgerDay storage slot = r.rec[j];
+            if (j >= m || slot.day != next[j].day || slot.amount != next[j].amount) {
+                r.rec[j] = next[j];
             }
         }
-        c.total = _less(c.total, still);
-        r.put = 0;
-        r.recCount = 0;
+        // Entries past the new count are left in place: `recCount` bounds
+        // every read of them.
+        if (m != count) r.recCount = uint8(count);
     }
 
     /// @dev The lender's used day places, in ascending day order (at most
@@ -313,7 +348,11 @@ library LibMarketLedger {
             LibVaipakam.LedgerDay storage d = r.closing[i];
             if (d.day != day) continue;
             if (add) {
-                d.amount += amount;
+                // Saturating: a slot's room is capped at uint192 max, so two
+                // unlimited slots closing the same day must not overflow
+                // here (this runs inside repayments and defaults).
+                uint256 sum = uint256(d.amount) + amount;
+                d.amount = sum > type(uint192).max ? type(uint192).max : uint192(sum);
             } else if (d.amount > amount) {
                 d.amount -= amount;
             } else {

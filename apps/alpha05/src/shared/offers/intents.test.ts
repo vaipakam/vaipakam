@@ -24,7 +24,7 @@ function intent(over: Partial<IntentSummary> = {}): IntentSummary {
     minFillAmount: E18 / 10n,
     requiresKeeperAuth: false,
     livePrincipal: 0n,
-    availableCapital: 2n * E18,
+    couldFill: 2n * E18,
     lendUntil: 0n,
     acceptsProRata: false,
     ...over,
@@ -36,7 +36,7 @@ describe('what lenders stand ready to lend on a pair', () => {
     const r = standingReady(
       [
         intent(),
-        intent({ owner: '0x3333333333333333333333333333333333333333', maxExposure: 3n * E18, livePrincipal: 2n * E18, availableCapital: 5n * E18, minRateBps: 400n, maxDurationDays: 90, maxInitLtvBps: 6000 }),
+        intent({ owner: '0x3333333333333333333333333333333333333333', maxExposure: 3n * E18, livePrincipal: 2n * E18, couldFill: 5n * E18, minRateBps: 400n, maxDurationDays: 90, maxInitLtvBps: 6000 }),
       ],
       WETH,
       TLIQ.toUpperCase().replace('0X', '0x') as Hex,
@@ -46,7 +46,7 @@ describe('what lenders stand ready to lend on a pair', () => {
   });
   it('leaves out other pairs and intents that cannot lend their smallest fill', () => {
     const r = standingReady(
-      [intent({ collateralAsset: OTHER }), intent({ availableCapital: E18 / 20n }), intent({ maxExposure: E18, livePrincipal: E18 })],
+      [intent({ collateralAsset: OTHER }), intent({ couldFill: E18 / 20n }), intent({ maxExposure: E18, livePrincipal: E18 })],
       WETH,
       TLIQ,
       NOW,
@@ -59,7 +59,7 @@ describe('what lenders stand ready to lend on a pair', () => {
     expect(standingReady([intent({ owner: me }), intent()], WETH, TLIQ, NOW, { exclude: me })?.lenders).toBe(1);
   });
   it('counts a lender with several intents on the pair once, and reads each intent for the figures', () => {
-    const r = standingReady([intent(), intent({ slot: 1, minRateBps: 300n, availableCapital: 3n * E18 })], WETH, TLIQ, NOW);
+    const r = standingReady([intent(), intent({ slot: 1, minRateBps: 300n, couldFill: 3n * E18 })], WETH, TLIQ, NOW);
     expect(r).toEqual({ lenders: 1, largest: 3n * E18, minRateBps: 300n, maxDays: 30, maxLtvBps: 7000 });
   });
 });

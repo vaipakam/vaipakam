@@ -179,9 +179,9 @@ describe('the one batch (#3761 §3.4)', () => {
   const draft = autoLendDraft(USDC, WETH, parsed, false, 0, PRESELECTED, null);
   const e = effectivePreset(PRESELECTED, relendState(settings(false, []), KEEPER, false), 'available', null);
 
-  it('sets the terms, funds them, then the consents and the keeper permission, every step required', () => {
+  it('sets the terms, adds the money, then the consents and the keeper permission, every step required', () => {
     const names = setupSteps(draft, 100n, true, 99n, null, e).map((s) => s.functionName);
-    expect(names).toEqual(['setLenderIntent', 'fundLenderIntent', 'setInstantSlot', 'approveKeeper', 'setKeeperAccess']);
+    expect(names).toEqual(['setLenderIntent', 'addLendingBalance', 'setInstantSlot', 'approveKeeper', 'setKeeperAccess']);
     const call = setupCall(draft, 100n, 99n, null, false, e);
     expect(call.functionName).toBe('multicall');
     const calls = (call.args as unknown as [{ callData: Hex; allowFailure: boolean }[]])[0];
@@ -198,7 +198,7 @@ describe('the one batch (#3761 §3.4)', () => {
     const abi = [...INTENT, ...INSTANT, ...PROFILE_ABI];
     const names = calls.map((c) => decodeFunctionData({ abi, data: c.callData }).functionName);
     expect(names).toEqual(['setLenderIntent', 'setInstantSlot', 'approveKeeper', 'setKeeperAccess']);
-    expect(names).not.toContain('fundLenderIntent');
+    expect(names).not.toContain('addLendingBalance');
     expect(calls).toHaveLength(4);
   });
 

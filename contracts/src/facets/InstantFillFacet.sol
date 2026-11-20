@@ -114,7 +114,7 @@ contract InstantFillFacet {
         (res.amount, res.rateBps, res.collateral, reqColl) = _size(s, r);
         if (isSlot) {
             lenderOfferId = LibIntentFill.drawAndMaterialize(
-                r.source.owner, r.lendingAsset, r.collateralAsset, res.amount, reqColl,
+                r.source.owner, r.lendingAsset, r.collateralAsset, r.source.slot, res.amount, reqColl,
                 res.rateBps, r.termDays, false, r.allowsPartialRepay
             );
         } else {

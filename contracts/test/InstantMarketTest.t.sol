@@ -32,7 +32,7 @@ abstract contract InstantMarketBase is SetupTest {
     uint32 internal constant TERM = 30;
     uint256 internal constant MIN_FILL = 100 ether;
 
-    function setUp() public {
+    function setUp() public virtual {
         setupHelper();
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
@@ -195,7 +195,7 @@ contract InstantMarketTest is InstantMarketBase {
             vm.prank(lender);
             LenderIntentFacet(address(diamond)).setLenderIntent(
                 mockERC20, mockCollateralERC20, i, 1000 ether, 500 + 50 * uint256(i), MAX_INIT_LTV_BPS,
-                TERM, MIN_FILL, false, 0, true, true, type(uint64).max
+                TERM, MIN_FILL, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
             );
             vm.prank(lender);
             InstantMarketFacet(address(diamond)).setInstantSlot(

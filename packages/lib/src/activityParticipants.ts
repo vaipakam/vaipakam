@@ -151,8 +151,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
-  ['LenderIntentFunded', ['owner']],
-  ['LenderIntentCapitalWithdrawn', ['owner']],
+  // #3811 — the owner's one lending balance per lending asset. A withdrawal
+  // names who ran it (`by`): the owner, its controller, or a keeper.
+  ['LendingBalanceAdded', ['owner']],
+  ['LendingBalanceWithdrawn', ['owner', 'by']],
+  ['LendingBalanceSet', ['owner']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],

@@ -46,6 +46,7 @@ contract LendingBalanceTest is SetupTest {
         vm.prank(who);
         LenderIntentFacet(address(diamond)).setLenderIntent(
             mockERC20, coll, slot, maxExposure, 500, 5000, 30, minFill, false, lendUntil, false, true,
+            LibVaipakam.IntentRateTerms(0, 0, false),
             type(uint64).max
         );
     }
@@ -141,7 +142,7 @@ contract LendingBalanceTest is SetupTest {
             abi.encodeWithSelector(LibLendingBalance.LendingSlotLimitReached.selector, lender, mockERC20, 16)
         );
         LenderIntentFacet(address(diamond)).setLenderIntent(
-            mockERC20, thirdColl, 0, 5000 ether, 500, 5000, 30, MIN_FILL, false, 0, false, true, type(uint64).max
+            mockERC20, thirdColl, 0, 5000 ether, 500, 5000, 30, MIN_FILL, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
         _set(lender, otherColl, 7, 4000 ether, MIN_FILL, 0); // a re-set at the limit
 
@@ -164,7 +165,7 @@ contract LendingBalanceTest is SetupTest {
         );
         LenderIntentFacet(address(diamond)).setLenderIntent(
             mockERC20, mockCollateralERC20, 6, 1000 ether, 500, 5000, 30, MIN_FILL, false, t + 50 days, false,
-            true, type(uint64).max
+            true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
         // Once a day has passed it frees its place.
         vm.warp(t + 12 days);

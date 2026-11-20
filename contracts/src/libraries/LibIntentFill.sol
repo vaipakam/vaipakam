@@ -150,6 +150,7 @@ library LibIntentFill {
         address lender,
         address lendingAsset,
         address collateralAsset,
+        uint8 slot,
         uint256 fillAmount,
         uint256 reqColl,
         uint256 minRateBps,

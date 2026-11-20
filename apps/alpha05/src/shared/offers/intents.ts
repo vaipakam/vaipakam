@@ -25,7 +25,8 @@ export interface IntentSummary {
   lendingAsset: Hex;
   collateralAsset: Hex;
   /** #3626 — which of the owner's intents on the pair this is (0-7). A
-   *  lender may hold several, each with its own capital and terms. */
+   *  lender may hold several, each with its own terms; all of an owner's
+   *  slots on a lending asset lend from one balance (#3811). */
   slot: number;
   maxExposure: bigint;
   minRateBps: bigint;
@@ -34,7 +35,10 @@ export interface IntentSummary {
   minFillAmount: bigint;
   requiresKeeperAuth: boolean;
   livePrincipal: bigint;
-  availableCapital: bigint;
+  /** #3811 — what this slot could lend now: the lesser of its unused
+   *  exposure and its owner's lending balance in the asset (which every
+   *  slot of the owner on the asset shares), 0 below its smallest fill. */
+  couldFill: bigint;
   /** #3618 — the lend-until time (unix seconds; 0 = none). */
   lendUntil: bigint;
   /** #3619 — the intent also fills pro-rata requests. */
@@ -233,7 +237,7 @@ export function standingReady(
     const days = intentTermDays(i, at);
     if (days === 0) continue;
     const room = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
-    const ready = room < i.availableCapital ? room : i.availableCapital;
+    const ready = room < i.couldFill ? room : i.couldFill;
     // Less than the lender's smallest fill cannot be lent at all.
     if (ready === 0n || ready < i.minFillAmount) continue;
     if (out === null) out = { lenders: 0, largest: 0n, minRateBps: i.minRateBps, maxDays: 0, maxLtvBps: 0 };

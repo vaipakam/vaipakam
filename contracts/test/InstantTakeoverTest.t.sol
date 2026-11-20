@@ -369,20 +369,17 @@ contract InstantTakeoverTest is InstantMarketBase {
         assertTrue(accepted, "the mandated keeper is accepted");
     }
 
-    /// @dev #3761 — an incoming slot whose funded capital is below the
-    ///      principal is refused by the takeover and by its preview with the
+    /// @dev #3761 — an incoming slot whose owner's lending balance is
+    ///      below the principal is refused by the takeover and by its preview with the
     ///      same error.
     function test_refusedWhenTheIncomingSlotIsUnderfunded() public {
         uint256 loanId = _openAndOffer(500, TERM, true);
         vm.prank(lender2);
-        LenderIntentFacet(address(diamond)).withdrawLenderIntentCapital(
-            lender2, mockERC20, mockCollateralERC20, 0, PRINCIPAL / 2
-        );
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, PRINCIPAL / 2);
         vm.warp(vm.getBlockTimestamp() + 5 days);
         LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
         bytes memory expected = abi.encodeWithSelector(
-            LibEncumbrance.IntentCapitalInsufficient.selector,
-            lender2, mockERC20, mockCollateralERC20, uint8(0), PRINCIPAL, PRINCIPAL / 2
+            LibEncumbrance.LendingBalanceInsufficient.selector, lender2, mockERC20, PRINCIPAL, PRINCIPAL / 2
         );
         (bool accepted, bytes memory refusal, uint256 principalPaid) =
             InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);

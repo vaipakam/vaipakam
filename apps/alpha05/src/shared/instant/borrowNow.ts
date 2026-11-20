@@ -73,7 +73,7 @@ export function slotCandidates(intents: readonly IntentSummary[], lending: Hex, 
     if (i.minRateBps > maxRateBps) continue;
     if (intentTermDays(i, at) < termDays || termDays > i.maxDurationDays) continue;
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
-    const room = exposureRoom < i.availableCapital ? exposureRoom : i.availableCapital;
+    const room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
     if (room === 0n || room < i.minFillAmount) continue;
     out.push({ source: { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n }, rateBps: i.minRateBps, room });
   }

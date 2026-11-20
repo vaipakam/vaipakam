@@ -40,7 +40,7 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   minFillAmount: 10n,
   requiresKeeperAuth: false,
   livePrincipal: 0n,
-  availableCapital: 800n,
+  couldFill: 800n,
   lendUntil: 0n,
   acceptsProRata: true,
   ...p,
@@ -84,7 +84,7 @@ describe('slotCandidates', () => {
       intent({ acceptsProRata: false }),
       intent({ minRateBps: 900n }),
       intent({ maxDurationDays: 20 }),
-      intent({ availableCapital: 5n }),
+      intent({ couldFill: 5n }),
       intent({ collateralAsset: USDC }),
     ];
     expect(slotCandidates(out, USDC, WETH, 0n, ME, 30, 800n)).toEqual([]);

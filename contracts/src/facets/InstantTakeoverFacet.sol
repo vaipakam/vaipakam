@@ -294,12 +294,13 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
                 > intent.maxExposure
         ) revert LibIntentFill.LenderIntentExposureExceeded();
         {
-            // The slot pays the principal out of its funded capital, which an
-            // active slot can lack (never funded, or withdrawn).
-            uint256 funded = s.lenderIntentCapital[incoming][loan.principalAsset][loan.collateralAsset][slot];
-            if (loan.principal > funded) {
-                revert LibEncumbrance.IntentCapitalInsufficient(
-                    incoming, loan.principalAsset, loan.collateralAsset, slot, loan.principal, funded
+            // #3811 — the slot pays the principal out of its owner's lending
+            // balance in the asset, which can be short (never added, already
+            // lent by another slot, or withdrawn).
+            uint256 balance = s.lendingBalance[incoming][loan.principalAsset];
+            if (loan.principal > balance) {
+                revert LibEncumbrance.LendingBalanceInsufficient(
+                    incoming, loan.principalAsset, loan.principal, balance
                 );
             }
         }

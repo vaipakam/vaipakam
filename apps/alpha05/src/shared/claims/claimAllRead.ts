@@ -13,7 +13,7 @@
  * whose read fails is null and the list names it as left out.
  */
 import type { Abi, PublicClient } from 'viem';
-import { AdminFacetABI, LenderIntentViewFacetABI, MulticallFacetABI, PayrollFacetABI, VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, LendingBalanceFacetABI, MulticallFacetABI, PayrollFacetABI, VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -29,32 +29,32 @@ import { readHeldRewards, readPendingRewards, readVpfiToken } from './rewards';
 type Hex = `0x${string}`;
 
 const ADMIN = AdminFacetABI as Abi;
-const INTENT = LenderIntentViewFacetABI as Abi;
+const BALANCE = LendingBalanceFacetABI as Abi;
 const DEPOSITORY = VaultDepositoryFacetABI as Abi;
 const PAYROLL = PayrollFacetABI as Abi;
 export const MULTICALL = MulticallFacetABI as Abi;
 
-/** Standing offers one page reads, and the pages read at most. */
+/** Lending assets one page reads, and the pages read at most. */
 const INTENT_PAGE = 50n;
 const INTENT_PAGES = 4;
 /** Payroll streams read at most (ids from 1); payroll is the protocol's own
  *  staff payroll, a short list. */
 export const PAYROLL_MAX_STREAMS = 100;
 
-type IntentRow = { intent: { owner: Hex; lendingAsset: Hex; collateralAsset: Hex; slot: number; availableCapital: bigint }; active: boolean };
-
+/** #3811 — the account's lending assets, each with its lending balance and
+ *  its count of running Auto-lend offers, in one paged read. */
 async function readIntents(c: PublicClient, diamond: Hex, account: Hex, blockNumber: bigint): Promise<ClaimAllInputs['intents']> {
   const rows: NonNullable<ClaimAllInputs['intents']>['rows'] = [];
   let offset = 0n;
   for (let n = 0; n < INTENT_PAGES; n++) {
-    const [page, total] = (await c.readContract({
+    const [assets, balances, activeSlots, total] = (await c.readContract({
       address: diamond,
-      abi: INTENT,
-      functionName: 'getLenderIntentsByOwner',
+      abi: BALANCE,
+      functionName: 'getOwnerLendingAssets',
       args: [account, offset, INTENT_PAGE],
       blockNumber,
-    })) as readonly [readonly IntentRow[], bigint];
-    for (const r of page) rows.push({ lendingAsset: r.intent.lendingAsset, collateralAsset: r.intent.collateralAsset, slot: Number(r.intent.slot), available: r.intent.availableCapital, active: r.active });
+    })) as readonly [readonly Hex[], readonly bigint[], readonly bigint[], bigint];
+    assets.forEach((a, k) => rows.push({ lendingAsset: a, available: balances[k]!, active: activeSlots[k]! > 0n }));
     offset += INTENT_PAGE;
     if (offset >= total) return { rows, complete: true };
   }

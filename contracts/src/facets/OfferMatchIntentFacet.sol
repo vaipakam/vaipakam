@@ -124,7 +124,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         // asset (a fill can never lend more than is set aside) and materialized as a
         // single-fill lender slice (creator = lender) at the slot's floor rate.
         uint256 sliceOfferId = LibIntentFill.drawAndMaterialize(
-            lender, lendingAsset, collateralAsset, fillAmount, reqColl,
+            lender, lendingAsset, collateralAsset, slot, fillAmount, reqColl,
             intent.minRateBps, cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay
         );
 
