@@ -143,6 +143,34 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertEq(f.length, 8, "eight fills");
     }
 
+    /// @dev Instant borrows of 1, 2, 4 and 8 fills from as many lenders
+    ///      (each with four closing days), by a taker who has borrowed once
+    ///      already, so the figures carry no one-time vault set-up. Logged
+    ///      for the per-transaction gas limit question; run with
+    ///      `--isolate` for cold per-transaction accounting.
+    function test_gas_borrowSizes() public {
+        // A first borrow, so the taker's vault and approvals already exist.
+        _nLenderBorrow(4, 1, "warm");
+        console.log("BORROW_1_FILL", _nLenderBorrow(4, 1, "a"));
+        console.log("BORROW_2_FILLS", _nLenderBorrow(4, 2, "b"));
+        console.log("BORROW_4_FILLS", _nLenderBorrow(4, 4, "c"));
+        console.log("BORROW_8_FILLS", _nLenderBorrow(4, 8, "d"));
+    }
+
+    function _nLenderBorrow(uint8 days_, uint256 n, string memory tag) internal returns (uint256 gasUsed) {
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](n);
+        for (uint256 i; i < n; ++i) {
+            srcs[i] = _src(_lender(string.concat("gasN", tag, vm.toString(i)), days_));
+        }
+        _age();
+        vm.prank(taker);
+        (, InstantMarketFacet.InstantFill[] memory f) = InstantMarketFacet(address(diamond)).borrowInstant(
+            _req(n * 1000 ether, n * 2000 ether, 700, n * 1000 ether), srcs
+        );
+        gasUsed = vm.lastCallGas().gasTotalUsed;
+        assertEq(f.length, n, "fills");
+    }
+
     /// @dev The owner's steps and views with 32 active slots on one lending
     ///      asset (four collateral assets, eight slots each), spread over
     ///      four closing days.
