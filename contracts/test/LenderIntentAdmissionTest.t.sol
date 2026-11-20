@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -163,22 +164,25 @@ contract LenderIntentAdmissionTest is SetupTest {
 
     // ─── The feed ───────────────────────────────────────────────────────────
 
-    /// The floor is also the least capital a listed intent locks: the feed lists
-    /// an intent only once its capital covers one smallest fill.
+    /// The floor is also the least a listed balance holds: the keeper feed
+    /// lists a lending balance only once it covers its owner's smallest fill
+    /// (#3811).
     function test_feedListsOnlyAFloorSizedIntent() public {
         _set(mockERC20, mockCollateralERC20, 100 ether);
         ERC20Mock(mockERC20).mint(user, 100 ether);
         vm.startPrank(user);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, 100 ether - 1);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 100 ether - 1);
         vm.stopPrank();
-        (, uint256 total) = LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
+        (, uint256 total) = LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
         assertEq(total, 0, "under one smallest fill: not listed");
         vm.prank(user);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, 1);
-        LibMetricsTypes.LenderIntentSummary[] memory page;
-        (page, total) = LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1);
+        LibMetricsTypes.FundedBalance[] memory page;
+        (page, total) = LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
         assertEq(total, 1, "one smallest fill funded: listed");
-        assertEq(page[0].minFillAmount, 100 ether);
+        assertEq(page[0].owner, user);
+        assertEq(page[0].balance, 100 ether);
+        assertEq(page[0].activeSlots, 1);
     }
 }

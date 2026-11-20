@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
@@ -79,7 +80,7 @@ abstract contract InstantMarketBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), maxExposure);
         vm.prank(who);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, maxExposure);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, maxExposure);
         if (consent) {
             vm.prank(who);
             InstantMarketFacet(address(diamond)).setInstantSlot(
@@ -179,11 +180,46 @@ contract InstantMarketTest is InstantMarketBase {
         assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[0].loanId), groupId);
         assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[1].loanId), groupId);
 
-        (, , uint256 lent, uint256 fromSlots, uint256 instant) =
+        (uint256 lent, uint256 fromSlots, uint256 instant) =
             MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);
         assertEq(lent, 1500 ether, "lent");
         assertEq(fromSlots, 1500 ether, "from slots");
         assertEq(instant, 1500 ether, "instant");
+    }
+
+    /// @dev #3811 §12.2: one borrow names two slots of ONE lender over one
+    ///      lending balance. The second fill is sized from what the first left,
+    ///      never from the balance as it stood before the call.
+    function test_twoSlotsOfOneLender_secondSizedFromWhatTheFirstLeft() public {
+        for (uint8 i; i < 2; ++i) {
+            vm.prank(lender);
+            LenderIntentFacet(address(diamond)).setLenderIntent(
+                mockERC20, mockCollateralERC20, i, 1000 ether, 500 + 50 * uint256(i), MAX_INIT_LTV_BPS,
+                TERM, MIN_FILL, false, 0, true, true, type(uint64).max
+            );
+            vm.prank(lender);
+            InstantMarketFacet(address(diamond)).setInstantSlot(
+                mockERC20, mockCollateralERC20, i, true, true, true, true, type(uint64).max
+            );
+        }
+        ERC20Mock(mockERC20).mint(lender, 1200 ether);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), 1200 ether);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1200 ether);
+        _age();
+
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
+        srcs[0] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 0, offerId: 0});
+        srcs[1] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 1, offerId: 0});
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(_req(2000 ether, 4000 ether, 700, 1200 ether), srcs);
+
+        assertEq(fills.length, 2, "both slots filled");
+        assertEq(fills[0].amount, 1000 ether, "first slot up to its exposure");
+        assertEq(fills[1].amount, 200 ether, "second slot only what the balance had left");
+        assertEq(
+            LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20), 0, "the one balance is spent"
+        );
     }
 
     /// @dev No match share is paid: the borrower's vault receives exactly the
@@ -354,7 +390,7 @@ contract InstantMarketTest is InstantMarketBase {
         LibVaipakam.Loan memory l = _loan(fills[0].loanId);
         assertEq(l.lender, lender);
         assertEq(l.interestRateBps, 550);
-        (, , , uint256 fromSlots, uint256 instant) =
+        (, uint256 fromSlots, uint256 instant) =
             MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);
         assertEq(fromSlots, 0, "an offer is not a slot");
         assertEq(instant, 500 ether);

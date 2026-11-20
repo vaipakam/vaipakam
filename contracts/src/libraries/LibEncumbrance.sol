@@ -6,6 +6,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
+import {LibLendingBalance} from "./LibLendingBalance.sol";
 
 /**
  * @title  LibEncumbrance
@@ -63,19 +64,10 @@ library LibEncumbrance {
     ///         lifecycles each create at most once per key in practice.
     error EncumbranceAlreadyExists(uint256 key);
 
-    /// @notice #393 v1-d — raised when a fill slice or an intent-capital
-    ///         withdraw exceeds the un-lent capital the lender has funded for
-    ///         that `(owner, lend, coll)` intent. A solver can never fill more
-    ///         than was funded, and a lender can never withdraw more un-lent
-    ///         capital than remains liened.
-    error IntentCapitalInsufficient(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 requested,
-        uint256 available
-    );
+    /// @notice #3811 — a fill, a takeover or a withdrawal asked for more than
+    ///         `owner`'s lending balance in `lendingAsset`. Nothing can draw
+    ///         more than was set aside.
+    error LendingBalanceInsufficient(address owner, address lendingAsset, uint256 requested, uint256 available);
 
     /// @notice #2814 / #3681 — raised when a withdrawal or a draw exceeds what
     ///         `holder` has in its loan reserve of `kind` for `loanId`
@@ -695,62 +687,45 @@ library LibEncumbrance {
         _decrementAggregate(payer, asset, 0, amount);
     }
 
-    // ─── Intent working-capital lien — #393 v1-d ────────────────────────
+    // ─── Lending balance lien — #3811 ─────────────────────────────────────
 
-    /// @notice Lien `amount` of `owner`'s just-deposited intent working
-    ///         capital for the `(lend, coll)` pair. Mirrors an offer's
-    ///         principal lock ({createOfferPrincipalLien}): the amount is held
-    ///         BOTH in the per-intent capital counter (`lenderIntentCapital`)
-    ///         AND the shared `encumbered` aggregate (tokenId 0, ERC20) under
-    ///         `owner`. So it is NOT free balance and no vault-withdraw door
-    ///         can drain it except the intent's own exit
-    ///         ({unlienIntentCapital}). The caller MUST have already deposited
-    ///         `amount` into `owner`'s vault. This is what makes the
-    ///         repaid-proceeds double-spend structurally impossible: funded
-    ///         capital lives here (encumbered), repaid proceeds return as
-    ///         separate free balance + a Position-NFT claim — two disjoint
-    ///         buckets the exit door and the claim path each touch exactly one
-    ///         of.
-    function lienIntentCapital(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 amount
-    ) internal {
+    /// @notice Lien `amount` of `owner`'s just-deposited (or already free)
+    ///         `lendingAsset` as the owner's lending balance: the one amount,
+    ///         per owner and lending asset, that only the owner's Auto-lend
+    ///         slots on that asset may lend. Held both in the balance and in
+    ///         the shared `encumbered` aggregate (tokenId 0), so it is not free
+    ///         balance and only a fill or {unlienLendingBalance} releases it.
+    ///         Also moves the asset's Set aside total and keeps the keeper
+    ///         feed of funded balances. One of the two writers of the
+    ///         balance; nothing else writes it. The caller MUST already
+    ///         hold `amount` free in `owner`'s vault, and then reconciles the
+    ///         ledger (`MarketLedgerFacet.syncBalance`).
+    function lienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lenderIntentCapital[owner][lend][coll][slot] += amount;
-        s.encumbered[owner][lend][0] += amount;
+        s.lendingBalance[owner][lendingAsset] += amount;
+        s.setAsideByAsset[lendingAsset] += amount;
+        s.encumbered[owner][lendingAsset][0] += amount;
+        LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
-    /// @notice Release `amount` of `owner`'s un-lent intent capital for the
-    ///         `(lend, coll)` pair from the lien back to FREE balance. Two
-    ///         callers: (1) `OfferMatchIntentFacet.matchIntent` releases each fill
-    ///         slice so the existing materialize path (which asserts free
-    ///         balance) can consume it; (2)
-    ///         `LenderIntentFacet.withdrawLenderIntentCapital` releases the
-    ///         remainder so it can be withdrawn to the lender's wallet — the
-    ///         cancel-offer exit. Reverts {IntentCapitalInsufficient} if
-    ///         `amount` exceeds the liened capital; a fill or withdraw can
-    ///         never exceed what was funded.
-    function unlienIntentCapital(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 amount
-    ) internal {
+    /// @notice Release `amount` of `owner`'s lending balance to free balance:
+    ///         a fill drawing its principal (the slice offer then liens it as
+    ///         its own principal), a takeover paying the outgoing holder, or
+    ///         the owner's withdrawal. Reverts {LendingBalanceInsufficient}
+    ///         past the balance, so nothing can draw more than was set aside.
+    function unlienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 liened = s.lenderIntentCapital[owner][lend][coll][slot];
-        if (amount > liened) {
-            revert IntentCapitalInsufficient(owner, lend, coll, slot, amount, liened);
-        }
+        uint256 balance = s.lendingBalance[owner][lendingAsset];
+        if (amount > balance) revert LendingBalanceInsufficient(owner, lendingAsset, amount, balance);
         unchecked {
-            s.lenderIntentCapital[owner][lend][coll][slot] = liened - amount;
+            s.lendingBalance[owner][lendingAsset] = balance - amount;
         }
-        _decrementAggregate(owner, lend, 0, amount);
+        uint256 setAside = s.setAsideByAsset[lendingAsset];
+        s.setAsideByAsset[lendingAsset] = setAside > amount ? setAside - amount : 0;
+        _decrementAggregate(owner, lendingAsset, 0, amount);
+        LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
     /// @notice Re-create a collateral lien from the loan row's

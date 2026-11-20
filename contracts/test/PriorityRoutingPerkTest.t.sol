@@ -21,6 +21,7 @@ import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -168,7 +169,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        _intentFacet().fundLenderIntent(mockERC20, mockCollateralERC20, 0, amount);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _setPriority(bool enabled) internal {

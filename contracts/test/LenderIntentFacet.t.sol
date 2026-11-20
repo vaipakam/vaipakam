@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -61,111 +62,110 @@ contract LenderIntentFacetTest is SetupTest {
         );
     }
 
-    // ─── #625 WI-2a — active-intent discovery registry (funded-set) ─────────
+    // ─── #3811 — the keeper feed of funded lending balances ─────────────────
 
-    /// @dev Fund an intent's lending leg so it enters the keeper feed — the registry
-    ///      advertises ONLY active + FUNDED intents (zero-capital registrations stay out).
-    function _fund(address lendAsset, address collAsset, uint256 amount) internal {
+    /// @dev Add to the owner's lending balance in `lendAsset`. The feed lists a
+    ///      balance only while its owner has an active slot on the asset and
+    ///      the balance covers the smallest fill among those slots.
+    function _fund(address lendAsset, uint256 amount) internal {
         ERC20Mock(lendAsset).mint(user, amount);
         vm.prank(user);
         ERC20(lendAsset).approve(address(diamond), amount);
         vm.prank(user);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(
-            lendAsset, collAsset, 0, amount
-        );
+        LendingBalanceFacet(address(diamond)).addLendingBalance(lendAsset, amount);
     }
 
-    function _activeCount() internal view returns (uint256 total) {
-        (, total) = LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 100);
+    function _fundedCount() internal view returns (uint256 total) {
+        (, total) = LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 100);
     }
 
-    function test_getActiveLenderIntents_onlyFundedAreListed() public {
-        // Bare registration commits no capital ⇒ NOT advertised (anti-spam: entering
-        // the global feed costs committed capital, not just gas).
+    function test_getFundedBalances_onlyFundedAreListed() public {
+        // A bare registration commits no money ⇒ NOT advertised (anti-spam:
+        // entering the keeper feed costs money set aside, not just gas).
         _set(mockERC20, mockCollateralERC20);
-        assertEq(_activeCount(), 0, "unfunded intent is not listed");
+        assertEq(_fundedCount(), 0, "unfunded balance is not listed");
 
-        // Funding it lists it, with the bounds + sizing figures.
-        _fund(mockERC20, mockCollateralERC20, 1_000 ether);
-        (LibMetricsTypes.LenderIntentSummary[] memory page, uint256 total) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(total, 1, "funded intent listed");
+        _fund(mockERC20, 1_000 ether);
+        (LibMetricsTypes.FundedBalance[] memory page, uint256 total) =
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
+        assertEq(total, 1, "funded balance listed");
         assertEq(page[0].owner, user, "owner");
         assertEq(page[0].lendingAsset, mockERC20, "lendingAsset");
-        assertEq(page[0].collateralAsset, mockCollateralERC20, "collateralAsset");
-        assertEq(page[0].maxExposure, MAX_EXPOSURE, "maxExposure");
-        assertEq(page[0].minRateBps, MIN_RATE_BPS, "minRateBps");
-        assertEq(page[0].maxInitLtvBps, MAX_INIT_LTV_BPS, "maxInitLtvBps");
-        assertEq(page[0].maxDurationDays, MAX_DURATION_DAYS, "maxDurationDays");
-        assertEq(page[0].minFillAmount, MIN_FILL, "minFillAmount");
-        assertEq(page[0].requiresKeeperAuth, false, "requiresKeeperAuth");
-        assertEq(page[0].livePrincipal, 0, "no live principal yet");
-        assertEq(page[0].availableCapital, 1_000 ether, "funded capital");
+        assertEq(page[0].balance, 1_000 ether, "balance");
+        assertEq(page[0].activeSlots, 1, "one active slot");
+
+        // The slot's own terms come from the per-asset slot read.
+        LibMetricsTypes.LenderIntentSummary[] memory slots =
+            LenderIntentViewFacet(address(diamond)).getOwnerAssetSlots(user, mockERC20);
+        assertEq(slots.length, 1, "one slot");
+        assertEq(slots[0].collateralAsset, mockCollateralERC20, "collateralAsset");
+        assertEq(slots[0].maxExposure, MAX_EXPOSURE, "maxExposure");
+        assertEq(slots[0].minRateBps, MIN_RATE_BPS, "minRateBps");
+        assertEq(slots[0].maxInitLtvBps, MAX_INIT_LTV_BPS, "maxInitLtvBps");
+        assertEq(slots[0].maxDurationDays, MAX_DURATION_DAYS, "maxDurationDays");
+        assertEq(slots[0].minFillAmount, MIN_FILL, "minFillAmount");
+        assertEq(slots[0].requiresKeeperAuth, false, "requiresKeeperAuth");
+        assertEq(slots[0].livePrincipal, 0, "no live principal yet");
+        assertEq(slots[0].couldFill, 1_000 ether, "could fill the balance");
     }
 
-    function test_getActiveLenderIntents_belowMinFillNotListed() public {
+    function test_getFundedBalances_belowFloorNotListed() public {
         _set(mockERC20, mockCollateralERC20);
-        // Funded, but BELOW the intent's minFillAmount ⇒ no valid fill is possible
-        // (a fill must be >= minFillAmount AND <= capital) ⇒ not advertised.
-        _fund(mockERC20, mockCollateralERC20, MIN_FILL - 1);
-        assertEq(_activeCount(), 0, "funded below minFillAmount is not listed");
+        // Funded, but BELOW the smallest fill ⇒ no valid fill is possible ⇒
+        // not advertised.
+        _fund(mockERC20, MIN_FILL - 1);
+        assertEq(_fundedCount(), 0, "funded below the floor is not listed");
 
-        // Top up to exactly minFillAmount ⇒ a valid fill now exists ⇒ listed.
-        _fund(mockERC20, mockCollateralERC20, 1);
-        assertEq(_activeCount(), 1, "reaching minFillAmount lists the intent");
+        _fund(mockERC20, 1);
+        assertEq(_fundedCount(), 1, "reaching the floor lists the balance");
     }
 
-    function test_getActiveLenderIntents_delistsOnCancelAndDepletion() public {
+    function test_getFundedBalances_delistsOnCancelAndDepletion() public {
         _set(mockERC20, mockCollateralERC20);
-        _fund(mockERC20, mockCollateralERC20, 1_000 ether);
+        _fund(mockERC20, 1_000 ether);
         _set(mockCollateralERC20, mockERC20);
-        _fund(mockCollateralERC20, mockERC20, 2_000 ether);
-        assertEq(_activeCount(), 2, "two funded intents listed");
+        _fund(mockCollateralERC20, 2_000 ether);
+        assertEq(_fundedCount(), 2, "two funded balances listed");
 
-        // Cancel one → de-lists.
+        // Cancel the only slot on one asset → de-lists that balance.
         vm.prank(user);
         LenderIntentFacet(address(diamond)).cancelLenderIntent(
             mockERC20, mockCollateralERC20, 0
         );
-        assertEq(_activeCount(), 1, "cancelled intent de-listed");
+        assertEq(_fundedCount(), 1, "a balance with no active slot de-listed");
 
-        // Withdraw the other's capital to 0 → de-lists (depleted, still active).
+        // Withdraw the other balance to 0 → de-lists (depleted, slot active).
         vm.prank(user);
-        LenderIntentFacet(address(diamond)).withdrawLenderIntentCapital(
-            user, mockCollateralERC20, mockERC20, 0, 2_000 ether
-        );
-        assertEq(_activeCount(), 0, "depleted intent de-listed");
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(user, mockCollateralERC20, 2_000 ether);
+        assertEq(_fundedCount(), 0, "depleted balance de-listed");
 
-        // Re-fund the depleted intent → re-lists.
-        _fund(mockCollateralERC20, mockERC20, 500 ether);
-        assertEq(_activeCount(), 1, "re-funded intent re-listed");
+        // Re-fund → re-lists.
+        _fund(mockCollateralERC20, 500 ether);
+        assertEq(_fundedCount(), 1, "re-funded balance re-listed");
 
-        // A top-up of an already-listed intent is idempotent.
-        _fund(mockCollateralERC20, mockERC20, 500 ether);
-        assertEq(_activeCount(), 1, "idempotent top-up keeps count at 1");
+        // A top-up of an already-listed balance is idempotent.
+        _fund(mockCollateralERC20, 500 ether);
+        assertEq(_fundedCount(), 1, "idempotent top-up keeps count at 1");
     }
 
-    function test_getActiveLenderIntents_pagination() public {
+    function test_getFundedBalances_pagination() public {
         _set(mockERC20, mockCollateralERC20);
-        _fund(mockERC20, mockCollateralERC20, 1_000 ether);
+        _fund(mockERC20, 1_000 ether);
         _set(mockCollateralERC20, mockERC20);
-        _fund(mockCollateralERC20, mockERC20, 1_000 ether);
+        _fund(mockCollateralERC20, 1_000 ether);
 
-        (LibMetricsTypes.LenderIntentSummary[] memory p0, uint256 total) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 1);
-        assertEq(total, 2, "total reflects all funded-active");
+        (LibMetricsTypes.FundedBalance[] memory p0, uint256 total) =
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 1);
+        assertEq(total, 2, "total reflects all funded balances");
         assertEq(p0.length, 1, "limit honoured");
 
-        (LibMetricsTypes.LenderIntentSummary[] memory p1,) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(1, 1);
+        (LibMetricsTypes.FundedBalance[] memory p1,) =
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(1, 1);
         assertEq(p1.length, 1, "second page");
-        assertTrue(
-            p0[0].collateralAsset != p1[0].collateralAsset,
-            "distinct rows across pages"
-        );
+        assertTrue(p0[0].lendingAsset != p1[0].lendingAsset, "distinct rows across pages");
 
-        (LibMetricsTypes.LenderIntentSummary[] memory pEnd,) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(5, 10);
+        (LibMetricsTypes.FundedBalance[] memory pEnd,) =
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(5, 10);
         assertEq(pEnd.length, 0, "offset past end is empty");
     }
 

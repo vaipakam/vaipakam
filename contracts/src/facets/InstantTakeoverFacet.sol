@@ -95,7 +95,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         largest initial loan-to-value, its health factor at or above
     ///         the minimum for a new loan, its due date inside the slot's
     ///         longest term and lend-until time, and room in the slot's
-    ///         exposure. The incoming slot's capital pays the outstanding
+    ///         exposure. The incoming slot's owner's lending balance pays the outstanding
     ///         principal into the outgoing holder's vault; the position moves
     ///         on the same loan record; the outgoing holder's earned interest
     ///         stays a seller claim. The borrower signs nothing and none of
@@ -121,11 +121,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             bytes4(0)
         );
 
-        // The incoming slot's capital pays the principal outstanding into the
-        // outgoing holder's vault, measured on arrival.
+        // The incoming slot's owner's lending balance (#3811) pays the
+        // principal outstanding into the outgoing holder's vault, measured on
+        // arrival.
         uint256 principal = loan.principal;
-        LibEncumbrance.unlienIntentCapital(incoming, loan.principalAsset, loan.collateralAsset, slot, principal);
-        LibVaipakam.syncIntentRegistry(incoming, loan.principalAsset, loan.collateralAsset, slot);
+        LibEncumbrance.unlienLendingBalance(incoming, loan.principalAsset, principal);
         LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, principal, loanId, OutflowReason.SALE);
         uint256 paid = LibFacet.creditOwnVault(loan.principalAsset, holder, principal);
 

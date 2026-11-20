@@ -46,7 +46,7 @@ interface IDiamondForProof {
     // LenderIntentFacet
     function setLenderIntentEnabled(bool) external;
     function setLenderIntent(address, address, uint8, uint256, uint256, uint16, uint32, uint256, bool, uint64, bool, bool, LibVaipakam.IntentRateTerms calldata, uint64) external;
-    function fundLenderIntent(address, address, uint8, uint256) external;
+    function addLendingBalance(address, uint256) external;
     function setLenderIntentPriority(address, address, uint8, bool) external;
     function getLenderIntentPriority(address, address, address, uint8, address, address)
         external
@@ -93,7 +93,7 @@ struct IntentPreview {
     uint256 matchAmount;
     uint256 matchRateBps;
     uint256 reqCollateral;
-    uint256 availableCapital;
+    uint256 lendingBalance;
     bool spendsPriorityCredit;
 }
 
@@ -279,7 +279,7 @@ contract PriorityRoutingLiveFork is Test {
         vm.startPrank(who);
         d.setLenderIntent(lendAsset, collAsset, 0, 10_000 ether, MIN_RATE_BPS, 5000, MAX_DURATION, 100 ether, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max);
         ERC20Mock(lendAsset).approve(address(d), 5 * PRINCIPAL);
-        d.fundLenderIntent(lendAsset, collAsset, 0, 5 * PRINCIPAL);
+        d.addLendingBalance(lendAsset, 5 * PRINCIPAL);
         vm.stopPrank();
     }
 
@@ -376,7 +376,7 @@ contract PriorityRoutingLiveFork is Test {
         assertGe(pv.matchRateBps, MIN_RATE_BPS, string.concat(tag, ": rate at or above the intent's floor"));
         assertLe(pv.matchRateBps, MIN_RATE_BPS + 100, string.concat(tag, ": rate within the borrower's ceiling"));
         assertGt(pv.reqCollateral, 0, string.concat(tag, ": collateral required"));
-        assertGe(pv.availableCapital, PRINCIPAL, string.concat(tag, ": capital covers the fill"));
+        assertGe(pv.lendingBalance, PRINCIPAL, string.concat(tag, ": the balance covers the fill"));
         assertEq(pv.spendsPriorityCredit, spendsCredit, string.concat(tag, ": spendsPriorityCredit"));
     }
 
@@ -391,7 +391,7 @@ contract PriorityRoutingLiveFork is Test {
         assertGe(pv.matchRateBps, MIN_RATE_BPS, string.concat(tag, ": rate at or above the intent's floor"));
         assertLe(pv.matchRateBps, MIN_RATE_BPS + 100, string.concat(tag, ": rate within the borrower's ceiling"));
         assertGt(pv.reqCollateral, 0, string.concat(tag, ": collateral required"));
-        assertGe(pv.availableCapital, PRINCIPAL, string.concat(tag, ": capital covers the fill"));
+        assertGe(pv.lendingBalance, PRINCIPAL, string.concat(tag, ": the balance covers the fill"));
         assertFalse(pv.spendsPriorityCredit, string.concat(tag, ": spends no credit"));
     }
 

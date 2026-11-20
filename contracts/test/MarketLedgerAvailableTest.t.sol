@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {MarketLedgerBase} from "./MarketLedgerTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -17,26 +18,23 @@ import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 
 /**
  * @title  MarketLedgerAvailableTest
- * @notice #3714 (TermAverageAndLinkGuardsDesign §7) — Available, the sum of
- *         every Auto-lend slot's fillable amount (the lesser of its reserved
- *         capital and its unused exposure, zero below its smallest fill), and
- *         the live-principal invariant it rests on: a slot's live principal is
- *         exactly the outstanding principal of the open loans it holds, so
- *         "how full" = lent from slots / (lent from slots + available).
+ * @notice #3714 / #3811 — Available, the sum over lenders of the lesser of
+ *         the lender's one lending balance in the asset and the open room of
+ *         its active slots (each slot's unused exposure, zero below its
+ *         smallest fill), and the live-principal invariant it rests on: a
+ *         slot's live principal is exactly the outstanding principal of the
+ *         open loans it holds, so "how full" = lent from slots / (lent from
+ *         slots + available).
  */
 contract MarketLedgerAvailableTest is MarketLedgerBase {
     // ─── helpers ────────────────────────────────────────────────────────────
 
-    function _available() internal view returns (uint256 a) {
-        (, a, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
-    }
-
-    function _pairAvailable() internal view returns (uint256 a) {
-        (, a, , , ) = MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);
-    }
-
-    function _slot() internal view returns (uint256 declared, uint256 fillable, uint256 live, uint256 capital) {
+    function _slot() internal view returns (uint256 room, uint256 couldFill, uint256 live) {
         return MarketLedgerFacet(address(diamond)).getSlotLedger(lender, mockERC20, mockCollateralERC20, 0);
+    }
+
+    function _capital() internal view returns (uint256) {
+        return LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 
     function _open(uint256 loanId) internal view returns (bool) {
@@ -53,7 +51,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         for (uint256 i; i < held.length; ++i) {
             if (_open(held[i])) sum += _principal(held[i]);
         }
-        (, , uint256 live, ) = _slot();
+        (, , uint256 live) = _slot();
         assertEq(live, sum, string.concat(step, ": live == outstanding principal of the slot's open loans"));
         assertEq(_fromSlots(), sum, string.concat(step, ": lent from slots == sum of live"));
         uint256 a = _available();
@@ -72,16 +70,16 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
     // ─── Available ──────────────────────────────────────────────────────────
 
     /// @dev Unfunded, funded, then partly lent: Available is the lesser of the
-    ///      reserved capital and the unused exposure; Declared stays the limit.
+    ///      lending balance and the unused exposure.
     function test_availableIsCapitalCappedByUnusedExposure() public {
         _set(mockCollateralERC20, 0, 5000 ether, false);
-        assertEq(_available(), 0, "no capital, nothing available");
-        (uint256 d, ) = _asset();
-        assertEq(d, 5000 ether, "declared is the limit lenders set");
+        assertEq(_available(), 0, "no balance, nothing available");
 
         _fund(2000 ether);
-        assertEq(_available(), 2000 ether, "capital below the unused exposure");
-        assertEq(_pairAvailable(), 2000 ether, "and on the pair");
+        assertEq(_available(), 2000 ether, "balance below the unused exposure");
+        (uint256 room, uint256 couldFill, ) = _slot();
+        assertEq(room, 5000 ether, "the slot's room");
+        assertEq(couldFill, 2000 ether, "what the slot could lend now");
 
         uint256 loanId = _fill(_postBorrower(_newBorrower("b-a"), false));
         assertEq(_available(), 1000 ether, "the fill drew its capital");
@@ -96,24 +94,23 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         _set(mockCollateralERC20, 0, PRINCIPAL, false);
         _fund(PRINCIPAL);
         uint256 loanId = _fill(_postBorrower(_newBorrower("b-full"), false));
-        (uint256 d, ) = _asset();
-        assertEq(d, PRINCIPAL, "declared 100");
+        (uint256 setAside, ) = _asset();
+        assertEq(setAside, 0, "the balance is all lent");
         assertEq(_fromSlots(), PRINCIPAL, "lent 100");
         assertEq(_available(), 0, "nothing available");
         assertEq(_fromSlots() * 1e18 / (_fromSlots() + _available()), 1e18, "how full 100%");
         _assertLive(_one(loanId), "fully lent");
     }
 
-    /// @dev 100 declared, 40 lent and an empty vault counts 40: the unused
-    ///      exposure has no capital behind it, so how full is 100%, never
-    ///      more.
+    /// @dev A 2500 limit, 1000 lent and an empty balance counts 1000: the
+    ///      unused exposure has no balance behind it, so how full is 100%,
+    ///      never more.
     function test_emptyVaultCountsOnlyTheLentPrincipal() public {
         _set(mockCollateralERC20, 0, 2500 ether, false); // declared 2500
         _fund(PRINCIPAL);
         uint256 loanId = _fill(_postBorrower(_newBorrower("b-empty"), false)); // lent 1000
-        (, , , uint256 capital) = _slot();
-        assertEq(capital, 0, "empty");
-        assertEq(_available(), 0, "no capital, nothing available");
+        assertEq(_capital(), 0, "empty");
+        assertEq(_available(), 0, "no balance, nothing available");
         assertEq(_fromSlots() + _available(), PRINCIPAL, "the slot counts its lent principal only");
         assertEq(_fromSlots() * 1e18 / (_fromSlots() + _available()), 1e18, "how full 100%");
         _assertLive(_one(loanId), "empty vault");
@@ -126,8 +123,8 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         _set(mockCollateralERC20, 0, 1050 ether, false);
         _fund(3000 ether);
         _fill(_postBorrower(_newBorrower("b-exp"), false));
-        (, uint256 fillable, , uint256 capital) = _slot();
-        assertEq(capital, 2000 ether, "capital left");
+        (, uint256 fillable, ) = _slot();
+        assertEq(_capital(), 2000 ether, "balance left");
         assertEq(fillable, 0, "50 of room is below the smallest fill");
         assertEq(_available(), 0, "counts zero");
         // Re-set with room: the capital is usable again.
@@ -135,9 +132,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         assertEq(_available(), 2000 ether, "room restored");
         // Capital side: withdraw to 50 of capital.
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).withdrawLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0, 1950 ether
-        );
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1950 ether);
         assertEq(_available(), 0, "50 of capital is below the smallest fill");
         _fund(50 ether);
         assertEq(_available(), MIN_FILL, "exactly the smallest fill counts");
@@ -169,7 +164,6 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         assertEq(_available(), 2000 ether, "counts through its closing day");
         vm.warp((closes / 1 days) * 1 days + 1 days);
         assertEq(_available(), 0, "gone the next day, read with no write");
-        assertEq(_pairAvailable(), 0, "and from the pair");
         _rollAll();
         assertEq(_available(), 0, "rolling agrees");
         assertEq(_fromSlots(), _open(loanId) ? _principal(loanId) : 0, "its loan still counts as lent");
@@ -192,14 +186,14 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         vm.prank(b);
         RepayFacet(address(diamond)).repayPartial(loanId, 400 ether);
         _assertLive(_one(loanId), "partial repay");
-        (, , uint256 live, ) = _slot();
+        (, , uint256 live) = _slot();
         assertLt(live, PRINCIPAL, "live fell with the principal");
         assertEq(_available(), 1500 ether - live, "the freed exposure is available against the capital");
 
         vm.prank(b);
         RepayFacet(address(diamond)).repayLoan(loanId);
         _assertLive(_one(loanId), "full repay");
-        (, , live, ) = _slot();
+        (, , live) = _slot();
         assertEq(live, 0, "nothing outstanding");
 
         vm.prank(lender);
@@ -221,9 +215,10 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
         _assertLive(_none(), "roll");
-        (, uint256 fillable, , uint256 capital) = _slot();
-        assertGt(capital, PRINCIPAL - 1, "proceeds re-liened");
-        assertEq(fillable, capital, "the re-liened capital is available");
+        (, uint256 fillable, ) = _slot();
+        uint256 capital = _capital();
+        assertGt(capital, PRINCIPAL - 1, "proceeds returned to the balance");
+        assertEq(fillable, capital, "the returned balance is available");
         assertEq(_available(), capital, "and in the total");
     }
 
@@ -243,7 +238,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         vm.clearMockedCalls();
         _assertLive(_one(loanId), "default");
-        (, , uint256 live, ) = _slot();
+        (, , uint256 live) = _slot();
         assertEq(live, 0, "a defaulted loan is not outstanding");
         assertEq(_available(), 1000 ether, "the freed exposure is available against the capital left");
         vm.prank(lender);
@@ -279,7 +274,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         _fund(2000 ether);
         address b = _newBorrower("b-o");
         uint256 loanId = _fill(_postBorrower(b, true));
-        (, , uint256 liveBefore, ) = _slot();
+        (, , uint256 liveBefore) = _slot();
         assertEq(liveBefore, PRINCIPAL, "the slot holds the loan");
 
         // intentOrigin is field 259 of the namespaced Storage; its owner word
@@ -300,7 +295,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
             uint8(LibVaipakam.LoanStatus.Repaid),
             "the loan repaid"
         );
-        (, , uint256 liveAfter, ) = _slot();
+        (, , uint256 liveAfter) = _slot();
         assertEq(liveAfter, liveBefore, "no slot was charged for a loan none holds");
 
         vm.prank(lender);

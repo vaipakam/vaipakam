@@ -42,11 +42,9 @@ interface IBackstopDiamond {
         uint64 validUntil
     ) external;
 
-    function withdrawLenderIntentCapital(
+    function withdrawLendingBalance(
         address account,
         address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
         uint256 amount
     ) external;
 
@@ -251,25 +249,23 @@ contract BackstopVaultImplementation is
     }
 
     /**
-     * @notice Release `amount` of idle intent capital and forward it to the
-     *         Diamond (treasury) for recording by the facet.
-     * @dev onlyOwner. `withdrawLenderIntentCapital` returns the un-lent capital to
-     *      the vault as a raw balance; the delta is forwarded to the Diamond.
+     * @notice Release `amount` of this vault's lending balance in `lend`
+     *         (#3811) and forward it to the Diamond (treasury) for recording by
+     *         the facet.
+     * @dev onlyOwner. `withdrawLendingBalance` returns the un-lent money to the
+     *      vault as a raw balance; the delta is forwarded to the Diamond.
      *      #2440 — returns what reached the Diamond, which the facet credits to
      *      the treasury (see {executeClaim}).
      */
     function withdrawIdleToDiamond(
         address lend,
-        address coll,
         uint256 amount
     ) external onlyOwner returns (uint256 returned) {
         uint256 before = IERC20(lend).balanceOf(address(this));
         // #3088 keyed the withdraw on the intent's ACCOUNT (its manager may be
         // a replacement controller). This vault is the intent owner and is
         // never a protected account, so it names itself and is paid directly.
-        IBackstopDiamond(diamond).withdrawLenderIntentCapital(
-            address(this), lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT, amount
-        );
+        IBackstopDiamond(diamond).withdrawLendingBalance(address(this), lend, amount);
         uint256 received = IERC20(lend).balanceOf(address(this)) - before;
         if (received > 0) returned = LibDelivery.pushMeasured(lend, diamond, received);
     }

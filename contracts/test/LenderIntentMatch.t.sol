@@ -21,6 +21,7 @@ import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferBounds} from "../src/libraries/LibOfferBounds.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -219,15 +220,11 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(
-            mockERC20, mockCollateralERC20, 0, amount
-        );
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _intentCapital() internal view returns (uint256) {
-        return LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0
-        );
+        return LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 
     // ─── #3443 — the intent's terms must stand the minimum age ─────────────
@@ -361,15 +358,15 @@ contract LenderIntentMatchTest is SetupTest {
         assertEq(seen, 1, "one settlement");
     }
 
-    /// @dev #625 WI-2a — a fill that depletes the intent's funded capital re-syncs the
-    ///      discovery registry, so `getActiveLenderIntents` stops advertising it (the
-    ///      keeper can't fill a zero-capital intent). Pins the matchIntent sync site.
+    /// @dev #625 WI-2a / #3811 — a fill that depletes the lending balance re-syncs
+    ///      the keeper feed, so `getFundedBalances` stops advertising it (the keeper
+    ///      can't fill from an empty balance). Pins the fill's sync site.
     function test_matchIntent_depletionDelistsFromDiscoveryFeed() public {
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
         (, uint256 listedBefore) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(listedBefore, 1, "funded intent is listed in the feed");
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
+        assertEq(listedBefore, 1, "funded balance is listed in the feed");
 
         address b = _newBorrower("bdep");
         uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
@@ -380,8 +377,8 @@ contract LenderIntentMatchTest is SetupTest {
 
         assertEq(_intentCapital(), 0, "fill depleted the funded capital");
         (, uint256 listedAfter) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(listedAfter, 0, "depleted intent de-listed (matchIntent re-sync)");
+            LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
+        assertEq(listedAfter, 0, "depleted balance de-listed (fill re-sync)");
     }
 
     // ─── 2. Exposure cap across simultaneous fills ──────────────────────────
@@ -793,7 +790,7 @@ contract LenderIntentMatchTest is SetupTest {
         assertEq(r.riskBlock, 0, "no risk block (gate off)");
         assertEq(r.matchAmount, PRINCIPAL, "matchAmount == fill");
         assertEq(r.reqCollateral, 2 * PRINCIPAL, "reqCollateral == 2x (50% LTV cap)");
-        assertEq(r.availableCapital, PRINCIPAL, "availableCapital == funded");
+        assertEq(r.lendingBalance, PRINCIPAL, "lendingBalance == funded");
         assertEq(r.matchRateBps, 550, "midpoint of [500,600]");
 
         // matchIntent succeeds for the same inputs ⇒ agrees with preview Ok.
@@ -1322,17 +1319,15 @@ contract LenderIntentMatchTest is SetupTest {
             uint8(r.intentError),
             uint8(LibOfferMatch.IntentError.CapitalInsufficient)
         );
-        assertEq(r.availableCapital, MIN_FILL, "reports the un-lent capital");
+        assertEq(r.lendingBalance, MIN_FILL, "reports the lending balance");
         vm.prank(solver);
-        // `IntentCapitalInsufficient` carries args, so match the full encoded
+        // `LendingBalanceInsufficient` carries args, so match the full encoded
         // error (selector-only `expectRevert(bytes4)` wants exactly 4 bytes).
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibEncumbrance.IntentCapitalInsufficient.selector,
+                LibEncumbrance.LendingBalanceInsufficient.selector,
                 lender,
                 mockERC20,
-                mockCollateralERC20,
-                uint8(0),
                 fill,
                 MIN_FILL
             )

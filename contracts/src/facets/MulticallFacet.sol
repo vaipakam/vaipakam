@@ -10,7 +10,7 @@ import {LibRevert} from "../libraries/LibRevert.sol";
  * @notice Batches several state-changing Diamond calls into ONE transaction —
  *         the on-chain substance behind the E-10 "Claim All" one-click flow
  *         (#1212): a user claims every eligible payout (lender/borrower loan
- *         proceeds, interaction rewards, vault VPFI, lender-intent capital,
+ *         proceeds, interaction rewards, vault VPFI, lending balance,
  *         payroll) in a single signature instead of one tx per claim.
  *
  * @dev    ── Why delegatecall-to-self, un-guarded, best-effort ───────────────

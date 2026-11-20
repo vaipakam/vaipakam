@@ -6,19 +6,19 @@ import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
+import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
  * @title LenderIntentViewFacet
  * @author Vaipakam Developer Team
  * @notice The read side of the standing lender intent (#393): one intent's
- *         terms, its live principal and un-lent capital, its priority-routing
- *         snapshot, and the three paginated feeds (every active intent for
- *         the keeper's fill pass, the intent loans a keeper can roll or
- *         re-commit, and one owner's intents for the app).
+ *         terms, its live principal, its priority-routing snapshot, and the
+ *         feeds: the funded lending balances for the keeper's fill pass and
+ *         the slots each one serves (#3811), the intent loans a keeper can
+ *         roll or re-commit, and one owner's intents for the app.
  * @dev    Split off {LenderIntentFacet} along its read / write seam, which
- *         had passed EIP-170. The functions are moved unchanged: same
- *         selectors, same return shapes, same storage reads. Every mutator
+ *         had passed EIP-170. Every mutator
  *         stays on {LenderIntentFacet}. View-only, so this facet holds no
  *         guard, pause or role state.
  */
@@ -83,85 +83,57 @@ contract LenderIntentViewFacet {
         ][collateralAsset][slot];
     }
 
-    /// @notice #393 v1-d — the un-lent, liened working capital `owner` has
-    ///         funded for the intent on `(lendingAsset, collateralAsset)`: the
-    ///         pool `matchIntent` draws fill slices from, and the amount
-    ///         `withdrawLenderIntentCapital` can return to the wallet. Excludes
-    ///         capital already lent out (tracked by `lenderIntentLivePrincipal`)
-    ///         and repaid proceeds (which return as a Position-NFT claim).
-    function getLenderIntentCapital(
-        address owner,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot
-    ) external view returns (uint256) {
-        return LibVaipakam.storageSlot().lenderIntentCapital[owner][
-            lendingAsset
-        ][collateralAsset][slot];
-    }
-
-    /// @notice #625 WI-2a — paginated ACTIVE lender intents (on this facet since #3618, moved
-    ///         off MetricsFacet, which had reached the EIP-170 ceiling): the discovery source the
-    ///         keeper's intent-fill pass pages each tick instead of indexing
-    ///         `LenderIntentSet`/`Cancelled` events. Pages the `activeIntentKeys`
-    ///         enumerable set (cancelled intents drop out), resolving each to a lean
-    ///         {LibMetricsTypes.LenderIntentSummary} — the bounds + `requiresKeeperAuth`
-    ///         (so the keeper skips an intent it isn't delegated to fill) + the two sizing
-    ///         figures: `livePrincipal` (exposure already out) and `availableCapital` (the
-    ///         un-lent, liened pool a fill draws from; a fill exceeding it reverts
-    ///         `IntentCapitalInsufficient`).
-    /// @dev    The set is swap-pop unstable across cancellations, so page over a single
-    ///         block's snapshot. O(limit) reads.
-    /// @return intents Page of active-intent summaries, leaving out any whose
-    ///                 lend-until time can no longer take a one-day loan (#3618),
-    ///                 so a page may hold fewer than `limit` rows mid-list.
-    /// @return total   Count of active intents at this block (the registry,
-    ///                 including any left out above); page by this, not by rows.
-    function getActiveLenderIntents(uint256 offset, uint256 limit)
+    /// @notice #3811 — the keeper feed: a page of the lending balances that
+    ///         can fund a fill now, each with its owner and asset. A balance
+    ///         is listed while its owner has an active slot on the asset and
+    ///         it is at least the smallest fill of those slots, so a listing
+    ///         needs real money. {getOwnerAssetSlots} returns the slots of
+    ///         one row.
+    /// @dev    The set is swap-pop unstable across changes, so page over a
+    ///         single block's snapshot. O(limit) reads.
+    /// @return rows  The page.
+    /// @return total The number of listed balances at this block.
+    function getFundedBalances(uint256 offset, uint256 limit)
         external
         view
-        returns (
-            LibMetricsTypes.LenderIntentSummary[] memory intents,
-            uint256 total
-        )
+        returns (LibMetricsTypes.FundedBalance[] memory rows, uint256 total)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        total = s.activeIntentKeys.length();
-        if (offset >= total) {
-            return (new LibMetricsTypes.LenderIntentSummary[](0), total);
+        total = s.fundedBalanceKeys.length();
+        uint256 end = offset >= total ? offset : (limit > total - offset ? total : offset + limit);
+        uint256 n = end - offset;
+        rows = new LibMetricsTypes.FundedBalance[](n);
+        for (uint256 i; i < n; ++i) {
+            LibVaipakam.BalanceKey storage k = s.balanceKeyTuple[s.fundedBalanceKeys.at(offset + i)];
+            rows[i] = LibMetricsTypes.FundedBalance({
+                owner: k.owner,
+                lendingAsset: k.lendingAsset,
+                balance: s.lendingBalance[k.owner][k.lendingAsset],
+                activeSlots: s.assetSlotKeys[k.owner][k.lendingAsset].length
+            });
         }
-        uint256 endExcl = offset + limit;
-        if (endExcl > total) endExcl = total;
-        uint256 size = endExcl - offset;
-        // #3618 — skip an intent whose lend-until time leaves no room for a
-        // new loan: every fill would refuse `LenderIntentPastLendUntil`, so
-        // listing it only sends keepers to price fills that cannot land. Its
-        // capital stays withdrawable and its live loans settle as before.
-        // Over-allocate to the page, then truncate to the listed count
-        // (`total` still counts the whole registry, so pagination is unchanged).
-        LibMetricsTypes.LenderIntentSummary[] memory buf =
-            new LibMetricsTypes.LenderIntentSummary[](size);
-        uint256 n = 0;
-        for (uint256 i = 0; i < size; i++) {
-            LibVaipakam.IntentKey memory key =
-                s.intentKeyTuple[s.activeIntentKeys.at(offset + i)];
-            LibVaipakam.LenderIntent storage intent =
-                s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
-            if (!LibIntentTerms.windowOpen(intent)) continue;
-            buf[n++] = LibMetricsTypes.toLenderIntentSummary(
-                key,
-                intent,
-                s.lenderIntentLivePrincipal[key.owner][key.lendingAsset][
-                    key.collateralAsset
-                ][key.slot],
-                s.lenderIntentCapital[key.owner][key.lendingAsset][
-                    key.collateralAsset
-                ][key.slot]
-            );
-        }
-        intents = new LibMetricsTypes.LenderIntentSummary[](n);
-        for (uint256 i = 0; i < n; i++) {
-            intents[i] = buf[i];
+    }
+
+    /// @notice #3811 — `owner`'s active slots on `lendingAsset`, across
+    ///         pairs (at most the governed limit, 16 by default), each with
+    ///         what it could fill now: the lesser of its unused exposure and
+    ///         the owner's lending balance, zero below its smallest fill or
+    ///         once its fill window has closed. Every row draws on the same
+    ///         balance, and the first fill is served: after one fill the
+    ///         others see the reduced balance.
+    function getOwnerAssetSlots(address owner, address lendingAsset)
+        external
+        view
+        returns (LibMetricsTypes.LenderIntentSummary[] memory slots)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        bytes32[] storage keys = s.assetSlotKeys[owner][lendingAsset];
+        uint256 n = keys.length;
+        uint256 balance = s.lendingBalance[owner][lendingAsset];
+        slots = new LibMetricsTypes.LenderIntentSummary[](n);
+        for (uint256 i; i < n; ++i) {
+            LibVaipakam.IntentKey memory key = s.intentKeyTuple[keys[i]];
+            slots[i] = _summary(s, key, balance);
         }
     }
 
@@ -225,30 +197,16 @@ contract LenderIntentViewFacet {
         }
     }
 
-    /// @notice #755 — paginated view of ALL standing intents a single lender
-    ///         owns across pairs, so the dapp can list and manage them in one
-    ///         place. Unlike the owner-agnostic, funded-active-only
-    ///         `getActiveLenderIntents` global keeper feed, this
-    ///         pages the per-owner registry and ALSO returns PAUSED intents
-    ///         (cancelled but still carrying reserved capital) — the `active`
-    ///         flag on each `OwnerLenderIntentSummary` row distinguishes active
-    ///         from paused, and `availableCapital` / `livePrincipal` show what's
-    ///         reserved and what's out on loan. An intent leaves the registry
-    ///         only once fully torn down (inactive AND zero reserved capital).
+    /// @notice #755 — paginated view of a single lender's active standing
+    ///         intents across pairs and assets, so the dapp can list and manage
+    ///         them in one place. Since #3811 a slot holds no money, so a slot
+    ///         leaves the registry when it is switched off; each row's
+    ///         `couldFill` reads the owner's lending balance in its asset, which
+    ///         all the owner's slots on that asset share
+    ///         (`LendingBalanceFacet.getOwnerLendingAssets` lists the balances).
     /// @dev    Returns a per-owner wrapper type ({OwnerLenderIntentSummary}),
     ///         NOT the shared {LenderIntentSummary} the global feed returns, so
     ///         adding the `active` flag here can't perturb that feed's ABI.
-    /// @dev    Migration note (Codex #756 P2): `ownerIntentKeys` is populated
-    ///         FORWARD-only, at the same `syncIntentRegistry` sites as the
-    ///         global `activeIntentKeys` feed — both registries share that
-    ///         property. On a from-scratch deployment (every deployment to date)
-    ///         that is complete: every intent is registered through a synced
-    ///         path. Only an in-place diamond upgrade performed OVER pre-existing
-    ///         intent state would start this set empty; the one-time migration is
-    ///         a re-sync of the known keys (identical to what the global feed
-    ///         would need), not a per-view backfill — so the two registries stay
-    ///         consistent and the platform's pre-live status means there is no
-    ///         such live state to migrate today.
     /// @param  owner   The lender whose standing intents to list.
     /// @param  offset  Start index into the owner's intent set.
     /// @param  limit   Maximum rows to return from `offset`.
@@ -279,16 +237,25 @@ contract LenderIntentViewFacet {
         for (uint256 i = 0; i < size; i++) {
             LibVaipakam.IntentKey memory key =
                 s.intentKeyTuple[keys.at(offset + i)];
-            intents[i] = LibMetricsTypes.toOwnerLenderIntentSummary(
-                key,
-                s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot],
-                s.lenderIntentLivePrincipal[key.owner][key.lendingAsset][
-                    key.collateralAsset
-                ][key.slot],
-                s.lenderIntentCapital[key.owner][key.lendingAsset][
-                    key.collateralAsset
-                ][key.slot]
-            );
+            LibMetricsTypes.LenderIntentSummary memory row =
+                _summary(s, key, s.lendingBalance[key.owner][key.lendingAsset]);
+            intents[i] = LibMetricsTypes.OwnerLenderIntentSummary({
+                intent: row,
+                active: s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot].active
+            });
         }
+    }
+
+    /// @dev One slot's row, sized against its owner's `balance`.
+    function _summary(LibVaipakam.Storage storage s, LibVaipakam.IntentKey memory key, uint256 balance)
+        private
+        view
+        returns (LibMetricsTypes.LenderIntentSummary memory)
+    {
+        LibVaipakam.LenderIntent storage intent =
+            s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
+        uint256 live = s.lenderIntentLivePrincipal[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
+        uint256 could = LibIntentTerms.windowOpen(intent) ? LibMarketLedger.slotCouldFill(intent, live, balance) : 0;
+        return LibMetricsTypes.toLenderIntentSummary(key, intent, live, could);
     }
 }

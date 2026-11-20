@@ -156,7 +156,9 @@ abstract contract DiamondFacetNames {
     ///      133 → 136 with `IntegratorFacet` (#3682), `StandingOfferCheckFacet`
     ///      (#3720) and `ReferralFacet` (#3722).
     ///      136 → 137 with `RateLinkFacet` (#3635 A, #3713).
-    function cutFacetNames() internal pure returns (string[137] memory) {
+    ///      137 → 138 with `LendingBalanceFacet` (#3811, a lender's one
+    ///      lending balance per lending asset).
+    function cutFacetNames() internal pure returns (string[138] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -355,6 +357,8 @@ abstract contract DiamondFacetNames {
             "StandingOfferCheckFacet",
             // The referral share: binding, settings, quote, payment (#3722).
             "ReferralFacet",
+            // A lender's one lending balance per lending asset (#3811).
+            "LendingBalanceFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

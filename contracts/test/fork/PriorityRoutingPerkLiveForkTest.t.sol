@@ -14,6 +14,7 @@ import {VPFITokenFacet} from "../../src/facets/VPFITokenFacet.sol";
 import {VPFIDiscountFacet} from "../../src/facets/VPFIDiscountFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {OfferMatchIntentFacet} from "../../src/facets/OfferMatchIntentFacet.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
@@ -250,7 +251,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         vm.prank(lender);
         IERC20(weth).approve(diamond, fund);
         vm.prank(lender);
-        LenderIntentFacet(diamond).fundLenderIntent(weth, collateral, 0, fund);
+        LendingBalanceFacet(diamond).addLendingBalance(weth, fund);
     }
 
     function _postBorrowerOffer() internal returns (uint256 offerId) {
