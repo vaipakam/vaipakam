@@ -342,6 +342,8 @@ FACETS=(
   # link admission); the app previews the band and the linked bound with it.
   "RateLinkFacet"
   "LendingBalanceFacet"
+  # Sell and repay before liquidation (#3752).
+  "ExitInstructionFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

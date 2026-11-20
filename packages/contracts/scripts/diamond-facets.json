@@ -69,6 +69,7 @@
     "StandingOfferCheckFacet",
     "ReferralFacet",
     "LendingBalanceFacet",
+    "ExitInstructionFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",

@@ -158,7 +158,8 @@ abstract contract DiamondFacetNames {
     ///      136 → 137 with `RateLinkFacet` (#3635 A, #3713).
     ///      137 → 138 with `LendingBalanceFacet` (#3811, a lender's one
     ///      lending balance per lending asset).
-    function cutFacetNames() internal pure returns (string[138] memory) {
+    ///      138 → 139 with `ExitInstructionFacet` (#3752).
+    function cutFacetNames() internal pure returns (string[139] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -359,6 +360,8 @@ abstract contract DiamondFacetNames {
             "ReferralFacet",
             // A lender's one lending balance per lending asset (#3811).
             "LendingBalanceFacet",
+            // Sell and repay before liquidation (#3752).
+            "ExitInstructionFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",
