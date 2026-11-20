@@ -109,6 +109,9 @@ export const ACCEPT_ERRORS = [
   // #3744 — the wallet holding the offer's position token (the creator
   // side, once the token moved) is flagged by the sanctions screen.
   'SanctionedOfferHolder',
+  // #3844 — a request posted to take over a named loan's obligation; only
+  // that loan's handover consumes it.
+  'TakeoverOffer',
 ] as const;
 export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
 

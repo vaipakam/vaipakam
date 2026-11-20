@@ -3111,6 +3111,7 @@ export const copy = {
       OfferSaleProceedsCredited: B('Sale proceeds were credited to an offer’s owner.'),
       OffsetCompleted: B('An early close by offset completed.'),
       OffsetOfferCreated: B('An offer was posted to close a loan early by offset.'),
+      TakeoverOfferPosted: B('A request was posted to take over a loan.'),
       OwedAtDefaultRecorded: B('What was owed at default was recorded.'),
       OwedAtInternalMatchRecorded: B('What was owed at an internal match was recorded.'),
       FallbackShortfallAtInternalMatch: B('What an internal match left unpaid on a loan in the fallback was recorded.'),
@@ -4032,6 +4033,11 @@ export const copy = {
     codeFresh: B('one of them was posted or changed moments ago; it can be matched shortly.'),
     codeTermsNotAccepted: B('one of the two makers has not accepted the Terms of Service in force on this network.'),
     codeNetworkClosing: B('this network is closing, so no new loan may start on it.'),
+    codeCollectionParent: B('the lender offer is a collection offer, filled one token at a time through its own route.'),
+    codeReferenceUnavailable: B('a maker’s rate follows the market reference, which cannot be read for this term now.'),
+    codeReferenceUnusual: B('a maker’s rate follows the market reference, which is unusual now; terms over 30 days wait.'),
+    codeTakeover: B('the request is reserved for taking over a named loan, so it cannot be matched.'),
+    codeOfferHolderFlagged: B('the wallet now holding one of the offers is flagged by the sanctions screen.'),
     codeOther: B('reason code {{code}}.'),
     whySummary: B('How a match works'),
     why: C(
@@ -6133,6 +6139,7 @@ export const copy = {
       RateReferenceUnusual: A("This offer's rate follows the market reference, and the market is unusual now, so an offer for a term over 30 days cannot be taken. It may clear later."),
       RateRangeEmpty: A("This offer's rate follows the market reference, which has moved past the offer's own limit, so no rate is acceptable now. It may clear later."),
       NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
+      TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
       Unrecognised: A('The protocol refused this offer with a code this build cannot name.'),
       // OFF-60 — a signed order's own refusals, reported only by the
       // protocol's preview of a signed order's fill (#3552).
