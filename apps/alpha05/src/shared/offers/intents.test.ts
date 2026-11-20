@@ -144,9 +144,16 @@ describe('reading the intents', () => {
       getBlock: async () => ({ timestamp: NOW }),
       readContract: async ({ functionName, args, blockNumber }: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
         blocks.push(blockNumber);
-        if (functionName === 'getActiveLenderIntents') {
+        // One funded balance per row, named by its index, so identical rows
+        // stay separate balances; the slots read returns that row if listed.
+        if (functionName === 'getFundedBalances') {
           const [o, n] = args as [bigint, bigint];
-          return [rows.slice(Number(o), Number(o + n)).filter(listed), BigInt(rows.length)];
+          const page = rows.slice(Number(o), Number(o + n)).map((r, i) => ({ owner: `row:${Number(o) + i}`, lendingAsset: r.lendingAsset, balance: r.couldFill, activeSlots: 1n }));
+          return [page, BigInt(rows.length)];
+        }
+        if (functionName === 'getOwnerAssetSlots') {
+          const r = rows[Number(String(args[0]).slice(4))]!;
+          return listed(r) ? [r] : [];
         }
         if (functionName === 'isAggregatorAdapter') {
           if (aggregators instanceof Error) throw aggregators;
@@ -166,8 +173,8 @@ describe('reading the intents', () => {
     const r = await readLenderIntents(client, WETH);
     expect(r.scanned).toBe(all.length);
     expect(r.total).toBe(BigInt(all.length));
-    // Two pages and five gates, all at one block.
-    expect(blocks).toHaveLength(7);
+    // Two pages, a slots read per balance and five gates, all at one block.
+    expect(blocks).toHaveLength(7 + all.length);
     expect(new Set(blocks)).toEqual(new Set([77n]));
     expect(intentMatching(r)).toBe('on');
   });

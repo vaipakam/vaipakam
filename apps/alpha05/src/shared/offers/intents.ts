@@ -1,7 +1,9 @@
 /**
  * #3319 — the lenders standing ready for a pair: the protocol's own list of
- * active, funded lender intents (`LenderIntentFacet.getActiveLenderIntents`, on that facet since #3618),
- * read through the wallet's connection and narrowed to the pair. A standing
+ * funded lending balances (`LenderIntentViewFacet.getFundedBalances`, #3811)
+ * and, for each, the owner's active intents on that lending asset with what
+ * each could fill now (`getOwnerAssetSlots`), read through the wallet's
+ * connection and narrowed to the pair. A standing
  * intent is not an offer the borrower can take: a matching service fills a
  * request against it when the request's terms fit the lender's limits, so
  * the page states what is ready and never promises a fill.
@@ -45,20 +47,31 @@ export interface IntentSummary {
   acceptsProRata: boolean;
 }
 
-/** How many intents one call reads, and how many calls one view makes. */
+/** One row of `LibMetricsTypes.FundedBalance` (#3811): a lending balance
+ *  the keeper feed lists, which every active intent of its owner on the
+ *  asset draws on. */
+export interface FundedBalance {
+  owner: Hex;
+  lendingAsset: Hex;
+  balance: bigint;
+  activeSlots: bigint;
+}
+
+/** How many funded balances one call reads, and how many calls one view makes. */
 export const INTENT_PAGE = 50;
 export const INTENT_PAGES = 4;
 
 export interface IntentsRead {
   intents: IntentSummary[];
-  /** Every active intent on the network, on every pair. */
+  /** Every funded lending balance the network lists, on every asset (#3811):
+   *  each one backs one or more intents. */
   total: bigint;
   /** The read block's time (unix seconds): each lender's end date is
    *  counted from it, so the terms shown are as of this reading. */
   at: bigint;
-  /** How many of them were read: fewer than `total` when the list is longer
-   *  than this view reads, which the page states. Counts positions read, so an
-   *  intent the feed leaves out (its lend-until time has closed) still counts. */
+  /** How many of those balances were read: fewer than `total` when the list
+   *  is longer than this view reads, which the page states. Counts balances
+   *  read, so one whose intents could fill nothing now still counts. */
   scanned: number;
   /** Each network gate below, read at the same block as the list: true when
    *  it is closed, null when it could not be read. */
@@ -144,12 +157,15 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
   let scanned = 0;
   for (let page = 0; page < INTENT_PAGES; page++) {
     const offset = BigInt(page * INTENT_PAGE);
-    const [rows, all] = await read<readonly [readonly IntentSummary[], bigint]>(INTENT_VIEW, 'getActiveLenderIntents', [offset, BigInt(INTENT_PAGE)]);
+    const [rows, all] = await read<readonly [readonly FundedBalance[], bigint]>(INTENT_VIEW, 'getFundedBalances', [offset, BigInt(INTENT_PAGE)]);
     total = all;
-    intents.push(...rows);
-    // Count registry positions read, not rows returned: the feed leaves out an
-    // intent whose lend-until time has closed (#3618), so a page can come back
-    // short while later pages still hold intents.
+    // Each listed balance, then the owner's intents on that asset. A slot
+    // whose lend-until time has closed, or whose share of the balance is
+    // below its smallest fill, could fill nothing now and is left out.
+    const slots = await Promise.all(
+      rows.map((b) => read<readonly IntentSummary[]>(INTENT_VIEW, 'getOwnerAssetSlots', [b.owner, b.lendingAsset])),
+    );
+    for (const list of slots) intents.push(...list.filter((i) => i.couldFill > 0n));
     scanned = Number(all < offset + BigInt(INTENT_PAGE) ? all : offset + BigInt(INTENT_PAGE));
     if (BigInt(scanned) >= all) break;
   }
