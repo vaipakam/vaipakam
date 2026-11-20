@@ -238,7 +238,8 @@ const FILL_MODE_AON = 1;
 // `previewIntent` by (Ok, Paused, Sanctioned, MatcherDisabled, IntentDisabled,
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
-//  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …):
+//  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
+//  PairUnpriced = 28, BackstopDailyLimit = 29, TakeoverOffer = 30):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -279,6 +280,14 @@ export function intentOpeningVerdict(p: { intentError: number; matchError: numbe
   return null;
 }
 const INTENT_ERR_INTENT_DISABLED = 4;
+
+/** `IntentError.TakeoverOffer` (30): the borrower offer
+ *  is a takeover offer, which only its own loan's handover may consume. It is
+ *  the BORROWER offer's verdict, not the intent's, so it stays in the default
+ *  borrower scope: this pairing is skipped and the intent goes on to its next
+ *  borrower. Named here so the scope is pinned by a test rather than left to
+ *  the default. */
+export const INTENT_ERR_TAKEOVER_OFFER = 30;
 
 /** INTENT-level codes — identical for every BORROWER of this intent, so abandon
  *  the intent (not just the one borrower) rather than burning a preview per
