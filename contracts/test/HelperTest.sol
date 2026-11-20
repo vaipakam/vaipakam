@@ -1071,7 +1071,7 @@ contract HelperTest {
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
     function getInstantMarketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](9);
+        selectors = new bytes4[](10);
         selectors[0] = InstantMarketFacet.setInstantMarketEnabled.selector;
         selectors[1] = InstantMarketFacet.setInstantMaxFills.selector;
         selectors[2] = InstantMarketFacet.getInstantMarketConfig.selector;
@@ -1081,6 +1081,7 @@ contract HelperTest {
         selectors[6] = InstantMarketFacet.getInstantGroup.selector;
         selectors[7] = InstantMarketFacet.instantPairEligible.selector;
         selectors[8] = InstantMarketFacet.previewBorrowInstant.selector;
+        selectors[9] = InstantMarketFacet.getInstantFillLimit.selector;
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantFillSelectors`.

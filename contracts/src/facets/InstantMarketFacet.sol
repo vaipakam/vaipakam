@@ -43,10 +43,39 @@ import {InstantFillFacet} from "./InstantFillFacet.sol";
 contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
     /// @notice The kind of loan a request asks for.
     uint8 internal constant KIND_FIXED = 0;
-    /// @notice The fill bound's default and its governance range.
-    uint8 internal constant DEFAULT_MAX_FILLS = 8;
+    /// @notice The least fill bound governance may set.
     uint8 internal constant MIN_MAX_FILLS = 2;
-    uint8 internal constant MAX_MAX_FILLS = 16;
+    /// @notice The most sources one request may name. A source that refuses
+    ///         is skipped, so a request may name more sources than it fills;
+    ///         this bounds the walk, not the fills.
+    uint8 internal constant MAX_SOURCES = 16;
+
+    /// @notice The fill bound is sized so that the largest instant borrow
+    ///         stays within this share of the network's per-transaction gas
+    ///         limit (80%), leaving room for the wallet's estimate to vary.
+    uint256 internal constant TX_GAS_SHARE_BPS = 8_000;
+    /// @notice The per-transaction gas limit under EIP-7825 (2^24), which
+    ///         applies on Ethereum, Base and OP, and is the limit assumed on
+    ///         any network not named in {networkTxGasLimit}.
+    uint256 internal constant TX_GAS_LIMIT_EIP7825 = 16_777_216;
+    /// @notice The per-transaction gas limit on Arbitrum and Polygon.
+    uint256 internal constant TX_GAS_LIMIT_32M = 32_000_000;
+    /// @notice Measured cost of one instant borrow apart from its fills, on
+    ///         the borrower's first borrow (the request checks, the collateral
+    ///         split, the result arrays and the borrower's vault, made in that
+    ///         call). Measured 2026-11-20 under the CI forge pin: 11.05M for a
+    ///         first borrow of 2 fills, 25.22M for 5, every source a slot at
+    ///         the top of the closing-day range. Held by
+    ///         `LendingBalanceGasTest`'s borrow-at-the-bound tests, which fail
+    ///         if a change makes a borrow at the bound dearer than these
+    ///         constants allow.
+    uint256 internal constant BORROW_BASE_GAS = 1_600_000;
+    /// @notice Measured cost of one fill from an Auto-lend slot at the top of
+    ///         the lender's closing-day range (two offers materialised, the
+    ///         loan, four position tokens, the liens, the ledger), about 4.73M
+    ///         measured. A fill from a lender offer costs less. Held by the
+    ///         same gas tests.
+    uint256 internal constant FILL_GAS = 4_800_000;
 
     /// @notice A borrower's instant-borrow request.
     /// @param lendingAsset      The asset borrowed.
@@ -188,11 +217,14 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         emit InstantMarketEnabledSet(enabled);
     }
 
-    /// @notice Set the most fills one instant borrow opens (2 to 16).
+    /// @notice Set the most fills one instant borrow opens, from 2 up to this
+    ///         network's fill limit ({getInstantFillLimit}). 0 restores the
+    ///         default, which is the limit itself.
     function setInstantMaxFills(uint8 maxFills) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (maxFills < MIN_MAX_FILLS || maxFills > MAX_MAX_FILLS) {
+        uint256 limit = _fillLimit();
+        if (maxFills != 0 && (maxFills < MIN_MAX_FILLS || maxFills > limit)) {
             revert IVaipakamErrors.ParameterOutOfRange(
-                "instantMaxFills", maxFills, MIN_MAX_FILLS, MAX_MAX_FILLS
+                "instantMaxFills", maxFills, MIN_MAX_FILLS, limit
             );
         }
         LibVaipakam.storageSlot().instantCfg.maxFills = maxFills;
@@ -200,10 +232,26 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     }
 
     /// @notice The instant market's settings: whether it is on and the most
-    ///         fills one instant borrow opens.
+    ///         fills one instant borrow opens on this network now.
     function getInstantMarketConfig() external view returns (bool enabled, uint8 maxFills) {
         LibVaipakam.InstantMarketConfig storage c = LibVaipakam.storageSlot().instantCfg;
         return (c.enabled, _maxFills(c));
+    }
+
+    /// @notice How this network's fill limit is worked out: the most fills
+    ///         whose borrow stays within 80% of the network's per-transaction
+    ///         gas limit, at the measured cost of a borrow and of each fill.
+    ///         Governance may set a lower bound, never a higher one.
+    /// @return limit           The most fills one instant borrow may open here.
+    /// @return networkTxGasLimit The per-transaction gas limit assumed here.
+    /// @return baseGas         The measured cost of a borrow apart from its fills.
+    /// @return perFillGas      The measured cost of each fill.
+    function getInstantFillLimit()
+        external
+        view
+        returns (uint256 limit, uint256 networkTxGasLimit, uint256 baseGas, uint256 perFillGas)
+    {
+        return (_fillLimit(), _networkTxGasLimit(), BORROW_BASE_GAS, FILL_GAS);
     }
 
     // ─── The slot owner's consents ────────────────────────────────────────
@@ -423,7 +471,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
     /// @dev Each source at most once: a slot source is its owner and slot, an
     ///      offer source its offer id (the fields a source of the other kind
-    ///      carries are not read). Bounded by {MAX_MAX_FILLS}.
+    ///      carries are not read). Bounded by {MAX_SOURCES}.
     function _requireDistinctSources(InstantFillFacet.InstantSource[] calldata sources) private pure {
         for (uint256 i = 1; i < sources.length; ++i) {
             bytes32 key = _sourceKey(sources[i]);
@@ -460,7 +508,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             req.amountWanted == 0 || req.collateralOffered == 0 || req.termDays == 0
                 || nSources == 0
         ) revert InstantRequestInvalid();
-        if (nSources > MAX_MAX_FILLS) revert InstantTooManySources(nSources, MAX_MAX_FILLS);
+        if (nSources > MAX_SOURCES) revert InstantTooManySources(nSources, MAX_SOURCES);
         _requireDistinctSources(sources);
         _requireEligiblePair(req.lendingAsset, req.collateralAsset);
     }
@@ -518,8 +566,31 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         fromWallet = need - fromVault;
     }
 
+    /// @dev The bound in force: governance's setting, never above this
+    ///      network's limit (a setting made before a refresh that raised the
+    ///      measured cost is read down to the new limit).
     function _maxFills(LibVaipakam.InstantMarketConfig storage c) private view returns (uint8) {
-        return c.maxFills == 0 ? DEFAULT_MAX_FILLS : c.maxFills;
+        uint256 limit = _fillLimit();
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return c.maxFills == 0 || c.maxFills > limit ? uint8(limit) : c.maxFills;
+    }
+
+    /// @dev The most fills whose borrow fits within {TX_GAS_SHARE_BPS} of the
+    ///      network's per-transaction limit. At the measured costs this is 2
+    ///      under EIP-7825 and 5 at 32M.
+    function _fillLimit() private view returns (uint256) {
+        uint256 budget = _networkTxGasLimit() * TX_GAS_SHARE_BPS / 10_000;
+        return (budget - BORROW_BASE_GAS) / FILL_GAS;
+    }
+
+    /// @dev The per-transaction gas limit of this network. Arbitrum (One and
+    ///      Sepolia) and Polygon (PoS and Amoy) allow 32M; every other network,
+    ///      named or not, is held to the EIP-7825 limit, the lowest any
+    ///      supported network enforces.
+    function _networkTxGasLimit() private view returns (uint256) {
+        uint256 id = block.chainid;
+        if (id == 42161 || id == 421614 || id == 137 || id == 80002) return TX_GAS_LIMIT_32M;
+        return TX_GAS_LIMIT_EIP7825;
     }
 
     function _requireEligiblePair(address lendingAsset, address collateralAsset) private view {

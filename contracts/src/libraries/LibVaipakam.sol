@@ -1770,7 +1770,8 @@ library LibVaipakam {
     }
 
     /// @dev Instant market (#3656) — the master switch (off by default) and
-    ///      the most fills one instant borrow opens (0 = the default, 8).
+    ///      the most fills one instant borrow opens (0 = the default, which is
+    ///      the network's fill limit in `InstantMarketFacet`).
     struct InstantMarketConfig {
         bool enabled;
         uint8 maxFills;

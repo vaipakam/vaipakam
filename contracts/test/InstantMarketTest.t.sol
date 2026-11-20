@@ -516,6 +516,57 @@ contract InstantMarketTest is InstantMarketBase {
     }
 
     /// @dev The fill entry is Diamond-internal.
+    /// @dev The fill bound is worked out per network from the measured
+    ///      costs, and governance may lower it, never raise it past the limit.
+    function test_fillLimitPerNetwork_setterRefusesAboveIt() public {
+        uint256[3] memory ids = [uint256(1), 8453, 42161];
+        for (uint256 k; k < ids.length; ++k) {
+            vm.chainId(ids[k]);
+            (uint256 limit, uint256 txLimit, uint256 baseGas, uint256 perFillGas) =
+                InstantMarketFacet(address(diamond)).getInstantFillLimit();
+            assertEq(txLimit, ids[k] == 42161 ? 32_000_000 : 16_777_216, "network limit");
+            assertLe(baseGas + limit * perFillGas, txLimit * 8000 / 10_000, "the limit fits");
+            assertGt(baseGas + (limit + 1) * perFillGas, txLimit * 8000 / 10_000, "one more would not");
+
+            vm.startPrank(owner);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), limit + 1, 2, limit
+                )
+            );
+            // forge-lint: disable-next-line(unsafe-typecast)
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit + 1));
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), 1, 2, limit
+                )
+            );
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(1);
+            // forge-lint: disable-next-line(unsafe-typecast)
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit));
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(0);
+            vm.stopPrank();
+            (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
+            assertEq(maxFills, limit, "0 restores the limit");
+        }
+    }
+
+    /// @dev A bound set on a network is read down to the limit where the
+    ///      limit is lower (the same storage read under another limit, as
+    ///      after a refresh that raised the measured cost).
+    function test_boundAboveTheLimitIsReadDown() public {
+        vm.chainId(42161);
+        (uint256 limit32,,,) = InstantMarketFacet(address(diamond)).getInstantFillLimit();
+        vm.prank(owner);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit32));
+        vm.chainId(8453);
+        (uint256 limit7825,,,) = InstantMarketFacet(address(diamond)).getInstantFillLimit();
+        (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
+        assertLt(limit7825, limit32, "the two limits differ");
+        assertEq(maxFills, limit7825, "read down to this network's limit");
+    }
+
     function test_fillIsDiamondInternal() public {
         InstantFillFacet.FillRequest memory r;
         vm.expectRevert(InstantFillFacet.OnlyDiamondInternal.selector);

@@ -18,12 +18,12 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 /// @notice #3811 §16 — the gas of the lending-balance ledger at the TOP of
 ///         each governed range (32 active slots on one lending asset, 4
 ///         closing days) and at the bottom of the day range for reference:
-///         a repayment, a single slot fill, an eight-fill instant borrow from
-///         eight lenders, and the owner's steps and views. Each figure is
+///         a repayment, a single slot fill, an instant borrow at each
+///         network's fill bound, and the owner's steps and views. Each figure is
 ///         logged (run with `-vv`) and held under a ceiling, so a change that
 ///         makes a step at the top of a range much dearer fails here rather
 ///         than on a chain. The ceilings carry about 10% headroom over the
-///         figures measured when the ledger was built (forge 1.5.1); they are
+///         figures measured when the ledger was built; they are
 ///         a regression bound, not a target.
 contract LendingBalanceGasTest is InstantMarketBase {
     address[4] internal colls;
@@ -114,61 +114,47 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertEq(available, 7000 ether, "the balance left is all available");
     }
 
-    /// @dev An instant borrow filled from eight different lenders, each with
-    ///      eight slots closing on four days (the top of the range).
-    function test_gas_eightLenderBorrowWithFourClosingDays() public {
-        uint256 g = _eightLenderBorrow(4);
-        console.log("BORROW_8_LENDERS_4_DAYS", g);
-        assertLt(g, BORROW8_CEILING, "eight-lender borrow at four closing days");
-    }
+    /// @dev An instant borrow at this network's fill bound, held within 80%
+    ///      of the network's per-transaction gas limit and within the costs
+    ///      the bound is worked out from. Worst case on purpose: the taker's
+    ///      first borrow (its vault is made in this call), every source an
+    ///      Auto-lend slot whose lender has eight slots closing on four days
+    ///      (the top of the range), and one source more than the bound, so
+    ///      the walk stops at the bound by itself.
+    function _borrowAtTheFillBound(uint256 chainId, uint256 expectedLimit) internal {
+        vm.chainId(chainId);
+        (uint256 limit, uint256 txLimit, uint256 baseGas, uint256 perFillGas) =
+            InstantMarketFacet(address(diamond)).getInstantFillLimit();
+        assertEq(limit, expectedLimit, "fill limit on this network");
+        (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
+        assertEq(maxFills, limit, "the default bound is the limit");
 
-    /// @dev The same with each lender's slots closing on one day, so the
-    ///      difference is what the extra days cost across eight sources.
-    function test_gas_eightLenderBorrowWithOneClosingDay() public {
-        uint256 g = _eightLenderBorrow(1);
-        console.log("BORROW_8_LENDERS_1_DAY", g);
-        assertLt(g, BORROW8_CEILING, "eight-lender borrow at one closing day");
-    }
-
-    function _eightLenderBorrow(uint8 days_) internal returns (uint256 gasUsed) {
-        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](8);
-        for (uint256 i; i < 8; ++i) {
-            srcs[i] = _src(_lender(string.concat("gasEight", vm.toString(i), "_", vm.toString(uint256(days_))), days_));
-        }
-        _age();
-        vm.prank(taker);
-        (, InstantMarketFacet.InstantFill[] memory f) =
-            InstantMarketFacet(address(diamond)).borrowInstant(_req(8000 ether, 16_000 ether, 700, 8000 ether), srcs);
-        gasUsed = vm.lastCallGas().gasTotalUsed;
-        assertEq(f.length, 8, "eight fills");
-    }
-
-    /// @dev Instant borrows of 1, 2, 4 and 8 fills from as many lenders
-    ///      (each with four closing days), by a taker who has borrowed once
-    ///      already, so the figures carry no one-time vault set-up. Logged
-    ///      for the per-transaction gas limit question; run with
-    ///      `--isolate` for cold per-transaction accounting.
-    function test_gas_borrowSizes() public {
-        // A first borrow, so the taker's vault and approvals already exist.
-        _nLenderBorrow(4, 1, "warm");
-        console.log("BORROW_1_FILL", _nLenderBorrow(4, 1, "a"));
-        console.log("BORROW_2_FILLS", _nLenderBorrow(4, 2, "b"));
-        console.log("BORROW_4_FILLS", _nLenderBorrow(4, 4, "c"));
-        console.log("BORROW_8_FILLS", _nLenderBorrow(4, 8, "d"));
-    }
-
-    function _nLenderBorrow(uint8 days_, uint256 n, string memory tag) internal returns (uint256 gasUsed) {
+        uint256 n = limit + 1;
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](n);
         for (uint256 i; i < n; ++i) {
-            srcs[i] = _src(_lender(string.concat("gasN", tag, vm.toString(i)), days_));
+            srcs[i] = _src(_lender(string.concat("gasBound", vm.toString(i)), 4));
         }
         _age();
         vm.prank(taker);
         (, InstantMarketFacet.InstantFill[] memory f) = InstantMarketFacet(address(diamond)).borrowInstant(
-            _req(n * 1000 ether, n * 2000 ether, 700, n * 1000 ether), srcs
+            _req(n * 1000 ether, n * 2000 ether, 700, 1000 ether), srcs
         );
-        gasUsed = vm.lastCallGas().gasTotalUsed;
-        assertEq(f.length, n, "fills");
+        uint256 g = vm.lastCallGas().gasTotalUsed;
+        console.log("BORROW_AT_BOUND_FILLS", f.length);
+        console.log("BORROW_AT_BOUND_GAS", g);
+        assertEq(f.length, limit, "the borrow stops at the bound");
+        assertLe(g, txLimit * 8000 / 10_000, "within 80% of the network's per-transaction limit");
+        assertLe(g, baseGas + limit * perFillGas, "within the costs the bound is worked out from");
+    }
+
+    /// @dev Ethereum, Base and OP (EIP-7825): 2 fills.
+    function test_gas_borrowAtTheFillBound_eip7825() public {
+        _borrowAtTheFillBound(8453, 2);
+    }
+
+    /// @dev Arbitrum and Polygon (32M): the bound there.
+    function test_gas_borrowAtTheFillBound_32m() public {
+        _borrowAtTheFillBound(42161, LIMIT_32M);
     }
 
     /// @dev The owner's steps and views with 32 active slots on one lending
@@ -223,13 +209,14 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertLt(feedView, VIEW_CEILING, "funded-balance feed");
     }
 
-    /// @dev Measured on forge 1.5.1 when the ledger was built (it reads
-    ///      about 3% under the CI pin): fill 6.33M at four days, repay 837k
-    ///      at four days, eight-lender borrow 39.4M, the dearest owner step
+    /// @dev Measured when the ledger was built (forge 1.5.1 and the CI pin,
+    ///      1.8.3, read the same on these paths): fill 6.33M at four days, repay 837k
+    ///      at four days, the dearest owner step
     ///      (set the 32nd slot) 1.03M, the dearest view (owner slots) 940k.
     uint256 internal constant FILL_CEILING = 7_000_000;
     uint256 internal constant REPAY_CEILING = 925_000;
-    uint256 internal constant BORROW8_CEILING = 43_500_000;
     uint256 internal constant STEP_CEILING = 1_140_000;
     uint256 internal constant VIEW_CEILING = 1_040_000;
+    /// @dev The fill bound on 32M networks at the measured costs.
+    uint256 internal constant LIMIT_32M = 5;
 }

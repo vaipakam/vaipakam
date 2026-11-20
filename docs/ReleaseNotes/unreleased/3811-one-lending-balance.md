@@ -35,6 +35,15 @@ one balance serves several pairs and per-pair availability would count it more
 than once. New events state each balance change and each lender's share of the
 ledger.
 
+An instant borrow now opens at most as many loans as fit within 80% of the
+network's per-transaction gas limit, worked out from the measured cost of a
+borrow and of each fill: 2 on Ethereum, Base, OP and any network not named
+(EIP-7825), 5 on Arbitrum and Polygon (32M). Governance may set a lower bound,
+never a higher one, and a view states the limit, the network limit it assumes
+and the two costs it is worked out from. A request may still name more sources,
+since a source that refuses is skipped. The app sizes its source list from the
+same bound.
+
 The "lend again what comes back" setting from the keeper-approvals design does
 not exist yet; until it does, a roll returns money to the balance as before.
 Closes #3811. Design: LendingBalanceDesign §3.
