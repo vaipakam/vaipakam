@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
@@ -40,6 +41,9 @@ contract VaultLedger {
     error LedgerFigureUnknown(uint8 figure);
     /// @notice A decrease larger than the figure: the bookings upstream have
     ///         drifted, so the write refuses loudly instead of saturating.
+    /// @notice An outflow to the owner asked for more than this vault's own
+    ///         balance record shows as free.
+    error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
     constructor() {
@@ -69,5 +73,37 @@ contract VaultLedger {
             if (amount > cur) revert LedgerUnderflow(figure, asset, tokenId, amount, cur);
             m[asset][tokenId] = cur - amount;
         }
+    }
+
+    /**
+     * @notice This vault's balance record for one holding: what the platform
+     *         put in, what liens hold, and what is held for a position. Read
+     *         through the vault's `ledger` entry (a static call is enough).
+     */
+    function figures(address asset, uint256 tokenId)
+        external
+        view
+        returns (uint256 tracked, uint256 liened, uint256 held)
+    {
+        L.Layout storage l = L.layout();
+        return (l.tracked[asset][tokenId], l.liened[asset][tokenId], l.held[asset][tokenId]);
+    }
+
+    /**
+     * @notice Refuse an outflow to the owner beyond what this vault's own
+     *         record shows as free: what the platform put in, less what liens
+     *         hold and what is held for positions, and for an ERC-20 no more
+     *         than the vault's token balance less those two.
+     */
+    function requireOwnerFree(bool erc20, address asset, uint256 tokenId, uint256 amount) external view {
+        L.Layout storage l = L.layout();
+        uint256 free = L.freeOf(l, asset, tokenId);
+        if (erc20) {
+            uint256 taken = l.liened[asset][tokenId] + l.held[asset][tokenId];
+            uint256 bal = IERC20(asset).balanceOf(address(this));
+            uint256 room = bal > taken ? bal - taken : 0;
+            if (room < free) free = room;
+        }
+        if (amount > free) revert OutflowExceedsFree(asset, tokenId, amount, free);
     }
 }

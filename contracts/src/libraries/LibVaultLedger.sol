@@ -6,15 +6,12 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 /// @dev The two vault entries the Diamond uses for a vault's balance record.
 interface IVaultLedgerEntry {
     function ledger(bytes calldata data) external returns (bytes memory);
-    function ledgerFigures(address asset, uint256 tokenId)
-        external
-        view
-        returns (uint256 tracked, uint256 liened, uint256 held);
 }
 
 /// @dev The ledger code's one write, encoded by selector only.
 interface IVaultLedgerCode {
     function adjust(uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external;
+    function figures(address asset, uint256 tokenId) external view returns (uint256, uint256, uint256);
 }
 
 /**
@@ -34,6 +31,8 @@ library LibVaultLedger {
     /// @notice A booking for an account that has no vault. Every figure
     ///         describes tokens in a vault, so this is an upstream bug.
     error LedgerVaultMissing(address user);
+    /// @notice A vault's record could not be read.
+    error LedgerReadFailed(address user);
 
     /// @notice Raise or lower one figure of `user`'s vault record.
     function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
@@ -53,7 +52,15 @@ library LibVaultLedger {
     {
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
         if (vault == address(0)) return (0, 0, 0);
-        return IVaultLedgerEntry(vault).ledgerFigures(asset, tokenId);
+        // The vault's `ledger` entry delegatecalls the read; a static call
+        // keeps it a read.
+        (bool ok, bytes memory ret) = vault.staticcall(
+            abi.encodeCall(
+                IVaultLedgerEntry.ledger, (abi.encodeCall(IVaultLedgerCode.figures, (asset, tokenId)))
+            )
+        );
+        if (!ok) revert LedgerReadFailed(user);
+        return abi.decode(abi.decode(ret, (bytes)), (uint256, uint256, uint256));
     }
 
     /// @notice What the platform put into `user`'s vault of this holding.
