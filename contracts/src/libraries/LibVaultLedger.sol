@@ -72,4 +72,19 @@ library LibVaultLedger {
     function liened(address user, address asset, uint256 tokenId) internal view returns (uint256 e) {
         (, e,) = figures(user, asset, tokenId);
     }
+
+    /// @notice What `user`'s vault holds back of this holding for a stated
+    ///         purpose that is not a lien: today the owner's queued payouts
+    ///         under protected account mode (#3379 B3; the Diamond kept this
+    ///         as `pendingPayoutEarmark` before).
+    function held(address user, address asset, uint256 tokenId) internal view returns (uint256 h) {
+        (,, h) = figures(user, asset, tokenId);
+    }
+
+    /// @notice Liened plus held, read in one call: what of this holding is
+    ///         not the owner's to move.
+    function bound(address user, address asset, uint256 tokenId) internal view returns (uint256) {
+        (, uint256 l, uint256 h) = figures(user, asset, tokenId);
+        return l + h;
+    }
 }

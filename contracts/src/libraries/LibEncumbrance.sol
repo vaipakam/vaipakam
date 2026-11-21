@@ -1015,7 +1015,7 @@ library LibEncumbrance {
     ///         payoff in this transaction ({LibRefinanceNetting.parkedOf},
     ///         #3042: promised to an old lender, so not free), and minus
     ///         what protected account mode holds back for the owner's queued
-    ///         payouts (`pendingPayoutEarmark`, same key). Used by every vault
+    ///         payouts (the vault ledger's held figure, same key). Used by every vault
     ///         withdraw guard on `VaultFactoryFacet` and by every free-balance
     ///         read, so an earmarked amount can be neither paid twice, lent,
     ///         nor pledged.
@@ -1025,9 +1025,9 @@ library LibEncumbrance {
         uint256 tokenId,
         uint256 rawBalance
     ) internal view returns (uint256) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 enc = LibVaultLedger.liened(user, asset, tokenId)
-            + s.pendingPayoutEarmark[user][asset][tokenId];
+        // Liens and the queued-payout hold, both read from the vault's own
+        // record (#3379 B3).
+        uint256 enc = LibVaultLedger.bound(user, asset, tokenId);
         if (tokenId == 0) enc += LibRefinanceNetting.parkedOf(user, asset);
         return rawBalance > enc ? rawBalance - enc : 0;
     }
@@ -1044,13 +1044,17 @@ library LibEncumbrance {
     ///         under its lien, so capping an NFT at the vault's raw balance
     ///         would subtract that lot twice. Liens are subtracted once.
     function vaultFree(address user, bool erc20, address asset, uint256 tokenId) internal view returns (uint256) {
-        uint256 held = LibVaipakam.trackedHolding(user, asset, tokenId);
+        address proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (proxy == address(0)) return 0;
+        // One read of the vault's record gives all three figures (#3379 B3).
+        (uint256 holding, uint256 liened, uint256 heldBack) = LibVaultLedger.figures(user, asset, tokenId);
         if (erc20) {
-            address proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
-            uint256 raw = proxy == address(0) ? 0 : IERC20(asset).balanceOf(proxy);
-            if (raw < held) held = raw;
+            uint256 raw = IERC20(asset).balanceOf(proxy);
+            if (raw < holding) holding = raw;
         }
-        return freeBalance(user, asset, tokenId, held);
+        uint256 enc = liened + heldBack;
+        if (tokenId == 0) enc += LibRefinanceNetting.parkedOf(user, asset);
+        return holding > enc ? holding - enc : 0;
     }
 
     // ─── Internal ──────────────────────────────────────────────────────
