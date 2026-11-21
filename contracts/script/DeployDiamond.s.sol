@@ -2527,7 +2527,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      lender's cash choices, "Sell now", its preview, and the
     ///      Diamond-internal fill entries.
     function _getLenderCashOutSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](10);
+        s = new bytes4[](12);
         s[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         s[1] = LenderCashOutFacet.cashOptions.selector;
         s[2] = LenderCashOutFacet.sellNow.selector;
@@ -2536,8 +2536,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = LenderCashOutFacet.simulateSellNowFill.selector;
         s[6] = LenderCashOutFacet.setBuyingSlot.selector;
         s[7] = LenderCashOutFacet.getBuyingSlot.selector;
-        s[8] = LenderCashOutFacet.setSlotSaleFloor.selector;
-        s[9] = LenderCashOutFacet.getSlotSaleFloor.selector;
+        // #3790 K2 — the holder's sale instruction anyone may carry out.
+        s[8] = LenderCashOutFacet.setSaleInstruction.selector;
+        s[9] = LenderCashOutFacet.clearSaleInstruction.selector;
+        s[10] = LenderCashOutFacet.getSaleInstruction.selector;
+        s[11] = LenderCashOutFacet.requireSaleInstructionLive.selector;
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
@@ -2845,7 +2848,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `InstantTakeoverFacet` — a lender's takeover at
     ///      face value into another lender's slot.
     function _getInstantTakeoverSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](10);
         s[0] = InstantTakeoverFacet.takeoverInstant.selector;
         // #3761 — the takeover's admission as a preview and its revert form.
         s[1] = InstantTakeoverFacet.previewTakeover.selector;
@@ -2861,7 +2864,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = InstantTakeoverFacet.previewSellToSlot.selector;
         s[8] = InstantTakeoverFacet.requireSellToSlotAdmissible.selector;
         s[9] = InstantTakeoverFacet.slotSalePositionRefusal.selector;
-        s[10] = InstantTakeoverFacet.keeperSlotSaleFloor.selector;
     }
 
     function _getLenderIntentFacetSelectors() internal pure returns (bytes4[] memory s) {
@@ -3143,7 +3145,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev Selectors for `ProtectedAccountFacet` — protected account mode: settings, allowlist, signers, lock and replacement.
     function _getProtectedAccountSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](15);
         s[0] = ProtectedAccountFacet.applyProtection.selector;
         s[1] = ProtectedAccountFacet.cancelSettingChange.selector;
         s[2] = ProtectedAccountFacet.finalizeSettingChanges.selector;
@@ -3158,6 +3160,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[11] = ProtectedAccountFacet.protectionManagerOf.selector;
         s[12] = ProtectedAccountFacet.requireCanOpenFor.selector;
         s[13] = ProtectedAccountFacet.positionExitOf.selector;
+        // #3790 K2 / #3900 — the lock generation a standing setting is stamped with.
+        s[14] = ProtectedAccountFacet.lockGenerationOf.selector;
     }
 
     /// @dev Selectors for `VaultPayoutFacet` — the payout queue, the vault credit and the escape route.
@@ -3347,15 +3351,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getEarlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         // #1810 / #3412 — the one listing entry: quote-bound (adverse-drift
         // check against the reviewed quote) and deadline-bound. The unbound
         // variant was retired with #3412.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        s[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
-        // #951 (Codex #959) — cross-facet completion entry for the
-        // accept-then-complete auto-link (skips the outer nonReentrant guard).
-        s[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
+        // The completion the accept drives (skips the outer nonReentrant
+        // guard). The only completion: #3790 K2 removed the external one.
+        s[1] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
     }
 
     /// @dev #1780 — the direct lender-exit route's own facet. It carries the

@@ -538,8 +538,8 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
         // First verify SaleOfferNotAccepted revert (proves the link was created)
         vm.expectRevert(EarlyWithdrawalFacet.SaleOfferNotAccepted.selector);
-        vm.prank(lender);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(activeLoanId);
+        vm.prank(address(diamond));
+        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         // Now set up state for a successful completeLoanSale:
         // Mark the sale offer accepted and backfill creator=lender. With the
@@ -572,9 +572,9 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         vm.expectEmit(true, true, true, false);
         emit EarlyWithdrawalFacet.LoanSaleCompleted(activeLoanId, lender, newLender);
 
-        // Complete the sale (permissionless call)
-        vm.prank(lender);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(activeLoanId);
+        // Complete the sale (the accept's own self-call, #3790 K2)
+        vm.prank(address(diamond));
+        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         // Verify: loan.lender is now newLender
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);

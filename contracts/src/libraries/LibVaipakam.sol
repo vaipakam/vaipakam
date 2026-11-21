@@ -1712,19 +1712,38 @@ library LibVaipakam {
         uint64 setAt;
     }
 
-    /// @notice #3667 Part B — the lowest price a lender position's holder
-    ///         lets a keeper sell it to a buying slot for, in basis points of
-    ///         the outstanding principal at the sale. A keeper never sets or
-    ///         lowers a price (§5); without a live record for the current
-    ///         holder it cannot sell to a buying slot at all.
-    /// @param holder     The holder who set it; it lapses when the position
-    ///                   has another holder.
-    /// @param floorBps   The floor, 1 to 10,000.
-    /// @param validUntil The last moment it may be used.
-    struct SlotSaleFloor {
+    /// @notice #3790 K2 — what a lender's sale instruction lets anyone do
+    ///         with the position (`LibSaleInstruction`).
+    enum SaleInstructionKind {
+        None,
+        FaceValue,
+        AtPrice
+    }
+
+    /// @notice #3790 K2 — a lender position holder's per-loan sale
+    ///         instruction, run by anyone (`LibSaleInstruction`).
+    /// @param holder     The holder who set it.
+    /// @param kind       FaceValue (to a takeover slot) or AtPrice (to a
+    ///                   buying slot, at exactly `priceBps`).
+    /// @param priceBps   AtPrice only: the price, basis points of the
+    ///                   principal outstanding at the sale, 1 to 10,000.
+    /// @param earliest   The first moment it may run (0 = at once).
+    /// @param validUntil The last moment it may run.
+    /// @param tokenId    The lender token it was set on.
+    /// @param moves      That token's transfer count when it was set: any
+    ///                   later move of the token lapses it.
+    struct SaleInstruction {
         address holder;
-        uint16 floorBps;
+        SaleInstructionKind kind;
+        uint16 priceBps;
+        uint64 earliest;
         uint64 validUntil;
+        uint256 tokenId;
+        uint256 moves;
+        /// @dev The holder's lock generation when set (#3790 K2, #3900:
+        ///      holder-lock epoch + protected vault lock count): any lock
+        ///      of either kind ends it.
+        uint256 lockGeneration;
     }
 
     /// @notice #3760 — an advance against a lender position, kept BY LOAN
@@ -9214,12 +9233,12 @@ library LibVaipakam {
         ///      cleared by `LenderIntentFacet.setLenderIntent` /
         ///      `cancelLenderIntent`.
         mapping(address => mapping(address => mapping(address => mapping(uint8 => BuyingSlot)))) buyingSlot;
-        /// @dev #3667 Part B — per loan, the lowest price its lender
-        ///      position's holder lets a keeper sell it to a buying slot for
-        ///      ({SlotSaleFloor}). Written only by
-        ///      `LenderCashOutFacet.setSlotSaleFloor`; deleted by the sale
-        ///      (`InstantTakeoverFacet.sellToSlot`).
-        mapping(uint256 => SlotSaleFloor) slotSaleFloor;
+        /// @dev #3790 K2 — per loan, its lender position holder's sale
+        ///      instruction ({SaleInstruction}). Written only by
+        ///      `LenderCashOutFacet.setSaleInstruction` /
+        ///      `clearSaleInstruction`; deleted by any slot sale or takeover
+        ///      of the loan (`InstantTakeoverFacet`).
+        mapping(uint256 => SaleInstruction) saleInstruction;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See

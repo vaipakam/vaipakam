@@ -1085,7 +1085,7 @@ contract HelperTest {
 
     /// @dev #3656 §7 — mirrors `DeployDiamond._getInstantTakeoverSelectors`.
     function getInstantTakeoverFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](10);
         selectors[0] = InstantTakeoverFacet.takeoverInstant.selector;
         selectors[1] = InstantTakeoverFacet.previewTakeover.selector;
         selectors[2] = InstantTakeoverFacet.requireTakeoverAdmissible.selector;
@@ -1096,7 +1096,6 @@ contract HelperTest {
         selectors[7] = InstantTakeoverFacet.previewSellToSlot.selector;
         selectors[8] = InstantTakeoverFacet.requireSellToSlotAdmissible.selector;
         selectors[9] = InstantTakeoverFacet.slotSalePositionRefusal.selector;
-        selectors[10] = InstantTakeoverFacet.keeperSlotSaleFloor.selector;
     }
 
     function getLoanClockFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1167,7 +1166,7 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
     function getLenderCashOutFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](10);
+        selectors = new bytes4[](12);
         selectors[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         selectors[1] = LenderCashOutFacet.cashOptions.selector;
         selectors[2] = LenderCashOutFacet.sellNow.selector;
@@ -1176,8 +1175,10 @@ contract HelperTest {
         selectors[5] = LenderCashOutFacet.simulateSellNowFill.selector;
         selectors[6] = LenderCashOutFacet.setBuyingSlot.selector;
         selectors[7] = LenderCashOutFacet.getBuyingSlot.selector;
-        selectors[8] = LenderCashOutFacet.setSlotSaleFloor.selector;
-        selectors[9] = LenderCashOutFacet.getSlotSaleFloor.selector;
+        selectors[8] = LenderCashOutFacet.setSaleInstruction.selector;
+        selectors[9] = LenderCashOutFacet.clearSaleInstruction.selector;
+        selectors[10] = LenderCashOutFacet.getSaleInstruction.selector;
+        selectors[11] = LenderCashOutFacet.requireSaleInstructionLive.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderAdvanceSelectors`.
@@ -1968,12 +1969,11 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](2);
         // #1810 / #3412 — the one quote-bound listing entry.
         selectors[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        selectors[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
-        // #951 (Codex #959) — cross-facet completion entry.
-        selectors[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
+        // The completion, run only inside the accept (#3790 K2).
+        selectors[1] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
         return selectors;
     }
 

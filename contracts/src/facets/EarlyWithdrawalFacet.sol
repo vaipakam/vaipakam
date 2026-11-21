@@ -12,8 +12,6 @@ import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
-import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
@@ -113,10 +111,6 @@ contract EarlyWithdrawalFacet is
     ///         its stored/economic identity unified, so it can't be safely sold
     ///         until the held VPFI is resolved. See LenderSaleVehicleRedesign.md D1.
     error SalePositionNotConsolidatable();
-    /// @notice A keeper listed a lender's loan above the loan's own rate
-    ///         (#3353 keeper scope, G9). The seller pays any above-rate
-    ///         shortfall out of the sale, so only the holder may choose one.
-    error KeeperSaleRateAbove(uint256 saleRateBps, uint256 loanRateBps);
     /// @notice Lender-sale lifecycle (design item 1 + borrower action window) —
     ///         the seller-chosen listing window is outside the permitted
     ///         [MIN_SALE_LISTING_SECONDS, MAX_SALE_LISTING_SECONDS] range, or,
@@ -241,9 +235,8 @@ contract EarlyWithdrawalFacet is
         // the verdict reports:
         //   • the global and per-asset pauses; the Tier-1 screens of the caller
         //     and of the lender-position holder (#819 — the proceeds settle to
-        //     the holder, and a keeper caller would leave it unscreened);
-        //   • who may list (Phase 6): the current lender-NFT owner, or a keeper
-        //     authorised for the InitEarlyWithdraw action;
+        //     the holder);
+        //   • who may list: the current lender-NFT owner only (#3790 K2);
         //   • an Active loan with an ERC-20 principal (NFT rental sale is not
         //     supported) and ERC-20 collateral (#951 — the vehicle escrows no
         //     collateral; NFT-collateral sale is #974);
@@ -267,23 +260,12 @@ contract EarlyWithdrawalFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // The exiting lender (current lender-NFT holder) is the sale offer's
-        // real creator — proceeds and cancel authority bind to them, NOT to a
-        // keeper caller (#951). The verdict has authorised the caller; a
-        // keeper's action is charged against its service capacity (#1219).
+        // creator; the verdict has refused every other caller (#3790 K2: a
+        // listing is a price decision, the holder's alone).
         address seller = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        if (msg.sender != seller && msg.sender != address(this)) {
-            LibServiceCapacity.chargeKeeper();
-        }
         // #3339 — a seller under the holder lock lists at the loan's own rate
         // or below (the completion re-checks the shortfall itself).
         LibProtectedAccount.requireLockedSaleRate(seller, interestRateBps, loan.interestRateBps);
-        // #3353 keeper scope (G9) — a listing above the loan's own rate makes
-        // the seller pay the difference to the buyer out of the sale, so that
-        // price is the holder's to choose, never a keeper's: a keeper-started
-        // listing is at the loan's own rate or below.
-        if (msg.sender != seller && interestRateBps > loan.interestRateBps) {
-            revert KeeperSaleRateAbove(interestRateBps, loan.interestRateBps);
-        }
 
         // #951 (redesign D1) — consolidate the lender position to its CURRENT
         // holder (the seller) BEFORE listing, re-anchoring both `loan.lender` and
@@ -529,39 +511,22 @@ contract EarlyWithdrawalFacet is
     }
 
     /**
-     * @notice Step 2: Completes a loan sale after the borrower-style offer has been accepted.
-     * @dev Normally invoked atomically from {OfferFacet.acceptOffer} in the
-     *      same transaction as acceptance — users do NOT click a separate
-     *      "Complete Sale" button under the happy path. This entry point is
-     *      retained as a manual recovery hook (e.g., for sales accepted
-     *      before auto-completion was introduced, or keeper-driven
-     *      retries). Callable by the current lender-NFT holder OR a
-     *      keeper with the COMPLETE_LOAN_SALE action bit and the
-     *      per-loan enable for this loan (lender-entitled action).
-     *      Verifies the linked sale offer was accepted, then:
-     *      - Principal: Already transferred from Noah to liam by acceptOffer() (no second transfer).
-     *      - Records the seller's earned-unpaid interest as a seller claim (#1209).
-     *      - Handles rate shortfall if applicable.
-     *      - Updates loan.lender to Noah on the live loan.
-     *      - Burns liam's lender NFT and mints one for Noah.
-     *      - Cleans up the temporary loan created by acceptOffer() (burns its NFTs,
-     *        releases liam's locked collateral, sets dummy claims so ClaimFacet doesn't block).
-     * @param loanId The loan ID whose sale to complete.
+     * @notice Step 2: completes a loan sale inside the accept of its linked
+     *         sale offer. The ONLY completion: `OfferAcceptFacet._acceptOffer`
+     *         self-calls it in the buyer's accept transaction, and a failure
+     *         reverts the whole accept, so no state exists in which a sale
+     *         offer was accepted and its sale left incomplete (#3790 K2, which
+     *         removed the external recovery entry and its keeper action).
+     * @dev    `address(this)`-gated; no `nonReentrant` of its own because the
+     *         accept already holds the Diamond guard. It verifies the linked
+     *         sale offer was accepted, then:
+     *         - Principal: already moved from the buyer to the seller by the accept.
+     *         - Records the seller's earned-unpaid interest as a seller claim (#1209).
+     *         - Settles any rate shortfall.
+     *         - Moves the position to the buyer on the live loan.
+     *         - Cleans up the temporary loan the accept created.
+     * @param loanId The loan whose sale to complete.
      */
-    function completeLoanSale(
-        uint256 loanId
-    ) external nonReentrant whenNotPaused {
-        _completeLoanSaleImpl(loanId);
-    }
-
-    /// @notice #951 (Codex #959) — cross-facet completion entry consumed by
-    ///         `OfferAcceptFacet._acceptOffer`'s auto-link block after a buyer
-    ///         accepts the linked sale offer. Skips the outer `nonReentrant`
-    ///         modifier because `acceptOffer` already holds the diamond guard (a
-    ///         second `_enter()` would revert `ReentrancyGuardReentrantCall` and
-    ///         break the atomic accept-then-complete entirely). Same
-    ///         `address(this)`-only gate as `PrecloseOffsetFacet.completeOffsetInternal`
-    ///         / `createOfferInternal`.
     function completeLoanSaleInternal(
         uint256 loanId
     ) external whenNotPaused {
@@ -569,15 +534,10 @@ contract EarlyWithdrawalFacet is
         _completeLoanSaleImpl(loanId);
     }
 
-    /// @dev Shared body for `completeLoanSale` (external, `nonReentrant`) and
-    ///      `completeLoanSaleInternal` (cross-facet, no outer guard).
+    /// @dev The completion body. Both settlement parties are screened
+    ///      upstream: the buyer at `acceptOffer`, the exiting seller at
+    ///      `createLoanSaleOffer`.
     function _completeLoanSaleImpl(uint256 loanId) private {
-        // Tier-1 sanctions gate — funds settle to msg.sender on
-        // successful sale; sanctioned recipient blocked. (On the cross-facet
-        // auto-complete path `msg.sender` is the diamond — a no-op — but both
-        // settlement parties are already screened upstream: the buyer at
-        // `acceptOffer`, the exiting seller at `createLoanSaleOffer`.)
-        LibVaipakam._assertNotSanctioned(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active)
@@ -599,14 +559,6 @@ contract EarlyWithdrawalFacet is
         // transfer count) reverts the completion.
         LibPositionNFT.requireUnmoved(loan.lenderTokenId, LibPositionNFT.RouteReason.EarlyWithdrawalSale);
 
-        // Phase 6: role-scoped keeper authority. Lender-entitled action, so
-        // resolve against the lender NFT holder and require the
-        // CompleteLoanSale bit on the holder's approved-keeper bitmask.
-        if (LibAuth.requireKeeperFor(
-            LibVaipakam.KEEPER_ACTION_COMPLETE_LOAN_SALE,
-            loan,
-            /* lenderSide */ true
-        )) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
 
         // #951 (redesign D2) — `createLoanSaleOffer` consolidated the lender
         // position to its current holder at listing (D1), re-anchoring both

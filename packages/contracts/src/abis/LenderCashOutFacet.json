@@ -162,6 +162,19 @@
   },
   {
     "type": "function",
+    "name": "clearSaleInstruction",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "getBuyingSlot",
     "inputs": [
       {
@@ -208,7 +221,7 @@
   },
   {
     "type": "function",
-    "name": "getSlotSaleFloor",
+    "name": "getSaleInstruction",
     "inputs": [
       {
         "name": "loanId",
@@ -218,9 +231,9 @@
     ],
     "outputs": [
       {
-        "name": "",
+        "name": "ins",
         "type": "tuple",
-        "internalType": "struct LibVaipakam.SlotSaleFloor",
+        "internalType": "struct LibVaipakam.SaleInstruction",
         "components": [
           {
             "name": "holder",
@@ -228,16 +241,51 @@
             "internalType": "address"
           },
           {
-            "name": "floorBps",
+            "name": "kind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.SaleInstructionKind"
+          },
+          {
+            "name": "priceBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "earliest",
+            "type": "uint64",
+            "internalType": "uint64"
           },
           {
             "name": "validUntil",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "tokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "moves",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lockGeneration",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
+      },
+      {
+        "name": "runnable",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "reason",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "stateMutability": "view"
@@ -314,6 +362,29 @@
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "requireSaleInstructionLive",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.SaleInstructionKind"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -494,7 +565,7 @@
   },
   {
     "type": "function",
-    "name": "setSlotSaleFloor",
+    "name": "setSaleInstruction",
     "inputs": [
       {
         "name": "loanId",
@@ -502,9 +573,19 @@
         "internalType": "uint256"
       },
       {
-        "name": "floorBps",
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.SaleInstructionKind"
+      },
+      {
+        "name": "priceBps",
         "type": "uint16",
         "internalType": "uint16"
+      },
+      {
+        "name": "earliest",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
         "name": "validUntil",
@@ -614,6 +695,68 @@
   },
   {
     "type": "event",
+    "name": "SaleInstructionCleared",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SaleInstructionSet",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "kind",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum LibVaipakam.SaleInstructionKind"
+      },
+      {
+        "name": "priceBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "earliest",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "SellNowFilled",
     "inputs": [
       {
@@ -699,37 +842,6 @@
     "anonymous": false
   },
   {
-    "type": "event",
-    "name": "SlotSaleFloorSet",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "holder",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "floorBps",
-        "type": "uint16",
-        "indexed": false,
-        "internalType": "uint16"
-      },
-      {
-        "name": "validUntil",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      }
-    ],
-    "anonymous": false
-  },
-  {
     "type": "error",
     "name": "DeadlinePassed",
     "inputs": [
@@ -779,6 +891,11 @@
   },
   {
     "type": "error",
+    "name": "NotNFTOwner",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PartSaleNotAvailable",
     "inputs": [
       {
@@ -800,8 +917,83 @@
   },
   {
     "type": "error",
+    "name": "PositionNftsLocked",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "SaleInstructionEndedByLock",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SaleInstructionInvalid",
+    "inputs": [
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "priceBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "earliest",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SaleInstructionNotLive",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SaleInstructionNotYet",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "earliest",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
   },
   {
     "type": "error",
@@ -849,33 +1041,6 @@
         "name": "count",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "SlotSaleFloorInvalid",
-    "inputs": [
-      {
-        "name": "floorBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "validUntil",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "SlotSaleFloorNotHolder",
-    "inputs": [
-      {
-        "name": "caller",
-        "type": "address",
-        "internalType": "address"
       }
     ]
   },

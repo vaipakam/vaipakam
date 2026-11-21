@@ -5,7 +5,6 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -16,6 +15,7 @@ import {LenderAdvanceFacet} from "./LenderAdvanceFacet.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
+import {LibSaleInstruction} from "../libraries/LibSaleInstruction.sol";
 
 /**
  * @title  LenderCashOutFacet
@@ -105,11 +105,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param sellAtMyPrice   The "Sell at my price" choice (the listing).
     /// @param borrowAgainstIt The "Borrow against it" choice (the advance).
     /// @param openRoute       The route already standing on the position.
-    /// @param sourceKinds     The source kinds `caller` may name here: a
-    ///                        standing buy offer for the holder alone, a
-    ///                        buying slot (for a keeper only under the
-    ///                        holder's live floor), a takeover slot where the
-    ///                        instant market runs.
+    /// @param sourceKinds     The source kinds the holder may name here: a
+    ///                        standing buy offer, a buying slot, and a
+    ///                        takeover slot where the instant market runs.
     /// @param maxSellPrincipal The largest part that may be sold: the whole
     ///                        outstanding principal until the part sale exists.
     /// @param advanceCeiling  The largest advance the rules allow before any
@@ -131,17 +129,23 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice At most this many sources per call (§4).
     uint256 public constant MAX_SELL_NOW_SOURCES = 8;
 
-    /// @notice The floor is outside 1..10,000, or its deadline has passed.
-    error SlotSaleFloorInvalid(uint16 floorBps, uint64 validUntil);
-    /// @notice Only the lender position's holder sets its floor.
-    error SlotSaleFloorNotHolder(address caller);
     /// @notice A slot owner gave or withdrew the consent to buy existing loans.
     event BuyingSlotSet(
         address indexed owner, address indexed lendingAsset, address indexed collateralAsset, uint8 slot, bool consent
     );
-    /// @notice A holder set (or cleared, `floorBps` 0) the lowest price a
-    ///         keeper may sell their position to a buying slot for.
-    event SlotSaleFloorSet(uint256 indexed loanId, address indexed holder, uint16 floorBps, uint64 validUntil);
+    /// @notice A holder set a sale instruction anyone may carry out (#3790 K2).
+    /// @custom:event-category state-change/consent
+    event SaleInstructionSet(
+        uint256 indexed loanId,
+        address indexed holder,
+        LibVaipakam.SaleInstructionKind kind,
+        uint16 priceBps,
+        uint64 earliest,
+        uint64 validUntil
+    );
+    /// @notice A holder cleared its sale instruction.
+    /// @custom:event-category state-change/consent
+    event SaleInstructionCleared(uint256 indexed loanId, address indexed holder);
 
     /// @notice The token is not a live loan's lender position.
     error NotLenderPosition(uint256 tokenId);
@@ -151,8 +155,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     error SellNowBelowLeast(uint256 received, uint256 least);
     /// @notice A part of a position cannot be sold until the part sale exists.
     error PartSaleNotAvailable(uint256 asked, uint256 principal);
-    /// @notice Only the holder may sell into a standing buy offer; a keeper
-    ///         acting for the holder may only use a takeover slot.
+    /// @notice Only the holder may sell through the door (#3790 K2).
     error SourceNeedsHolder(SourceKind kind);
     /// @dev The preview's simulated fill: carries what the fill moved.
     error SellNowSimulated(uint256 received);
@@ -180,7 +183,8 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
      * @notice The three choices for lender position `tokenId` and `caller`.
      * @param  tokenId The lender position token (never the loan alone: one
      *                 wallet may hold several positions of one loan, #3674).
-     * @param  caller  Who would act: the holder, or a keeper for it.
+     * @param  caller  Who would act. Only the holder may; any other caller
+     *                 reads every sale route refused.
      * @param  amount  Cash wanted: 0 for "all of it" (sell) or "as much as
      *                 the rules allow" (advance). A part sale is refused by
      *                 name until it exists.
@@ -198,37 +202,10 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
 
         (SaleExitVerdictFacet.SaleRefusal[] memory direct, SaleExitVerdictFacet.SaleRefusal[] memory listing) =
             SaleExitVerdictFacet(address(this)).saleExitVerdict(loanId, caller);
-        // A keeper acting under the holder's early-withdrawal mandate sells
-        // to a slot only (a takeover slot, or a buying slot at or above the
-        // holder's live floor), and the slot routes judge the sale as the
-        // holder: so is "sell now" here, with each slot route's own
-        // position-level rule added, read from the one copy the route itself
-        // reverts with. It is open when either slot route is.
-        bool keeperFor = o.holder != address(0) && caller != o.holder
-            && LibAuth.keeperMayActFor(caller, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW, loanId, o.holder);
-        bool keeperBuys;
-        if (keeperFor) {
-            (direct,) = SaleExitVerdictFacet(address(this)).saleExitVerdict(loanId, o.holder);
-            // The slot routes screen the keeper itself before acting as the
-            // holder; so does the read.
-            if (LibVaipakam.isSanctionedAddress(caller)) {
-                direct = _append(direct, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller));
-            }
-            InstantTakeoverFacet host = InstantTakeoverFacet(address(this));
-            bytes memory takeover = host.takeoverPositionRefusal(loanId);
-            bytes memory buying = host.slotSalePositionRefusal(loanId);
-            if (buying.length == 0 && host.keeperSlotSaleFloor(loanId, o.holder) == type(uint256).max) {
-                buying = abi.encodeWithSelector(
-                    InstantTakeoverFacet.SlotSaleKeeperFloor.selector, loanId, 0, type(uint256).max
-                );
-            }
-            keeperBuys = buying.length == 0;
-            if (takeover.length != 0 && !keeperBuys) {
-                direct = _append(direct, abi.encodeWithSelector(SourceNeedsHolder.selector, SourceKind.BuyOffer));
-                direct = _append(direct, takeover);
-                direct = _append(direct, buying);
-            }
-        }
+        // The door is the holder's own (#3790 K2): the verdict refuses any
+        // other caller on both sale routes. A takeover the holder wants run
+        // without it is a per-loan instruction anyone may execute
+        // ({setTakeoverInstruction}), not a caller this door admits.
         if (amount != 0 && amount != loan.principal) {
             bytes memory part = abi.encodeWithSelector(PartSaleNotAvailable.selector, amount, loan.principal);
             direct = _append(direct, part);
@@ -244,17 +221,12 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         else if (s.loanToSaleOfferId[loanId] != 0) o.openRoute = OpenRoute.Listing;
         else if (s.loanToOffsetOfferId[loanId] != 0) o.openRoute = OpenRoute.Offset;
 
-        // The kinds of source this caller may name: a standing buy offer for
-        // the holder alone, a buying slot for the holder (or a keeper under
-        // the holder's live floor), a takeover slot where the instant market
-        // runs.
-        bool buys = !keeperFor || keeperBuys;
-        uint256 kinds = (keeperFor ? 0 : 1) + (buys ? 1 : 0) + (s.instantCfg.enabled ? 1 : 0);
-        o.sourceKinds = new SourceKind[](kinds);
-        uint256 k;
-        if (!keeperFor) o.sourceKinds[k++] = SourceKind.BuyOffer;
-        if (buys) o.sourceKinds[k++] = SourceKind.BuyingSlot;
-        if (s.instantCfg.enabled) o.sourceKinds[k] = SourceKind.TakeoverSlot;
+        // The kinds of source the holder may name: a standing buy offer, a
+        // buying slot, and a takeover slot where the instant market runs.
+        o.sourceKinds = new SourceKind[](s.instantCfg.enabled ? 3 : 2);
+        o.sourceKinds[0] = SourceKind.BuyOffer;
+        o.sourceKinds[1] = SourceKind.BuyingSlot;
+        if (s.instantCfg.enabled) o.sourceKinds[2] = SourceKind.TakeoverSlot;
         o.maxSellPrincipal = loan.principal;
         o.advanceCeiling = (loan.principal * LenderAdvanceFacet(address(this)).ADVANCE_MAX_SHARE_BPS()) / 10_000;
     }
@@ -388,34 +360,103 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     }
 
     /**
-     * @notice The lowest price, in basis points of the outstanding principal
-     *         at the sale, a keeper may sell the caller's lender position on
-     *         `loanId` to a buying slot for, until `validUntil`. `floorBps` 0
-     *         clears it. It lapses when the position has another holder and
-     *         is used up by the sale. Only the position's holder sets it.
+     * @notice #3790 K2 — say how the caller's lender position on `loanId` may
+     *         leave without it; anyone may then carry that out, choosing
+     *         nothing but the slot, which never changes what the holder
+     *         receives (`LibSaleInstruction`):
+     *         - FaceValue (`priceBps` 0): handed to an Auto-lend slot that
+     *           consented to takeovers, which pays the principal outstanding
+     *           (`InstantTakeoverFacet.takeoverInstant`);
+     *         - AtPrice: sold to a slot that buys existing loans, which pays
+     *           EXACTLY `priceBps` of the principal outstanding at the sale,
+     *           and only when its own rule price reaches it
+     *           (`InstantTakeoverFacet.sellToSlot`). A buyer whose rule would
+     *           have paid more still pays this price.
+     *         Replaces any earlier instruction for the loan. It lapses when
+     *         the position moves by any route, at `validUntil`, and with any
+     *         slot sale or takeover of the loan. Refused while the holder's
+     *         positions are under a lock.
+     * @param  loanId     The loan; the caller must hold its lender position.
+     * @param  kind       FaceValue or AtPrice.
+     * @param  priceBps   AtPrice: 1 to 10,000; FaceValue: 0.
+     * @param  earliest   The first moment it may run (0 = at once).
+     * @param  validUntil The last moment it may run; after now and after
+     *                    `earliest`.
      */
-    function setSlotSaleFloor(uint256 loanId, uint16 floorBps, uint64 validUntil) external nonReentrant {
+    function setSaleInstruction(
+        uint256 loanId,
+        LibVaipakam.SaleInstructionKind kind,
+        uint16 priceBps,
+        uint64 earliest,
+        uint64 validUntil
+    ) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address holder = LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId);
-        if (msg.sender != holder) revert SlotSaleFloorNotHolder(msg.sender);
-        if (floorBps == 0) {
-            delete s.slotSaleFloor[loanId];
-            validUntil = 0;
-        } else {
-            if (floorBps > LibVaipakam.BASIS_POINTS || validUntil < block.timestamp) {
-                revert SlotSaleFloorInvalid(floorBps, validUntil);
-            }
-            s.slotSaleFloor[loanId] =
-                LibVaipakam.SlotSaleFloor({holder: holder, floorBps: floorBps, validUntil: validUntil});
-        }
-        emit SlotSaleFloorSet(loanId, holder, floorBps, validUntil);
+        uint256 tokenId = s.loans[loanId].lenderTokenId;
+        address holder = LibPositionNFT.ownerOf(tokenId);
+        if (msg.sender != holder) revert IVaipakamErrors.NotNFTOwner();
+        if (
+            kind == LibVaipakam.SaleInstructionKind.None
+                || (kind == LibVaipakam.SaleInstructionKind.FaceValue ? priceBps != 0 : priceBps == 0)
+                || priceBps > LibVaipakam.BASIS_POINTS || validUntil <= block.timestamp || earliest >= validUntil
+                || validUntil > block.timestamp + LibSaleInstruction.MAX_LIFETIME
+        ) revert LibSaleInstruction.SaleInstructionInvalid(uint8(kind), priceBps, earliest, validUntil);
+        LibSaleInstruction.requireHolderFree(holder);
+        s.saleInstruction[loanId] = LibVaipakam.SaleInstruction({
+            holder: holder,
+            kind: kind,
+            priceBps: priceBps,
+            earliest: earliest,
+            validUntil: validUntil,
+            tokenId: tokenId,
+            moves: LibPositionNFT.transferCountOf(tokenId),
+            lockGeneration: LibProtectedAccount.lockGeneration(holder)
+        });
+        emit SaleInstructionSet(loanId, holder, kind, priceBps, earliest, validUntil);
     }
 
-    /// @notice The holder's floor for a keeper's sale of `loanId` to a buying
-    ///         slot, as set. It applies only while `holder` still holds the
-    ///         position and `validUntil` has not passed.
-    function getSlotSaleFloor(uint256 loanId) external view returns (LibVaipakam.SlotSaleFloor memory) {
-        return LibVaipakam.storageSlot().slotSaleFloor[loanId];
+    /// @notice #3790 K2 — clear the sale instruction on `loanId`. Only the
+    ///         lender position's current holder may.
+    function clearSaleInstruction(uint256 loanId) external nonReentrant {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        address holder = LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId);
+        if (msg.sender != holder) revert IVaipakamErrors.NotNFTOwner();
+        delete s.saleInstruction[loanId];
+        emit SaleInstructionCleared(loanId, holder);
+    }
+
+    /// @notice The sale instruction on `loanId` as set, whether it is
+    ///         runnable now, and why not when it is not.
+    /// @dev    `reason` is the ABI-encoded error the run would raise for the
+    ///         instruction itself, empty when runnable or when none is set:
+    ///         `SaleInstructionNotLive` (lapsed: the position moved, or past
+    ///         its end time), `SaleInstructionEndedByLock` (the holder's
+    ///         positions were locked after it was set; it stays ended when the
+    ///         lock lifts, design ruling 2026-11-21) or `SaleInstructionNotYet`
+    ///         (before its earliest time). A runnable instruction can still be refused by the
+    ///         run's other checks (the sale exit verdict, the slot).
+    function getSaleInstruction(uint256 loanId)
+        external
+        view
+        returns (LibVaipakam.SaleInstruction memory ins, bool runnable, bytes memory reason)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        ins = s.saleInstruction[loanId];
+        if (ins.kind == LibVaipakam.SaleInstructionKind.None) return (ins, false, reason);
+        try this.requireSaleInstructionLive(loanId, ins.holder, ins.kind) {
+            runnable = true;
+        } catch (bytes memory why) {
+            reason = why;
+        }
+    }
+
+    /// @notice Reverts unless the sale instruction on `loanId` is live now
+    ///         for `holder` and `kind`: the run's own rule
+    ///         (`LibSaleInstruction.requireLive`), as a read.
+    function requireSaleInstructionLive(uint256 loanId, address holder, LibVaipakam.SaleInstructionKind kind)
+        external
+        view
+    {
+        LibSaleInstruction.requireLive(LibVaipakam.storageSlot(), loanId, holder, kind);
     }
 
     // ─── Internals ──────────────────────────────────────────────────────
@@ -476,17 +517,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         address caller,
         CashSource calldata src
     ) private view returns (bytes memory) {
-        if (src.kind == SourceKind.BuyOffer && caller != seller) {
-            return abi.encodeWithSelector(SourceNeedsHolder.selector, src.kind);
-        }
-        if (src.kind != SourceKind.BuyOffer && caller != seller) {
-            // A keeper sells to a slot only under the holder's early-withdrawal
-            // mandate, as on the slot routes' own entries (and to a buying
-            // slot only at or above the holder's floor, which the sale checks).
-            if (!LibAuth.keeperMayActFor(caller, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW, loanId, seller)) {
-                return abi.encodeWithSelector(IVaipakamErrors.KeeperAccessRequired.selector);
-            }
-        }
+        if (caller != seller) return abi.encodeWithSelector(SourceNeedsHolder.selector, src.kind);
         s;
         return "";
     }

@@ -53,7 +53,7 @@ import {LibUserVault} from "../libraries/LibUserVault.sol";
  *
  *      On accept, initiates the loan via cross-facet call to
  *      {LoanFacet.initiateLoan} and auto-completes any linked lender-sale
- *      vehicle ({EarlyWithdrawalFacet.completeLoanSale}) or borrower-offset
+ *      vehicle ({EarlyWithdrawalFacet.completeLoanSaleInternal}) or borrower-offset
  *      offer ({PrecloseOffsetFacet.completeOffset}) atomically.
  */
 contract OfferCreateFacet is

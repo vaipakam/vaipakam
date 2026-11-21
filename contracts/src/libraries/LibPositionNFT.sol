@@ -20,6 +20,7 @@ interface IPositionNFTCore {
     function holderOf(uint256 tokenId) external view returns (address);
     function transferCount(uint256 tokenId) external view returns (uint256);
     function isLocked(address holder) external view returns (bool);
+    function lockEpochOf(address holder) external view returns (uint256);
     function balanceOf(address holder) external view returns (uint256);
     function tokenOfOwnerByIndex(address holder, uint256 index) external view returns (uint256);
     function mint(address to, uint256 tokenId) external;
@@ -414,6 +415,13 @@ library LibPositionNFT {
     function isHolderLocked(address holder) internal view returns (bool) {
         address a = _storage().core;
         return a != address(0) && IPositionNFTCore(a).isLocked(holder);
+    }
+
+    /// @notice `holder`'s lock count at the core: rises on every lock
+    ///         (#3790 K2). 0 with no core installed.
+    function lockEpochOf(address holder) internal view returns (uint256) {
+        address a = _storage().core;
+        return a == address(0) ? 0 : IPositionNFTCore(a).lockEpochOf(holder);
     }
 
     // ─── Mint and retire ─────────────────────────────────────────────────

@@ -17,6 +17,12 @@ import {LibSlotSale} from "../src/libraries/LibSlotSale.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 
 /**
  * @title  LenderSlotSaleTest
@@ -71,14 +77,13 @@ contract LenderSlotSaleTest is InstantMarketBase {
         return InstantTakeoverFacet(address(diamond)).previewSellToSlot(loanId, caller, lender2, 0);
     }
 
-    function _keeper() internal returns (address keeper) {
-        keeper = makeAddr("slot-sale-keeper");
+    /// @dev The holder's AtPrice instruction at `priceBps`, open at once,
+    ///      for a day.
+    function _instruct(uint16 priceBps) internal {
         vm.prank(lender);
-        ProfileFacet(address(diamond)).setKeeperAccess(true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, priceBps, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
     }
 
     // ─── The price rule ─────────────────────────────────────────────────
@@ -194,62 +199,293 @@ contract LenderSlotSaleTest is InstantMarketBase {
         _sell(lender, quoted + 1);
     }
 
-    /// @dev Only the holder (or its mandated keeper) sells.
+    /// @dev Only the holder sells, unless it left an instruction.
     function test_refusedForAStranger() public {
         _open(500, true);
         (bool ok, , ) = _preview(makeAddr("stranger"));
         assertFalse(ok, "a stranger is refused");
     }
 
-    // ─── The keeper and the holder's floor (§11.7) ─────────────────────
+    // ─── The holder's instruction (#3790 K2) ───────────────────────────
 
-    /// @dev A keeper under the mandate cannot sell without the holder's floor,
-    ///      nor below it; at or above it the sale goes ahead and uses it up.
-    function test_keeperSellsOnlyAtOrAboveTheHoldersFloor() public {
-        _open(900, true);
-        address keeper = _keeper();
-        (, , uint256 price) = _preview(lender);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                InstantTakeoverFacet.SlotSaleKeeperFloor.selector, loanId, price, type(uint256).max
-            )
-        );
-        _sell(keeper, 0);
+    /// @dev Anyone may run the holder's AtPrice instruction, and the holder
+    ///      receives EXACTLY its price whoever runs it and whatever least the
+    ///      caller passes, even where the slot's own rule would have paid
+    ///      more. The instruction is spent with the sale.
+    function test_instructionPaysExactlyTheHoldersPriceWhoeverRunsIt() public {
+        _open(500, true); // the slot's rule price is par
+        _instruct(9_500);
+        uint256 holderPrice = (PRINCIPAL * 9_500) / 10_000;
+        (bool ok, , uint256 quoted) = _preview(makeAddr("anyone"));
+        assertTrue(ok, "anyone may run it");
+        assertEq(quoted, holderPrice, "the holder's price, not the slot's par");
 
-        uint64 until = uint64(vm.getBlockTimestamp() + 1 days);
-        vm.prank(lender);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 10_000, until);
-        vm.expectRevert(
-            abi.encodeWithSelector(InstantTakeoverFacet.SlotSaleKeeperFloor.selector, loanId, price, PRINCIPAL)
-        );
-        _sell(keeper, 0);
-
-        vm.prank(lender);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 9_900, until);
-        uint256 paid = _sell(keeper, 0);
-        assertEq(paid, price, "sold at the slot's price");
+        uint256 sellerBefore = _vaultBal(lender, mockERC20);
+        uint256 buyerBefore = _vaultBal(lender2, mockERC20);
+        uint256 paid = _sell(makeAddr("anyone"), 0);
+        assertEq(paid, holderPrice, "exactly P");
+        assertEq(_vaultBal(lender, mockERC20) - sellerBefore, holderPrice, "into the holder's vault");
+        assertEq(buyerBefore - _vaultBal(lender2, mockERC20), holderPrice, "the buyer paid P, not its rule price");
         assertEq(_loan(loanId).lender, lender2, "moved");
-        assertEq(LenderCashOutFacet(address(diamond)).getSlotSaleFloor(loanId).floorBps, 0, "used up");
+        (LibVaipakam.SaleInstruction memory ins, bool live, ) =
+            LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertEq(uint8(ins.kind), 0, "spent");
+        assertFalse(live);
     }
 
-    /// @dev Only the holder sets the floor, and a floor lapses with the holder.
-    function test_floorIsTheHoldersAlone() public {
+    /// @dev A different caller and a caller-chosen least change nothing.
+    function testFuzz_callerChangesNothing(address caller, uint256 least) public {
+        vm.assume(caller != address(0) && caller != lender && caller != lender2 && caller != taker);
+        vm.assume(caller != address(diamond));
         _open(500, true);
-        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.SlotSaleFloorNotHolder.selector, lender2));
-        vm.prank(lender2);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 9_000, uint64(vm.getBlockTimestamp() + 1));
-        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.SlotSaleFloorInvalid.selector, 10_001, 0));
-        vm.prank(lender);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 10_001, 0);
-        vm.prank(lender);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 9_000, uint64(vm.getBlockTimestamp() + 1 days));
-        assertEq(
-            InstantTakeoverFacet(address(diamond)).keeperSlotSaleFloor(loanId, lender), 900 ether, "the holder's floor"
+        _instruct(9_000);
+        uint256 paid = _sell(caller, least);
+        assertEq(paid, (PRINCIPAL * 9_000) / 10_000, "the holder's price");
+    }
+
+    /// @dev A slot whose own rule price is below the holder's price is
+    ///      refused: a slot never pays above its rule.
+    function test_refusedWhenTheSlotRulePriceIsBelowTheHoldersPrice() public {
+        _open(900, true);
+        (, , uint256 rulePrice) = _preview(lender);
+        assertLt(rulePrice, PRINCIPAL);
+        _instruct(10_000);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSaleInstruction.SaleInstructionPriceAboveSlot.selector, PRINCIPAL, rulePrice
+            )
         );
-        assertEq(
-            InstantTakeoverFacet(address(diamond)).keeperSlotSaleFloor(loanId, lender2),
-            type(uint256).max,
-            "nothing for another holder"
+        _sell(makeAddr("anyone"), 0);
+    }
+
+    /// @dev Refused before its earliest time, after its end, and after the
+    ///      holder clears it.
+    function test_instructionWindowAndClear() public {
+        _open(500, true);
+        uint64 start = uint64(vm.getBlockTimestamp() + 1 hours);
+        uint64 end = uint64(vm.getBlockTimestamp() + 1 days);
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, start, end
+        );
+        address anyone = makeAddr("anyone");
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotYet.selector, loanId, start));
+        _sell(anyone, 0);
+
+        vm.warp(end + 1);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
+        _sell(anyone, 0);
+
+        _instruct(9_000);
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).clearSaleInstruction(loanId);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
+        _sell(anyone, 0);
+    }
+
+    /// @dev An instruction lapses when the position moves, even back to the
+    ///      same holder: it is bound to the token's transfer count.
+    function test_instructionLapsesOnAHolderChange() public {
+        _open(500, true);
+        _instruct(9_000);
+        address other = makeAddr("other-holder");
+        LibTestPositionNFT.move(address(diamond), tokenId, other);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
+        _sell(makeAddr("anyone"), 0);
+
+        LibTestPositionNFT.move(address(diamond), tokenId, lender);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        (, bool live, ) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertFalse(live, "back with the same holder: still lapsed");
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
+        _sell(makeAddr("anyone"), 0);
+    }
+
+    /// @dev Only the holder sets or clears it, and the terms are bounded.
+    function test_instructionIsTheHoldersAlone() public {
+        _open(500, true);
+        uint64 end = uint64(vm.getBlockTimestamp() + 1 days);
+        vm.prank(lender2);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, end
+        );
+        vm.prank(lender);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibSaleInstruction.SaleInstructionInvalid.selector, 2, 10_001, 0, end)
+        );
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 10_001, 0, end
+        );
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionInvalid.selector, 2, 0, 0, end));
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 0, 0, end
+        );
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionInvalid.selector, 1, 9_000, 0, end));
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 9_000, 0, end
+        );
+        uint64 nowTs = uint64(vm.getBlockTimestamp());
+        vm.prank(lender);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibSaleInstruction.SaleInstructionInvalid.selector, 2, 9_000, 0, nowTs)
+        );
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, nowTs
+        );
+        _instruct(9_000);
+        vm.prank(lender2);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        LenderCashOutFacet(address(diamond)).clearSaleInstruction(loanId);
+    }
+
+    /// @dev A holder-locked position leaves by no route: no instruction is
+    ///      set under the lock, one set before it does not run, and the
+    ///      holder's own sale and listing are refused too.
+    function test_holderLockStopsEveryRoute() public {
+        _open(500, true);
+        _instruct(9_000);
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        bytes memory locked = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, lender);
+
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionEndedByLock.selector, loanId));
+        _sell(makeAddr("anyone"), 0);
+        vm.expectRevert(locked);
+        _instruct(9_000);
+        vm.expectRevert(locked);
+        _sell(lender, 0);
+        vm.prank(lender);
+        vm.expectRevert(locked);
+        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(
+            loanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max
+        );
+    }
+
+    /// @dev #3339, design ruling 2026-11-21 (b) — a protected holder under
+    ///      the holder lock (UnderDelay) may sell by hand only at no discount:
+    ///      a slot sale below par refuses with the lock's shortfall error, and
+    ///      no instruction of either kind may be set, nor one set while Free
+    ///      be run.
+    function test_underDelayHolder_belowParRefused_noInstruction() public {
+        _open(900, true);
+        (, , uint256 rulePrice) = _preview(lender);
+        assertLt(rulePrice, PRINCIPAL, "the slot pays below par");
+        _instruct(9_000); // set while Free
+        LibTestProtection.enableWithNfts(address(diamond), lender, 2 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+
+        vm.expectPartialRevert(LibProtectedAccount.LockedSaleShortfall.selector);
+        _sell(lender, 0);
+
+        bytes memory locked = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, lender);
+        bytes memory ended = abi.encodeWithSelector(LibSaleInstruction.SaleInstructionEndedByLock.selector, loanId);
+        vm.expectRevert(ended);
+        _sell(makeAddr("anyone"), 0);
+        (, bool runnable, bytes memory reason) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertFalse(runnable, "ended by the lock");
+        assertEq(reason, ended, "and the read says why");
+
+        uint64 end = uint64(vm.getBlockTimestamp() + 1 days);
+        vm.prank(lender);
+        vm.expectRevert(locked);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, end
+        );
+        vm.prank(lender);
+        vm.expectRevert(locked);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 0, 0, end
+        );
+    }
+
+    /// @dev The same UnderDelay holder's hand sale to a slot paying par goes
+    ///      through, with the price in the holder's own vault.
+    function test_underDelayHolder_handSaleAtParLandsInTheVault() public {
+        _open(500, true);
+        (, , uint256 rulePrice) = _preview(lender);
+        assertEq(rulePrice, PRINCIPAL, "the slot pays par");
+        LibTestProtection.enableWithNfts(address(diamond), lender, 2 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        uint256 vaultBefore = _vaultBal(lender, mockERC20);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+
+        uint256 paid = _sell(lender, 0);
+        assertEq(paid, PRINCIPAL, "par");
+        assertEq(_vaultBal(lender, mockERC20) - vaultBefore, PRINCIPAL, "into the holder's vault");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "nothing to the wallet");
+        assertEq(_loan(loanId).lender, lender2, "moved");
+    }
+
+    /// @dev Design ruling 2026-11-21 (b, after the security review) — any
+    ///      lock ends every instruction set before it, and lifting the lock
+    ///      revives nothing; the read says so.
+    function test_anyLockEndsTheInstruction() public {
+        _open(500, true);
+        _instruct(9_000);
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        bytes memory ended = abi.encodeWithSelector(LibSaleInstruction.SaleInstructionEndedByLock.selector, loanId);
+        (, bool runnable, bytes memory reason) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertFalse(runnable);
+        assertEq(reason, ended);
+
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).requestUnlock();
+        (, runnable, reason) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertFalse(runnable, "not revived by the lift");
+        assertEq(reason, ended);
+        vm.expectRevert(ended);
+        _sell(makeAddr("anyone"), 0);
+
+        // A new instruction set after the lift runs.
+        _instruct(9_000);
+        assertEq(_sell(makeAddr("anyone"), 0), (PRINCIPAL * 9_000) / 10_000, "exactly P");
+    }
+
+    /// @dev #3900 — pressing LOCK on the holder's protected vault raises the
+    ///      vault's lock count but not the token holder-lock epoch, and with
+    ///      the tokens not holder-locked the position still reads Free. The
+    ///      instruction is stamped with the lock generation (both counts), so
+    ///      the vault LOCK ends it all the same.
+    function test_vaultLockEndsTheInstruction() public {
+        _open(500, true);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        _instruct(9_000);
+        (, bool runnable,) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertTrue(runnable, "live before the lock");
+
+        LibTestProtection.lock(address(diamond), lender, lender);
+        bytes memory ended = abi.encodeWithSelector(LibSaleInstruction.SaleInstructionEndedByLock.selector, loanId);
+        bytes memory reason;
+        (, runnable, reason) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertFalse(runnable);
+        assertEq(reason, ended);
+        vm.expectRevert(ended);
+        _sell(makeAddr("anyone"), 0);
+    }
+
+    /// @dev The end time is at most 90 days after setting.
+    function test_instructionLivesAtMostNinetyDays() public {
+        _open(500, true);
+        uint64 tooFar = uint64(vm.getBlockTimestamp() + LibSaleInstruction.MAX_LIFETIME + 1);
+        vm.prank(lender);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSaleInstruction.SaleInstructionInvalid.selector,
+                uint8(LibVaipakam.SaleInstructionKind.AtPrice), uint16(9_000), uint64(0), tooFar
+            )
+        );
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, tooFar
+        );
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, tooFar - 1
         );
     }
 
@@ -278,22 +514,5 @@ contract LenderSlotSaleTest is InstantMarketBase {
         );
         assertEq(received, pre[0].received, "the preview is the fill");
         assertEq(_loan(loanId).lender, lender2, "moved");
-    }
-
-    /// @dev A mandated keeper with the holder's floor may name a buying slot.
-    function test_cashOptionsOffersABuyingSlotToAKeeperWithAFloor() public {
-        _open(900, true);
-        address keeper = _keeper();
-        vm.prank(owner);
-        InstantMarketFacet(address(diamond)).setInstantMarketEnabled(false);
-        LenderCashOutFacet.CashOptions memory o =
-            LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        assertFalse(o.sellNow.open, "no floor, no takeover: closed");
-        vm.prank(lender);
-        LenderCashOutFacet(address(diamond)).setSlotSaleFloor(loanId, 9_000, uint64(vm.getBlockTimestamp() + 1 days));
-        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        assertTrue(o.sellNow.open, "a floor opens it");
-        assertEq(o.sourceKinds.length, 1);
-        assertEq(uint8(o.sourceKinds[0]), uint8(LenderCashOutFacet.SourceKind.BuyingSlot));
     }
 }

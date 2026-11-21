@@ -98,10 +98,6 @@
       "class": "user",
       "why": "the lender sells its own loan"
     },
-    "EarlyWithdrawalFacet.completeLoanSale(uint256)": {
-      "class": "user",
-      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
-    },
     "EarlyWithdrawalFacet.createLoanSaleOffer(uint256,uint256,bool,uint64,uint256,uint256,uint64)": {
       "class": "user",
       "why": "the lender lists its own loan"
@@ -172,12 +168,14 @@
       "why": "the slot owner's own instant-market consents"
     },
     "InstantTakeoverFacet.sellToSlot(uint256,address,uint8,uint256,uint64)": {
-      "class": "user",
-      "why": "the lender sells its own position to a slot that buys existing loans, at the slot's price and at or above its own least; the caller is gated by the direct-sale verdict (the holder, or a keeper holding the holder's direct-sale mandate, and then only at or above the holder's own floor); no step waits on it"
+      "class": "gap",
+      "issue": "#3790",
+      "why": "the holder sells its own position to a slot that buys existing loans at the slot's price; anyone else may run it only under the holder's live AtPrice instruction, which pays the holder exactly its price. The keeper pass that runs live instructions is the keeper thread's, after K2, shipped disarmed"
     },
     "InstantTakeoverFacet.takeoverInstant(uint256,address,uint8,uint64)": {
-      "class": "user",
-      "why": "the lender hands its own loan to a consenting slot; the caller is gated by the direct-sale verdict (the holder, or a keeper holding the holder's direct-sale mandate)"
+      "class": "gap",
+      "issue": "#3790",
+      "why": "the holder hands its own loan to a consenting slot at face value; anyone else may run it only under the holder's live FaceValue instruction. The keeper pass that runs live instructions is the keeper thread's, after K2, shipped disarmed"
     },
     "LenderIntentFacet.rollIntentLoan(uint256)": {
       "class": "keeper",
@@ -1126,7 +1124,7 @@
     },
     "LenderCashOutFacet.sellNow(uint256,struct:LenderCashOutFacet.CashSource[],uint256,uint256,uint64)": {
       "class": "user",
-      "why": "the seller's own sale of its position, run through each route's own checks (the holder, or a keeper under the holder's sale mandate); no step waits on it"
+      "why": "the holder's own sale of its position, run through each route's own checks; any other caller is refused; no step waits on it"
     },
     "LenderSideFacet.payAdvance(uint256)": {
       "class": "gap",

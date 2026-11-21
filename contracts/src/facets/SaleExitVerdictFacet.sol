@@ -3,7 +3,6 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -46,7 +45,6 @@ import {OfferCreateFacet} from "./OfferCreateFacet.sol";
  *           screening and risk access). The verdict takes no offer; whether a
  *           matching offer exists is a book question for the sale tool.
  *         - The listing's own inputs: its window length, rate and consent.
- *         - A keeper caller's service-capacity charge on the listing route.
  *         A clear verdict therefore means "the loan and this caller may sell",
  *         and the chosen offer or listing inputs can still be refused.
  *
@@ -54,6 +52,13 @@ import {OfferCreateFacet} from "./OfferCreateFacet.sol";
  *         checks overdue periodic interest or the periodic switch.
  */
 contract SaleExitVerdictFacet {
+    /// @notice The network is closing (#3864): no lender position leaves by
+    ///         sale on either route from `since`. It names no reopening time.
+    /// @dev    STUB, same signature (so the same selector) as #3864's
+    ///         `LibTerms.NetworkClosing(uint64 since)`; on rebase onto #3864
+    ///         this declaration goes and the refusal raises LibTerms'.
+    error NetworkClosing(uint64 since);
+
     /// @notice The two lender exit routes the verdict answers for.
     enum SaleRoute {
         Direct,
@@ -90,7 +95,7 @@ contract SaleExitVerdictFacet {
      *         as this facet classifies (see the contract notes).
      * @param  loanId The loan whose lender position would be sold.
      * @param  caller The address that would submit the sale: the position
-     *                holder, or (listing only) a keeper acting for it. The
+     *                holder; any other caller is refused. The
      *                verdict is caller-relative and must not be reused across a
      *                wallet change.
      * @return direct  Refusals of `sellLoanViaBuyOffer`, in the order the entry
@@ -141,6 +146,17 @@ contract SaleExitVerdictFacet {
         LibSaleSolvency.assertSaleSolvent(loanId);
     }
 
+    /// @dev When the network began closing (#3864), 0 = open. STUB until
+    ///      #3864 is on this base: it reads `LegalFacet.getNetworkClosing()`
+    ///      through the Diamond, and a Diamond that does not route it reads as
+    ///      open. On rebase onto #3864 this becomes a direct read of
+    ///      `LibVaipakam.Storage.networkClosingSince`, which cannot fail open.
+    function _networkClosingSince() private view returns (uint64 since) {
+        (bool ok, bytes memory ret) =
+            address(this).staticcall(abi.encodeWithSignature("getNetworkClosing()"));
+        if (ok && ret.length >= 64) (, since) = abi.decode(ret, (bool, uint64));
+    }
+
     function _classify(uint256 loanId, address caller, SaleRoute route, bool stopAtFirst)
         private
         view
@@ -150,6 +166,13 @@ contract SaleExitVerdictFacet {
         bool listing = route == SaleRoute.Listing;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
+
+        // #3864 — a closing network sells no position, on either route.
+        uint64 closingSince = _networkClosingSince();
+        if (closingSince != 0) {
+            _add(r, abi.encodeWithSelector(NetworkClosing.selector, closingSince), 0);
+            if (_full(r)) return _trim(r);
+        }
 
         // The global pause (both entries are `whenNotPaused`). An auto-pause
         // window names its end; a manual pause names none.
@@ -216,23 +239,13 @@ contract SaleExitVerdictFacet {
             if (_full(r)) return _trim(r);
         }
 
-        // Who may submit. The direct sale settles to its caller, so only the
-        // holder may, with no exception. The listing admits an authorised
-        // keeper for the holder, and the Diamond's own self-call (the rule
-        // `LibAuth.requireKeeperFor` has always applied to that entry).
+        // Who may submit: the holder, on both routes (#3790 K2). The direct
+        // sale settles to its caller, and a listing is a price decision, so
+        // no one else may start either. A takeover run under the holder's own
+        // instruction is checked with the holder as the caller.
         if (caller != holder) {
-            if (!listing) {
-                _add(r, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector), 0);
-                if (_full(r)) return _trim(r);
-            } else if (
-                caller != address(this) &&
-                !LibAuth.keeperMayActFor(
-                    caller, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW, loanId, holder
-                )
-            ) {
-                _add(r, abi.encodeWithSelector(IVaipakamErrors.KeeperAccessRequired.selector), 0);
-                if (_full(r)) return _trim(r);
-            }
+            _add(r, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector), 0);
+            if (_full(r)) return _trim(r);
         }
 
         // The holder receives the proceeds. The listing screens it fail-open

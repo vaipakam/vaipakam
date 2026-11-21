@@ -501,7 +501,7 @@ contract RedeployFacets is Script {
         // already-migrated diamond the subset is empty and no Remove is cut, so
         // the step is idempotent.
         (, bytes4[] memory profToRemove) =
-            _partitionByRouting(diamond, _legacyProfileRemovedSelectors());
+            _partitionByRouting(diamond, _retiredSelectors());
         // #1123 — VaipakamNFTFacet (inline transfer gate) + VaultFactoryFacet
         // (recovery-ban register) partitioned by routing. On a current-version
         // diamond every selector is already routed (all Replace); the split just
@@ -859,7 +859,7 @@ contract RedeployFacets is Script {
         console.log("  Accumulator selectors repl.: ", accToReplace.length);
         console.log("  Claim selectors added:", claimToAdd.length);
         console.log("  Claim selectors repl.:", claimToReplace.length);
-        console.log("  Legacy uint8 keeper selectors removed:", profToRemove.length);
+        console.log("  Retired selectors removed:", profToRemove.length);
         console.log("  RiskPreview selectors added: ", rpToAdd.length);
         console.log("  RiskPreview selectors repl.: ", rpToReplace.length);
         console.log("  Retired previewIntent removed:", rpToRemove.length);
@@ -1276,14 +1276,17 @@ contract RedeployFacets is Script {
     ///      selectors, so these must be Removed from a diamond that still routes
     ///      them (see the cut assembly). `getKeeperActions(address,address)` is
     ///      unchanged — its signature carries no action arg — and is not listed.
-    function _legacyProfileRemovedSelectors()
+    function _retiredSelectors()
         internal
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = bytes4(keccak256("approveKeeper(address,uint8)"));
         s[1] = bytes4(keccak256("setKeeperActions(address,uint8)"));
+        // #3790 K2 — the external sale-completion recovery entry: a sale
+        // completes only inside the accept of its sale offer.
+        s[2] = bytes4(keccak256("completeLoanSale(uint256)"));
     }
 
     /// @dev #394 (Codex #647 round-7) — split `selectors` into those NOT yet
@@ -1478,32 +1481,17 @@ contract RedeployFacets is Script {
     }
 
     function _earlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        s[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
-        // #1123 (Codex #1126 r4 P1) — `completeLoanSaleInternal` (the
-        // address(this)-gated auto-complete entry OfferAcceptFacet drives) MUST be
-        // carried here too. #1123 wires the fail-closed sale-move gate inside
-        // `_completeLoanSaleImpl`, which the accepted-sale completion path reaches
-        // ONLY via this selector — so omitting it would leave flagged sellers
-        // un-blocked / flagged buyers un-registered on auto-completions even after
-        // the manual-recovery entry is upgraded.
-        //
-        // The old omission (Codex #959 r7) was correct WHEN #951 was still a
-        // pending fresh-deploy change: the selector wasn't yet routed, so a
-        // `_replace` here would have failed the diamond library's `removeFunction`
-        // AND left `acceptOffer` on stale bytecode. But #951 is now MERGED — on any
-        // current diamond `completeLoanSaleInternal` is already routed to this
-        // facet (`DeployDiamond._getEarlyWithdrawalSelectors` s[3]) and
-        // `acceptOffer` already calls it, so a plain Replace simply repoints it to
-        // the #1123-gated bytecode with no staleness. A Replace cut must carry the
-        // facet's WHOLE routed surface (#778/#779) — which, since the #1780
-        // split moved `sellLoanViaBuyOffer` to its own facet, is these 3.
-        s[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
-        // #3412 — `createLoanSaleOffer` (s[0]) is now the one quote- and
-        // deadline-bound listing entry; the separate bound entry is retired.
-        // This script refuses a Diamond from before #3412
-        // ({_requireValidUntilEntries}), so every selector here is routed.
+        // `completeLoanSaleInternal`, the address(this)-gated completion the
+        // accept drives, is the only completion since #3790 K2 removed the
+        // external recovery entry (retired through {_retiredSelectors}). A
+        // Replace cut must carry the facet's WHOLE routed surface (#778/#779).
+        s[1] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
+        // #3412 — `createLoanSaleOffer` (s[0]) is the one quote- and
+        // deadline-bound listing entry. This script refuses a Diamond from
+        // before #3412 ({_requireValidUntilEntries}), so every selector here
+        // is routed.
     }
 
     /// @dev #1780 — the direct lender-exit route's whole routed surface.

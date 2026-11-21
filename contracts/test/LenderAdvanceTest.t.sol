@@ -694,40 +694,27 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(kept, 2000 ether - expected, "the holder keeps the rest");
     }
 
-    /// @dev A keeper under the holder's early-withdrawal mandate is answered
-    ///      as the takeover answers it: "sell now" judged as the holder, and
-    ///      the takeover slot the only source it may name.
-    function test_cashOptionsForAMandatedKeeper() public {
+    /// @dev #3790 K2 — the door is the holder's own: a keeper holding every
+    ///      approval a lender may still grant reads both sale routes refused,
+    ///      as any other non-holder does. Something held for the position
+    ///      closes every takeover, and the position-level read says so with
+    ///      the takeover's own refusal.
+    function test_cashOptionsRefuseANonHolder() public {
         _open();
         address keeper = makeAddr("cashout-keeper");
-        LenderCashOutFacet.CashOptions memory o =
-            LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        assertFalse(o.sellNow.open, "no mandate: closed");
         vm.prank(lender);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
         vm.prank(lender);
         ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
         vm.prank(lender);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
-        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        LenderCashOutFacet.CashOptions memory h =
-            LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, 0);
-        assertEq(o.sellNow.open, h.sellNow.open, "judged as the holder");
+        LenderCashOutFacet.CashOptions memory o =
+            LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
+        assertFalse(o.sellNow.open, "a keeper cannot sell now");
+        assertFalse(o.sellAtMyPrice.open, "nor list");
+        assertEq(o.sellNow.refusals[0].reason, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector));
         assertEq(InstantTakeoverFacet(address(diamond)).takeoverPositionRefusal(loanId).length, 0, "takeover open");
-        assertEq(o.sourceKinds.length, 1, "one kind");
-        assertEq(uint8(o.sourceKinds[0]), uint8(LenderCashOutFacet.SourceKind.TakeoverSlot), "the takeover slot");
 
-        // A flagged keeper is refused by the slot routes, so the read says so.
-        MockSanctionsList list = new MockSanctionsList();
-        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
-        list.setFlagged(keeper, true);
-        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        assertFalse(o.sellNow.open, "a flagged keeper cannot sell");
-        list.setFlagged(keeper, false);
-
-        // Something held for the position closes every takeover, and the
-        // keeper's only source is a takeover slot: the read says so with the
-        // takeover's own refusal (Codex r4).
         vm.warp(vm.getBlockTimestamp() + 20 days);
         _harness();
         LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
@@ -735,13 +722,6 @@ contract LenderAdvanceTest is InstantMarketBase {
         RepayFacet(address(diamond)).repayPartial(loanId, 10 ether);
         bytes memory refusal = InstantTakeoverFacet(address(diamond)).takeoverPositionRefusal(loanId);
         assertEq(bytes4(refusal), InstantTakeoverFacet.InstantTakeoverHeld.selector, "held closes the takeover");
-        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, keeper, 0);
-        assertFalse(o.sellNow.open, "a keeper cannot sell while something is held");
-        bool named;
-        for (uint256 k; k < o.sellNow.refusals.length; ++k) {
-            if (keccak256(o.sellNow.refusals[k].reason) == keccak256(refusal)) named = true;
-        }
-        assertTrue(named, "names the takeover's own refusal");
     }
 
     /// @dev A slot with a market link advances at its effective floor (the
