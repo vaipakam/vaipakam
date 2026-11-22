@@ -134,7 +134,7 @@ export function GoalsSection({ read, meta, chainId, wallet, client = AGENT }: { 
 
 function progressOf(goal: Goal, live: LiveLoans | null, slots: MyAutoLendRead | null): GoalProgress | null {
   if (goal.attachTo.kind === 'loans') return live === null ? null : loansProgress(goal, live.rows, live.complete);
-  return slots === null ? null : slotProgress(goal, slots.rows, BigInt(slots.rows.length) >= slots.total);
+  return slots === null ? null : slotProgress(goal, slots.rows, BigInt(slots.rows.length) >= slots.total, slots.balances);
 }
 
 function GoalRow({ goal, live, slots, meta, busy, onDelete }: { goal: Goal; live: LiveLoans | null; slots: MyAutoLendRead | null; meta: TokenMetaMap | null; busy: boolean; onDelete: () => void }) {
