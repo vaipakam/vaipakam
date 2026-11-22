@@ -1161,11 +1161,12 @@ with no end date.
 
 - **Who:** governance, through the timelock (`setNetworkClosing(true)`), on the announced day (the
   routine admin action above). In an incident, the Pauser Safe.
-- **Also at the switch:** disarm the keeper passes that open positions (the
-  matcher, the backstop fill, renewals) for that network only, through the
-  ops thread, with the owner's OK. The passes that back a close-out step
-  stay armed. The app stops offering transfers of the platform token into
-  the network.
+- **Also at the switch:** nothing to disarm. While the switch is on, the
+  keeper passes that open positions (the matcher, the backstop fill, the
+  auto-extension) stand down by themselves on that network, because every
+  opening step refuses `NetworkClosing`; the passes that back a close-out
+  step keep running. The app stops offering transfers of the platform token
+  into the network.
 - **Readback:** the closing view reads on, and the next launch check prints
   `LAUNCH_CHECK_NETWORK=closing: open loans N, open offers M, earliest closed
   <day>|ok`. The earliest day is the latest grace end among the open loans,
@@ -1222,7 +1223,8 @@ its amount stated in the proposal.
   `bash contracts/script/exportFrontendDeployments.sh` and the typechecks,
   and commit the record and the bundle together. The merge redeploys the
   indexer, keeper, agent and app; the indexer stops reading the chain and
-  keeps its rows, the remaining keeper passes stop, and the app serves the
+  keeps its rows, the keeper drops the network from its set (it skips every
+  network whose record reads `closed`), and the app serves the
   closed view from chain reads.
 - **Readback:** the next launch check prints
   `LAUNCH_CHECK_NETWORK=closed: switch on, no open loans, exits routed|ok`.
