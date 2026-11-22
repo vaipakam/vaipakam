@@ -10,23 +10,39 @@ import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 
 /**
  * @title  BackstopAbsorbFacet
  * @author Vaipakam Developer Team
- * @notice Governance of the backstop's Role B (liquidator-of-last-resort,
- *         #630): the absorb kill-switch, the per-pair absorb cap, the free
- *         absorb-cash bucket (seed and return to treasury), the sweep of
- *         warehoused absorb collateral to the treasury, the release of
- *         realized absorb exposure, and the per-pair absorb read.
- * @dev    Split off {BackstopFacet}, which had passed the EIP-170 limit. The
- *         seam is Role A (origination fills, on BackstopFacet) against Role B
- *         (absorb, here); the absorb itself still runs where it always did.
- *         Same storage, same selectors and events (re-declared byte-identical,
- *         so topic hashes are unchanged). Every entry is VAULT_ADMIN.
+ * @notice #630 backstop Role B (liquidator-of-last-resort) governance: the
+ *         per-pair absorb cap, the treasury seed and withdrawal of the free
+ *         absorb-cash bucket, the sweep of warehoused absorb collateral to the
+ *         treasury, the realized-cash exposure release, the Role B
+ *         kill-switch and the per-pair absorb view.
+ *
+ * @dev    Split off `BackstopFacet` in #3843, a pure move: the selectors,
+ *         events, errors, modifiers and behaviour are unchanged, and only the
+ *         runtime bytecode is separate. **These functions are NOT on
+ *         BackstopFacet any more.** The absorb itself (the backstop buying a
+ *         defaulted position) is not here; it runs from the claim path.
+ *
+ *         The errors this facet shares with `BackstopFacet` (`ZeroAmount`,
+ *         `BackstopNotProvisioned`, `TreasuryInsufficient`,
+ *         `VpfiLendingUnsupported`) are re-declared here byte-identical, so
+ *         their selectors are unchanged; `TreasuryNotDiamond` is raised by
+ *         {LibTreasury.requireDiamond}, the one check both facets use.
+ *
+ *         Refreshed together with `BackstopFacet`: both govern the one
+ *         backstop vault `BackstopFacet` provisions, and both write
+ *         `protocolCfg` kill-switches the backstop paths read.
  */
-contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
+contract BackstopAbsorbFacet is
+    DiamondReentrancyGuard,
+    DiamondPausable,
+    DiamondAccessControl
+{
     /// @notice Role B per-pair absorb cap was set.
     event BackstopAbsorbCapSet(
         address indexed principal,
@@ -62,12 +78,13 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @custom:event-category informational/config
     event BackstopAbsorbEnabledSet(bool enabled);
 
-    error ZeroAmount();
     error BackstopNotProvisioned();
-    error TreasuryNotDiamond();
     error TreasuryInsufficient();
+    error ZeroAmount();
     error VpfiLendingUnsupported();
     error BackstopAbsorbCollateralInsufficient();
+
+    // ─── Role B — kill-switch (VAULT_ADMIN / timelock) ──────────────────────
 
     /// @notice Role B (liquidator-of-last-resort) kill-switch — independent of
     ///         Role A's `backstopFillEnabled` so the riskier absorb path can be
@@ -79,6 +96,8 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.storageSlot().protocolCfg.backstopAbsorbEnabled = enabled;
         emit BackstopAbsorbEnabledSet(enabled);
     }
+
+    // ─── Role B — absorb governance (VAULT_ADMIN / timelock) ────────────────
 
     /// @notice Set the per-(principal, collateral) absorb cap that bounds the
     ///         `backstopAbsorbExposure` counter (distinct from Role A's
@@ -114,7 +133,7 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         if (principal == s.vpfiToken) revert VpfiLendingUnsupported();
         LibFacet.requireAssetNotPaused(principal);
         LibFacet.requireAssetNotPaused(collateral);
@@ -151,7 +170,7 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         uint256 bucket = s.backstopAbsorbCash[principal][collateral];
         if (amount > bucket) revert TreasuryInsufficient();
         s.backstopAbsorbCash[principal][collateral] = bucket - amount;
@@ -226,6 +245,8 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
         emit BackstopAbsorbExposureReleased(principal, collateral, released);
     }
 
+    // ─── Views ──────────────────────────────────────────────────────────────
+
     /// @notice Role B per-pair accounting: free absorb cash, outstanding absorb
     ///         exposure, and the governance cap.
     function getBackstopAbsorbInfo(address principal, address collateral)
@@ -237,12 +258,5 @@ contract BackstopAbsorbFacet is DiamondReentrancyGuard, DiamondAccessControl {
         cash = s.backstopAbsorbCash[principal][collateral];
         exposure = s.backstopAbsorbExposure[principal][collateral];
         cap = s.backstopAbsorbCap[principal][collateral];
-    }
-
-    /// @dev The Diamond-as-treasury operations act on treasury funds the
-    ///      Diamond holds, so they need the current vault code to name the
-    ///      Diamond as the treasury (#3569).
-    function _requireDiamondTreasury() private view {
-        if (!LibTreasury.isDiamond()) revert TreasuryNotDiamond();
     }
 }

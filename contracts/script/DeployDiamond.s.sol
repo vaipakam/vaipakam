@@ -1501,6 +1501,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
         Deployments.writeRateReference(rateReference);
+        Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
         if (feedRegistryCreated) Deployments.writeFeedRegistry(feedRegistry);
         Deployments.writeTreasury(treasury);
         Deployments.writeAdmin(admin);
@@ -2543,7 +2544,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      settlement leg the token refuses: deliver or park it in the
     ///      payer's vault under a lien, and release it at the claim.
     function _getSettlementLegSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](16);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -2559,6 +2560,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[11] = SettlementLegFacet.vaultLegToStoredLender.selector;
         s[12] = SettlementLegFacet.payRepaymentLegs.selector;
         s[13] = SettlementLegFacet.payRentalLegs.selector;
+        // #3865 — a fallback's lender slice at its dated in-kind finish.
+        s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
+        s[15] = SettlementLegFacet.fallbackSliceMove.selector;
     }
 
     function _getRepaySelectors() internal pure returns (bytes4[] memory s) {
@@ -2922,11 +2926,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](4);
+        s = new bytes4[](5);
         s[0] = FeeEntitlementFacet.chargeFullTariff.selector;
         s[1] = FeeEntitlementFacet.quoteCStar.selector;
         s[2] = FeeEntitlementFacet.getFeeEntitlement.selector;
         s[3] = FeeEntitlementFacet.repriceFeeEntitlementOnExtension.selector;
+        s[4] = FeeEntitlementFacet.getLoanRewardCapBasis.selector;
     }
 
     function _getAggregatorAdapterFactorySelectors()
@@ -2953,7 +2958,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](18);
+        s = new bytes4[](20);
         s[0] = BackstopFacet.initializeBackstopVaultImplementation.selector;
         s[1] = BackstopFacet.provisionBackstopVault.selector;
         s[2] = BackstopFacet.upgradeBackstopVault.selector;
@@ -2973,6 +2978,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #638 — backstop-only min-secondary-oracle-coverage knob.
         s[16] = BackstopFacet.setBackstopMinSecondaryOracleCoverage.selector;
         s[17] = BackstopFacet.getBackstopMinSecondaryOracleCoverage.selector;
+        // #3849 — the backstop's daily lending limit.
+        s[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
+        s[19] = BackstopFacet.getBackstopDailyLimit.selector;
         // #3843 — the Role B (absorb) governance moved to BackstopAbsorbFacet;
         // see `_getBackstopAbsorbSelectors`.
     }
@@ -3663,7 +3671,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getRewardReporterSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](22);
         s[0] = RewardReporterFacet.closeDay.selector;
         // #1434 P2-w1 — V3 (kind-10) ingress + the mirror-side clock reads
         // + the era ground truth (#1632 r1).
@@ -3695,6 +3703,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #917 — the one-way retirement and its record.
         s[19] = RewardReporterFacet.retireRewardChain.selector;
         s[20] = RewardReporterFacet.getRewardChainRetirement.selector;
+        // #903 — the source chain the Base-to-mirror ingress enforces.
+        s[21] = RewardReporterFacet.getRewardBaseSourceChainId.selector;
     }
 
     /// #1222 M3 B2-c — mirror→Base per-loan headroom commitment report.
@@ -4832,18 +4842,19 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[8] = bytes4(keccak256("MAX_BATCH_IDS()"));
     }
 
-    /// Phase 4.1 / #3734 — Terms of Service: acceptance (own transaction or
-    /// signature), announced versions, and the rule every opening step
-    /// self-calls (`requireCurrentTerms`). Nothing is checked while no
-    /// version is in force (the default at deploy).
+    /// Phase 4.1 / #3734 / #3864 — Terms of Service: acceptance (own
+    /// transaction), announced versions, the network's closing switch, and
+    /// the opening rule every opening step self-calls (`requireMayOpen`; the
+    /// Terms part alone is `requireCurrentTerms`). Nothing is checked while
+    /// no version is in force and the network is open (the default at deploy).
     function _getLegalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](18);
+        s = new bytes4[](22);
         s[0] = LegalFacet.acceptTerms.selector;
         s[1] = LegalFacet.announceTos.selector;
         s[2] = LegalFacet.withdrawTosAnnouncement.selector;
         s[3] = LegalFacet.requireCurrentTerms.selector;
         s[4] = LegalFacet.isTermsCurrent.selector;
-        s[5] = LegalFacet.termsBlocker.selector;
+        s[5] = LegalFacet.openingBlocker.selector;
         s[6] = LegalFacet.hasAcceptedCurrentTerms.selector;
         s[7] = LegalFacet.getCurrentTos.selector;
         s[8] = LegalFacet.getAnnouncedTos.selector;
@@ -4856,5 +4867,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[15] = LegalFacet.getTosVersionInForceAt.selector;
         s[16] = LegalFacet.getUserAcceptedTosVersions.selector;
         s[17] = bytes4(keccak256("MAX_TOS_WINDOW()"));
+        s[18] = LegalFacet.requireMayOpen.selector;
+        s[19] = LegalFacet.mayOpen.selector;
+        s[20] = LegalFacet.setNetworkClosing.selector;
+        s[21] = LegalFacet.getNetworkClosing.selector;
     }
 }
