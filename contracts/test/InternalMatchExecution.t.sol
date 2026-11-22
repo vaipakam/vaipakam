@@ -28,6 +28,7 @@ import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 
 /**
@@ -1743,5 +1744,29 @@ contract InternalMatchExecutionTest is SetupTest {
         assertEq(_owned(lender, address(mockERC20)) - before, 10_200, "held leg plus retry share");
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 10_200);
         assertEq(td, (tdBefore * 7_200) / 10_200, "the treasury's due follows the debt left");
+    }
+
+    /// @dev Fuzz: whatever the row and the size of the part match, the lender's
+    ///      paid amount plus its slice never exceeds its due at the split, and
+    ///      the treasury's slice and due never rise across a match.
+    function testFuzz_partialFallbackMatch_lenderBoundedTreasuryNeverRises(uint256 row, uint256 d) public {
+        row = bound(row, 10_600, 40_000);
+        d = bound(d, 100, 9_000);
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 10_000, mockCollateralERC20, row);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, d, mockERC20, Math.ceilDiv(d * 101, 100));
+        _moveToFallbackPending(LOAN_A, borrower, mockCollateralERC20, row, 10_200, 300, true);
+        _mockLtv(LOAN_B, 9_000);
+        (, uint256 tc0, , uint256 ld0, uint256 td0) = _snap(LOAN_A);
+        address aLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
+
+        vm.prank(matcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+
+        (uint256 lc, uint256 tc, uint256 bc, , uint256 td) = _snap(LOAN_A);
+        assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.FallbackPending), "a part match");
+        assertLe(IERC20(mockERC20).balanceOf(aLenderVault) + lc, ld0, "paid plus slice within the due at the split");
+        assertLe(tc, tc0, "the treasury slice never rises");
+        assertLe(td, td0, "the treasury due never rises");
+        assertEq(lc + tc + bc, _getLoan(LOAN_A).collateralAmount, "the slices equal the row");
     }
 }
