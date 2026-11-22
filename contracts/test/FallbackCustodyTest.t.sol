@@ -741,10 +741,13 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(l2 + t2 + b2, n, "the snapshot total equals the row: no unit owned by nobody");
         uint256 lExp = Math.ceilDiv(lc * due1, due0);
         if (lExp > n) lExp = n;
+        // The treasury slice falls with the row or with the debt left,
+        // whichever fraction is lower, floored, and gives way to the lender's.
         uint256 tExp = (tc * n) / o;
+        if ((tc * due1) / due0 < tExp) tExp = (tc * due1) / due0;
         if (tExp > n - lExp) tExp = n - lExp;
         assertEq(l2, lExp, "the lender slice follows the due still owed, rounded up (lender first, #3819)");
-        assertEq(t2, tExp, "the treasury slice follows the row, floored, behind the lender's");
+        assertEq(t2, tExp, "the treasury slice follows the lower of the row and the debt left, behind the lender's");
         assertEq(b2, n - l2 - t2, "the borrower slice absorbs the remainder");
 
         FcMove[] memory moves = _fcMoves(logs, a);
