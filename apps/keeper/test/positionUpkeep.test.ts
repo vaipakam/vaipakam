@@ -23,6 +23,8 @@ import {
   deductedFee,
   describeReport,
   filledEvent,
+  heldWords,
+  limitFromRefusal,
   offerDue,
   offerFinished,
   positionUpkeepOnce,
@@ -68,9 +70,14 @@ const rental = (over: Partial<RentalLoan> = {}): RentalLoan => ({
 });
 
 /** A borrower offer opted into the backstop, past its eligibility time. */
+const USDC: Address = '0x00000000000000000000000000000000000000a1';
+const WETH: Address = '0x00000000000000000000000000000000000000a2';
+const DAY_END = NOW + 3_600n;
+
 const optedIn = (over: Partial<BackstopOffer> = {}): BackstopOffer => ({
   offerType: 1,
   accepted: false,
+  lendingAsset: USDC,
   amountMax: 1_000n,
   amountFilled: 0n,
   expiresAt: NOW + ONE_DAY,
@@ -90,6 +97,13 @@ class FakeDiamond {
   /** Offers the contract refuses at fill for a reason past the offer's own
    *  record (an intent cap), by error name. */
   fillRefusal = new Map<bigint, string>();
+  /** #3849 — the backstop's daily limit per lending asset (lowercase); an
+   *  asset absent here has no limit set in this fake. */
+  dayLimit = new Map<string, { limit: bigint; used: bigint }>();
+  /** Assets whose `getBackstopDailyLimit` read fails. */
+  limitReadFails = new Set<string>();
+  /** #3864 — the closing switch: 0 = open, else the switch-on time; null = the read fails. */
+  closingSince: bigint | null = 0n;
   sent: { fn: string; id: bigint }[] = [];
   simulated: { fn: string; id: bigint }[] = [];
   lastLogs: ReturnType<typeof logOf>[] = [];
@@ -108,7 +122,16 @@ class FakeDiamond {
         return { ...this.loans.get(a[0])! };
       case 'getOffer': {
         const book = blockNumber !== undefined && this.finalOffers !== null ? this.finalOffers : this.offers;
-        return { ...(book.get(a[0]) ?? { offerType: 0, accepted: false, amountMax: 0n, amountFilled: 0n, expiresAt: 0n, backstopEligibleAfter: 0n }) };
+        return { ...(book.get(a[0]) ?? { offerType: 0, accepted: false, lendingAsset: USDC, amountMax: 0n, amountFilled: 0n, expiresAt: 0n, backstopEligibleAfter: 0n }) };
+      }
+      case 'getNetworkClosing':
+        if (this.closingSince === null) throw new Error('rpc timeout');
+        return [this.closingSince !== 0n, this.closingSince];
+      case 'getBackstopDailyLimit': {
+        const k = String(a[0]).toLowerCase();
+        if (this.limitReadFails.has(k)) throw new Error('rpc timeout');
+        const l = this.dayLimit.get(k) ?? { limit: 10n ** 30n, used: 0n };
+        return [l.limit, l.used, l.limit > l.used ? l.limit - l.used : 0n, DAY_END, l.limit * 5n, 2000];
       }
       default:
         throw new Error(`unexpected read ${functionName}`);
@@ -150,7 +173,13 @@ class FakeDiamond {
       }
       const why = this.fillRefusal.get(id);
       if (why !== undefined) throw revert(why);
+      const lim = this.dayLimit.get(o.lendingAsset.toLowerCase());
+      const need = o.amountMax - o.amountFilled;
+      if (lim !== undefined && lim.used + need > lim.limit) {
+        throw revert('BackstopDailyLimitExceeded', [o.lendingAsset, need, lim.limit, lim.used, DAY_END]);
+      }
       return () => {
+        if (lim !== undefined) lim.used += need;
         o.accepted = true;
         o.amountFilled = o.amountMax;
         const loanId = this.nextLoanId++;
@@ -431,6 +460,26 @@ describe('a run', () => {
       expect(r.fills?.off).toMatch(/switched off/);
     });
 
+    it('stands down on a closing network, naming since when, and tries no fill (#3864)', async () => {
+      d.offers.set(1n, optedIn());
+      ledger.add(1n);
+      d.closingSince = 1_800_000_000n;
+      const r = await run({ backstopFill: true });
+      expect(d.simulated.filter((s) => s.fn === 'backstopFill')).toEqual([]);
+      expect(d.sent).toEqual([]);
+      expect(r.fills?.off).toMatch(/the network is closing \(since 2027-01-15T08:00:00\.000Z\)/);
+      expect(describeReport(r)).toContain('backstop-fill-idle=the network is closing');
+    });
+
+    it('stands down when the closing switch cannot be read, and still deducts rentals', async () => {
+      d.offers.set(1n, optedIn());
+      ledger.add(1n);
+      d.closingSince = null;
+      const r = await run({ backstopFill: true });
+      expect(d.simulated.filter((s) => s.fn === 'backstopFill')).toEqual([]);
+      expect(r.fills?.off).toMatch(/the closing switch could not be read/);
+    });
+
     it('moves its floor past expired, cancelled and cleared offers only on what the finalized block shows', async () => {
       d.offers.set(1n, optedIn({ expiresAt: NOW - 1n }));
       // Offer 2 was cancelled (deleted): it reads all zero.
@@ -445,6 +494,75 @@ describe('a run', () => {
       d.finalOffers = null;
       await run({ backstopFill: true });
       expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM)).toBe(encodePos(ledger.rows[2]));
+    });
+
+    describe('the daily limit (#3849)', () => {
+      it('fills oldest first and passes over an offer larger than the room left while a smaller later one fits', async () => {
+        d.offers.set(5n, optedIn({ amountMax: 600n }));
+        d.offers.set(3n, optedIn({ amountMax: 300n }));
+        d.offers.set(4n, optedIn({ amountMax: 500n }));
+        for (const id of [5n, 3n, 4n]) ledger.add(id);
+        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 100n });
+        const r = await run({ backstopFill: true });
+        // Room 900: offer 3 (300) fills, offer 4 (500) fills, offer 5 (600) waits.
+        expect(sent()).toEqual(['backstopFill(3)', 'backstopFill(4)']);
+        expect(r.fills?.held).toEqual([heldWords(5n, 600n, { limit: 1_000n, roomLeft: 100n, dayEnd: DAY_END })]);
+        expect(describeReport(r)).toContain('backstop-held=offer 5: 600 is more than the 100 left of today');
+        expect(d.simulated.filter((x) => x.fn === 'backstopFill').map((x) => x.id), 'the held offer costs no simulation').toEqual([3n, 4n]);
+      });
+
+      it('keeps the oldest when the room fits only one, and a smaller later offer still takes what is left', async () => {
+        d.offers.set(1n, optedIn({ amountMax: 800n }));
+        d.offers.set(2n, optedIn({ amountMax: 900n }));
+        d.offers.set(3n, optedIn({ amountMax: 150n }));
+        for (const id of [1n, 2n, 3n]) ledger.add(id);
+        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 0n });
+        const r = await run({ backstopFill: true });
+        expect(sent()).toEqual(['backstopFill(1)', 'backstopFill(3)']);
+        expect(r.fills?.held).toEqual([expect.stringMatching(/^offer 2: 900 is more than the 200 left/)]);
+      });
+
+      it('reads each lending asset\'s room on its own', async () => {
+        d.offers.set(1n, optedIn({ amountMax: 500n }));
+        d.offers.set(2n, optedIn({ amountMax: 500n, lendingAsset: WETH }));
+        ledger.add(1n);
+        ledger.add(2n);
+        d.dayLimit.set(USDC.toLowerCase(), { limit: 400n, used: 0n });
+        d.dayLimit.set(WETH.toLowerCase(), { limit: 1_000n, used: 0n });
+        const r = await run({ backstopFill: true });
+        expect(sent()).toEqual(['backstopFill(2)']);
+        expect(r.fills?.held).toEqual([expect.stringMatching(/^offer 1: 500 is more than the whole daily limit of 400/)]);
+      });
+
+      it('reads the contract\'s refusal at the fill as a wait for the day\'s end, not as a fault', async () => {
+        d.offers.set(1n, optedIn({ amountMax: 500n }));
+        ledger.add(1n);
+        // The read said there was room; another caller used it before the fill.
+        d.limitReadFails.add(USDC.toLowerCase());
+        d.dayLimit.set(USDC.toLowerCase(), { limit: 1_000n, used: 700n });
+        const r = await run({ backstopFill: true });
+        expect(d.sent).toEqual([]);
+        expect(r.refused.size, 'not the run\'s refusal').toBe(0);
+        expect(r.fills?.held).toEqual([heldWords(1n, 500n, { limit: 1_000n, roomLeft: 300n, dayEnd: DAY_END })]);
+        expect(r.unread.get(`fill:${USDC.toLowerCase()}`)).toMatch(/daily room/);
+        expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'the offer is not finished').toBe(false);
+      });
+
+      it('tries an offer whose asset\'s room could not be read, and lets the contract decide', async () => {
+        d.offers.set(1n, optedIn());
+        ledger.add(1n);
+        d.limitReadFails.add(USDC.toLowerCase());
+        const r = await run({ backstopFill: true });
+        expect(sent()).toEqual(['backstopFill(1)']);
+        expect(r.fills?.held).toEqual([]);
+      });
+    });
+
+    it('limitFromRefusal reads the day from the refusal and says nothing when it did not decode', () => {
+      expect(limitFromRefusal([USDC, 5n, 100n, 120n, DAY_END])).toEqual({ limit: 100n, roomLeft: 0n, dayEnd: DAY_END });
+      expect(limitFromRefusal(undefined)).toBeNull();
+      expect(limitFromRefusal([USDC])).toBeNull();
+      expect(heldWords(9n, 5n, null)).toMatch(/waits for the day's end/);
     });
 
     it('takes at most its share of sends a run, whatever the rental step found', async () => {

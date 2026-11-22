@@ -84,6 +84,7 @@ import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed } from './keeper';
+import { openingStandDown, readNetworkState } from './networkClosing';
 import { reportSendError } from './submissionQueue';
 import { runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
@@ -206,6 +207,15 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   })) as boolean;
   if (!adminEnabled) {
     console.log(`[keeper] autoLifecycle chain=${chain.id} skipped: kill switch off`);
+    return;
+  }
+
+  // #3864 — the in-place extension opens a new term, which a closing network
+  // refuses (`requireMayOpen`): the borrower repays or the loan defaults on
+  // its own date instead. Read once, before the walk.
+  const standDown = openingStandDown(await readNetworkState(publicClient, chain.diamond as Address));
+  if (standDown !== null) {
+    console.log(`[keeper] autoLifecycle chain=${chain.id} stood down: ${standDown}`);
     return;
   }
 

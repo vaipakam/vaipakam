@@ -84,6 +84,7 @@ import {
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
+import { openingStandDown, readNetworkState } from './networkClosing';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
@@ -137,7 +138,7 @@ const MAX_SUBMITS_PER_TICK = 25;
 const PER_CHAIN_WALL_TIME_BUDGET_MS = 90_000;
 
 /** `LibOfferMatch.MatchError` index 0 == Ok. */
-const MATCH_ERR_OK = 0;
+export const MATCH_ERR_OK = 0;
 /** `LibOfferMatch.MatchError.SelfTrade` (the same-creator-both-sides
  *  classifier added in vaipakam #234). The contract-side load-bearing
  *  gate lives in `OfferAcceptFacet._acceptOffer`; `previewMatch`
@@ -148,11 +149,16 @@ const MATCH_ERR_SELF_TRADE = 11;
 /** `LibOfferMatch.MatchError.CapacityExhausted` (#1219) — this keeper's own fill
  *  capacity is spent: the same verdict for every pair this tick, so the match
  *  pass stops until the bucket refills. */
-const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
+export const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
 /** `LibOfferMatch.MatchError.TermsTooFresh` (#3443) — an offer's terms are
  *  younger than the terms-age rule allows. The fresh lane does not count such
  *  a preview as the offer's entry. */
 export const MATCH_ERR_TERMS_TOO_FRESH = 25;
+/** `LibOfferMatch.MatchError.NetworkClosing` (#3864) — the network's closing
+ *  switch is on, so no pair opens a loan here: the same verdict for every
+ *  pair, and the walks stop. The pass reads the switch before it starts; this
+ *  catches a switch turned on during the run. */
+export const MATCH_ERR_NETWORK_CLOSING = 30;
 
 /** `LibVaipakam.OfferType`. */
 const OFFER_TYPE_LENDER = 0;
@@ -1826,6 +1832,9 @@ export interface MatchWalkResult {
   /** Lane submissions sent, landed or not; what the lane's quota counts. */
   laneAttempts: number;
   capacitySpent: boolean;
+  /** A preview answered that the network is closing (#3864): no pair, intent
+   *  fill or roll opens a loan on this chain this run. */
+  networkClosing: boolean;
   /** Borrowers left in flight by an uncertain submit; the intent pass passes
    *  over them too. */
   uncertainBorrowers: Set<string>;
@@ -1855,6 +1864,9 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // spends gas, so the lane's submission quota counts these (#3622 B2).
   let attempts = 0;
   let capacitySpent = false; // #1219 — set once a preview says this keeper's fill capacity is spent
+  // #3864 — set once a preview answers NetworkClosing: the switch flipped after
+  // the pass read it, and every later pair would answer the same.
+  let networkClosing = false;
   // Codex #748 r3 — borrowers left in-flight by an UNCERTAIN matchOffers submit
   // (broadcast fail / receipt timeout). Shared with the intent-fill pass so it
   // doesn't queue a `matchIntent` for the same borrower while the offer-match
@@ -1881,6 +1893,11 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
+      return { code: p.errorCode, stop: true };
+    }
+    if (p && p.errorCode === MATCH_ERR_NETWORK_CLOSING) {
+      log('match pass: the network is closing; no pair opens a loan here');
+      networkClosing = true;
       return { code: p.errorCode, stop: true };
     }
     if (!p || p.errorCode !== MATCH_ERR_OK) {
@@ -1959,7 +1976,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // across pairs of CREATORS ({@link offerMatchUnits}), so one wallet's many
   // offers cannot use up the preview budget before anyone else's are looked
   // at. A borrower left in flight is passed over by every lender.
-  if (!capacitySpent) {
+  if (!capacitySpent && !networkClosing) {
     for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
@@ -1975,7 +1992,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     }
   }
 
-  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers };
+  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, networkClosing, uncertainBorrowers };
 }
 
 /** One pass over a chain's order book. */
@@ -2054,7 +2071,7 @@ async function runOfferMatcherTickForChain(
   });
   const previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent } = walk;
+  const { uncertainBorrowers, capacitySpent, networkClosing } = walk;
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
@@ -2065,7 +2082,7 @@ async function runOfferMatcherTickForChain(
   // + the same per-chain wall-time budget. Runs AFTER the Range-Orders
   // matchOffers loop so an explicit lender-offer match is preferred when both
   // an offer and an intent could fill the same borrower.
-  if (!overBudget() && borrowers.size > 0) {
+  if (!overBudget() && !networkClosing && borrowers.size > 0) {
     const allBorrowers: OfferLite[] = [];
     for (const list of borrowers.values()) {
       for (const b of list) allBorrowers.push(b);
@@ -2094,7 +2111,7 @@ async function runOfferMatcherTickForChain(
 
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
-  if (!overBudget()) {
+  if (!overBudget() && !networkClosing) {
     await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed);
   }
 
@@ -2128,6 +2145,14 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
+        // #3864 — every step of this pass opens a position (a match, an
+        // intent fill, a roll, a held-payment re-commit), so a closing
+        // network stands the whole pass down for the chain.
+        const standDown = openingStandDown(await readNetworkState(publicClient, ctx.diamond));
+        if (standDown !== null) {
+          console.log(`[matcher] chain=${chain.id} stood down: ${standDown}`);
+          return;
+        }
         await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
       } catch (err) {
         console.error(
