@@ -620,6 +620,9 @@ library Deployments {
     function writePriceGuard(address a) internal { _writeAddr(".priceGuard", a); }
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
+    /// @notice #3893 — the aggregator adapter feature's shared implementation,
+    ///         deployed once by `initializeAdapterImplementation`.
+    function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
     /// @notice #3337 part 1 — the rate reference the registry's
     ///         RATE_REFERENCE pointer names at deploy.
     function writeRateReference(address a) internal { _writeAddr(".rateReference", a); }
