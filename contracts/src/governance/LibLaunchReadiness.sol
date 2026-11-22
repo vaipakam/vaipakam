@@ -137,6 +137,15 @@ library LibLaunchReadiness {
     ///      misbehaving registration from consuming the whole execution.
     uint256 internal constant PROBE_GAS = 200_000;
 
+    /// @notice #3266 — the least risk-access wait a mainnet may launch with:
+    ///         the wait between a wallet raising its own asset access (or
+    ///         consenting to an illiquid pair) and the first deal that uses
+    ///         it. The deploy sets this figure and the launch refuses less.
+    ///         The setter's own floor (one hour on a mainnet) is lower on
+    ///         purpose, so governance may shorten the wait after launch
+    ///         through its delayed route; a launch never starts below it.
+    uint64 internal constant MIN_LAUNCH_RISK_ACCESS_WAIT = 48 hours;
+
     /// @notice One readiness requirement and what the chain said about it.
     struct Check {
         string label;
@@ -321,18 +330,28 @@ library LibLaunchReadiness {
     ///      At zero, a website can walk a new user through "raise access, then
     ///      deal" in one sitting, which is the one case the wait exists for.
     ///      The setting's storage default is zero, so a mainnet launch
-    ///      refuses until the deploy (48 hours) or the admin has set it; the
-    ///      setter already refuses a mainnet value under one hour. A testnet
-    ///      may run any value and is reported met with the figure.
+    ///      refuses until the deploy has set it, and it refuses any value
+    ///      under {MIN_LAUNCH_RISK_ACCESS_WAIT} (#3266), not only zero: the
+    ///      setter allows a mainnet value down to one hour, which is not the
+    ///      wait the launch promises. A testnet may run any value and is
+    ///      reported met with the figure.
     function _riskAccessWait(address diamond) private view returns (Check memory c) {
         c.label = "risk access wait set";
         try ILaunchReadableDiamond(diamond).getRiskAccessUnlockCooldown() returns (uint64 wait) {
             c.checkable = true;
-            c.met = wait != 0 || TestnetChains.isTestnet(block.chainid);
+            c.met = wait >= MIN_LAUNCH_RISK_ACCESS_WAIT || TestnetChains.isTestnet(block.chainid);
             c.detail = string.concat(
                 "getRiskAccessUnlockCooldown() is ",
                 Strings.toString(wait),
-                c.met ? " seconds" : " seconds: a raised access level would be usable at once on a mainnet"
+                c.met
+                    ? " seconds"
+                    : wait == 0
+                        ? " seconds: a raised access level would be usable at once on a mainnet"
+                        : string.concat(
+                            " seconds: a mainnet launches with at least ",
+                            Strings.toString(MIN_LAUNCH_RISK_ACCESS_WAIT),
+                            " seconds"
+                        )
             );
         } catch {
             c.detail = "getRiskAccessUnlockCooldown() unreadable";

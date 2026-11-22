@@ -1915,6 +1915,21 @@ contract LaunchTest is Test {
         assertEq(c[12].detail, "getRiskAccessUnlockCooldown() is 172800 seconds");
     }
 
+    /// @dev #3266 — the setter allows a mainnet wait down to one hour, but a
+    ///      launch refuses anything under 48 hours, and names the figure.
+    function test_RiskAccessWait_UnderTheLaunchFloorIsNotMet() public {
+        _configure();
+        vm.chainId(8453);
+        vm.prank(admin);
+        RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(48 hours - 1);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[12].checkable);
+        assertFalse(c[12].met);
+        assertEq(
+            c[12].detail, "getRiskAccessUnlockCooldown() is 172799 seconds: a mainnet launches with at least 172800 seconds"
+        );
+    }
+
     /// @dev #3360 part B — a Diamond that runs no reward days (Unconfigured,
     ///      Detached) is outside the check, and the detail names the role.
     function test_RewardCapArmed_DoesNotApplyWithoutRewardDays() public {

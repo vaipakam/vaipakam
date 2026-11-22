@@ -48,6 +48,7 @@ import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
+import {LibLaunchReadiness} from "../src/governance/LibLaunchReadiness.sol";
 import {TestnetChains} from "../src/compliance/TestnetChains.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
@@ -1744,12 +1745,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      raise-then-deal runs in one go. Either may be overridden by the
     ///      variable. The setter enforces its own bounds (at most 30 days, at
     ///      least one hour on a mainnet), and the launch check refuses a
-    ///      mainnet whose wait is zero.
+    ///      mainnet whose wait is under the same 48 hours (#3266).
     function _setRiskAccessWait() internal {
         uint64 wait;
         if (!TestnetChains.isTestnet(block.chainid)) {
-            wait = uint64(vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", uint256(48 hours)));
-            require(wait >= 48 hours, "DeployDiamond: a mainnet's risk access wait is at least 48 hours (#3717)");
+            uint64 least = LibLaunchReadiness.MIN_LAUNCH_RISK_ACCESS_WAIT;
+            wait = uint64(vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", uint256(least)));
+            require(wait >= least, "DeployDiamond: a mainnet's risk access wait is at least 48 hours (#3717, #3266)");
         } else {
             wait = uint64(
                 vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", block.chainid == 31337 ? uint256(0) : uint256(10 minutes))
