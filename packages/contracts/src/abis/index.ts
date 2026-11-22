@@ -106,6 +106,8 @@ import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
 // #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
 import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
+import ExitInstructionFacetABI from './ExitInstructionFacet.json';
+import LendingBalanceFacetABI from './LendingBalanceFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -326,6 +328,8 @@ export {
   SaleAdmissionFacetABI,
   BackstopAbsorbFacetABI,
   IntentPreviewFacetABI,
+  ExitInstructionFacetABI,
+  LendingBalanceFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

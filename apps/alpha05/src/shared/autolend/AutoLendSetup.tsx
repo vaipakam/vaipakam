@@ -16,6 +16,7 @@ import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
 import { readTerms, termsUrl, type TermsState } from '../terms/terms';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
+import { addSplit } from '../vault/spendable';
 import { cleanUpLeg } from '../tx/cleanUp';
 import { readValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
@@ -99,12 +100,14 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       const r = review;
       const minFill = r.minFill!;
       const token = r.draft.lending;
-      const fund = r.draft.parsed.fund;
+      // Only the wallet's part is approved: the vault's spendable money pays
+      // first (#3811).
+      const fund = addSplit(r.draft.parsed.fund, r.facts.vaultSpendable).fromWallet;
       counter.current = { n: 0, total: r.approvalSteps + 1 };
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
-      // 1. The approval, when needed: exactly the amount funded, judged by
+      // 1. The approval, when needed: exactly the wallet's part, judged by
       //    the allowance each step leaves. Read again first, so a change
       //    since the review stops before any prompt.
       let putItBack: (() => Promise<{ sentence: string }>) | null = null;

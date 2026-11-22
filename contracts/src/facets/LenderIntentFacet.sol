@@ -4,8 +4,6 @@ pragma solidity ^0.8.29;
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
-import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
@@ -26,7 +24,7 @@ import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibHeldForLender} from "../libraries/LibHeldForLender.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
-import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
@@ -47,22 +45,25 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *         sanctions path is the existing, audited one — unchanged. See
  *         docs/DesignsAndPlans/LenderIntentVaultV1Design.md §1 + §3.1.
  *
- * @dev    Surface: set/cancel/read the intent terms, PLUS the v1-d working-
- *         capital lifecycle. `fundLenderIntent` pulls the lender's wallet
- *         capital into their vault and LIENS it under the intent (mirroring
- *         how `createOffer` pre-vaults + locks an offer's principal);
- *         `matchIntent` (OfferMatchFacet) draws fill slices from that lien;
- *         `withdrawLenderIntentCapital` returns the un-lent remainder to the
- *         wallet (the `cancelOffer` exit pattern). Liened capital is never
- *         free balance, so no other vault-withdraw door can reach it — and
- *         repaid proceeds (which return as free balance + a Position-NFT
- *         claim) can never be double-spent through the exit door. The
+ * @dev    Surface: set/cancel the intent terms, and return money that comes
+ *         back to the owner's lending balance (the roll of a repaid loan and
+ *         the re-commit of held payments). Since #3811 a slot holds terms
+ *         only: the money every slot of an owner on a lending asset lends
+ *         from is one lending balance (`LibVaipakam.Storage.lendingBalance`),
+ *         a lien in the owner's own vault, added and withdrawn on
+ *         {LendingBalanceFacet}. A fill draws the balance, never more than
+ *         the slot's own unused exposure. Liened money is never free
+ *         balance, so no other vault-withdraw door can reach it, and repaid
+ *         proceeds (which return as free balance + a Position-NFT claim) can
+ *         never be double-spent through the balance's exit. The
  *         lender-of-record stays the depositing user (`loan.lender` = the
  *         intent owner). ERC-20-on-ERC-20 only. One intent per (owner,
- *         lendingAsset, collateralAsset, slot): up to
- *         `MAX_INTENT_SLOTS` independent intents per pair (#3626).
+ *         lendingAsset, collateralAsset, slot): up to `MAX_INTENT_SLOTS`
+ *         intents per pair (#3626), and at most 16 active slots per lending
+ *         asset across pairs, closing on at most 4 distinct days (#3811,
+ *         both governed).
  *
- *         The reads (an intent, its live principal and capital, its priority
+ *         The reads (an intent, its live principal, its priority
  *         snapshot, and the three paginated feeds) live on
  *         {LenderIntentViewFacet}, split off along the read / write seam
  *         (EIP-170). This facet keeps every mutator and the kill-switch and
@@ -117,29 +118,6 @@ contract LenderIntentFacet is
     /// @notice The LenderIntentVault fill-path master kill-switch toggled.
     event LenderIntentEnabledSet(bool enabled);
 
-    /// @notice A lender funded un-lent working capital into a standing intent
-    ///         (#393 v1-d). `newCapital` is the post-fund liened total.
-    event LenderIntentFunded(
-        address indexed owner,
-        address indexed lendingAsset,
-        address indexed collateralAsset,
-        uint8 slot,
-        uint256 amount,
-        uint256 newCapital
-    );
-
-    /// @notice A lender withdrew un-lent working capital from a standing intent
-    ///         back to their wallet (#393 v1-d). `remainingCapital` is the
-    ///         post-withdraw liened total.
-    event LenderIntentCapitalWithdrawn(
-        address indexed owner,
-        address indexed lendingAsset,
-        address indexed collateralAsset,
-        uint8 slot,
-        uint256 amount,
-        uint256 remainingCapital
-    );
-
     /// @notice #3629 — held payments of an OPEN intent loan were re-committed
     ///         behind the owner's standing intent ({recommitHeldToIntent}).
     /// @param owner           The intent owner (and lender-position holder).
@@ -148,7 +126,7 @@ contract LenderIntentFacet is
     /// @param collateralAsset The intent's collateral asset (the lending asset is the loan's principal asset).
     /// @param slot            The intent's slot on the pair.
     /// @param amount          What was re-committed.
-    /// @param newCapital      The intent's committed capital afterwards.
+    /// @param newBalance      The owner's lending balance in the asset afterwards (#3811).
     /// @custom:event-category state-change/loan-mutation
     event HeldRecommittedToIntent(
         address indexed owner,
@@ -157,14 +135,14 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 amount,
-        uint256 newCapital
+        uint256 newBalance
     );
 
     /// @notice A repaid intent loan was AUTO-ROLLED (#393 v1-d.2): its proceeds
-    ///         (principal + interest) were re-liened into the owner's intent
-    ///         capital instead of paid to a wallet. `roller` is the caller
-    ///         (the owner or an authorized keeper); `newCapital` is the
-    ///         post-roll liened total.
+    ///         (principal + interest) were re-liened into the owner's lending
+    ///         balance in the asset (#3811) instead of paid to a wallet.
+    ///         `roller` is the caller (the owner or an authorized keeper);
+    ///         `newBalance` is the lending balance after the roll.
     event IntentLoanRolled(
         address indexed owner,
         address indexed roller,
@@ -173,7 +151,7 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 rolledAmount,
-        uint256 newCapital
+        uint256 newBalance
     );
 
     /// @notice A loan reached the terminal Settled state. Mirrors the canonical
@@ -213,7 +191,7 @@ contract LenderIntentFacet is
     /// @notice The lender position was SOLD: the current position-NFT holder is
     ///         no longer the originating intent owner, so the repaid proceeds
     ///         are owed to the buyer (who claims them normally) and must NOT be
-    ///         redirected into the original owner's intent capital.
+    ///         redirected into the original owner's lending balance.
     error LenderIntentPositionTransferred();
     /// @notice The loan's lender claim is missing, already consumed, or not the
     ///         intent's plain ERC-20 lending asset — nothing to roll.
@@ -234,6 +212,10 @@ contract LenderIntentFacet is
     ///         write; a write of zero restores the default.
     event MinIntentFillNumeraireSet(uint256 minimum);
 
+    /// @notice #3811 — the effective limits on a lender's active slots per
+    ///         lending asset after a change.
+    event LendingSlotLimitsSet(uint256 maxSlots, uint256 maxClosingDays);
+
     /// @notice Register or overwrite one of the caller's standing lending intents
     ///         for an ERC-20 asset-pair (#3626: one per slot, up to
     ///         `MAX_INTENT_SLOTS`, each fully independent).
@@ -247,7 +229,9 @@ contract LenderIntentFacet is
     /// @param collateralAsset    The ERC-20 collateral the lender will accept.
     /// @param slot               #3626 — which of the caller's intents on the pair
     ///                           (0 … MAX_INTENT_SLOTS − 1). Each slot has its own
-    ///                           capital, cap and terms; nothing is shared.
+    ///                           cap and terms; every slot of the owner on the
+    ///                           lending asset lends from one lending balance
+    ///                           (#3811), and the first fill is served.
     /// @param maxExposure        Hard cap on aggregate LIVE principal from this
     ///                           intent (> 0).
     /// @param minRateBps         APR floor in basis points; a fill below reverts.
@@ -355,6 +339,11 @@ contract LenderIntentFacet is
             revert LenderIntentInvalidBounds();
         }
         _assertIntentAdmissible(lendingAsset, collateralAsset, minFillAmount);
+        // #3811 — at most 16 active slots per lending asset across pairs, and
+        // at most 4 distinct closing days among them (both governed).
+        LibLendingBalance.requireRoomForSlot(
+            msg.sender, lendingAsset, LibVaipakam.intentKeyHash(msg.sender, lendingAsset, collateralAsset, slot), lendUntil
+        );
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint8 warnings = _admitIntentRate(
@@ -381,11 +370,9 @@ contract LenderIntentFacet is
             linkMarginBps: rate.linkMarginBps
         });
 
-        // #625 WI-2a — sync the discovery registry. A bare registration commits NO
-        // capital, so it does NOT enter the keeper feed until funded — gating set
-        // membership on funded capital blocks arbitrary zero-capital registrations
-        // from bloating the global feed (Codex WI-2a r1).
-        LibVaipakam.syncIntentRegistry(msg.sender, lendingAsset, collateralAsset, slot);
+        // #3811 — the owner's slot lists, the balance's floor and the keeper
+        // feed of funded balances, then the slot's room on the ledger.
+        LibLendingBalance.syncSlot(msg.sender, lendingAsset, collateralAsset, slot);
         _syncSlot(msg.sender, lendingAsset, collateralAsset, slot);
         // #2550 — every (re)write of the intent resets its priority-routing opt-in,
         // so a replacement intent never inherits the old one and never spends the
@@ -448,8 +435,9 @@ contract LenderIntentFacet is
             s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot];
         if (!intent.active) revert LenderIntentNotActive();
         intent.active = false;
-        // #625 WI-2a — now inactive ⇒ drop it from the discovery registry.
-        LibVaipakam.syncIntentRegistry(msg.sender, lendingAsset, collateralAsset, slot);
+        // #3811 — now inactive: off the owner's slot lists and out of the
+        // floor; the money stays in the lending balance for the other slots.
+        LibLendingBalance.syncSlot(msg.sender, lendingAsset, collateralAsset, slot);
         _syncSlot(msg.sender, lendingAsset, collateralAsset, slot);
         // #2550 — a cancelled intent carries no priority opt-in.
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, false);
@@ -493,155 +481,6 @@ contract LenderIntentFacet is
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, enabled);
     }
 
-    /// @notice #393 v1-d — fund (or top up) the caller's standing intent with
-    ///         un-lent working capital. Pulls `amount` of `lendingAsset` from
-    ///         the caller's wallet into their per-user vault and LIENS it under
-    ///         the intent — exactly as `createOffer` pre-vaults and locks an
-    ///         offer's principal. Liened capital is the pool `matchIntent`
-    ///         draws fill slices from; it is NOT free balance, so no other
-    ///         vault-withdraw door can reach it, and it can only leave via a
-    ///         fill or via {withdrawLenderIntentCapital}.
-    /// @dev    Tier-1 sanctions-gated (new lending capital entering the
-    ///         protocol). Requires an ACTIVE intent for the pair — fund follows
-    ///         set, the way staking follows opt-in — so capital is never parked
-    ///         without a governing intent. The caller must have approved the
-    ///         Diamond for exactly `amount` of `lendingAsset` first (the
-    ///         protocol's exact-amount approval convention).
-    /// @param lendingAsset    The ERC-20 the intent supplies (must match an
-    ///                        active intent).
-    /// @param collateralAsset The intent's collateral asset (intent key).
-    /// @param slot            The intent's slot (intent key, #3626).
-    /// @param amount          Working capital to pull wallet → vault (> 0).
-    function fundLenderIntent(
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
-        uint256 amount
-    ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
-        LibProtectedAccount.requireCanOpen(msg.sender);
-        LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
-        if (amount == 0) revert LenderIntentInvalidBounds();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
-            revert LenderIntentNotActive();
-        }
-        // #393 v1-d.1 (Codex P2) — respect the per-asset pause on this on-ramp:
-        // a paused asset must take no NEW custody commitment (mirrors
-        // `createOffer`, which pauses-checks both legs). The exit
-        // (`withdrawLenderIntentCapital`) takes no asset-pause check, so it
-        // stays open while an ASSET is paused and a lender can always wind
-        // down — same "block new, allow exit" posture as the sanctions
-        // Tier-1/Tier-2 split. The whole-protocol pause (`whenNotPaused`, the
-        // emergency stop) does close the withdrawal, like every vault outflow;
-        // cancelling the intent moves no money and stays open under both.
-        LibFacet.requireAssetNotPaused(lendingAsset);
-        LibFacet.requireAssetNotPaused(collateralAsset);
-        // Pull wallet → vault via the protocol chokepoint (records the tracked
-        // balance under the lender). Same on-ramp `createOffer` /
-        // `depositVPFIToVault` use.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaultFactoryFacet.vaultDepositERC20.selector,
-                msg.sender,
-                lendingAsset,
-                amount
-            ),
-            IVaipakamErrors.VaultDepositFailed.selector
-        );
-        // Lien the just-deposited capital under the intent (mirrors an offer's
-        // principal lock). It is now encumbered — not free balance.
-        LibEncumbrance.lienIntentCapital(
-            msg.sender, lendingAsset, collateralAsset, slot, amount
-        );
-        // #625 WI-2a — funded ⇒ the intent is now fillable; (re)list it in the feed.
-        LibVaipakam.syncIntentRegistry(msg.sender, lendingAsset, collateralAsset, slot);
-        _syncSlot(msg.sender, lendingAsset, collateralAsset, slot); // #3714 Available
-        emit LenderIntentFunded(
-            msg.sender,
-            lendingAsset,
-            collateralAsset,
-            slot,
-            amount,
-            s.lenderIntentCapital[msg.sender][lendingAsset][collateralAsset][slot]
-        );
-    }
-
-    /// @notice #393 v1-d — withdraw un-lent intent working capital back to the
-    ///         caller's wallet: the standing-capital exit, modelled on
-    ///         `cancelOffer`. Releases `amount` from the intent's capital lien
-    ///         (reverts if it exceeds the un-lent liened capital) and withdraws
-    ///         it from the vault to the caller. Because it only ever touches
-    ///         the distinct intent lien, it can NEVER reach repaid proceeds
-    ///         (which return as free balance + a Position-NFT claim) — so the
-    ///         repaid-proceeds double-spend the #592 VPFI reservation guards
-    ///         against is structurally impossible through this door.
-    /// @dev    Tier-1 sanctions-gated (funds flow OUT to the caller). Does NOT
-    ///         require the intent to still be active — a cancelled intent's
-    ///         residual capital must stay withdrawable so a lender can fully
-    ///         wind down. The lien release runs BEFORE the withdraw so the
-    ///         vault chokepoint's free-balance guard sees the amount as free
-    ///         (same ordering as `ClaimFacet` releasing the proceeds
-    ///         reservation before paying out).
-    /// @param account         The intent's owner; the caller must be its
-    ///                        manager (`LibProtectedAccount.requireManager`).
-    /// @param lendingAsset    The intent's lending asset (intent key).
-    /// @param collateralAsset The intent's collateral asset (intent key).
-    /// @param slot            The intent's slot (intent key, #3626).
-    /// @param amount          Un-lent capital to return wallet-ward (> 0,
-    ///                        <= the liened capital).
-    function withdrawLenderIntentCapital(
-        address account,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
-        uint256 amount
-    ) external nonReentrant whenNotPaused {
-        // The account's manager: its own wallet, or its controller once a
-        // replacement retired it, so a recovered account's capital is never
-        // stranded behind the lost key. Paid to the manager (a protected
-        // account's payout queues behind the delay).
-        // #3246 part 2 — a RECOVERED account's intent can never fill again and
-        // its owner key may be lost, so anyone may return its un-lent capital
-        // to the account's vault (ruling 2026-11-18): it is paid to the owner
-        // class, which the locked account's payout gate keeps in the vault,
-        // free, for the recovered account's sweep to the recovery address.
-        bool recovered = LibProtectedAccount.isRecovered(account);
-        if (!recovered) {
-            LibProtectedAccount.requireManager(account);
-            LibVaipakam._assertNotSanctioned(msg.sender);
-        }
-        if (amount == 0) revert LenderIntentInvalidBounds();
-        // Release from the lien (reverts `IntentCapitalInsufficient` if it
-        // exceeds the un-lent capital) BEFORE the withdraw, so the chokepoint
-        // guard sees the amount as free balance.
-        LibEncumbrance.unlienIntentCapital(
-            account, lendingAsset, collateralAsset, slot, amount
-        );
-        // A VPFI-denominated intent withdraws like any other asset: the
-        // withdraw below refreshes the lender's VPFI tier record itself
-        // (#1820), so pulling VPFI out lowers their tier at once.
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // The capital back to the account's own wallet, or to its controller
-        // once a replacement retired it (#3205 part 2: the owner classes).
-        if (recovered || msg.sender == account) {
-            LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
-        } else {
-            LibVaultOutflow.toAllowlisted(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, msg.sender, OutflowReason.WITHDRAW);
-        }
-        // #625 WI-2a — capital may now be 0 ⇒ de-list the intent if depleted.
-        LibVaipakam.syncIntentRegistry(account, lendingAsset, collateralAsset, slot);
-        _syncSlot(account, lendingAsset, collateralAsset, slot); // #3714 Available
-        emit LenderIntentCapitalWithdrawn(
-            account,
-            lendingAsset,
-            collateralAsset,
-            slot,
-            amount,
-            s.lenderIntentCapital[account][lendingAsset][collateralAsset][slot]
-        );
-    }
-
     /// @dev #2760 — the admission rule for a standing intent, applied when it is
     ///      set (the only write of its pair and of `minFillAmount`):
     ///      - BOTH legs must be priced by the one shared value rule. Every fill
@@ -653,10 +492,10 @@ contract LenderIntentFacet is
     ///        unreadable decimals); its value is not used.
     ///      - The smallest fill must be worth at least
     ///        {LibVaipakam.cfgMinIntentFillNumeraire}, rounded down. The keeper
-    ///        feed lists an intent only once its funded capital covers one
-    ///        smallest fill, so this floor is also the least capital each listed
-    ///        intent locks: junk intents carrying one unit can no longer enter
-    ///        it.
+    ///        feed lists a lending balance only once it covers the smallest
+    ///        fill of its owner's active slots on the asset (#3811), so this
+    ///        floor is also the least money each listed balance locks: junk
+    ///        slots carrying one unit can no longer enter it.
     ///      Valued at registration. A later price move does not evict an
     ///      admitted intent, and re-setting it re-applies the rule.
     function _assertIntentAdmissible(
@@ -707,6 +546,54 @@ contract LenderIntentFacet is
     ///         unset.
     function getMinIntentFillNumeraire() external view returns (uint256) {
         return LibVaipakam.cfgMinIntentFillNumeraire();
+    }
+
+    /// @notice #3811 — set the two governed limits on a lender's active slots
+    ///         on one lending asset: at most `maxSlots` across all pairs
+    ///         (8–32, default 16) and closing on at most `maxClosingDays`
+    ///         distinct days (2–4, default 4; every day is paid for by each
+    ///         repay, fill and liquidation of the lender's slot loans). 0
+    ///         restores a default. A lowered limit binds the next setting of
+    ///         a slot; slots already active stay as they are.
+    function setLendingSlotLimits(uint8 maxSlots, uint8 maxClosingDays)
+        external
+        onlyRole(LibAccessControl.ADMIN_ROLE)
+    {
+        if (
+            maxSlots != 0
+                && (maxSlots < LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET
+                    || maxSlots > LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET)
+        ) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                // forge-lint: disable-next-line(unsafe-typecast)
+                bytes32("maxSlotsPerAsset"),
+                maxSlots,
+                LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET,
+                LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET
+            );
+        }
+        if (
+            maxClosingDays != 0
+                && (maxClosingDays < LibLendingBalance.MIN_MAX_CLOSING_DAYS
+                    || maxClosingDays > LibLendingBalance.MAX_MAX_CLOSING_DAYS)
+        ) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                // forge-lint: disable-next-line(unsafe-typecast)
+                bytes32("maxClosingDays"),
+                maxClosingDays,
+                LibLendingBalance.MIN_MAX_CLOSING_DAYS,
+                LibLendingBalance.MAX_MAX_CLOSING_DAYS
+            );
+        }
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.cfgMaxSlotsPerAsset = maxSlots;
+        s.cfgMaxClosingDays = maxClosingDays;
+        emit LendingSlotLimitsSet(LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
+    }
+
+    /// @notice #3811 — the effective limits of {setLendingSlotLimits}.
+    function getLendingSlotLimits() external view returns (uint256 maxSlots, uint256 maxClosingDays) {
+        return (LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
     }
 
     /// @notice Master kill-switch for the standing-intent fill path
@@ -760,11 +647,11 @@ contract LenderIntentFacet is
     }
 
     /// @notice #393 v1-d.2 — AUTO-ROLL a fully-repaid standing-intent loan:
-    ///         re-lien its proceeds (principal + interest) back into the
-    ///         originating owner's intent capital for zero-gap redeployment,
-    ///         instead of paying them to a wallet. The next `matchIntent` then
-    ///         redeploys the compounded capital with no manual claim/refund
-    ///         round-trip.
+    ///         re-lien its proceeds (principal + interest) into the originating
+    ///         owner's lending balance in the asset (#3811) for zero-gap
+    ///         redeployment, instead of paying them to a wallet. The next fill
+    ///         of any of the owner's slots on the asset then lends them with no
+    ///         manual claim/refund round-trip.
     /// @dev    Callable by the originating intent OWNER, or a keeper the owner
     ///         authorized for `KEEPER_ACTION_AUTO_ROLL` (principal-keyed — the
     ///         authority is "act for this lender"). Hard guards:
@@ -780,24 +667,24 @@ contract LenderIntentFacet is
     ///           them into the original owner's intent.
     ///         The lender claim is CONSUMED as the proceeds are re-liened,
     ///         preserving the two-bucket invariant (funds are either a claim or
-    ///         liened capital, never both ⇒ no double-spend). VPFI can't appear
+    ///         lending balance, never both ⇒ no double-spend). VPFI can't appear
     ///         (blocked as an intent lending asset). The lender NFT is burned and
     ///         the loan settles exactly as a normal lender claim would
     ///         (coordinating with the borrower's claim).
     /// @param  loanId The repaid intent loan to roll.
     function rollIntentLoan(uint256 loanId) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // #3864 — the roll re-commits the proceeds as the slot's lending
-        // capital, a commitment to a new position, so a closing network
+        // #3864 — the roll re-commits the proceeds as the owner's lending
+        // balance, a commitment to a new position, so a closing network
         // refuses it (the owner claims normally instead). The closing part
         // only: the roll has never asked the Terms.
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
 
-        // Proceeds are re-committed as new lending capital for the owner (Tier-1,
-        // same posture as `fundLenderIntent`); the roller acts on funds. Screen
-        // both.
+        // Proceeds are re-committed as new lending money for the owner (Tier-1,
+        // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
+        // acts on funds. Screen both.
         LibVaipakam._assertNotSanctioned(io.owner);
         LibVaipakam._assertNotSanctioned(msg.sender);
 
@@ -847,10 +734,9 @@ contract LenderIntentFacet is
         }
         // #623 Codex round-3 P2 — honour a CANCELLED intent. If the lender wound
         // the intent down (`cancelLenderIntent`) while this loan was outstanding,
-        // a globally-authorized keeper must not re-lien the proceeds into the now
-        // inactive intent (idle encumbered capital `matchIntent` won't touch) —
-        // that contradicts cancel's promise that open loans settle via the normal
-        // path. Reject to the normal claim instead.
+        // a globally-authorized keeper must not re-lien the proceeds behind the
+        // now inactive intent — that contradicts cancel's promise that open
+        // loans settle via the normal path. Reject to the normal claim instead.
         LibVaipakam.LenderIntent storage intent =
             s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
         if (!intent.active) revert LenderIntentLoanNotRollable();
@@ -859,7 +745,7 @@ contract LenderIntentFacet is
         // the normal claim back to the lender's vault.
         if (!LibIntentTerms.windowOpen(intent)) revert LenderIntentEnded();
         // #623 Codex round-3 P2 — honour per-asset pauses (block-new / allow-exit),
-        // mirroring `fundLenderIntent`. The roll is a NEW standing-capital
+        // mirroring the balance's add. The roll is a NEW standing-capital
         // commitment, so a paused leg must route the lender to the normal claim
         // exit rather than re-lien into the paused pair.
         LibFacet.requireAssetNotPaused(io.lendingAsset);
@@ -915,7 +801,7 @@ contract LenderIntentFacet is
         // check above wouldn't catch it) OR already spent / encumbered via
         // another vault-backed path (e.g. a vault-backed signed offer) before an
         // authorized keeper rolls. If they're not free, reject to the normal
-        // claim path rather than mint UNBACKED intent capital (which could never
+        // claim path rather than mint an UNBACKED lending balance (which could never
         // be matched or withdrawn) and strand the real proceeds.
         uint256 rawBal =
             LibVaipakam.trackedHolding(io.owner, io.lendingAsset, 0);
@@ -930,19 +816,17 @@ contract LenderIntentFacet is
         // claimable (NFT) and re-liened (capital) — the two-bucket invariant.
         claim.claimed = true;
 
-        // Re-lien the proceeds as intent capital. They already sit FREE in the
-        // owner's vault (the repay deposit; non-VPFI ⇒ unencumbered), so the
-        // lien just encumbers them + bumps the capital pool — re-lendable by the
-        // next `matchIntent` with no wallet round-trip.
-        LibEncumbrance.lienIntentCapital(
-            io.owner, io.lendingAsset, io.collateralAsset, io.slot, rolledAmount
-        );
-        // #625 WI-2a — re-lien re-funds the owner's intent ⇒ (re)list it (if active).
-        LibVaipakam.syncIntentRegistry(io.owner, io.lendingAsset, io.collateralAsset, io.slot);
+        // Re-lien the proceeds into the owner's lending balance (#3811). They
+        // already sit FREE in the owner's vault (the repay deposit; non-VPFI ⇒
+        // unencumbered), so the lien just encumbers them and grows the balance
+        // every slot of the owner on the asset lends from, with no wallet
+        // round-trip.
+        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
-        // slot's figures take in the re-liened capital; then clear the origin.
+        // ledger takes in the slot's room and the grown balance; then clear
+        // the origin.
         _releaseFromSlot(loanId);
         delete s.intentOrigin[loanId];
         // #625 WI-2c — de-register from the roll-discovery set (now rolled).
@@ -974,7 +858,7 @@ contract LenderIntentFacet is
             io.collateralAsset,
             io.slot,
             rolledAmount,
-            s.lenderIntentCapital[io.owner][io.lendingAsset][io.collateralAsset][io.slot]
+            s.lendingBalance[io.owner][io.lendingAsset]
         );
 
         // Settle coordination — identical rule to the lender claim: settle once
@@ -1004,10 +888,10 @@ contract LenderIntentFacet is
     /// @param  loanId The open intent loan whose held payments to re-commit.
     function recommitHeldToIntent(uint256 loanId) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // #3864 — re-committing held payments to the slot commits them to
-        // its future lending, so a closing network refuses it (the payments
-        // stay held for the position holder's claim). The closing part only:
-        // the re-commit has never asked the Terms.
+        // #3864 — re-committing held payments commits them to the owner's
+        // future lending, so a closing network refuses it (the payments stay
+        // held for the position holder's claim). The closing part only: the
+        // re-commit has never asked the Terms.
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
@@ -1040,9 +924,8 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        LibEncumbrance.lienIntentCapital(io.owner, asset, io.collateralAsset, io.slot, amount);
-        LibVaipakam.syncIntentRegistry(io.owner, asset, io.collateralAsset, io.slot);
-        _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // #3714 Available
+        LibEncumbrance.lienLendingBalance(io.owner, asset, amount); // #3811
+        _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,
             msg.sender,
@@ -1050,17 +933,18 @@ contract LenderIntentFacet is
             io.collateralAsset,
             io.slot,
             amount,
-            s.lenderIntentCapital[io.owner][asset][io.collateralAsset][io.slot]
+            s.lendingBalance[io.owner][asset]
         );
     }
 
-    /// @dev Instant market §8 / #3714 — reconcile the slot's Declared and
-    ///      Available shares on their one host, `MarketLedgerFacet`. Called by
-    ///      every writer here of a field they read: {setLenderIntent} and
-    ///      {cancelLenderIntent} (the terms), {fundLenderIntent},
-    ///      {withdrawLenderIntentCapital} and {recommitHeldToIntent} (the
-    ///      reserved capital). The live principal's writers reach the host
-    ///      through {_releaseFromSlot} and `LibIntentFill.recordSlotLoan`.
+    /// @dev Instant market §8 / #3714 / #3811 — reconcile the slot's room and
+    ///      its owner's share of Available on their one host,
+    ///      `MarketLedgerFacet`. Called by every writer here of a field they
+    ///      read: {setLenderIntent} and {cancelLenderIntent} (the terms) and
+    ///      {recommitHeldToIntent} (the lending balance). The live principal's
+    ///      writers reach the host through {_releaseFromSlot} and
+    ///      `LibIntentFill.recordSlotLoan`; the balance's own entries are on
+    ///      `LendingBalanceFacet`.
     function _syncSlot(address owner, address lendingAsset, address collateralAsset, uint8 slot) private {
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(

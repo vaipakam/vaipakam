@@ -70,17 +70,17 @@ contract BackstopDailyLimitTest is SetupTest {
         BackstopFacet(address(diamond)).setBackstopFillEnabled(true);
         vm.stopPrank();
 
-        _seed(mockCollateralERC20, SEED);
+        _seed(SEED);
     }
 
     // ─── helpers ────────────────────────────────────────────────────────────
 
-    function _seed(address coll, uint256 amount) internal {
+    function _seed(uint256 amount) internal {
         ERC20Mock(mockERC20).mint(address(diamond), amount);
         vm.startPrank(owner);
         uint256 bal = TreasuryFacet(address(diamond)).getTreasuryBalance(mockERC20);
         TestMutatorFacet(address(diamond)).setTreasuryBalanceRaw(mockERC20, bal + amount);
-        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, coll, amount);
+        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, amount);
         vm.stopPrank();
     }
 
@@ -294,7 +294,7 @@ contract BackstopDailyLimitTest is SetupTest {
         _setBps(500);
         // Return 1,000 to treasury: capital 9,000, limit 450 < the offer.
         vm.prank(owner);
-        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(mockERC20, mockCollateralERC20, 1_000 ether);
+        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(mockERC20, 1_000 ether);
         _ready(mockCollateralERC20);
         (uint256 limit,,, uint64 dayEnd,,) = _figures();
         assertEq(limit, 450 ether);
@@ -309,13 +309,13 @@ contract BackstopDailyLimitTest is SetupTest {
     // ─── the limit follows the capital ─────────────────────────────────────
 
     function test_limitFollowsSeedWithdrawalAndRepayment() public {
-        _seed(mockCollateralERC20, 1_000 ether);
+        _seed(1_000 ether);
         (uint256 limit,,,, uint256 capital,) = _figures();
         assertEq(capital, SEED + 1_000 ether, "a seed raises the capital");
         assertEq(limit, (SEED + 1_000 ether) / 5);
 
         vm.prank(owner);
-        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(mockERC20, mockCollateralERC20, 2_000 ether);
+        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(mockERC20, 2_000 ether);
         (limit,,,, capital,) = _figures();
         assertEq(capital, SEED - 1_000 ether, "a withdrawal to treasury lowers it");
         assertEq(limit, (SEED - 1_000 ether) / 5);
@@ -350,9 +350,9 @@ contract BackstopDailyLimitTest is SetupTest {
             mockERC20, coll2, MAX_EXPOSURE, MIN_RATE, MAX_LTV, MAX_DUR, MIN_FILL
         );
         vm.stopPrank();
-        _seed(coll2, SEED);
+        _seed(SEED);
         (uint256 limit,,,, uint256 capital,) = _figures();
-        assertEq(capital, 2 * SEED, "both pairs' capital counts");
+        assertEq(capital, 2 * SEED, "one lending balance behind both pairs, and it counts whole");
         assertEq(limit, 2 * SEED / 5);
 
         _setBps(500); // limit = 1,000 = two offers across both pairs

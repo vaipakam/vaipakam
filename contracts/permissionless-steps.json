@@ -114,6 +114,20 @@
       "flag": "TIER_EXCLUSION_REFRESH_ENABLED",
       "evidence": "apps/keeper/src/tierExclusionRefresh.ts"
     },
+    "ExitInstructionFacet.clearExitInstruction(uint256)": {
+      "class": "user",
+      "why": "the instruction's owner, or the current borrower-position holder, clears its own exit instruction; any other caller is refused"
+    },
+    "ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)": {
+      "class": "gap",
+      "issue": "#3752",
+      "why": "closes the loan from its own collateral on the holder's exit instruction once the health factor is below the holder's level: sells the least collateral whose value less the holder's tolerance repays the whole debt, through the manual full repay-with-collateral route; the caller chooses only the swap routes and receives nothing, and a skipped run says why by event. No keeper pass backs it yet; the step ships disarmed with the keeper follow-up of #3752"
+    },
+    "ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)": {
+      "class": "gap",
+      "issue": "#3752",
+      "why": "reduces the loan from its own collateral on the holder's exit instruction once the health factor is below the holder's level, at most once per configured interval, through the manual partial repay-with-collateral route; the caller chooses only the swap routes and receives nothing, and a skipped run says why by event. No keeper pass backs it yet; the step ships disarmed with the keeper follow-up of #3752"
+    },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",
@@ -157,14 +171,18 @@
       "evidence": "apps/keeper/src/matcher.ts",
       "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch"
     },
-    "LenderIntentFacet.withdrawLenderIntentCapital(address,address,address,uint8,uint256)": {
+    "LendingBalanceFacet.addLendingBalance(address,uint256)": {
+      "class": "user",
+      "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
+    },
+    "LendingBalanceFacet.withdrawLendingBalance(address,address,uint256)": {
       "class": "gap",
       "issue": "#3246",
-      "why": "the account's manager withdraws its own un-lent intent capital; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+      "why": "the account's manager withdraws its own lending balance; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
     },
-    "MarketLedgerFacet.rollMarketLedger(address,address,uint256)": {
+    "MarketLedgerFacet.rollMarketLedger(address,uint256)": {
       "class": "user",
-      "why": "housekeeping a lender or app may run before a slot write after a long quiet gap; no keeper is owed because no figure depends on it: reads subtract the unrolled days themselves (Declared and Available) and every slot write rolls its own asset and pair"
+      "why": "housekeeping a lender or app may run before a balance or slot write after a long quiet gap; no keeper is owed because no figure depends on it: the Available read subtracts the unrolled days itself and every balance or slot write rolls its own asset"
     },
     "InstantMarketFacet.borrowInstant(struct:InstantMarketFacet.InstantBorrowRequest,struct:InstantFillFacet.InstantSource[])": {
       "class": "user",

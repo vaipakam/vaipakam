@@ -219,6 +219,12 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanInterestUndelivered: '#3755 — companion statement of interest a payment left undelivered; the payment event carries the row and the lending totals read it',
   IntentCalmCheckSet: "a lender intent slot's own setting, changed by its owner; no inbox row",
   LenderIntentRateTermsSet: "no LOAN-PARTY row: the owner's own terms row (`slot_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
+  // ── #3752 exit before liquidation ──────────────────────────────────
+  ExitInstructionSet: "#3752 — the owner's own settings change; the app shows them, no inbox row",
+  ExitInstructionChangeQueued: "#3752 — the owner's own settings change, waiting its protected delay; the app shows it, no inbox row",
+  ExitInstructionCleared: "#3752 — the owner's own settings change; the app shows them, no inbox row",
+  ExitInstructionRun: "PR2 — a loan closed by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
+  ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
