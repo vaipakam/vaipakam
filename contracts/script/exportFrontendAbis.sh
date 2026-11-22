@@ -348,6 +348,9 @@ FACETS=(
   "BackstopAbsorbFacet"
   # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
   "IntentPreviewFacet"
+  # Sell and repay before liquidation (#3752).
+  "ExitInstructionFacet"
+  "LendingBalanceFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

@@ -1,9 +1,10 @@
 /**
  * #3624 — Auto-lend: one Lend flow, two outcomes. A lender who chooses
  * "keep lending when repaid" sets up a standing lending instruction
- * (`LenderIntentFacet.setLenderIntent`) and funds it from the wallet
- * (`fundLenderIntent`) in ONE transaction through the protocol's batch
- * entry; otherwise the page posts a one-time offer, unchanged.
+ * (`LenderIntentFacet.setLenderIntent`) and adds to the account's lending
+ * balance for the lending asset (`addLendingBalance`, #3811) in ONE
+ * transaction through the protocol's batch entry; otherwise the page posts a
+ * one-time offer, unchanged.
  *
  * The protocol's rule, which the review states before anything is signed:
  * - the instruction is keyed by the wallet and the asset pair: one per pair.
@@ -13,9 +14,10 @@
  *   request against it when the request fits the lender's limits: lowest
  *   rate, loan-to-value ceiling, longest term, smallest loan, the end date
  *   and the interest mode. No borrower accepts it directly;
- * - the funded money stays in the lender's own vault, set aside for the
- *   instruction (a lien), and un-lent money can be taken back at any time;
- * - a repaid loan's money is put back behind the instruction (the roll)
+ * - the money added stays in the lender's own vault, set aside (a lien) in
+ *   one lending balance per lending asset that every Auto-lend instruction
+ *   on that asset lends from; un-lent money can be taken back at any time;
+ * - a repaid loan's money is put back into that balance (the roll)
  *   while a further loan still fits, so it keeps lending until stopped or
  *   until its end date;
  * - every new terms wait the protocol's minimum terms age before a fill;
@@ -27,7 +29,8 @@
  * Everything here is pure or a read: the page's review and flow build on it.
  */
 import { erc20Abi, formatUnits, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { LenderIntentFacetABI, LenderIntentViewFacetABI, NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
+import { addSplit, readVaultSpendable } from '../vault/spendable';
+import { LenderIntentFacetABI, LenderIntentViewFacetABI, LendingBalanceFacetABI, NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import { CONFIG, RISK_PREVIEW } from '../offers/reads';
 import { readIntentGates, type IntentGate } from '../offers/intents';
 import { batchCall, type BatchStep } from '../tx/batch';
@@ -39,6 +42,9 @@ type Hex = `0x${string}`;
 export const INTENT = LenderIntentFacetABI as Abi;
 /** The standing-intent reads (split off LenderIntentFacet). */
 export const INTENT_VIEW = LenderIntentViewFacetABI as Abi;
+/** #3811 — the account's one lending balance per lending asset, which
+ *  every Auto-lend offer on that asset lends from. */
+export const BALANCE = LendingBalanceFacetABI as Abi;
 const NUMERAIRE = NumeraireValueFacetABI as Abi;
 
 const DAY = 86_400n;
@@ -284,7 +290,7 @@ export function setupSteps(
         // #3635 A / #3713 — this app sets no NEW market link, but a change
         // keeps the one recorded (set by an integrator or on-chain): sending
         // zeros would silently drop the slot's market-relative floor while its
-        // funded capital stays. It does not ask for the far-from-average
+        // money set aside stays. It does not ask for the far-from-average
         // confirmation yet: a floor outside the band is refused by name, a
         // re-set of the same floor needs none.
         { linkKind: base?.linkKind ?? 0, linkMarginBps: base?.linkMarginBps ?? 0, rateFarFromAverageAcknowledged: false },
@@ -292,19 +298,19 @@ export function setupSteps(
       ],
     },
   ];
-  if (p.fund > 0n) steps.push({ abi: INTENT, functionName: 'fundLenderIntent', args: [draft.lending, draft.collateral, draft.slot, p.fund] });
+  if (p.fund > 0n) steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [draft.lending, p.fund] });
   if (effective !== null) steps.push(...presetSteps(effective, draft.lending, draft.collateral, draft.slot, validUntil));
   return steps;
 }
 
 /** The setup as one contract call (the batch), or the batch without its
- *  funding, which the review dry-runs while the wallet's approval does not
+ *  money added, which the review dry-runs while the wallet's approval does not
  *  yet cover the funding: the verdict on the terms and the choices is known
  *  before any prompt, and the whole batch is dry-run again once the approval
  *  is in place. */
 export function setupCall(draft: AutoLendDraft, minFill: bigint, validUntil: bigint, base: IntentRecord | null, termsOnly = false, effective: EffectivePreset | null = null) {
   const all = setupSteps(draft, minFill, true, validUntil, base, effective);
-  const steps = termsOnly ? all.filter((s) => s.functionName !== 'fundLenderIntent') : all;
+  const steps = termsOnly ? all.filter((s) => s.functionName !== 'addLendingBalance') : all;
   if (steps.length === 1) return { abi: steps[0]!.abi, functionName: steps[0]!.functionName, args: steps[0]!.args };
   return batchCall(steps);
 }
@@ -374,25 +380,29 @@ export interface SetupFacts {
   gates: Record<IntentGate, boolean | null>;
   balance: bigint;
   allowance: bigint;
+  /** What the vault can spend of the lending asset now: funding takes this
+   *  first, and only the rest from the wallet (#3811). */
+  vaultSpendable: bigint;
 }
 
 export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<SetupFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const blockNumber = block.number;
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
-  const [existing, minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, lent, priority] = await Promise.all([
+  const [existing, minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, lent, priority, vaultSpendable] = await Promise.all([
     readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
     read<bigint>(INTENT, 'getMinIntentFillNumeraire').catch(() => null),
     read<bigint>(CONFIG, 'getMinTermsAgeSec'),
     readIntentGates(c, diamond, blockNumber),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber }),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'allowance', args: [account, diamond], blockNumber }),
-    read<bigint>(INTENT_VIEW, 'getLenderIntentCapital', [account, lending, collateral, slot]),
+    read<bigint>(BALANCE, 'getLendingBalance', [account, lending]),
     read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, collateral, slot]),
     read<readonly [boolean, bigint, boolean, boolean]>(INTENT_VIEW, 'getLenderIntentPriority', [account, lending, collateral, slot, ZERO, ZERO]).then(
       (x) => x[0],
       () => null,
     ),
+    readVaultSpendable(c, diamond, account, lending, blockNumber),
   ]);
   let floor: bigint | null = null;
   if (minFillValue !== null) {
@@ -412,6 +422,7 @@ export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex
     gates,
     balance,
     allowance,
+    vaultSpendable,
   };
 }
 
@@ -470,7 +481,8 @@ export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
   if (minFill !== null && minFill > setAsideAfter(draft, f)) out.push({ kind: 'minAboveFund', minFill });
   // The protocol refuses a smallest loan above the most at once.
   else if (minFill !== null && minFill > exposureOf(draft.parsed, base)) out.push({ kind: 'minAboveExposure', minFill });
-  if (f.balance < draft.parsed.fund) out.push({ kind: 'balance', balance: f.balance });
+  // Only the wallet's part must be in the wallet: the vault pays first.
+  if (f.balance < addSplit(draft.parsed.fund, f.vaultSpendable).fromWallet) out.push({ kind: 'balance', balance: f.balance });
   return out;
 }
 
@@ -531,8 +543,8 @@ export function fillPosture(gates: Record<IntentGate, boolean | null>): FillPost
   return 'on';
 }
 
-/** What a setup's own logs record: the terms set and the amount funded, by
- *  this wallet on this pair and slot. */
+/** What a setup's own logs record: the terms set on this pair and slot, and
+ *  the amount added to this wallet's lending balance in the asset (#3811). */
 export interface SetupLogs {
   set: boolean;
   funded: bigint | null;
@@ -541,14 +553,14 @@ export interface SetupLogs {
 export function setupLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): SetupLogs {
   const same = (a: unknown, b: Hex) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
-  const events = parseEventLogs({ abi: INTENT, logs: mine as Log[], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
+  const events = parseEventLogs({ abi: [...INTENT, ...BALANCE], logs: mine as Log[], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
   let set = false;
   let funded: bigint | null = null;
   for (const e of events) {
     const a = e.args;
-    if (!same(a.owner, account) || !same(a.lendingAsset, lending) || !same(a.collateralAsset, collateral) || Number(a.slot) !== slot) continue;
-    if (e.eventName === 'LenderIntentSet') set = true;
-    if (e.eventName === 'LenderIntentFunded' && typeof a.amount === 'bigint') funded = (funded ?? 0n) + a.amount;
+    if (!same(a.owner, account) || !same(a.lendingAsset, lending)) continue;
+    if (e.eventName === 'LenderIntentSet' && same(a.collateralAsset, collateral) && Number(a.slot) === slot) set = true;
+    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') funded = (funded ?? 0n) + a.amount;
   }
   return { set, funded };
 }

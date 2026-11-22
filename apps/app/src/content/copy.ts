@@ -3914,6 +3914,13 @@ const copySource = {
     // That posture is reachable, not hypothetical — `triggerDefault` is
     // a Tier-2 close-out path that stays open to a flagged caller by
     // design, and the auto-dispatch passes `msg.sender` as the matcher.
+    // #3819 superseded the money flow above: the fee is no longer taken
+    // out of the amount the lender claims. Each leg pays its lender in full
+    // and the matcher's fee comes on top, out of the collateral that pays
+    // that side; for a sanctioned matcher the fee is zero and stays with
+    // the paying borrower (`RiskMatchLiquidationFacet._planMatch`). Only a
+    // direct `matchInternal` refuses a flagged sender; the auto-dispatch
+    // inside `triggerDefault` runs for one with the fee at zero.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
     // The three eligibility cases for the matcher incentive. Full
@@ -3921,28 +3928,30 @@ const copySource = {
     // rule the match-race paragraph follows, and for the same reason
     // (a join character that is wrong in Japanese and Chinese).
     matcherIncentiveYours:
-      'One part is different: the protocol pays whoever submits this transaction a small matcher incentive, sent straight to the submitting wallet. It is a share of the settled amount, so on a small amount, or a token with few decimal places, it can round down to nothing. It comes out of the same settled amount rather than on top of it, so submitting this yourself moves any such part to you immediately and reduces what you claim later by the same amount.',
-    // Deliberately precise about WHERE the money goes instead, because
-    // "you do not get the incentive" would overstate the loss. Zeroing
-    // it folds each leg's share back into that leg's lender: the part
-    // taken from this position returns to what this lender claims, and
-    // only the part from the opposing position goes elsewhere.
+      'One part is different: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. On a small amount, or a token with few decimal places, it can round down to nothing. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims.',
+    // Deliberately precise about WHERE the money goes instead (#3819): a
+    // sanctioned matcher's fee is zero, so it is never taken and stays
+    // with the collateral that would have paid it, on the borrower's side;
+    // no lender's payment changes either way.
     matcherIncentiveNotPaid:
-      'One part works differently for your wallet. The protocol normally pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet — but it is not paid to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs. The part of that incentive which would have been taken from this position stays in what you claim; the part that would have come from the opposing position goes to that position’s lender instead.',
+      'One part works differently for your wallet. The protocol normally pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs. The fee is then not taken at all: it stays with the collateral that would have paid it, on the borrower\'s side, and what each lender receives is unchanged.',
     // #2463 round 11 — the same incentive, on the rows where a match is
     // only a possibility (`matchMayAppear`). `triggerDefault` dispatches
     // the match before any other branch and pays the matcher straight to
     // the submitting wallet, so a row whose claim note says nothing moves
     // to the wallet by itself states this exception beside it. One
-    // sentence per eligibility case, for the reasons above.
+    // sentence per eligibility case, for the reasons above. #3819: the fee
+    // is paid on top of each lender's payment, out of the collateral that
+    // pays each side, so no lender's claim shrinks; for a flagged submitter
+    // the auto-dispatched match runs with the fee at zero.
     matchRaceIncentiveYours:
-      'If it is settled against an opposing position instead, there is one more difference: the protocol pays whoever submits this transaction a small matcher incentive, sent straight to the submitting wallet. It is a share of the settled amount, so on a small amount it can round down to nothing. It comes out of the settled amount rather than on top of it, so in that case submitting this yourself moves any such part to you immediately, and what you claim later is smaller by the same amount.',
+      'If it is settled against an opposing position instead, there is one more difference: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims. On a small amount it can round down to nothing.',
     matchRaceIncentiveNotPaid:
-      'If it is settled against an opposing position instead, the protocol normally pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The part that would have been taken from this position then stays in what you claim; the part that would have come from the opposing position goes to that position’s lender instead.',
+      'If it is settled against an opposing position instead, the protocol normally pays whoever submits this transaction a small matcher fee, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The fee is then not taken at all: it stays with the collateral that would have paid it, and what each lender receives is unchanged.',
     matchRaceIncentiveUnknown:
-      'If it is settled against an opposing position instead, the protocol pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet. The check on yours has not come back, so we cannot yet tell you which of those applies. Either way it is a share of the settled amount, and on a small amount it can round down to nothing.',
+      'If it is settled against an opposing position instead, the protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet. The check on yours has not come back, so we cannot yet tell you which of those applies. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
     matcherIncentiveUnknown:
-      'One part is not settled yet. The protocol pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet — and the check on yours has not come back. Until it does, we cannot tell you which of those applies to you. Either way it is a share of the settled amount, and on a small amount it can round down to nothing.',
+      'One part is not settled yet. The protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet, and the check on yours has not come back. Until it does, we cannot tell you which of those applies to you. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
     // Round 40 P2 — the shared note names a collateral valuation, and
     // neither of these two routes has one. A rental makes the FIXED
     // prepaid rent claimable after the treasury split; an internal match
@@ -5324,23 +5333,36 @@ const copySource = {
       recoveryBelowPrincipalNoAmount: 'This recovery is less than the principal alone.',
       recoveryCoversPrincipalNoAmount:
         'This recovery covers the principal in full. Interest and late fees are paid out after the protocol takes its share, so they are not compared here.',
-      // #2427 — what internal matching cleared from a loan it closed, as the
-      // protocol recorded it step by step. Phrased about the LOAN and "the
-      // matches", never "you lent": the holder may have bought the position.
-      // The payout is compared only against principal, and the whole gap is
-      // the matcher's fee — the protocol records it as exactly that.
+      // #2427 / #3819 — what internal matching charged a loan it closed, as
+      // the protocol recorded it step by step. Phrased about the LOAN, "the
+      // lender side" and "the matches", never "you lent": the holder may have
+      // bought the position. Each step charged interest and late fees first
+      // (booked as interest, so the protocol took its ordinary share), then
+      // principal; the matcher's fee came on top out of the collateral that
+      // paid the loan, never out of the lender's side. Principal left unpaid
+      // is stated only from the record's own figure.
       matchCleared: tmpl(
-        'Internal matching cleared {{principal}} of principal from this loan. The {{charges}} in interest and late fees it had run up are not charged when a loan closes this way.',
+        'Internal matching charged this loan {{charges}} in interest and late fees and cleared {{principal}} of principal. The interest and late fees were paid first and booked as interest, so the protocol took its ordinary share of them.',
         ['principal', 'charges'],
       ),
       matchClearedNoCharges: tmpl('Internal matching cleared {{principal}} of principal from this loan.', ['principal']),
-      matchPaidShort: tmpl(
-        'The matches paid {{paid}} toward it, {{short}} short of that principal: the difference went to the matcher as its fee.',
-        ['paid', 'short'],
+      matchProceeds: tmpl(
+        'The lender side received {{paid}} from the matches, after the protocol’s share of the interest.',
+        ['paid'],
       ),
-      matchPaidFull: 'The matches paid that principal in full.',
-      matchPaidShortNoAmount:
-        'The matches paid less than that principal: the difference went to the matcher as its fee.',
+      matchFeeOnTop: tmpl(
+        'The matcher’s fee of {{fee}} was paid on top, out of the collateral that paid this loan, not out of what the lender side received.',
+        ['fee'],
+      ),
+      matchFeeOnTopNoAmount:
+        'The matcher’s fee was paid on top, out of the collateral that paid this loan, not out of what the lender side received.',
+      matchPaidFull: 'No principal was left unpaid.',
+      matchPrincipalUnpaid: tmpl(
+        'The matches used up this loan’s collateral, so {{unpaid}} of principal was left unpaid when it closed.',
+        ['unpaid'],
+      ),
+      matchPrincipalUnpaidNoAmount:
+        'The matches used up this loan’s collateral, so part of the principal was left unpaid when it closed.',
       matchIncomplete:
         'Part of this loan was matched in a way the protocol could not add up in full (during the fallback, or after the lender had already been paid in part), so what internal matching cleared isn’t shown.',
       matchNotRecorded:
@@ -6949,6 +6971,7 @@ const copySource = {
       LoanDefaulted: 'Loan defaulted',
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
+      FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
       BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
@@ -7035,11 +7058,17 @@ const copySource = {
       LoanReserveWithdrawn: 'Loan reserve withdrawn',
       ExtendChargeDrawn: 'Extension charge paid',
       InterestPaidFromReserve: 'Interest paid from loan reserve',
+      InterestPaidFromWallet: 'Interest paid',
       DueRepaymentRun: 'Repaid from loan reserve',
       CollateralTopUpRun: 'Collateral topped up from loan reserve',
       StandingInstructionsSet: 'Standing instructions set',
       StandingInstructionsCleared: 'Standing instructions cleared',
       StandingInstructionSkipped: 'Standing instruction skipped',
+      ExitInstructionSet: 'Exit instruction set',
+      ExitInstructionChangeQueued: 'Exit instruction change scheduled',
+      ExitInstructionCleared: 'Exit instruction cleared',
+      ExitInstructionRun: 'Loan closed by exit instruction',
+      ExitReductionRun: 'Loan reduced by exit instruction',
       InterestPaymentBooked: 'Interest payment booked',
       HolderWalletPaymentToVault: 'Payment credited to vault',
       RepaymentLegsFromReserve: 'Repayment paid from loan reserve',
@@ -7161,6 +7190,10 @@ const copySource = {
       LenderIntentCapitalWithdrawn: 'Capital withdrawn from a standing lending intent',
       LenderIntentCancelled: 'Standing lending intent cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
+      LendingBalanceAdded: 'Added to Auto-lend balance',
+      LendingBalanceSet: 'Auto-lend balance updated',
+      LendingBalanceWithdrawn: 'Withdrawn from Auto-lend balance',
+      SlotLedgerSet: 'Amount an Auto-lend slot has lent updated',
       PerkPurchased: 'Perk bought with VPFI',
       PerkCreditConsumed: 'Perk credit used',
       RewardEntryHorizonStamped: 'Reward claim window started',

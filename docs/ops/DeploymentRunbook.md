@@ -1019,9 +1019,16 @@ The deploy follows the list in three places:
   platform token and its transport where the list says `not-installed` is
   refused, and so is a `--skip-vpfi` run where the list expects them, unless
   the chain's artifact already records them (a re-run after the stack
-  landed). `deploy-mainnet.sh` deploys the platform token on every run and
-  has no `--skip-vpfi` yet, so it refuses every main network until deploy
-  step 4 adds that path.
+  landed). `deploy-mainnet.sh` takes no flag for this: it reads the row
+  itself, once, and every phase follows it. Where the row says
+  `not-installed` (every main network at launch), the contracts phase
+  deploys no platform token and no cross-chain stack, `ccip-wire` has
+  nothing to wire, preflight and configure ask for none of the token's,
+  transport's or rewards' settings, `--configure-vpfi-peg` is refused,
+  every `CCIP_*` value and lane list from the shared `.env` is cleared so
+  the launch declares no pool or lane, and verify reports the rate-limit
+  check as not applicable (and fails if the artifact records a pool). An
+  unanswered row refuses the run.
 - **`DeployDiamond`** deploys the rate reference only where the
   `rate-reference` row is not `not-installed`; elsewhere the protocol
   registry names none and every market-linked read reports "no reference".

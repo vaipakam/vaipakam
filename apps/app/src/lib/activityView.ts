@@ -79,6 +79,15 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // carries no value leg (the figure is stated on the claim), and the same
   // LOW priority keeps it from ever representing the transaction.
   OwedAtInternalMatchRecorded: { label: 'Amount cleared by internal matching recorded', category: 'loan-close', priority: 8 },
+  // #3819 — a match closed a loan in the fallback with its collateral used
+  // up and part of the lender's due unpaid; the record above does not cover
+  // a fallback loan, so this states the shortfall. Book-keeping beside the
+  // match, at the same LOW priority, so it never represents the transaction.
+  FallbackShortfallAtInternalMatch: {
+    label: 'Amount left unpaid at internal match recorded',
+    category: 'loan-close',
+    priority: 8,
+  },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
@@ -235,11 +244,19 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #3681 — the loan reserves' runs and the standing instructions; the
   // interest booking and extension fee ride inside their parent rows.
   InterestPaidFromReserve: { label: 'Interest paid from loan reserve', category: 'loan-repay', priority: 30 },
+  InterestPaidFromWallet: { label: 'Interest paid', category: 'loan-repay', priority: 30 },
   DueRepaymentRun: { label: 'Repaid from loan reserve', category: 'loan-repay', priority: 30 },
   CollateralTopUpRun: { label: 'Collateral topped up from loan reserve', category: 'collateral', priority: 30 },
   StandingInstructionsSet: { label: 'Standing instructions set', category: 'loan-modify', priority: 40 },
   StandingInstructionsCleared: { label: 'Standing instructions cleared', category: 'loan-modify', priority: 40 },
   StandingInstructionSkipped: { label: 'Standing instruction skipped', category: 'loan-modify', priority: 40 },
+  // #3752 — the exit instruction (sell and repay before liquidation). A run
+  // leads its transaction's row, over the swap-to-repay event it settles by.
+  ExitInstructionSet: { label: 'Exit instruction set', category: 'loan-modify', priority: 40 },
+  ExitInstructionChangeQueued: { label: 'Exit instruction change scheduled', category: 'loan-modify', priority: 40 },
+  ExitInstructionCleared: { label: 'Exit instruction cleared', category: 'loan-modify', priority: 40 },
+  ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
+  ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },
   InterestPaymentBooked: { label: 'Interest payment booked', category: 'loan-repay', priority: 15 },
   HolderWalletPaymentToVault: { label: 'Payment credited to vault', category: 'other', priority: 30 },
   // #3681 / #3682 / #3722 / #3246 — reserve legs, Auto-lend settings, fee
@@ -386,6 +403,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LenderIntentCapitalWithdrawn: { label: 'Capital withdrawn from a standing lending intent', category: 'offer', priority: 50 },
   LenderIntentCancelled: { label: 'Standing lending intent cancelled', category: 'offer', priority: 50 },
   LenderIntentPrioritySet: { label: 'Priority routing setting updated', category: 'offer', priority: 30 },
+  LendingBalanceAdded: { label: 'Added to Auto-lend balance', category: 'offer', priority: 50 },
+  LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
+  LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
+  SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
   PerkPurchased: { label: 'Perk bought with VPFI', category: 'other', priority: 60 },
   PerkCreditConsumed: { label: 'Perk credit used', category: 'other', priority: 12 },
   RewardEntryHorizonStamped: { label: 'Reward claim window started', category: 'other', priority: 30 },

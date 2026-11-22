@@ -124,7 +124,7 @@ export function handoverCandidates(intents: readonly IntentSummary[], loan: Cash
         !same(i.owner, me) &&
         (loan.borrower === null || !same(i.owner, loan.borrower)) &&
         i.minRateBps <= loan.rateBps &&
-        i.availableCapital >= loan.principal,
+        i.couldFill >= loan.principal,
     );
 }
 

@@ -824,12 +824,14 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     function _logRecord(string memory tag, address diamond, uint256 loanId) internal view {
-        (uint256 principal, uint256 interest, uint256 lateFee, uint256 proceeds, uint64 at, bool incomplete) =
+        (uint256 principal, uint256 interest, uint256 lateFee, uint256 proceeds, uint64 at, bool incomplete,,) =
             ClaimViewFacet(diamond).getOwedAtInternalMatch(loanId);
         console.log(string.concat("getOwedAtInternalMatch(", tag, ") id:"), loanId);
         console.log("  status:", uint256(LoanFacet(diamond).getLoanDetails(loanId).status));
         console.log("  principal / interest:", principal, interest);
         console.log("  lateFee / lenderProceeds:", lateFee, proceeds);
         console.log("  recordedAt / incomplete:", uint256(at), incomplete);
+        (,,,,,, uint256 fee, uint256 unpaid) = ClaimViewFacet(diamond).getOwedAtInternalMatch(loanId);
+        console.log("  matcherFee / principalUnpaid:", fee, unpaid);
     }
 }

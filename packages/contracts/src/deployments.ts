@@ -280,6 +280,9 @@ export interface DeploymentFacets {
   backstopAbsorbFacet?: HexAddress;
   /** #3843 — the standing-intent fill preview, split off riskPreviewFacet. */
   intentPreviewFacet?: HexAddress;
+  /** #3752 — sell and repay before liquidation (the exit instruction). */
+  exitInstructionFacet?: HexAddress;
+  lendingBalanceFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -337,6 +340,9 @@ export interface Deployment {
   /** #3431 — the backstop vault, provisioned by the deploy before the vault
    *  code, which fixes its address as the only backstop-class owner. */
   backstopVault?: HexAddress;
+  /** Deploy step 4: the collateral listing executor proxy (the Seaport zone
+   *  the prepay-listing path trusts), bound to the Diamond. */
+  collateralListingExecutor?: HexAddress;
   /** #3379 B2 — the protected-mode code every vault delegatecalls; fixed in
    *  the vault code. */
   vaultProtection?: HexAddress;

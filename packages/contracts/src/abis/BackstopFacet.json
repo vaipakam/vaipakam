@@ -161,11 +161,6 @@
         "internalType": "address"
       },
       {
-        "name": "coll",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
@@ -361,11 +356,6 @@
     "inputs": [
       {
         "name": "lend",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "coll",
         "type": "address",
         "internalType": "address"
       },
@@ -566,12 +556,6 @@
         "internalType": "address"
       },
       {
-        "name": "coll",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
         "name": "amount",
         "type": "uint256",
         "indexed": false,
@@ -631,12 +615,6 @@
     "inputs": [
       {
         "name": "lend",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "coll",
         "type": "address",
         "indexed": true,
         "internalType": "address"

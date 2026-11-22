@@ -56,12 +56,24 @@ const DELIBERATELY_NOT_HANDLED = {
     "#3681 — as StandingInstructionsSet: settings only, no loans-row field changes",
   InterestPaidFromReserve:
     '#3681 — interest paid from the payment reserve; a payment that closes the period emits PeriodicInterestSettled in the same transaction, which advances last_period_settled_at',
+  InterestPaidFromWallet:
+    '#3779 — the interest so far, paid from a wallet; a payment that closes the period emits PeriodicInterestSettled in the same transaction, which advances last_period_settled_at',
   InterestPaymentBooked:
-    'the one interest booking shared by the periodic sale and the reserve payment; the period advance it can cause is PeriodicInterestSettled, which the indexer handles',
+    'the one interest booking shared by the periodic sale, the reserve payment and the internal match (#3819); the period advance it can cause is PeriodicInterestSettled, which the indexer handles',
   RepaymentLegsFromReserve:
     "#3681 — the legs of a repayment drawn from the reserve; the loan's state changes through LoanRepaid in the same transaction, which the indexer handles",
   DueRepaymentRun:
     '#3681 — a due repayment run from the reserve; the repayment itself is RepayFacet.repayLoan, whose LoanRepaid the indexer handles',
+  ExitInstructionSet:
+    "#3752 — a loan's exit instruction is a setting the app reads from the contract; no loans-row field changes",
+  ExitInstructionChangeQueued:
+    '#3752 — as ExitInstructionSet: a waiting change to a setting, no loans-row field changes',
+  ExitInstructionCleared:
+    '#3752 — as ExitInstructionSet: settings only, no loans-row field changes',
+  ExitInstructionRun:
+    "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
+  ExitReductionRun:
+    "#3752 — the run record of a reduction on the holder's instruction; the loan's principal and collateral change through SwapToRepayPartialExecuted in the same transaction, which the indexer handles",
   ExtensionFeeCharged:
     '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanExtended in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
   PartialCollateralWithdrawn:
@@ -75,7 +87,7 @@ const DELIBERATELY_NOT_HANDLED = {
   FallbackCustodyMoved:
     '#1566 slice 2 — custody provenance for liquidation-fallback collateral held in the borrower vault under a lien: one event per row move (entry, each settlement slice, retry pull and restore, match legs, return to the pledge) with its amount and the amount still held. Loan status still derives from the status events (LoanFallbackPending, LoanCuredFromFallback and the terminal events), so no loans-row field changes; indexer surfacing of the custody trail is deferred',
   HeldRecommittedToIntent:
-    '#3629 — held payments of an OPEN intent loan moved back behind the owner\'s standing intent. The loan stays Active with the same principal and collateral, so no loans-row field changes; the intent\'s capital is read live (getLenderIntentCapital), and the event is surfaced through activity_events',
+    '#3629 — held payments of an OPEN intent loan moved back into the owner\'s lending balance (#3811). The loan stays Active with the same principal and collateral, so no loans-row field changes; the balance is read live (getOwnerAssetSlots), and the event is surfaced through activity_events',
   CollectionOfferCreated:
     '#3328 — the parent offer\'s row comes from its OfferCreated; the set (kind, range or list root, exclusions, published ids) and the loan count are read live through getCollectionOffer and surfaced through activity_events. A typed collection table, which the keeper matcher (#3688) and the app need to list sets, is deferred to that work',
   SettlementLegParked:

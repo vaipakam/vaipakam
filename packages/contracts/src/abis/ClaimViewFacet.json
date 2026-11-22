@@ -249,6 +249,16 @@
         "name": "incomplete",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "matcherFee",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "principalUnpaid",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"

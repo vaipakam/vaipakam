@@ -8,22 +8,24 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  * @author Vaipakam Developer Team
  * @notice #3849 — the one rule for how much the backstop (Role A) may lend in
  *         one lending asset on one UTC day: a governed share of its lending
- *         capital in that asset, where the capital is the funded capital
- *         waiting across the asset's pairs plus the principal out on its open
- *         loans.
+ *         capital in that asset, where the capital is its lending balance in
+ *         the asset (the money waiting to lend, one figure behind all its
+ *         slots) plus the principal out on its open loans.
  * @dev    Inlined in two facets:
  *         - `MarketLedgerFacet`, the one place every loan opened from an
  *           Auto-lend slot's capital passes (`onSlotFilled`: an intent match,
  *           an instant fill and a takeover into a slot), which counts a
  *           backstop opening against the day and refuses one over the limit
- *           ({consume}); and the slot sync every writer of a slot's capital or
- *           live principal reaches, which keeps the per-asset capital
- *           ({syncPair}). So the capital is a running total and no fill
+ *           ({consume}); and the slot sync every writer of a slot's live
+ *           principal reaches, which keeps the per-asset principal out
+ *           ({syncPair}). The waiting part is read from the lending balance
+ *           itself, so the capital needs no running copy of it, and no fill
  *           iterates pairs or loans.
  *         - `BackstopFacet`, for the setting, the opt-in refusal and the view.
  *
- *         A fill moves capital from waiting to out and leaves the sum
- *         unchanged, so a fill never moves the day's limit. A seed, a
+ *         A fill moves capital from waiting (the lending balance) to out (the
+ *         pair's live principal) and leaves the sum unchanged, so a fill never
+ *         moves the day's limit. A seed, a
  *         withdrawal to treasury, a repayment, a default or a write-off does.
  *
  *         Role B (the buyout and absorb) never reaches `onSlotFilled` with the
@@ -72,10 +74,19 @@ library LibBackstopDailyLimit {
         dayEnd = (day + 1) * 1 days;
     }
 
+    /// @notice The backstop's lending capital in `asset`: its lending
+    ///         balance in the asset (waiting) plus the principal out on its
+    ///         open loans (`backstopCapital`, the sum of its pair figures).
+    function capitalOf(LibVaipakam.Storage storage s, address asset) internal view returns (uint256) {
+        address vault = s.backstopVault;
+        uint256 waiting = vault == address(0) ? 0 : s.lendingBalance[vault][asset];
+        return waiting + s.backstopCapital[asset];
+    }
+
     /// @notice The day's limit in `asset`: the share in force of the
     ///         backstop's lending capital in it, rounded down.
     function limitOf(LibVaipakam.Storage storage s, address asset) internal view returns (uint256) {
-        return (s.backstopCapital[asset] * bps(s)) / 10_000;
+        return (capitalOf(s, asset) * bps(s)) / 10_000;
     }
 
     /// @notice What the backstop lent in `asset` today.
@@ -101,10 +112,11 @@ library LibBackstopDailyLimit {
         u.used = uint192(used + amount);
     }
 
-    /// @notice Bring the backstop's per-asset capital up to date with one of
-    ///         its slots: `slotTotal` is the slot's reserved capital plus its
-    ///         live principal now. A no-op for any other owner, and for a slot
-    ///         other than the protocol slot (the backstop runs that one only).
+    /// @notice Bring the backstop's per-asset principal out up to date with
+    ///         one of its slots: `slotTotal` is the slot's live principal now
+    ///         (the waiting part is the lending balance, read in
+    ///         {capitalOf}). A no-op for any other owner, and for a slot other
+    ///         than the protocol slot (the backstop runs that one only).
     function syncPair(
         LibVaipakam.Storage storage s,
         address owner,

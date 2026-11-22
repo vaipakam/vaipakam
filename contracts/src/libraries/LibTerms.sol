@@ -22,9 +22,10 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *           positions (several of them close to EIP-170) carry a call, not a
  *           copy of the rule;
  *         - the two named exceptions: {requireCurrentTerms} asks the Terms
- *           part alone (setting standing instructions on a loan, which must
- *           stay open while a network closes because every run helps the loan
- *           end), and {requireNetworkOpen} asks the closing part alone (the
+ *           part alone (setting standing instructions on a loan, from
+ *           `StandingInstructionFacet` and `ExitInstructionFacet`, which must
+ *           stay open while a network closes because every run, the sale that
+ *           repays before liquidation included, helps the loan end), and {requireNetworkOpen} asks the closing part alone (the
  *           standing-intent slot's re-commit of held payments and its roll of
  *           a repaid loan, whose Terms behaviour is deliberately unchanged).
  *

@@ -109,11 +109,20 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // keeper) is a party, as is whoever set or cleared the instructions for
   // the position holder they name.
   ['InterestPaidFromReserve', ['caller']],
+  ['PartialRepaid', ['payer']],
   ['DueRepaymentRun', ['caller']],
   ['CollateralTopUpRun', ['caller']],
   ['StandingInstructionSkipped', ['caller']],
   ['StandingInstructionsSet', ['owner', 'setBy']],
   ['StandingInstructionsCleared', ['owner', 'by']],
+  // #3752 — the exit instruction ("sell and repay before liquidation"):
+  // whoever set, queued or cleared it for the holder it names, and a run's
+  // holder and the wallet that submitted it.
+  ['ExitInstructionSet', ['owner', 'setBy']],
+  ['ExitInstructionChangeQueued', ['owner', 'setBy']],
+  ['ExitInstructionCleared', ['owner', 'by']],
+  ['ExitInstructionRun', ['holder', 'caller']],
+  ['ExitReductionRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
   ['ExtensionFeeCharged', ['payer']],
   // Settled with the reserve's repayment legs, in the holder's name.
@@ -162,8 +171,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
-  ['LenderIntentFunded', ['owner']],
-  ['LenderIntentCapitalWithdrawn', ['owner']],
+  // #3811 — the owner's one lending balance per lending asset. A withdrawal
+  // names who ran it (`by`): the owner, its controller, or a keeper.
+  ['LendingBalanceAdded', ['owner']],
+  ['LendingBalanceWithdrawn', ['owner', 'by']],
+  ['LendingBalanceSet', ['owner']],
+  // A slot's own live principal on the common ledger, stated at each fill,
+  // repayment and release of one of its loans.
+  ['SlotLedgerSet', ['owner']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],

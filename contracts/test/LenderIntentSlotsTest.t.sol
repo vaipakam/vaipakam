@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -21,12 +22,15 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 
 /**
  * @title  LenderIntentSlotsTest
- * @notice #3626 — several standing intents per asset pair. One owner holds up
- *         to `MAX_INTENT_SLOTS` intents on one (lendingAsset, collateralAsset)
- *         pair, each fully independent: its own funded capital, exposure cap,
- *         rate floor and terms. A fill names the slot it draws from; a roll
- *         returns to the slot the loan came from. Every check is made on the
- *         live fill and on `previewIntent`, which must agree.
+ * @notice #3626 / #3811 — several standing intents per asset pair. One owner
+ *         holds up to `MAX_INTENT_SLOTS` slots on one (lendingAsset,
+ *         collateralAsset) pair, each with its own exposure cap, rate floor
+ *         and terms, and every slot of the owner on the lending asset draws
+ *         on the owner's ONE lending balance in it: the first fill is served.
+ *         A fill names the slot whose terms it takes; a roll releases that
+ *         slot's exposure and returns the proceeds to the balance. Every
+ *         check is made on the live fill and on `previewIntent`, which must
+ *         agree.
  */
 contract LenderIntentSlotsTest is SetupTest {
     address internal solver;
@@ -69,12 +73,13 @@ contract LenderIntentSlotsTest is SetupTest {
         );
     }
 
-    function _fundSlot(uint8 slot, uint256 amount) internal {
+    /// @dev Add `amount` to the lender's one lending balance in the asset.
+    function _addBalance(uint256 amount) internal {
         ERC20Mock(mockERC20).mint(lender, amount);
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        _intents().fundLenderIntent(mockERC20, mockCollateralERC20, slot, amount);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _waitOut(uint8 slot) internal {
@@ -152,29 +157,29 @@ contract LenderIntentSlotsTest is SetupTest {
         );
     }
 
-    function _capital(uint8 slot) internal view returns (uint256) {
-        return _intentsReads().getLenderIntentCapital(lender, mockERC20, mockCollateralERC20, slot);
+    function _balance() internal view returns (uint256) {
+        return LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 
     function _live(uint8 slot) internal view returns (uint256) {
         return _intentsReads().getLenderIntentLivePrincipal(lender, mockERC20, mockCollateralERC20, slot);
     }
 
-    /// @dev A low-floor slot 0 and a high-floor slot 1, each funded on its own.
+    /// @dev A low-floor slot 0 and a high-floor slot 1 over one balance of
+    ///      three loans.
     function _ladder() internal {
         _setSlot(0, LOW_FLOOR);
         _setSlot(1, HIGH_FLOOR);
         _waitOut(1);
-        _fundSlot(0, PRINCIPAL);
-        _fundSlot(1, 2 * PRINCIPAL);
+        _addBalance(3 * PRINCIPAL);
     }
 
     // ─── tests ──────────────────────────────────────────────────────────
 
     /// @dev Each slot fills only the requests its own bounds admit, the
-    ///      preview agrees, and capital, exposure and live principal never
-    ///      cross between slots.
-    function test_twoSlots_independentBoundsAndCapital() public {
+    ///      preview agrees, and exposure and live principal never cross
+    ///      between slots, while both draw on the one balance.
+    function test_twoSlots_independentBounds_sharedBalance() public {
         (, uint256 low) = _post("b-low", 500, 600);
         (, uint256 high) = _post("b-high", 700, 900);
         _ladder();
@@ -185,32 +190,35 @@ contract LenderIntentSlotsTest is SetupTest {
         OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 1, low, PRINCIPAL);
 
         uint256 loanLow = _fill(0, low);
-        assertEq(_capital(0), 0, "slot 0 lent its capital");
+        assertEq(_balance(), 2 * PRINCIPAL, "slot 0 drew on the balance");
         assertEq(_live(0), PRINCIPAL, "slot 0 exposure");
-        assertEq(_capital(1), 2 * PRINCIPAL, "slot 1 capital untouched");
         assertEq(_live(1), 0, "slot 1 exposure untouched");
 
         uint256 loanHigh = _fill(1, high);
-        assertEq(_capital(1), PRINCIPAL, "slot 1 lent from its own capital");
+        assertEq(_balance(), PRINCIPAL, "slot 1 drew on the same balance");
         assertEq(_live(1), PRINCIPAL, "slot 1 exposure");
-        assertEq(_capital(0), 0, "slot 0 still empty");
         assertEq(_live(0), PRINCIPAL, "slot 0 exposure unchanged");
 
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanLow).interestRateBps, 550, "midpoint of 5-6%");
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanHigh).interestRateBps, 800, "midpoint of 7-9%");
 
-        // Slot 0 is empty now: the preview and the fill both refuse a draw on it.
-        (, uint256 another) = _post("b-again", 500, 600);
+        // The first fill is served: slot 0 takes the last of the balance,
+        // and then neither slot has anything to draw on.
+        (, uint256 again) = _post("b-again", 500, 600);
+        (, uint256 last) = _post("b-last", 700, 900);
+        _fill(0, again);
+        assertEq(_balance(), 0, "the balance is spent");
         assertEq(
-            uint8(_preview(0, another).intentError),
+            uint8(_preview(1, last).intentError),
             uint8(LibOfferMatch.IntentError.CapitalInsufficient),
-            "an empty slot refuses, whatever the other slot holds"
+            "an empty balance refuses every slot"
         );
     }
 
-    /// @dev A repaid loan rolls back into the slot it was filled from; the
-    ///      roll feed names that slot and the other slot's capital is unchanged.
-    function test_rollReturnsToItsSlot() public {
+    /// @dev A repaid loan's roll releases the exposure of the slot it was
+    ///      filled from and returns principal and interest to the balance;
+    ///      the other slot's exposure is unchanged.
+    function test_rollReturnsToTheBalance() public {
         (address b, uint256 high) = _post("b-roll", 700, 900);
         _ladder();
         uint256 loanId = _fill(1, high);
@@ -222,44 +230,48 @@ contract LenderIntentSlotsTest is SetupTest {
         assertEq(rows.length, 1, "one roll candidate");
         assertEq(rows[0].slot, 1, "the feed names the slot the loan came from");
 
-        uint256 slot0Before = _capital(0);
-        uint256 slot1Before = _capital(1);
+        uint256 before = _balance();
         vm.prank(lender);
         _intents().rollIntentLoan(loanId);
-        assertGt(_capital(1), slot1Before + PRINCIPAL, "principal and interest back behind slot 1");
-        assertEq(_capital(0), slot0Before, "slot 0 unchanged");
+        assertGt(_balance(), before + PRINCIPAL, "principal and interest back in the balance");
         assertEq(_live(1), 0, "slot 1 exposure released");
+        assertEq(_live(0), 0, "slot 0 exposure unchanged");
     }
 
-    /// @dev Cancelling and emptying one slot leaves the other active and
-    ///      listed, in the keeper feed and in the owner's own view.
+    /// @dev Cancelling one slot leaves the other active: the keeper feed
+    ///      keeps the balance with one active slot, and the owner view lists
+    ///      only the active slot. The balance is untouched.
     function test_cancelOneSlot_otherStaysListed() public {
         _ladder();
-        (LibMetricsTypes.LenderIntentSummary[] memory rows, uint256 total) = _intentsReads().getActiveLenderIntents(0, 10);
-        assertEq(total, 2, "both slots in the feed");
-        assertEq(rows.length, 2, "both listed");
-        assertTrue(rows[0].slot != rows[1].slot, "one row per slot");
+        (LibMetricsTypes.FundedBalance[] memory feed, uint256 total) = _intentsReads().getFundedBalances(0, 10);
+        assertEq(total, 1, "one balance in the feed");
+        assertEq(feed[0].activeSlots, 2, "behind two slots");
+        LibMetricsTypes.LenderIntentSummary[] memory slots = _intentsReads().getOwnerAssetSlots(lender, mockERC20);
+        assertEq(slots.length, 2, "both slots listed on the asset");
+        assertTrue(slots[0].slot != slots[1].slot, "one row per slot");
 
         vm.prank(lender);
         _intents().cancelLenderIntent(mockERC20, mockCollateralERC20, 0);
-        (rows, total) = _intentsReads().getActiveLenderIntents(0, 10);
-        assertEq(total, 1, "only slot 1 left in the feed");
-        assertEq(rows[0].slot, 1, "slot 1 still listed");
-        assertEq(rows[0].minRateBps, HIGH_FLOOR, "with its own floor");
+        (feed, total) = _intentsReads().getFundedBalances(0, 10);
+        assertEq(total, 1, "the balance stays in the feed");
+        assertEq(feed[0].activeSlots, 1, "behind slot 1 only");
+        slots = _intentsReads().getOwnerAssetSlots(lender, mockERC20);
+        assertEq(slots.length, 1, "only slot 1 on the asset");
+        assertEq(slots[0].slot, 1, "slot 1 still listed");
+        assertEq(slots[0].minRateBps, HIGH_FLOOR, "with its own floor");
 
         (LibMetricsTypes.OwnerLenderIntentSummary[] memory mine, uint256 count) =
             _intentsReads().getLenderIntentsByOwner(lender, 0, 10);
-        assertEq(count, 2, "the paused slot still holds capital, so the owner still sees it");
-        for (uint256 i = 0; i < mine.length; i++) {
-            assertEq(mine[i].active, mine[i].intent.slot == 1, "only slot 1 is active");
-        }
+        assertEq(count, 1, "a switched-off slot holds no money, so it leaves the owner view");
+        assertEq(mine[0].intent.slot, 1, "slot 1 stays");
+        assertTrue(mine[0].active, "and is active");
+        assertEq(_balance(), 3 * PRINCIPAL, "the balance is untouched");
 
         vm.prank(lender);
-        _intents().withdrawLenderIntentCapital(lender, mockERC20, mockCollateralERC20, 0, PRINCIPAL);
-        (, count) = _intentsReads().getLenderIntentsByOwner(lender, 0, 10);
-        assertEq(count, 1, "a torn-down slot leaves the owner view");
-        assertEq(_capital(1), 2 * PRINCIPAL, "slot 1 capital untouched");
-        assertTrue(_intentsReads().getLenderIntent(lender, mockERC20, mockCollateralERC20, 1).active, "slot 1 active");
+        _intents().cancelLenderIntent(mockERC20, mockCollateralERC20, 1);
+        (, total) = _intentsReads().getFundedBalances(0, 10);
+        assertEq(total, 0, "no active slot: out of the feed");
+        assertEq(_balance(), 3 * PRINCIPAL, "the balance stays set aside, withdrawable");
     }
 
     /// @dev Slots run 0 … MAX_INTENT_SLOTS − 1; the next one is refused by name.
@@ -278,8 +290,9 @@ contract LenderIntentSlotsTest is SetupTest {
         );
     }
 
-    /// @dev Re-setting one slot leaves the other's terms and capital alone,
-    ///      and every intent event states the slot.
+    /// @dev Re-setting one slot leaves the other's terms and the balance
+    ///      alone, every slot event states the slot, and adding to the
+    ///      balance states the asset only.
     function test_resetOneSlot_eventsStateTheSlot() public {
         _ladder();
         vm.expectEmit(true, true, true, true, address(diamond));
@@ -289,15 +302,14 @@ contract LenderIntentSlotsTest is SetupTest {
         );
         _setSlot(1, 900);
         assertEq(_intentsReads().getLenderIntent(lender, mockERC20, mockCollateralERC20, 0).minRateBps, LOW_FLOOR, "slot 0 kept");
-        assertEq(_capital(0), PRINCIPAL, "slot 0 capital kept");
-        assertEq(_capital(1), 2 * PRINCIPAL, "a re-set keeps the slot's own capital");
+        assertEq(_balance(), 3 * PRINCIPAL, "a re-set keeps the balance");
 
         ERC20Mock(mockERC20).mint(lender, 1 ether);
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), 1 ether);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit LenderIntentFacet.LenderIntentFunded(lender, mockERC20, mockCollateralERC20, 0, 1 ether, PRINCIPAL + 1 ether);
+        emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 1 ether, 1 ether, 3 * PRINCIPAL + 1 ether);
         vm.prank(lender);
-        _intents().fundLenderIntent(mockERC20, mockCollateralERC20, 0, 1 ether);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
     }
 }

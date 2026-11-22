@@ -4,7 +4,7 @@ pragma solidity ^0.8.29;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 
 import {ISeaportZone, ZoneParameters, ReceivedItem, SpentItem, ItemType} from "./ISeaportZone.sol";
@@ -83,10 +83,11 @@ import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
  *        **UUPS upgradability**: governance can deploy a new
  *        implementation behind the same proxy (e.g. to extend the
  *        check stack for a new Seaport version's interface). The
- *        `OwnableUpgradeable` owner is the admin multisig at deploy,
- *        rotated to the governance timelock post-handover (mirrors
- *        every other upgradeable in the protocol per CLAUDE.md's
- *        Cross-Chain Security Policy).
+ *        `Ownable2StepUpgradeable` owner is the admin at deploy,
+ *        handed to the governance timelock at the handover, which
+ *        accepts it (two-step, like every other upgradeable in the
+ *        protocol). The handover gate requires this contract on
+ *        every chain.
  *
  *        **What's NOT auditable yet**: this executor doesn't include
  *        the *order construction helpers* (build Seaport order from
@@ -97,7 +98,7 @@ import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
  */
 contract CollateralListingExecutor is
     Initializable,
-    OwnableUpgradeable,
+    Ownable2StepUpgradeable,
     UUPSUpgradeable,
     ISeaportZone,
     IERC1271
@@ -465,23 +466,28 @@ contract CollateralListingExecutor is
         _disableInitializers();
     }
 
-    /// @notice One-time initializer. Wires Seaport + diamond addresses
-    ///         and seeds the admin owner.
-    /// @dev    The conduit allow-list is intentionally left empty at
-    ///         initialize time — governance MUST `addApprovedConduit`
-    ///         for at least one Seaport conduit before any borrower can
-    ///         post a listing. This is the operational gate that
-    ///         prevents accidental open-to-all listings on first
-    ///         deploy.
+    /// @notice One-time initializer. Wires Seaport + diamond addresses,
+    ///         seeds the owner and allows exactly one conduit.
+    /// @dev    Deploy step 4: the deploy runs this inside the proxy's own
+    ///         constructor, so nobody can initialize the proxy first. The
+    ///         one conduit allowed is the conduit the vault code fixes
+    ///         (`CONDUIT`), the only conduit a vault ever approves: no
+    ///         other conduit is allowed until the owner adds it. Ownership
+    ///         is two-step ({Ownable2StepUpgradeable}), so a handover to the
+    ///         timelock completes only when the timelock accepts it.
     function initialize(
         address _seaport,
         address _vaipakamDiamond,
-        address _owner
+        address _owner,
+        address _conduit
     ) external initializer {
         if (_seaport == address(0)) revert ZeroAddress();
         if (_vaipakamDiamond == address(0)) revert ZeroAddress();
         if (_owner == address(0)) revert ZeroAddress();
+        if (_conduit == address(0)) revert ZeroAddress();
         __Ownable_init(_owner);
+        approvedConduits[_conduit] = true;
+        emit ConduitApproved(_conduit);
         // OZ v5 UUPSUpgradeable has no `__UUPSUpgradeable_init()` —
         // storage is ERC-7201 namespaced, so no per-instance init slot
         // to write. The mixin still works correctly through the

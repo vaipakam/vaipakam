@@ -491,12 +491,14 @@ export function fallbackPendingNote(args: {
     : `${owedLine} ${args.labels.fallbackMayChange}`;
 }
 
-/** #2427 — the line beside an internally matched lender claim. Pure, so the
- *  rule is tested rather than read. States what internal matching cleared
- *  only from the protocol's own record, and compares only principal with
- *  what the matches paid: interest and late fees are never charged on this
- *  path, and the protocol records the whole principal gap as the matcher's
- *  fee. Every case without a whole record says so instead of a figure. */
+/** #2427 / #3819 — the line beside an internally matched lender claim.
+ *  Pure, so the rule is tested rather than read. States what internal
+ *  matching charged only from the protocol's own record: interest and late
+ *  fees first (booked as interest, so the protocol took its ordinary share),
+ *  then principal; what the lender side received; the matcher's fee, paid
+ *  on top out of the collateral that paid the loan; and any principal a
+ *  close that used up the loan's collateral left unpaid. Every case without
+ *  a whole record says so instead of a figure. */
 export function internalMatchNote(args: {
   owed: OwedAtInternalMatchRead;
   /** Formats an amount of the principal asset; null while its details load
@@ -508,9 +510,12 @@ export function internalMatchNote(args: {
     RowLabels,
     | 'matchCleared'
     | 'matchClearedNoCharges'
-    | 'matchPaidShort'
+    | 'matchProceeds'
+    | 'matchFeeOnTop'
+    | 'matchFeeOnTopNoAmount'
     | 'matchPaidFull'
-    | 'matchPaidShortNoAmount'
+    | 'matchPrincipalUnpaid'
+    | 'matchPrincipalUnpaidNoAmount'
     | 'matchIncomplete'
     | 'matchNotRecorded'
     | 'matchUnreadable'
@@ -521,19 +526,29 @@ export function internalMatchNote(args: {
   if (owed.kind === 'unreadable') return labels.matchUnreadable;
   if (owed.kind === 'incomplete') return labels.matchIncomplete;
   if (owed.kind === 'none') return labels.matchNotRecorded;
-  const short = owed.principal > owed.lenderProceeds ? owed.principal - owed.lenderProceeds : 0n;
-  // Both amounts are in the same token units, so the comparison holds even
-  // when the token's details could not be read — only the amounts are lost.
+  const unpaid = owed.principalUnpaid > 0n;
+  // Whether a fee was paid and whether principal was left unpaid are known
+  // from the record in the token's own units even when its details could not
+  // be read — only the amounts are lost.
   if (format === null) {
     if (!args.formatUnreadable) return undefined; // still loading
-    return `${labels.matchAmountsUnreadable} ${short > 0n ? labels.matchPaidShortNoAmount : labels.matchPaidFull}`;
+    return [
+      labels.matchAmountsUnreadable as string,
+      owed.matcherFee > 0n ? labels.matchFeeOnTopNoAmount : null,
+      unpaid ? labels.matchPrincipalUnpaidNoAmount : labels.matchPaidFull,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(' ');
   }
   const charges = owed.interest + owed.lateFee;
-  const cleared =
-    charges > 0n
+  return [
+    (charges > 0n
       ? labels.matchCleared(format(owed.principal), format(charges))
-      : labels.matchClearedNoCharges(format(owed.principal));
-  return short > 0n
-    ? `${cleared} ${labels.matchPaidShort(format(owed.lenderProceeds), format(short))}`
-    : `${cleared} ${labels.matchPaidFull}`;
+      : labels.matchClearedNoCharges(format(owed.principal))) as string,
+    labels.matchProceeds(format(owed.lenderProceeds)),
+    owed.matcherFee > 0n ? labels.matchFeeOnTop(format(owed.matcherFee)) : null,
+    unpaid ? labels.matchPrincipalUnpaid(format(owed.principalUnpaid)) : labels.matchPaidFull,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' ');
 }

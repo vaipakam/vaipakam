@@ -104,13 +104,13 @@ export interface WhyIntentRead {
  *  the protocol names the shortfall. */
 export function fillFor(
   offer: Pick<StoredOffer, 'amount' | 'amountMax' | 'amountFilled'>,
-  slot: Pick<IntentSummary, 'availableCapital' | 'maxExposure' | 'livePrincipal'>,
+  slot: Pick<IntentSummary, 'couldFill' | 'maxExposure' | 'livePrincipal'>,
 ): bigint {
   const top = offer.amountMax > offer.amount ? offer.amountMax : offer.amount;
   const remainder = top > offer.amountFilled ? top - offer.amountFilled : 0n;
   const room = slot.maxExposure > slot.livePrincipal ? slot.maxExposure - slot.livePrincipal : 0n;
   let fill = remainder;
-  if (slot.availableCapital < fill) fill = slot.availableCapital;
+  if (slot.couldFill < fill) fill = slot.couldFill;
   if (room < fill) fill = room;
   return fill > 0n ? fill : remainder;
 }

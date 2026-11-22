@@ -1,6 +1,45 @@
 [
   {
     "type": "function",
+    "name": "getLenderLedger",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "balance",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "openRoom",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "floor",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "available",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getMarketLedger",
     "inputs": [
       {
@@ -11,7 +50,7 @@
     ],
     "outputs": [
       {
-        "name": "declared",
+        "name": "setAside",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -54,16 +93,6 @@
       }
     ],
     "outputs": [
-      {
-        "name": "declared",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "available",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
       {
         "name": "lent",
         "type": "uint256",
@@ -109,22 +138,17 @@
     ],
     "outputs": [
       {
-        "name": "declared",
+        "name": "room",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "fillable",
+        "name": "couldFill",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
         "name": "live",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "capital",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -190,14 +214,27 @@
         "internalType": "address"
       },
       {
-        "name": "collateralAsset",
+        "name": "maxDays",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "syncBalance",
+    "inputs": [
+      {
+        "name": "owner",
         "type": "address",
         "internalType": "address"
       },
       {
-        "name": "maxDays",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -230,6 +267,96 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "LendingBalanceSet",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "balance",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "openRoom",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SlotLedgerSet",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "slot",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "live",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "LedgerClosingDaysFull",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
