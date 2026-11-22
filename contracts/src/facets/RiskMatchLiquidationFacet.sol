@@ -1447,8 +1447,10 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // #3819 — lender first. The match paid this loan's lender `debt` of
             // the snapshot's lender due, so the due falls by exactly that, and
             // the lender's collateral slice follows the due still owed (rounded
-            // UP, as it was sized at entry), never more than the row. The
-            // treasury's slice follows the row, rounded down, and gives way to
+            // UP, as it was sized at entry), never more than the row. So with
+            // what the match already paid, the lender's side never exceeds the
+            // due it had at the split. The treasury's slice follows the row or
+            // the due left, whichever is lower, rounded down, and gives way to
             // the lender's; the borrower's slice is what remains. Scaling the
             // lender's slice by the row instead would let the matcher's fee,
             // paid out of this row for the other loan's leg, come out of the
@@ -1461,18 +1463,41 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 ? 0
                 : Math.ceilDiv(snap.lenderCollateral * snap.lenderPrincipalDue, dueBefore);
             if (lenderSlice > newCollat) lenderSlice = newCollat;
-            uint256 treasurySlice = (snap.treasuryCollateral * newCollat) / oldCollat;
+            // The treasury's slice and due fall with the row AND with the debt
+            // left, whichever is lower. Scaling by the row alone would let a
+            // match that paid more debt per unit of collateral than the split
+            // priced (any match not at a deeply fallen price) leave the treasury
+            // a share of debt that no longer exists, taken from the borrower.
+            uint256 treasurySlice = _scaleDown(snap.treasuryCollateral, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
             if (treasurySlice > newCollat - lenderSlice) treasurySlice = newCollat - lenderSlice;
             snap.lenderCollateral = lenderSlice;
             snap.treasuryCollateral = treasurySlice;
             snap.borrowerCollateral = newCollat - lenderSlice - treasurySlice;
-            snap.treasuryPrincipalDue = (snap.treasuryPrincipalDue * newCollat) / oldCollat;
+            snap.treasuryPrincipalDue = _scaleDown(snap.treasuryPrincipalDue, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
 
             LibVaipakam.ClaimInfo storage lenderClaim = s.lenderClaims[loan.id];
             lenderClaim.amount = snap.lenderCollateral;
             LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loan.id];
             borrowerClaim.amount = snap.borrowerCollateral;
             borrowerClaim.claimed = snap.borrowerCollateral == 0;
+        }
+    }
+
+    /// @dev `amount` scaled down by the lower of two fractions: the row left
+    ///      (`rowLeft / rowBefore`) and the lender due left
+    ///      (`dueLeft / dueBefore`), rounded down. A zero `dueBefore` reads as
+    ///      no due fraction, so only the row's applies.
+    function _scaleDown(
+        uint256 amount,
+        uint256 rowLeft,
+        uint256 rowBefore,
+        uint256 dueLeft,
+        uint256 dueBefore
+    ) private pure returns (uint256 scaled) {
+        scaled = (amount * rowLeft) / rowBefore;
+        if (dueBefore != 0) {
+            uint256 byDue = (amount * dueLeft) / dueBefore;
+            if (byDue < scaled) scaled = byDue;
         }
     }
 

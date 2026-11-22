@@ -31,6 +31,12 @@ lender paid every unit of principal and interest but not the bonus
 therefore shows no principal left unpaid, and a partial match followed
 by a cure has paid no bonus.
 
+When a partial match leaves a loan waiting on a failed sale open, the
+shares of the collateral left are recomputed from what is still owed.
+The lender's share follows the due still unpaid, and the treasury's
+share falls with the lower of the collateral left and the debt left.
+The borrower's share takes the rest.
+
 The record of what matching cleared gains two figures, the matcher's fee
 and the principal left unpaid, and the app's claim note now states them
 instead of describing the fee as part of the lender's proceeds.
