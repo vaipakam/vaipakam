@@ -148,7 +148,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        LibVaultLedger.adjust(loan.borrower, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        _lien(loan.borrower, asset, tokenId, amount);
         _pledge(asset, loan.collateralAssetType, amount);
     }
 
@@ -254,10 +254,10 @@ library LibEncumbrance {
                 assetType: loan.collateralAssetType,
                 released: false
             });
-            LibVaultLedger.adjust(loan.borrower, LibVaultLedger.LIENED, asset, tokenId, added, true);
+            _lien(loan.borrower, asset, tokenId, added);
             _pledge(asset, loan.collateralAssetType, added);
         } else {
-            LibVaultLedger.adjust(lien.user, LibVaultLedger.LIENED, lien.asset, lien.tokenId, added, true);
+            _lien(lien.user, lien.asset, lien.tokenId, added);
             lien.amount += added;
             _pledge(lien.asset, lien.assetType, added);
         }
@@ -307,7 +307,7 @@ library LibEncumbrance {
         } else {
             assert(s.lenderProceedsEncumberedAsset[loanId] == asset);
         }
-        LibVaultLedger.adjust(lender, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(lender, asset, 0, amount);
         s.lenderProceedsEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, true);
     }
@@ -380,7 +380,7 @@ library LibEncumbrance {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.sellerInterestHeld[loanId][seller][asset] += amount;
-        LibVaultLedger.adjust(seller, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(seller, asset, 0, amount);
     }
 
     /// @notice Release the whole of `seller`'s waiting seller-claim interest on
@@ -415,7 +415,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.offerTokenHeld[positionToken][asset][tokenId] += amount;
         s.offerTokenHeldFrom[positionToken] = creator;
-        LibVaultLedger.adjust(creator, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        _lien(creator, asset, tokenId, amount);
     }
 
     /// @notice Release the whole of what is held for `positionToken` in
@@ -458,7 +458,7 @@ library LibEncumbrance {
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
-        LibVaultLedger.adjust(holder, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(holder, asset, 0, amount);
     }
 
     /// @notice Release `amount` of `holder`'s reserve of `kind` for `loanId`
@@ -525,7 +525,7 @@ library LibEncumbrance {
         } else {
             assert(s.heldForLenderEncumberedAsset[loanId] == asset);
         }
-        LibVaultLedger.adjust(lender, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(lender, asset, 0, amount);
         s.heldForLenderEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, true);
     }
@@ -613,7 +613,7 @@ library LibEncumbrance {
         if (newUser == oldLender) return;
         address asset = s.heldForLenderEncumberedAsset[loanId];
         _decrementAggregate(oldLender, asset, 0, reserved);
-        LibVaultLedger.adjust(newUser, LibVaultLedger.LIENED, asset, 0, reserved, true);
+        _lien(newUser, asset, 0, reserved);
         notifyTierExclusion(loanId, true);
     }
 
@@ -649,7 +649,7 @@ library LibEncumbrance {
         } else {
             assert(s.borrowerProceedsEncumberedAsset[loanId] == asset);
         }
-        LibVaultLedger.adjust(borrower, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(borrower, asset, 0, amount);
         s.borrowerProceedsEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, false);
     }
@@ -671,7 +671,7 @@ library LibEncumbrance {
         if (newUser == oldBorrower) return;
         address asset = s.borrowerProceedsEncumberedAsset[loanId];
         _decrementAggregate(oldBorrower, asset, 0, reserved);
-        LibVaultLedger.adjust(newUser, LibVaultLedger.LIENED, asset, 0, reserved, true);
+        _lien(newUser, asset, 0, reserved);
         notifyTierExclusion(loanId, false);
     }
 
@@ -722,7 +722,7 @@ library LibEncumbrance {
     ///         this filled.
     function encumberParkedLeg(address payer, address asset, uint256 amount) internal {
         if (amount == 0) return;
-        LibVaultLedger.adjust(payer, LibVaultLedger.LIENED, asset, 0, amount, true);
+        _lien(payer, asset, 0, amount);
     }
 
     /// @notice Release a parked leg's lien (see {encumberParkedLeg}) just
@@ -758,7 +758,7 @@ library LibEncumbrance {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.lenderIntentCapital[owner][lend][coll][slot] += amount;
-        LibVaultLedger.adjust(owner, LibVaultLedger.LIENED, lend, 0, amount, true);
+        _lien(owner, lend, 0, amount);
     }
 
     /// @notice Release `amount` of `owner`'s un-lent intent capital for the
@@ -824,7 +824,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        LibVaultLedger.adjust(loan.borrower, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        _lien(loan.borrower, asset, tokenId, amount);
         _pledge(asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
@@ -941,7 +941,7 @@ library LibEncumbrance {
             assetType: LibVaipakam.AssetType.ERC20,
             released: false
         });
-        LibVaultLedger.adjust(creator, LibVaultLedger.LIENED, lendingAsset, 0, amount, true);
+        _lien(creator, lendingAsset, 0, amount);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` — used
@@ -990,7 +990,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
         if (lien.released || lien.user == address(0)) return;
-        LibVaultLedger.adjust(lien.user, LibVaultLedger.LIENED, lien.asset, lien.tokenId, added, true);
+        _lien(lien.user, lien.asset, lien.tokenId, added);
         lien.amount += added;
     }
 
@@ -1059,6 +1059,18 @@ library LibEncumbrance {
 
     // ─── Internal ──────────────────────────────────────────────────────
 
+    /// @dev #3379 B3 — raise the liened figure of `user`'s vault record. One
+    ///      call site for every lien this library books, so the vault call is
+    ///      compiled once per facet, not once per lien family.
+    function _lien(address user, address asset, uint256 tokenId, uint256 amount) private {
+        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+    }
+
+    /// @dev #3379 B3 — lower the liened figure (see {_lien}).
+    function _unlien(address user, address asset, uint256 tokenId, uint256 amount) private {
+        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, false);
+    }
+
     /// @dev Encodes the lien's `(asset, tokenId, amount)` from an
     ///      ERC-20 LOAN's collateral. NFT-rental loans never reach here
     ///      (D-1 gates them out in `createCollateralLien`), so there is
@@ -1116,7 +1128,7 @@ library LibEncumbrance {
     ) private {
         // #3379 B3 — the aggregate lives in the vault's own balance record,
         // which refuses a decrement past the figure (`LedgerUnderflow`).
-        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, false);
+        _unlien(user, asset, tokenId, amount);
     }
 
     // ─── #594 — consolidation lien re-key (cross-user) ──────────────────
@@ -1164,7 +1176,7 @@ library LibEncumbrance {
             // `releaseLenderProceeds(loanId, loan.lender)` (now the holder)
             // decrements the right bucket.
             _decrementAggregate(oldLender, asset, 0, reserved);
-            LibVaultLedger.adjust(newUser, LibVaultLedger.LIENED, asset, 0, reserved, true);
+            _lien(newUser, asset, 0, reserved);
             notifyTierExclusion(loanId, true);
             return;
         }
@@ -1178,7 +1190,7 @@ library LibEncumbrance {
         address from = lien.user;
         if (from == newUser) return;
         _decrementAggregate(from, lien.asset, lien.tokenId, lien.amount);
-        LibVaultLedger.adjust(newUser, LibVaultLedger.LIENED, lien.asset, lien.tokenId, lien.amount, true);
+        _lien(newUser, lien.asset, lien.tokenId, lien.amount);
         lien.user = newUser;
         notifyTierExclusion(loanId, false);
     }

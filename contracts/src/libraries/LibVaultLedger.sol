@@ -48,7 +48,7 @@ library LibVaultLedger {
     function figures(address user, address asset, uint256 tokenId)
         internal
         view
-        returns (uint256 tracked, uint256 liened, uint256 held)
+        returns (uint256, uint256, uint256)
     {
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
         if (vault == address(0)) return (0, 0, 0);
