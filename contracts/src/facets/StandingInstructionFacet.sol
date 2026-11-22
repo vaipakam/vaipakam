@@ -382,7 +382,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         unused reserve to the account's own vault, where it stays free
     ///         for the recovered account's sweep to the recovery address
     ///         (RecoveryAddressClawbackDesign §4.3; the same rule as
-    ///         `LenderIntentFacet.withdrawLenderIntentCapital`).
+    ///         `LendingBalanceFacet.withdrawLendingBalance`).
     function withdrawLoanReserve(address account, uint256 loanId, uint8 kind, uint256 amount) external nonReentrant {
         LibPausable.requireNotPaused();
         bool recovered = LibProtectedAccount.isRecovered(account);

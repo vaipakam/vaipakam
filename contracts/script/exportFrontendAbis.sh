@@ -350,6 +350,7 @@ FACETS=(
   "IntentPreviewFacet"
   # Sell and repay before liquidation (#3752).
   "ExitInstructionFacet"
+  "LendingBalanceFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

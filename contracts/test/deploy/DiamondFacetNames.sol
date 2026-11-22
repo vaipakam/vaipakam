@@ -162,7 +162,9 @@ abstract contract DiamondFacetNames {
     ///      139 → 140 with `IntentPreviewFacet` (the standing-intent fill
     ///      preview, split off RiskPreviewFacet in #3843 for EIP-170).
     ///      140 → 141 with `ExitInstructionFacet` (#3752).
-    function cutFacetNames() internal pure returns (string[141] memory) {
+    ///      141 → 142 with `LendingBalanceFacet` (#3811, a lender's one
+    ///      lending balance per lending asset).
+    function cutFacetNames() internal pure returns (string[142] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -363,6 +365,8 @@ abstract contract DiamondFacetNames {
             "ReferralFacet",
             // Sell and repay before liquidation (#3752).
             "ExitInstructionFacet",
+            // A lender's one lending balance per lending asset (#3811).
+            "LendingBalanceFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

@@ -107,6 +107,7 @@ import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
 import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
 import ExitInstructionFacetABI from './ExitInstructionFacet.json';
+import LendingBalanceFacetABI from './LendingBalanceFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -327,6 +328,7 @@ export {
   BackstopAbsorbFacetABI,
   IntentPreviewFacetABI,
   ExitInstructionFacetABI,
+  LendingBalanceFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

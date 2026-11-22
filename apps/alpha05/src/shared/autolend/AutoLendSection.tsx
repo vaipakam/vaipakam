@@ -48,7 +48,7 @@ export function AutoLendSection() {
   if (read.data === null) {
     return read.state === 'failed' ? <p className="tier-a">{format('autoLend.sectionFailed', { reason: read.error ?? '' })}</p> : null;
   }
-  const { rows, total, at, posture } = read.data;
+  const { rows, total, at, posture, balances } = read.data;
   const anyLending = rows.some((r) => autoLendState(r, at) === 'active');
   // A stop that takes back every coin tears the Auto-lend down, and the
   // protocol drops it from the wallet's list. Its open step (the finish
@@ -75,7 +75,7 @@ export function AutoLendSection() {
           {text(POSTURE_TEXT[posture])}
         </p>
       )}
-      <ShareLentBlock rows={rows} at={at} total={total} amt={amt} meta={meta ?? null} />
+      <ShareLentBlock rows={rows} at={at} total={total} balances={balances} amt={amt} meta={meta ?? null} />
       <ul className="card-list">
         {sortMyAutoLend(rows, at).map((r) => {
           const i = r.intent;
@@ -84,7 +84,7 @@ export function AutoLendSection() {
             <li key={`${i.lendingAsset}-${i.collateralAsset}-${i.slot}`} className="card autolend-card" data-testid="autolend-card" data-state={state}>
               <h3>{format('autoLend.cardTitle', { lend: assetName(i.lendingAsset, meta), coll: assetName(i.collateralAsset, meta) })}</h3>
               <p className="tier-a">{text(state === 'active' ? 'autoLend.stateActive' : state === 'ended' ? 'autoLend.stateEnded' : 'autoLend.stateStopped')}</p>
-              <p>{format('autoLend.cardUnlent', { amount: amt(i.availableCapital, i.lendingAsset) })}</p>
+              <p>{format('autoLend.cardUnlent', { amount: amt(i.couldFill, i.lendingAsset), balance: amt(balances.get(i.lendingAsset.toLowerCase()) ?? 0n, i.lendingAsset) })}</p>
               <p>{format('autoLend.cardLent', { amount: amt(i.livePrincipal, i.lendingAsset) })}</p>
               {i.livePrincipal > 0n && <p className="tier-b">{text('autoLend.cardLentWhy')}</p>}
               <p className="tier-b">{format('autoLend.cardCap', { amount: amt(i.maxExposure, i.lendingAsset) })}</p>
@@ -100,9 +100,9 @@ export function AutoLendSection() {
               {state === 'stopped' && <p className="tier-a">{text('autoLend.cardStoppedNote')}</p>}
               {chain !== null && <SlotHistoryCard intent={i} chain={chain} />}
               {chain !== null && own !== null && state === 'active' && <CalmCheckCard intent={i} chain={chain} own={own} meta={meta ?? null} />}
-              {chain !== null && own !== null && state === 'active' && i.availableCapital > 0n && <WhyIntentPanel intent={i} chain={chain} own={own} />}
+              {chain !== null && own !== null && state === 'active' && i.couldFill > 0n && <WhyIntentPanel intent={i} chain={chain} own={own} />}
               {chain !== null && own !== null && <InstantSlotCard intent={i} active={state === 'active'} chain={chain} own={own} meta={meta ?? null} />}
-              {chain !== null && own !== null && <ManageRow row={r} state={state} chain={chain} own={own} meta={meta ?? null} onDone={read.refetch} />}
+              {chain !== null && own !== null && <ManageRow row={r} state={state} unlent={balances.get(i.lendingAsset.toLowerCase()) ?? 0n} chain={chain} own={own} meta={meta ?? null} onDone={read.refetch} />}
             </li>
           );
         })}
@@ -148,6 +148,7 @@ const MANAGE_BUTTON: Record<ManageKind, CopyKey> = { add: 'autoLend.mAddLabel', 
 function ManageRow({
   row,
   state,
+  unlent,
   chain,
   own,
   meta,
@@ -155,6 +156,9 @@ function ManageRow({
 }: {
   row: MyAutoLend;
   state: AutoLendState;
+  /** #3811 — the wallet's lending balance in the asset, which every setting
+   *  on it shares: what a take-back can reach. */
+  unlent: bigint;
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
@@ -162,8 +166,8 @@ function ManageRow({
 }) {
   const { text } = useCopy();
   const i = row.intent;
-  const { kind, open } = useManageOpen(i.lendingAsset, i.collateralAsset, i.slot, { who: `${own.chainId}:${own.account}`, unlent: i.availableCapital });
-  const offers = manageOffers(row.active, state === 'ended', i.availableCapital);
+  const { kind, open } = useManageOpen(i.lendingAsset, i.collateralAsset, i.slot, { who: `${own.chainId}:${own.account}`, unlent });
+  const offers = manageOffers(row.active, state === 'ended', unlent);
   const [changing, setChanging] = useChangeOpen(i.lendingAsset, i.collateralAsset, i.slot);
   if (changing && kind === null)
     return (
@@ -186,7 +190,7 @@ function ManageRow({
         lending={i.lendingAsset}
         collateral={i.collateralAsset}
         slot={i.slot}
-        unlent={i.availableCapital}
+        unlent={unlent}
         chain={chain}
         own={own}
         meta={meta}
@@ -213,9 +217,9 @@ function ManageRow({
 /** #3664 — per lending asset, how much of the money behind Auto-lend is out
  *  on loans and how much is waiting, with the waiting money a stopped or
  *  ended setting will not lend named on its own. */
-function ShareLentBlock({ rows, at, total, amt, meta }: { rows: readonly MyAutoLend[]; at: bigint; total: bigint; amt: (v: bigint, a: Hex) => string; meta: TokenMetaMap | null }) {
+function ShareLentBlock({ rows, at, total, balances, amt, meta }: { rows: readonly MyAutoLend[]; at: bigint; total: bigint; balances: ReadonlyMap<string, bigint>; amt: (v: bigint, a: Hex) => string; meta: TokenMetaMap | null }) {
   const { text, format } = useCopy();
-  const shares = shareLentByAsset(rows, at);
+  const shares = shareLentByAsset(rows, at, balances);
   if (shares.length === 0) return null;
   return (
     <div className="autolend-share" data-testid="autolend-share">

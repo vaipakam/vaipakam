@@ -1,7 +1,7 @@
 [
   {
     "type": "function",
-    "name": "getActiveLenderIntents",
+    "name": "getFundedBalances",
     "inputs": [
       {
         "name": "offset",
@@ -16,9 +16,9 @@
     ],
     "outputs": [
       {
-        "name": "intents",
+        "name": "rows",
         "type": "tuple[]",
-        "internalType": "struct LibMetricsTypes.LenderIntentSummary[]",
+        "internalType": "struct LibMetricsTypes.FundedBalance[]",
         "components": [
           {
             "name": "owner",
@@ -31,64 +31,14 @@
             "internalType": "address"
           },
           {
-            "name": "collateralAsset",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "slot",
-            "type": "uint8",
-            "internalType": "uint8"
-          },
-          {
-            "name": "maxExposure",
+            "name": "balance",
             "type": "uint256",
             "internalType": "uint256"
           },
           {
-            "name": "minRateBps",
+            "name": "activeSlots",
             "type": "uint256",
             "internalType": "uint256"
-          },
-          {
-            "name": "maxInitLtvBps",
-            "type": "uint16",
-            "internalType": "uint16"
-          },
-          {
-            "name": "maxDurationDays",
-            "type": "uint32",
-            "internalType": "uint32"
-          },
-          {
-            "name": "minFillAmount",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "requiresKeeperAuth",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "livePrincipal",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "availableCapital",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "lendUntil",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "acceptsProRata",
-            "type": "bool",
-            "internalType": "bool"
           }
         ]
       },
@@ -192,40 +142,6 @@
             "internalType": "int16"
           }
         ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "getLenderIntentCapital",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -410,7 +326,7 @@
                 "internalType": "uint256"
               },
               {
-                "name": "availableCapital",
+                "name": "couldFill",
                 "type": "uint256",
                 "internalType": "uint256"
               },
@@ -437,6 +353,102 @@
         "name": "total",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getOwnerAssetSlots",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "slots",
+        "type": "tuple[]",
+        "internalType": "struct LibMetricsTypes.LenderIntentSummary[]",
+        "components": [
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lendingAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "collateralAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "slot",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "maxExposure",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minRateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxInitLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxDurationDays",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "minFillAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "requiresKeeperAuth",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "livePrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "couldFill",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lendUntil",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "acceptsProRata",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
       }
     ],
     "stateMutability": "view"

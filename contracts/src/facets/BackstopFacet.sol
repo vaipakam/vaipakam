@@ -58,16 +58,17 @@ contract BackstopFacet is
         uint256 maxExposure,
         uint256 minRateBps
     );
-    /// @notice Treasury capital was seeded into a backstop origination intent.
+    /// @notice Treasury capital was seeded into the backstop vault's lending
+    ///         balance in `lend` (#3811), which every backstop slot on `lend`
+    ///         lends from.
     event BackstopSeeded(
         address indexed lend,
-        address indexed coll,
         uint256 amount
     );
-    /// @notice Idle backstop capital was returned to treasury.
+    /// @notice Idle backstop capital (from its lending balance in `lend`) was
+    ///         returned to treasury.
     event BackstopWithdrawnToTreasury(
         address indexed lend,
-        address indexed coll,
         uint256 amount
     );
     /// @notice The backstop auto-filled an unmatched offer.
@@ -243,15 +244,19 @@ contract BackstopFacet is
 
     // ─── Treasury seed / withdraw (VAULT_ADMIN / timelock) ──────────────────
 
-    /// @notice Seed treasury capital into a backstop origination intent.
+    /// @notice Seed treasury capital into the backstop vault's lending balance
+    ///         in `lend` (#3811): one balance per asset, which every active
+    ///         backstop slot on `lend` lends from, each bounded by its own
+    ///         largest exposure.
     /// @dev Dedicated treasury-seed primitive (the design's §3): debit
     ///      `treasuryBalances` → transfer the Diamond-held ERC20 into the backstop
-    ///      vault's per-user vault → record the tracked deposit → lien it as intent
-    ///      capital. NOT `fundLenderIntent` (which wallet-pulls from msg.sender).
-    ///      Requires Diamond-as-treasury + an active intent for the pair.
+    ///      vault's per-user vault → record the tracked deposit → lien it as the
+    ///      vault's lending balance. NOT `LendingBalanceFacet.addLendingBalance`
+    ///      (which pulls from the caller's own vault and wallet). Requires
+    ///      Diamond-as-treasury and at least one active backstop slot on `lend`,
+    ///      so seeded money always has a slot to lend through.
     function seedBackstopOrigination(
         address lend,
-        address coll,
         uint256 amount
     ) external nonReentrant onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
         if (amount == 0) revert ZeroAmount();
@@ -259,55 +264,48 @@ contract BackstopFacet is
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
         LibTreasury.requireDiamond();
-        if (!s.lenderIntent[vault][lend][coll][LibVaipakam.PROTOCOL_INTENT_SLOT].active) {
-            revert BackstopIntentInactive();
-        }
+        if (s.assetSlotKeys[vault][lend].length == 0) revert BackstopIntentInactive();
         // The backstop lends treasury-held capital, and lending the protocol's
         // own VPFI through it is a separate treasury decision: #2860 opened VPFI
         // to user lender intents only. Refuse VPFI here so this seed never
         // stages protocol VPFI as backstop capital.
         if (lend == s.vpfiToken) revert VpfiLendingUnsupported();
-        // Honor asset pauses, like `fundLenderIntent` does on the normal on-ramp —
-        // an asset-pause incident must not let this seed stage new fillable
-        // exposure for the paused pair (it would fill the instant the asset
-        // unpauses, never passing a live healthy-market check).
+        // Honor the asset pause, like the balance's own add does on the normal
+        // on-ramp — an asset-pause incident must not let this seed stage new
+        // fillable money (it would fill the instant the asset unpauses, never
+        // passing a live healthy-market check). A collateral asset's pause is
+        // a matter for each slot's fill.
         LibFacet.requireAssetNotPaused(lend);
-        LibFacet.requireAssetNotPaused(coll);
         uint256 bal = s.treasuryBalances[lend];
         if (bal < amount) revert TreasuryInsufficient();
         s.treasuryBalances[lend] = bal - amount;
         address proxy = VaultFactoryFacet(address(this)).getOrCreateUserVault(
             vault
         );
-        // #2440 — the tracked balance, the intent lien and the event record
-        // what the backstop vault received (the treasury gave up `amount`).
+        // #2440 — the tracked balance, the lien and the event record what the
+        // backstop vault received (the treasury gave up `amount`).
         amount = LibDelivery.pushMeasured(lend, proxy, amount);
         LibVaipakam.recordVaultDeposit(vault, lend, amount);
-        LibEncumbrance.lienIntentCapital(vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT, amount);
-        // #625 WI-2a — the backstop seeds intent capital DIRECTLY (not via
-        // `fundLenderIntent`), so sync the discovery registry here too — else the
-        // backstop's funded intent would never appear in the keeper feed.
-        LibVaipakam.syncIntentRegistry(vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT);
-        // #3714 — the slot's reserved capital moved, so its Available share does.
+        // #3811 — into the vault's one lending balance in `lend` (the writer
+        // keeps the keeper feed), then the ledger's share of Available.
+        LibEncumbrance.lienLendingBalance(vault, lend, amount);
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                MarketLedgerFacet.syncSlot.selector, vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT
-            ),
+            abi.encodeWithSelector(MarketLedgerFacet.syncBalance.selector, vault, lend),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
-        emit BackstopSeeded(lend, coll, amount);
+        emit BackstopSeeded(lend, amount);
     }
 
-    /// @notice Return idle (un-lent) backstop capital to treasury.
+    /// @notice Return idle (un-lent) backstop capital from the vault's lending
+    ///         balance in `lend` to treasury.
     /// @dev NOT `nonReentrant`: calls the vault, which re-enters the Diamond's
-    ///      own `nonReentrant` `withdrawLenderIntentCapital` — the shared Diamond
-    ///      lock would collide. That inner function is the real guard (mirrors
-    ///      `createAggregatorAdapter`). The `treasuryBalances` credit happens
-    ///      after the vault call returns (lock released), with no external call
-    ///      in between.
+    ///      own `nonReentrant` `LendingBalanceFacet.withdrawLendingBalance` — the
+    ///      shared Diamond lock would collide. That inner function is the real
+    ///      guard (mirrors `createAggregatorAdapter`). The `treasuryBalances`
+    ///      credit happens after the vault call returns (lock released), with no
+    ///      external call in between.
     function withdrawBackstopToTreasury(
         address lend,
-        address coll,
         uint256 amount
     ) external onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
         if (amount == 0) revert ZeroAmount();
@@ -316,12 +314,12 @@ contract BackstopFacet is
         if (vault == address(0)) revert BackstopNotProvisioned();
         LibTreasury.requireDiamond();
         uint256 returned = BackstopVaultImplementation(vault)
-            .withdrawIdleToDiamond(lend, coll, amount);
+            .withdrawIdleToDiamond(lend, amount);
         // Diamond-side record. #2440 — `returned` is what reached the Diamond
         // (the vault measures its forward), so the treasury is credited with
         // tokens it actually holds.
         if (returned > 0) s.treasuryBalances[lend] += returned;
-        emit BackstopWithdrawnToTreasury(lend, coll, returned);
+        emit BackstopWithdrawnToTreasury(lend, returned);
     }
 
     // ─── Borrower opt-in (offer creator) ────────────────────────────────────
@@ -664,8 +662,8 @@ contract BackstopFacet is
     }
 
     /// @notice #3849 — set the backstop's daily lending limit: the share, in
-    ///         basis points, of its lending capital in each asset (the funded
-    ///         capital waiting across the asset's pairs plus the principal out
+    ///         basis points, of its lending capital in each asset (its lending
+    ///         balance in the asset plus the principal out
     ///         on its open loans) that it may lend in one UTC day.
     /// @dev    VAULT_ADMIN, which the handover gives to the governance
     ///         timelock, so a change waits out the governance delay. The fast
@@ -695,8 +693,8 @@ contract BackstopFacet is
     ///                   below what was used (a withdrawal or a repayment
     ///                   lowered the capital during the day).
     /// @return dayEnd    When the day ends and the total resets (UTC seconds).
-    /// @return capital   The backstop's lending capital in the asset: funded
-    ///                   capital waiting across its pairs plus principal out.
+    /// @return capital   The backstop's lending capital in the asset: its
+    ///                   lending balance in it plus principal out.
     /// @return limitBps  The share in force (the default when none was set).
     function getBackstopDailyLimit(address lendingAsset)
         external
@@ -715,7 +713,7 @@ contract BackstopFacet is
         usedToday = LibBackstopDailyLimit.usedToday(s, lendingAsset);
         roomLeft = limit > usedToday ? limit - usedToday : 0;
         (, dayEnd) = LibBackstopDailyLimit.today();
-        capital = s.backstopCapital[lendingAsset];
+        capital = LibBackstopDailyLimit.capitalOf(s, lendingAsset);
         limitBps = LibBackstopDailyLimit.bps(s);
     }
 

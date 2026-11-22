@@ -1652,20 +1652,57 @@ library LibVaipakam {
     /// @dev Instant market §8 — one Declared counter (see `LibMarketLedger`).
     ///      `nextDay` is the first day (numbered from 1 = 1970-01-01 UTC) whose
     ///      expiry bucket is still in `total`; 0 = never written.
-    struct DeclaredCounter {
+    struct DayCounter {
         uint256 total;
         uint64 nextDay;
         mapping(uint64 => uint256) expiring;
     }
 
-    /// @dev What one Auto-lend slot last added to Declared, and the day its
-    ///      fill window closes (0 = no lend-until time). `available` (#3714):
-    ///      what it last added to Available, its fillable amount, in the same
-    ///      day's bucket.
-    struct DeclaredRecord {
-        uint256 amount;
+    /// @dev #3811 — the most distinct closing days one lender's record
+    ///      holds per lending asset. The governed limit
+    ///      (`cfgMaxClosingDays`, at most 4) never exceeds it, so a live day
+    ///      always finds a place once passed days are cleared.
+    uint8 internal constant LEDGER_DAY_SLOTS = 4;
+
+    /// @dev #3811 — what one Auto-lend slot last added to its lender's open
+    ///      room, and the UTC day its fill window closes (0 = none). A
+    ///      slot's room is capped at `type(uint192).max`, so no sum of rooms
+    ///      can overflow.
+    struct SlotRoomRecord {
+        uint192 room;
         uint64 day;
-        uint256 available;
+    }
+
+    /// @dev #3811 — an amount tied to one UTC day: the room that closes on
+    ///      it, or what a lender put in its bucket.
+    struct LedgerDay {
+        uint64 day;
+        uint192 amount;
+    }
+
+    /// @dev #3811 — one lender's ledger record on one lending asset.
+    ///      `room` is the open room of the lender's active slots as last
+    ///      recorded, including slots whose closing day has since passed
+    ///      until that day's place is cleared; `closing[0..dayCount)` the part
+    ///      closing on each day. `floor` is the smallest fill among the
+    ///      lender's active slots on the asset (0 = none). `put` is what the
+    ///      lender last added to `availableByAsset`, and
+    ///      `rec[0..recCount)` what it put in each day's bucket. Only the
+    ///      used places are ever read.
+    struct LenderLedgerRecord {
+        uint256 room;
+        uint128 put;
+        uint128 floor;
+        uint8 dayCount;
+        uint8 recCount;
+        LedgerDay[LEDGER_DAY_SLOTS] closing;
+        LedgerDay[LEDGER_DAY_SLOTS] rec;
+    }
+
+    /// @dev #3811 — the (owner, lending asset) a funded-balance key names.
+    struct BalanceKey {
+        address owner;
+        address lendingAsset;
     }
 
     /// @dev Instant market §8 — the Lent figures: `all` is the open principal
@@ -1753,7 +1790,8 @@ library LibVaipakam {
     }
 
     /// @dev Instant market (#3656) — the master switch (off by default) and
-    ///      the most fills one instant borrow opens (0 = the default, 8).
+    ///      the most fills one instant borrow opens (0 = the default, which is
+    ///      the network's fill limit in `InstantMarketFacet`).
     struct InstantMarketConfig {
         bool enabled;
         uint8 maxFills;
@@ -1800,8 +1838,8 @@ library LibVaipakam {
     uint8 internal constant PROTOCOL_INTENT_SLOT = 0;
 
     /// @dev #625 WI-2a — the (owner, lendingAsset, collateralAsset, slot) key of a
-    ///      `LenderIntent`, stored so the `activeIntentKeys` enumerable set can be resolved
-    ///      back to a concrete intent by `getActiveLenderIntents`. `slot` (#3626) appended.
+    ///      `LenderIntent`, stored so an owner's slot lists (`ownerIntentKeys`,
+    ///      `assetSlotKeys`) can be resolved back to a concrete slot. `slot` (#3626) appended.
     struct IntentKey {
         address owner;
         address lendingAsset;
@@ -1820,64 +1858,6 @@ library LibVaipakam {
         uint8 slot
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
-    }
-
-    /// @dev #625 WI-2a — keep the active-intent discovery registry
-    ///      (`getActiveLenderIntents`) in sync with an intent's (active, funded) state.
-    ///      The feed advertises ONLY intents that are active AND have funded capital, so
-    ///      (a) a keeper never pages a zero-capital row, and (b) a bare zero-capital
-    ///      registration can't bloat the global feed — entering it costs committed
-    ///      capital. SHARED in this library (not a facet-private helper) so EVERY
-    ///      `(active | capital)` transition can call it: `setLenderIntent` /
-    ///      `cancelLenderIntent` / `fundLenderIntent` / `withdrawLenderIntentCapital` /
-    ///      `rollIntentLoan` (LenderIntentFacet), `matchIntent` (OfferMatchFacet, the
-    ///      fill draw-down), and the backstop's direct seeding (BackstopFacet). Call it
-    ///      after EVERY `lienIntentCapital` / `unlienIntentCapital` / active flip;
-    ///      idempotent (add/remove are no-ops when membership already matches).
-    function syncIntentRegistry(
-        address owner,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot
-    ) internal {
-        Storage storage s = storageSlot();
-        LenderIntent storage intent =
-            s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
-        bytes32 ik = intentKeyHash(owner, lendingAsset, collateralAsset, slot);
-        uint256 capital =
-            s.lenderIntentCapital[owner][lendingAsset][collateralAsset][slot];
-
-        // #755 — per-OWNER registry: list while the intent EXISTS for the
-        // lender to manage in the dapp — `active` OR carrying reserved capital
-        // (a PAUSED intent) — and drop it only once fully torn down (inactive
-        // AND no reserved capital). Broader than the global feed below, and the
-        // first place the key->tuple resolution is recorded (active or funded
-        // both imply owner-listed, so the global feed can read the tuple
-        // without re-stamping it).
-        if (intent.active || capital > 0) {
-            if (s.ownerIntentKeys[owner].add(ik)) {
-                s.intentKeyTuple[ik] = IntentKey({
-                    owner: owner,
-                    lendingAsset: lendingAsset,
-                    collateralAsset: collateralAsset,
-                    slot: slot
-                });
-            }
-        } else {
-            s.ownerIntentKeys[owner].remove(ik);
-        }
-
-        // Global keeper feed (#625 WI-2a): list ONLY if active AND funded enough
-        // for at least one VALID fill: a fill must be >= minFillAmount AND <=
-        // available capital, so available capital below `minFillAmount` means no
-        // fill is possible — don't advertise an unfillable intent (Codex WI-2a
-        // r3). `intentKeyTuple` is already set by the per-owner branch above
-        // (active ⇒ owner-listed).
-        if (intent.active && capital >= intent.minFillAmount) {
-            s.activeIntentKeys.add(ik);
-        } else {
-            s.activeIntentKeys.remove(ik);
-        }
     }
 
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
@@ -5387,20 +5367,15 @@ library LibVaipakam {
         // lender-position SALE mutates `loan.lender` (migrateLenderPosition).
         // `owner == address(0)` ⇒ the loan did NOT originate from an intent.
         mapping(uint256 => IntentOrigin) intentOrigin;
-        // #393 v1-d — un-lent, LIENED working capital a lender has funded into
-        // their vault for `owner`'s intent on the `(lendingAsset,
-        // collateralAsset)` pair. Mirrors an offer's `offerPrincipalLien`: the
-        // amount here is also held in `encumbered[owner][lendingAsset][0]`, so
-        // it is NOT free balance and cannot be drained by any other vault-
-        // withdraw door. `fundLenderIntent` adds; `matchIntent` releases each
-        // fill slice (→ free, consumed by the existing materialize path);
-        // `withdrawLenderIntentCapital` releases the remainder back to the
-        // wallet (the cancel-offer pattern). Keyed by the FULL intent (slot
-        // included, #3626) so two intents never share capital. Repaid proceeds NEVER land here — they return as a
-        // separate free-balance + Position-NFT claim — so the exit door can
-        // never double-spend them.
-        mapping(address => mapping(address => mapping(address => mapping(uint8 => uint256))))
-            lenderIntentCapital;
+        // #3811 (LendingBalanceDesign §3.2) — per owner and lending asset,
+        // the owner's ONE lending balance: an amount in the owner's own vault
+        // under one lien (also held in `encumbered[owner][lendingAsset][0]`,
+        // so no other withdraw door can drain it) that only the owner's
+        // Auto-lend slots on that asset may lend. Written only by
+        // `LibEncumbrance.lienLendingBalance` / `unlienLendingBalance`:
+        // `LendingBalanceFacet` adds and withdraws, a slot fill draws, and
+        // the roll of a repaid loan and the re-commit of held payments add.
+        mapping(address => mapping(address => uint256)) lendingBalance;
         // #398 v1.5 — ERC-4626 aggregator-adapter factory state. Mirrors the
         // per-user vault version machinery user vaults had before #3204 (one
         // shared template, a version counter, a mandatory floor): one shared
@@ -5728,14 +5703,14 @@ library LibVaipakam {
         // again once A is re-published. `revealRiskTermsBump` rejects any hash
         // already marked here.
         mapping(bytes32 => bool) riskTermsHashUsed;
-        // #625 WI-2a — enumerable registry of ACTIVE lender intents, so a keeper can
-        // page them (`getActiveLenderIntents`) instead of needing an off-chain index of
-        // `LenderIntentSet`/`Cancelled` events. `activeIntentKeys` holds the
-        // `intentKeyHash(owner, lend, coll)` of every currently-active intent (added on
-        // `setLenderIntent`, removed on `cancelLenderIntent`); `intentKeyTuple` resolves a
-        // key hash back to its (owner, lend, coll) so the view can read the concrete
-        // intent + its live-principal + funded capital.
-        EnumerableSet.Bytes32Set activeIntentKeys;
+        // #3811 — the keeper feed of FUNDED lending balances (LendingBalanceDesign
+        // §3.6): the `balanceKeyHash(owner, lendingAsset)` of every balance whose
+        // owner has an active slot on the asset and which is at least the floor
+        // (the smallest fill among those slots). Kept by
+        // `LibLendingBalance.syncFeed`. `intentKeyTuple` resolves a slot key
+        // hash back to its (owner, lend, coll, slot); it is stamped when the
+        // slot is first listed by `LibLendingBalance.syncSlot`.
+        EnumerableSet.Bytes32Set fundedBalanceKeys;
         mapping(bytes32 => IntentKey) intentKeyTuple;
         // #625 WI-2c — enumerable registry of LIVE intent-originated LOANS, so a keeper
         // can page them (`getRollableIntentLoans`) to find fully-repaid ones to AUTO-ROLL
@@ -5747,13 +5722,9 @@ library LibVaipakam {
         // to `LoanStatus.Repaid` for the keeper's roll candidates.
         EnumerableSet.UintSet activeIntentLoans;
         // #625 #755 — per-OWNER enumerable registry so the dapp can list a
-        // single lender's standing intents across pairs (the global
-        // `activeIntentKeys` feed is owner-agnostic and funded-active only).
-        // Membership is BROADER than the global feed — `active || capital > 0`
-        // — so it includes PAUSED (cancelled-but-capital-reserved) intents the
-        // lender still needs to manage; it drops a key only once the intent is
-        // fully torn down (inactive AND no reserved capital). Maintained by
-        // `syncIntentRegistry` at the same sites as `activeIntentKeys`.
+        // single lender's slots across pairs. Since #3811 a slot holds no
+        // money, so it is listed while it is active and nothing is left behind
+        // when it is switched off. Maintained by `LibLendingBalance.syncSlot`.
         // APPENDED AT THE END of the struct (after the pre-existing
         // `activeIntentLoans`) per the append-only storage rule — a new shared
         // field must never shift an existing field's slot (Codex #756 P1).
@@ -8836,17 +8807,20 @@ library LibVaipakam {
         ///      unchanged. Written only by `LibRefinanceRequest.record`.
         ///      Appended — append-only.
         mapping(uint256 => uint256) refinanceRequestTokenId;
-        /// @dev Instant market §8 — the common ledger's Declared total, per
-        ///      lending asset and per (lending asset, collateral asset), with
-        ///      the per-day expiry buckets that take a slot out once its fill
-        ///      window has closed. Written only by `LibMarketLedger`.
-        ///      Appended — append-only.
-        mapping(address => DeclaredCounter) declaredByAsset;
-        mapping(address => mapping(address => DeclaredCounter)) declaredByPair;
-        /// @dev Per Auto-lend slot (keyed by `intentKeyHash`), what it last
-        ///      added to Declared and in which day's bucket. Written only by
-        ///      `LibMarketLedger.syncIntent`.
-        mapping(bytes32 => DeclaredRecord) intentDeclaredRecord;
+        /// @dev #3811 — the common ledger's Set aside total per lending
+        ///      asset: the sum of every lender's lending balance in it.
+        ///      Written only by `LibEncumbrance`'s two balance writers.
+        mapping(address => uint256) setAsideByAsset;
+        /// @dev #3811 — per lender and lending asset, the record behind the
+        ///      lender's share of Available: its slots' open room by closing
+        ///      day, the smallest fill among its active slots, and the
+        ///      schedule it last put into `availableByAsset`. Written only by
+        ///      `LibMarketLedger`.
+        mapping(address => mapping(address => LenderLedgerRecord)) lenderLedger;
+        /// @dev #3811 — per Auto-lend slot (keyed by `intentKeyHash`), the
+        ///      open room it last added to its lender's record and the day its
+        ///      fill window closes. Written only by `LibMarketLedger.syncSlot`.
+        mapping(bytes32 => SlotRoomRecord) slotRoomRecord;
         /// @dev Instant market §8 — the common ledger's Lent totals, per
         ///      lending asset and per pair. Written only by `LibMarketLedger`.
         mapping(address => LentTotals) lentByAsset;
@@ -8977,13 +8951,17 @@ library LibVaipakam {
         ///      number inside the minimum-to-latest range never counts.
         ///      Written only by `LegalFacet`. Appended — append-only.
         mapping(uint32 => uint64) tosVersionInForceAt;
-        /// @dev #3714 (TermAverageAndLinkGuardsDesign §7) — the common
-        ///      ledger's Available total, per lending asset and per pair: the
-        ///      sum of every Auto-lend slot's fillable amount, with the same
-        ///      per-day expiry buckets as Declared. Written only by
-        ///      `LibMarketLedger.syncIntent`. Appended — append-only.
-        mapping(address => DeclaredCounter) availableByAsset;
-        mapping(address => mapping(address => DeclaredCounter)) availableByPair;
+        /// @dev #3714, #3811 — the common ledger's Available total per
+        ///      lending asset: over lenders, the lesser of the lending balance
+        ///      and the open room of the lender's slots, with per-day buckets
+        ///      that take room out once a slot's fill window has closed.
+        ///      Written only by `LibMarketLedger`.
+        mapping(address => DayCounter) availableByAsset;
+        /// @dev #3811 — per owner and lending asset, the owner's ACTIVE
+        ///      Auto-lend slots on that asset across every pair (their
+        ///      `intentKeyHash`), bounded by `cfgMaxSlotsPerAsset`. Written
+        ///      only by `LibLendingBalance.syncSlot`.
+        mapping(address => mapping(address => bytes32[])) assetSlotKeys;
         /// @dev #3649 stage 3 — the treasury floors of the two fees that feed
         ///      the reserve (`ShortfallReserveDesign.md` section 8). Zero in a
         ///      field ⇒ its default. Written only by
@@ -9093,13 +9071,16 @@ library LibVaipakam {
         ///      day it names. Written only by `LibBackstopDailyLimit.consume`,
         ///      from `MarketLedgerFacet.onSlotFilled`.
         mapping(address => BackstopDayUse) backstopDayUse;
-        /// @dev #3849 — per lending asset, the backstop's lending capital:
-        ///      the sum over its (lending, collateral) pairs of `backstopPairCapital`.
+        /// @dev #3849 — per lending asset, the principal out on the backstop's
+        ///      open loans: the sum over its (lending, collateral) pairs of
+        ///      `backstopPairCapital`. Its lending capital is this plus its
+        ///      lending balance in the asset (`LibBackstopDailyLimit.capitalOf`).
         ///      Written only by `LibBackstopDailyLimit.syncPair`, from
         ///      `MarketLedgerFacet`'s slot sync.
         mapping(address => uint256) backstopCapital;
         /// @dev #3849 — per (lending, collateral) pair, the backstop slot's
-        ///      reserved capital plus its live principal as last synced.
+        ///      live principal as last synced (the waiting money is the one
+        ///      lending balance per asset, not a pair figure).
         ///      Written only by `LibBackstopDailyLimit.syncPair`. Appended —
         ///      append-only.
         mapping(address => mapping(address => uint256)) backstopPairCapital;
@@ -9119,6 +9100,20 @@ library LibVaipakam {
         /// @dev #3752 — the governed bounds for that instruction. Written
         ///      only by `ExitInstructionFacet.setExitInstructionConfig`.
         ExitInstructionConfig exitInstructionCfg;
+        /// @dev #3811 — a slot's 1-based place in its owner's
+        ///      `assetSlotKeys` list (0 = not listed). Appended — append-only.
+        mapping(bytes32 => uint256) assetSlotPos;
+        /// @dev #3811 — resolves a `balanceKeyHash` in `fundedBalanceKeys`
+        ///      back to its owner and lending asset.
+        mapping(bytes32 => BalanceKey) balanceKeyTuple;
+        /// @dev #3811 — per owner, the lending assets carrying a lending
+        ///      balance or an active slot (the owner's paged list).
+        mapping(address => EnumerableSet.AddressSet) ownerLendingAssets;
+        /// @dev #3811 — governed bounds on one owner's active slots on one
+        ///      lending asset: how many (8 to 32) and on how many distinct
+        ///      closing days (2 to 4). Zero ⇒ the default (16, 4).
+        uint8 cfgMaxSlotsPerAsset;
+        uint8 cfgMaxClosingDays;
     }
 
     /// @notice #3849 — what the backstop lent in one lending asset on one UTC

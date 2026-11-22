@@ -19,6 +19,7 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
@@ -375,7 +376,7 @@ contract TermsGateTest is SetupTest {
         );
         _expectTerms(lender, 1);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, 1 ether);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
     }
 
     function test_StandingInstructions_RefuseAStaleBorrower() public {
