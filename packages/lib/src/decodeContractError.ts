@@ -304,6 +304,10 @@ const FRIENDLY_ERROR_BY_NAME: Record<string, string> = {
     'This offer is smaller than the protocol allows: the amount, or the smallest part one match may take, is worth less than the minimum offer value. Raise the amount and try again.',
   TooManyOpenOffers:
     'This wallet already has as many open offers as the protocol allows. Cancel an offer you no longer need (an expired offer counts until you cancel it), then try again.',
+  // #3808 — a protected account holds at most 16 waiting changes of one
+  // kind (a gather, an exit-instruction change), so a lock can settle them all.
+  TooManyPendingChanges:
+    'Your protected account already has the most changes of this kind waiting their delay. Wait for one to take effect, or cancel one, then try again.',
   LenderCannotRepayOwnLoan:
     "You can't repay a loan where you are the lender — repaying your own loan isn't allowed.",
   PartialRepayNotAllowed:
@@ -551,6 +555,7 @@ export const KNOWN_ERROR_SELECTORS: Record<string, string> = {
   '0x1df8547f': 'OfferDurationExceedsCap(uint256,uint256)',
   '0xad2ab1e2': 'OfferBelowMinimumValue(uint256,uint256)',
   '0x1c3937bb': 'TooManyOpenOffers(uint256,uint256)',
+  '0x6ca0a140': 'TooManyPendingChanges(address,uint256)',
   '0x5c2262de': 'AmountMustBePositive()',
   '0xb66583b8': 'AmountMaxMustBePositive()',
   '0x57b061fc': 'CollateralMustBePositive()',

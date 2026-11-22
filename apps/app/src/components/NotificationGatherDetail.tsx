@@ -31,6 +31,9 @@ export interface GatherBag {
   effectiveAt?: number;
   setBy?: string;
   closedAt?: number;
+  /** Who cancelled it: the owner, or the Diamond for a lock or replacement
+   *  of the owner's protected vault, which cancels every waiting gather. */
+  closedBy?: string;
 }
 
 /** The row's bag, or null when it is not one this build understands. */
@@ -44,6 +47,7 @@ export function gatherBagOf(row: IndexedNotification): GatherBag | null {
   if (typeof d.effectiveAt === 'number' && Number.isSafeInteger(d.effectiveAt)) out.effectiveAt = d.effectiveAt;
   if (typeof d.setBy === 'string' && /^0x[0-9a-fA-F]{40}$/.test(d.setBy)) out.setBy = d.setBy;
   if (typeof d.closedAt === 'number' && Number.isSafeInteger(d.closedAt)) out.closedAt = d.closedAt;
+  if (typeof d.closedBy === 'string' && /^0x[0-9a-fA-F]{40}$/.test(d.closedBy)) out.closedBy = d.closedBy;
   return out;
 }
 
@@ -64,6 +68,24 @@ export function switchedOnLines(b: BorrowingSettings): string[] {
   if (b.instructions.payInterest) out.push(g.payInterest);
   if (b.instructions.repayAtDue) out.push(g.repayAtDue);
   if (b.extendCaps.enabled) out.push(g.extend);
+  return out;
+}
+
+/**
+ * The cancelled row's line. A cancel by the Diamond is a lock or replacement
+ * of the owner's protected vault, which cancels every gather still waiting;
+ * any other canceller is named.
+ */
+export function cancelledLines(bag: GatherBag, diamond: string): string[] {
+  const g = copy.notifications.gather;
+  if (bag.state !== 'cancelled') return [];
+  const when = bag.closedAt !== undefined ? formatDateTime(bag.closedAt) : null;
+  if (bag.closedBy !== undefined && bag.closedBy.toLowerCase() === diamond.toLowerCase()) {
+    return [when !== null ? g.cancelledByLock(when) : g.cancelledByLockUndated];
+  }
+  const out: string[] = [];
+  if (when !== null) out.push(g.cancelled(when));
+  if (bag.closedBy !== undefined) out.push(g.cancelledBy(shortAddr(bag.closedBy)));
   return out;
 }
 
@@ -124,7 +146,7 @@ export function NotificationGatherDetail({ row }: { row: IndexedNotification }) 
   if (bag.borrowingId !== undefined) lines.push(g.borrowing(bag.borrowingId));
   if (bag.state === 'pending' && bag.effectiveAt !== undefined) lines.push(g.effective(formatDateTime(bag.effectiveAt)));
   if (bag.state === 'joined' && bag.closedAt !== undefined) lines.push(g.joined(formatDateTime(bag.closedAt)));
-  if (bag.state === 'cancelled' && bag.closedAt !== undefined) lines.push(g.cancelled(formatDateTime(bag.closedAt)));
+  lines.push(...cancelledLines(bag, diamond));
   if (bag.state === 'replaced') lines.push(g.replaced);
   if (bag.setBy !== undefined) lines.push(g.setBy(shortAddr(bag.setBy)));
 
