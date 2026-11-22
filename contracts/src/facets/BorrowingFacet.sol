@@ -72,10 +72,6 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 indexed borrowingId, uint256 indexed loanId, address setBy, uint64 effectiveAt
     );
 
-    /// @notice A waiting gather of `loanId` into `borrowingId` was cancelled.
-    /// @custom:event-category state-change/loan-mutation
-    event BorrowingGatherCancelled(uint256 indexed borrowingId, uint256 indexed loanId, address by);
-
     /// @notice The owner took `loanId` out of `borrowingId`.
     /// @custom:event-category state-change/loan-mutation
     event BorrowingLoanSeparated(uint256 indexed borrowingId, uint256 indexed loanId, address by);
@@ -120,9 +116,14 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
         LibBorrowing.requireEligible(s, borrowingId, loanId);
         _requireCarriable(borrowingId, loanId);
-        uint32 delay = _delayOf(br.owner);
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
+        uint32 delay = LibProtectedAccount.governs(c) ? c.delay : 0;
         bool exitSet = br.exitLive.form != LibVaipakam.EXIT_FORM_NONE || br.exitPendingAt != 0;
         if (delay != 0 && exitSet) {
+            // A lock holds what the owner's borrowings act on: no gather
+            // waits out a delay under it (and a lock cancels the ones
+            // waiting, `ProtectedAccountFacet`).
+            if (c.locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
             uint64 at = uint64(block.timestamp + delay);
             LibBorrowing.queueGather(s, borrowingId, loanId, at);
             emit BorrowingGatherQueued(borrowingId, loanId, msg.sender, at);
@@ -132,15 +133,19 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
     }
 
     /// @notice Complete a waiting gather once its delay has passed. The
-    ///         loan's borrower token must not have moved since, and the
-    ///         borrowing's settings must still be able to run on it.
+    ///         loan's borrower token must not have moved since, the owner's
+    ///         vault must not be locked, and the borrowing's settings must
+    ///         still be able to run on it.
     function completeGather(uint256 loanId) external nonReentrant {
         LibPausable.requireNotPaused();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
         uint256 b = e.pendingTo;
         if (b == 0) revert GatherNotPending(loanId);
-        LibBorrowing.requireOwnerManager(s, b);
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
+        // Belt and braces: the lock's own application cancels every waiting
+        // gather in the locking transaction, so none should remain here.
+        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
         if (block.timestamp < e.pendingAt) revert GatherNotDue(loanId, e.pendingAt);
         if (uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId)) != e.pendingTransferCount) {
             revert GatherTokenMoved(loanId);
@@ -158,7 +163,7 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         if (b == 0) revert GatherNotPending(loanId);
         LibBorrowing.requireOwnerManager(s, b);
         LibBorrowing.clearGather(s, loanId);
-        emit BorrowingGatherCancelled(b, loanId, msg.sender);
+        emit LibBorrowing.BorrowingGatherCancelled(b, loanId, msg.sender);
     }
 
     /// @notice Take `loanId` out of the borrowing it counts in. Immediate:
@@ -260,12 +265,5 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
             abi.encodeCall(StandingInstructionFacet.requireInstructionsCarriable, (b, loanId)), bytes4(0)
         );
         LibFacet.crossFacetStaticCall(abi.encodeCall(ExitInstructionFacet.requireExitCarriable, (b, loanId)), bytes4(0));
-    }
-
-    /// @dev The owner's protected delay, 0 when protected mode does not
-    ///      govern the account.
-    function _delayOf(address owner) private view returns (uint32) {
-        LibProtectedAccount.Core memory c = LibProtectedAccount.core(owner);
-        return LibProtectedAccount.governs(c) ? c.delay : 0;
     }
 }
