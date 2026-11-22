@@ -7,6 +7,9 @@ import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
+import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
+import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
 import {LibLaunchReadiness} from "../src/governance/LibLaunchReadiness.sol";
 
 /**
@@ -95,6 +98,11 @@ contract HandoverGate is Script {
         address cctRegistry;
         /// @dev `Deployments.requiresProductionGovernance()` for the chain.
         bool production;
+        /// @dev #3824 — the launch list and the chain's `addresses.json`,
+        ///      compared through `LaunchListCheck` (the one comparison the
+        ///      daily launch check also runs).
+        string listJson;
+        string addressesJson;
     }
 
     /// @notice One event, reduced to what the gate reads. `order` sorts
@@ -120,20 +128,12 @@ contract HandoverGate is Script {
 
     // ── Entry point ─────────────────────────────────────────────────────
 
-    function run() external {
+    function run() external virtual {
         (Inputs memory inp, uint256 fromBlock) = _loadInputs();
         uint256 head = _rpcBlockNumber();
         require(fromBlock <= head, "HandoverGate: deployBlock is ahead of the RPC head (wrong chain or wrong artifact)");
 
-        address[] memory emitters = new address[](2 + inp.targets.length);
-        emitters[0] = inp.diamond;
-        emitters[1] = inp.timelock;
-        uint256 n = 2;
-        for (uint256 i; i < inp.targets.length; ++i) {
-            if (inp.targets[i].kind == HandoverPlan.OwnableKind.Chainlink && inp.targets[i].addr != address(0)) {
-                emitters[n++] = inp.targets[i].addr;
-            }
-        }
+        (address[] memory emitters, uint256 n) = _emitters(inp);
         LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, head);
         console.log("HandoverGate: read %s role/ownership events, blocks %s..%s", logs.length, fromBlock, head);
 
@@ -142,7 +142,72 @@ contract HandoverGate is Script {
         if (failures.length > 0) {
             revert(string.concat("HandoverGate: FAILED with ", vm.toString(failures.length), " finding(s) - see above"));
         }
-        _printHandoverProof(inp.diamond, inp.timelock);
+        (uint64 epoch, uint64 calls) = _printHandoverProof(inp.diamond, inp.timelock);
+        console.log(string.concat("HANDOVER_RECORD_JSON=", handoverRecord(inp, epoch, calls, head)));
+    }
+
+    /// @dev The contracts whose role and ownership logs the gate reads: the
+    ///      Diamond, the timelock and every Chainlink-owned target. One list
+    ///      for this gate and the daily launch check's replay, in its own
+    ///      frame so neither caller runs past the stack budget.
+    function _emitters(Inputs memory inp) internal pure returns (address[] memory emitters, uint256 n) {
+        emitters = new address[](2 + inp.targets.length);
+        emitters[0] = inp.diamond;
+        emitters[1] = inp.timelock;
+        n = 2;
+        for (uint256 i; i < inp.targets.length; ++i) {
+            if (inp.targets[i].kind == HandoverPlan.OwnableKind.Chainlink && inp.targets[i].addr != address(0)) {
+                emitters[n++] = inp.targets[i].addr;
+            }
+        }
+    }
+
+    /// @notice #3824 — what this passing run proved, as the one-line JSON the
+    ///         deploy wrappers commit as `deployments/<slug>/handover.json`
+    ///         (`write_handover_record` in `lib/handover-proof.sh`). The daily
+    ///         launch check re-runs this gate's comparison against those
+    ///         principals, and only where the file exists: a chain that has
+    ///         not been handed over has no topology to hold.
+    /// @dev Schema 1. The keys are the gate's own env names, so the daily
+    ///      check replays them into `_loadInputs` unchanged (one input path).
+    ///      Principals only; no secret, no finding detail.
+    function handoverRecord(Inputs memory inp, uint64 epoch, uint64 calls, uint256 provenAtBlock)
+        public
+        view
+        returns (string memory)
+    {
+        string memory bots = "";
+        string[] memory names = HandoverPlan.botRoleEnvNames();
+        for (uint256 i; i < names.length; ++i) {
+            bots = string.concat(bots, ",\"", names[i], "\":\"", vm.toString(inp.botHolders[i]), "\"");
+        }
+        return string.concat(
+            "{\"schema\":1,\"chainId\":",
+            vm.toString(block.chainid),
+            ",\"diamond\":\"",
+            vm.toString(inp.diamond),
+            "\",\"timelock\":\"",
+            vm.toString(inp.timelock),
+            "\",\"ADMIN_ADDRESS\":\"",
+            vm.toString(inp.admin),
+            "\",\"EMERGENCY_REVOKER_ADDRESS\":\"",
+            vm.toString(inp.governanceSafe),
+            "\",\"PAUSER_ADDRESS\":\"",
+            vm.toString(inp.pauserSafe),
+            "\",\"TIMELOCK_EXECUTOR\":\"",
+            vm.toString(inp.executor),
+            "\",\"CCIP_TOKEN_ADMIN_REGISTRY\":\"",
+            vm.toString(inp.cctRegistry),
+            "\"",
+            bots,
+            ",\"roleEpoch\":",
+            vm.toString(uint256(epoch)),
+            ",\"timelockCalls\":",
+            vm.toString(uint256(calls)),
+            ",\"provenAtBlock\":",
+            vm.toString(provenAtBlock),
+            "}"
+        );
     }
 
     /// @dev What this run proved, on lines of their own that the deploy
@@ -203,6 +268,7 @@ contract HandoverGate is Script {
         _checkTimelock(inp, logs);
         _checkTargets(inp, logs);
         _checkCct(inp);
+        _checkLaunchList(inp);
 
         return (_failures, _unchecked);
     }
@@ -254,8 +320,21 @@ contract HandoverGate is Script {
     }
 
     function _checkTimelock(Inputs memory inp, LogEntry[] memory logs) internal {
-        bytes32[] memory roles = new bytes32[](4);
-        address[][] memory expected = new address[][](4);
+        // The Pauser Safe is the independent canceller and must hold no
+        // proposer role (#3880): the Timelock refuses to let a canceller
+        // cancel the exact single-call removal of itself, which is what lets
+        // a compromised Pauser Safe be removed within one delay. A canceller
+        // that is also the proposer could cancel it as proposer. The holder
+        // set below already requires the proposer to be the governance Safe
+        // alone; this names the collapsed case outright, so the gate refuses
+        // it without relying on Handover's own preflight.
+        if (inp.pauserSafe == inp.governanceSafe) {
+            _fail(
+                "PAUSER_ADDRESS is the governance Safe: the Timelock canceller would also hold PROPOSER_ROLE, so a compromised Pauser Safe could cancel its own removal"
+            );
+        }
+        bytes32[] memory roles = new bytes32[](5);
+        address[][] memory expected = new address[][](5);
         roles[0] = HandoverPlan.DEFAULT_ADMIN_ROLE;
         expected[0] = _one(inp.timelock);
         roles[1] = HandoverPlan.PROPOSER_ROLE;
@@ -268,6 +347,10 @@ contract HandoverGate is Script {
         expected[2][1] = inp.pauserSafe;
         roles[3] = HandoverPlan.EXECUTOR_ROLE;
         expected[3] = _one(inp.executor);
+        // The Pauser Safe alone may approve an urgent fix at the restart
+        // delay; the proposer never may (the timelock refuses that pairing).
+        roles[4] = HandoverPlan.URGENT_APPROVER_ROLE;
+        expected[4] = _one(inp.pauserSafe);
 
         // Completeness, as for the Diamond: the constructor is the only place
         // the delay changes from zero (the floor, checked below, is > 0).
@@ -281,10 +364,18 @@ contract HandoverGate is Script {
         ITimelockRead tl = ITimelockRead(inp.timelock);
         uint256 delay = tl.getMinDelay();
         uint256 floor = tl.MIN_DELAY_FLOOR();
+        uint256 standard = tl.standardDelay();
+        uint256 standardFloor = tl.STANDARD_DELAY_FLOOR();
         if (floor == 0) _fail("Timelock MIN_DELAY_FLOOR is zero (a pass-through)");
+        string memory restartProblem = HandoverPlan.restartListProblem(inp.timelock, inp.diamond);
+        if (bytes(restartProblem).length != 0) _fail(string.concat("Timelock restart list: ", restartProblem));
         if (inp.production) {
-            if (delay < 48 hours) _fail(string.concat("Timelock delay ", vm.toString(delay), "s < 48h on a production chain"));
+            if (delay < 48 hours) _fail(string.concat("Timelock restart delay ", vm.toString(delay), "s < 48h on a production chain"));
             if (floor < 48 hours) _fail(string.concat("Timelock MIN_DELAY_FLOOR ", vm.toString(floor), "s < 48h on a production chain"));
+            if (standard < 7 days) _fail(string.concat("Timelock standard delay ", vm.toString(standard), "s < 7 days on a production chain"));
+            if (standardFloor < 7 days) {
+                _fail(string.concat("Timelock STANDARD_DELAY_FLOOR ", vm.toString(standardFloor), "s < 7 days on a production chain"));
+            }
         }
     }
 
@@ -619,6 +710,33 @@ contract HandoverGate is Script {
         }
     }
 
+    /// @dev #3824 — the chain must match the launch list, row by row, through
+    ///      `LaunchListCheck`. A row the chain shows in another state, or that
+    ///      `addresses.json` declares differently from the list, fails; a row
+    ///      the chain could not show (unknown) cannot be checked, which fails
+    ///      on a production chain and is reported on a testnet. An unanswered
+    ///      row fails on a production chain. A declared id outside the list
+    ///      fails everywhere.
+    function _checkLaunchList(Inputs memory inp) internal {
+        if (bytes(inp.listJson).length == 0) return; // evaluate() driven without a list (tests of other legs)
+        LaunchListCheck.Row[] memory rows =
+            LaunchListCheck.compare(inp.listJson, inp.addressesJson, inp.diamond, inp.production);
+        for (uint256 i; i < rows.length; ++i) {
+            LaunchListCheck.Row memory r = rows[i];
+            if (r.agrees) continue;
+            string memory line = string.concat("launch list - ", LaunchListCheck.publicLine(r), " (", r.detail, ")");
+            if (r.observed == LaunchRows.Observed.Unknown && r.expected != LaunchList.State.Unanswered) {
+                _notCheckable(line);
+            } else {
+                _fail(line);
+            }
+        }
+        string[] memory extra = LaunchListCheck.findings(inp.listJson, inp.addressesJson, inp.production);
+        for (uint256 i; i < extra.length; ++i) {
+            _fail(string.concat("launch list - ", extra[i]));
+        }
+    }
+
     // ── Inputs and logs ─────────────────────────────────────────────────
 
     function _loadInputs() internal returns (Inputs memory inp, uint256 fromBlock) {
@@ -647,6 +765,8 @@ contract HandoverGate is Script {
         inp.rateGovernor = HandoverPlan.readOptional(json, "vpfiPoolRateGovernor");
         inp.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         inp.production = Deployments.requiresProductionGovernance();
+        inp.listJson = LaunchList.load();
+        inp.addressesJson = json;
     }
 
     /// @dev The Diamond's and the Timelock's role and construction events and
@@ -798,6 +918,7 @@ contract HandoverGate is Script {
         if (role == HandoverPlan.PROPOSER_ROLE) return "PROPOSER_ROLE";
         if (role == HandoverPlan.EXECUTOR_ROLE) return "EXECUTOR_ROLE";
         if (role == HandoverPlan.CANCELLER_ROLE) return "CANCELLER_ROLE";
+        if (role == HandoverPlan.URGENT_APPROVER_ROLE) return "URGENT_APPROVER_ROLE";
         return vm.toString(role);
     }
 
@@ -833,4 +954,6 @@ interface IOwnerRead {
 interface ITimelockRead {
     function getMinDelay() external view returns (uint256);
     function MIN_DELAY_FLOOR() external view returns (uint256);
+    function standardDelay() external view returns (uint256);
+    function STANDARD_DELAY_FLOOR() external view returns (uint256);
 }

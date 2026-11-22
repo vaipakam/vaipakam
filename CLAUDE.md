@@ -104,7 +104,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **DefaultedFacet**     | Time-based defaults (grace period expired)                                  |
 | **RiskFacet**          | LTV/Health Factor calculation, HF-based liquidation via 0x swap             |
 | **RiskDiscountedLiquidationFacet** | The discounted HF liquidation route, `triggerLiquidationDiscounted` (the liquidator pays the whole debt and receives the collateral at a per-tier discount). Moved whole off `RiskFacet` because RiskFacet had reached the EIP-170 ceiling; the selector, the `LiquidationDiscounted` event and the route's errors are unchanged. **`triggerLiquidationDiscounted` is NOT on RiskFacet any more**, so a grep of RiskFacet for it comes back empty. **The two must be refreshed together** — `RedeployFacets` carries both |
-| **FallbackCustodyFacet** | The ONE host of the liquidation-fallback custody flows (#1566 slice 2, #2141), split out in #1566 step S2a. When every swap adapter the caller listed is tried and fails (an empty or all-disabled try-list reverts `NoEnabledSwapRoute` instead, #1005), RiskFacet's HF liquidation and DefaultedFacet's time-based default both self-call `enterFallback`; before S2a each carried its own copy of `_fullCollateralTransferFallback` — one producer written out twice, in two facets close to EIP-170 (RiskFacet had about 67 bytes of headroom). ClaimFacet self-calls `retryFallbackSwap` (the retry swap and its soft-fail adapter loop) and `disposeFallbackCustody` (the in-kind split of the fallback snapshot); the retry *distribution* (`_distributeRetryProceeds`), the `retryAttempted` stamp and `ClaimRetryExecuted` stay in ClaimFacet. The three mutators are `address(this)`-gated and carry no `nonReentrant` of their own, because every caller already holds the Diamond guard. `LiquidationFallback` / `LiquidationFallbackSplit` / `LiquidationFallbackOracleUnavailable` are re-declared here byte-identical, so their topic hashes are unchanged. **From S2b the custody is vault-held**: `enterFallback` returns the collateral to `loan.borrower`'s vault in the failing transaction, under the loan's collateral lien, and the per-loan row `fallbackVaultCustody` (written only through `LibFallbackCustody`, one `FallbackCustodyMoved` event per row move) records how much of that vault balance is the episode's custody. `getFallbackCustody` reports that row as `vaultHeld`; `legacyDiamondHeld` is non-zero only for a pre-S2b Diamond-held row, which every consumer refuses with `FallbackCustodyNotVaultHeld` (owner decision O1 = A: fresh deploys only, no migration). The backstop absorb also disposes through `disposeFallbackCustody` (lender slice labelled `ToBackstop`). **Refreshed together with its family** — see "Refresh-together families" below this table |
+| **FallbackCustodyFacet** | The ONE host of the liquidation-fallback custody flows (#1566 slice 2, #2141), split out in #1566 step S2a. When every swap adapter the caller listed is tried and fails (an empty or all-disabled try-list reverts `NoEnabledSwapRoute` instead, #1005), RiskFacet's HF liquidation and DefaultedFacet's time-based default both self-call `enterFallback`; before S2a each carried its own copy of `_fullCollateralTransferFallback` — one producer written out twice, in two facets close to EIP-170 (RiskFacet had about 67 bytes of headroom). ClaimFacet self-calls `retryFallbackSwap` (the retry swap and its soft-fail adapter loop) and `disposeFallbackCustody` (the in-kind split of the fallback snapshot); the retry *distribution* (`_distributeRetryProceeds`), the `retryAttempted` stamp and `ClaimRetryExecuted` stay in ClaimFacet. The three mutators are `address(this)`-gated and carry no `nonReentrant` of their own, because every caller already holds the Diamond guard. `LiquidationFallback` / `LiquidationFallbackSplit` / `LiquidationFallbackOracleUnavailable` are re-declared here byte-identical, so their topic hashes are unchanged. **From S2b the custody is vault-held**: `enterFallback` returns the collateral to `loan.borrower`'s vault in the failing transaction, under the loan's collateral lien, and the per-loan row `fallbackVaultCustody` (written only through `LibFallbackCustody`, one `FallbackCustodyMoved` event per row move) records how much of that vault balance is the episode's custody. `getFallbackCustody` reports that row as `vaultHeld`; `legacyDiamondHeld` is non-zero only for a pre-S2b Diamond-held row, which every consumer refuses with `FallbackCustodyNotVaultHeld` (owner decision O1 = A: fresh deploys only, no migration). The backstop absorb also disposes through `disposeFallbackCustody` (lender slice labelled `ToBackstop`). **The dated end (#3865)**: `enterFallback` records the entry time and the wait in force (`LibFallbackEnd`, 30 days by default, bounded 14 to 90 by the ADMIN-gated `setFallbackEndWaitDays`) and emits `FallbackEndScheduled`; the date is computed only by `LibLoanClock.fallbackEnd` (entry + wait + paused time since entry, moved past a sequencer outage window like `graceEnd`). After it, the PUBLIC `finishFallbackInKind` (the facet's one public mutator: it takes the Diamond guard and the pause check itself, and never asks the opening rule, so it runs on a closing network) applies the split as it stands, as the lender's claim without a route does, terminalizes to Defaulted and pays no wallet; its lender slice goes through `SettlementLegFacet.moveFallbackSliceOrPark`, which parks a refused slice. `getFallbackEnd` reports the date (zero unless FallbackPending under a live snapshot). **Refreshed together with its family** — see "Refresh-together families" below this table |
 | **OracleFacet**        | v3-style concentrated-liquidity AMM liquidity checks and the price reads. **Since #3272 part 2 every price read forwards to the standalone `PriceGuard`** (`src/oracle/PriceGuard.sol`), found through the protocol registry's `PRICE_GUARD` pointer: the Chainlink, Pyth, secondary-quorum and sequencer code and all their settings live on the guard, changed only through its own delayed changes, so a grep of the Diamond for a pricing setter comes back empty. The numeraire is fixed with the guard; there is no `setNumeraire` |
 | **VaultFactoryFacet** | Per-user UUPS vault proxy deployment                                       |
 | **VaipakamNFTFacet**   | Mint/update/burn position NFTs (ERC721, on-chain metadata)                  |
@@ -151,6 +151,10 @@ runs half of it on old code:
   From S2b it therefore refuses any target Diamond that does not already route
   the S2b `disposeFallbackCustody(uint256,address,uint8)`, so it can never be the
   refresh that crosses the custody boundary.
+  From #3865 the dated finish self-calls SettlementLegFacet's
+  `moveFallbackSliceOrPark` / `fallbackSliceMove`, so that facet joins the set:
+  a FallbackCustodyFacet refreshed without it reverts `FunctionDoesNotExist` on
+  the finish only (`RedeployFacets` does not carry SettlementLegFacet).
 - **SwapToRepayIntentFacet + IntentDispatchFacet — binding since #1566 slice 3
   (S3b).** The lot leaves the borrower's vault inside the fill's pre-hook
   (IntentDispatchFacet) instead of at commit (SwapToRepayIntentFacet). A new
@@ -1528,7 +1532,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1558,13 +1562,18 @@ artifacts and stay in their respective env / config:
   `PROTECTED_ACCOUNT_ENABLED` (its Telegram LOCK step also on
   `PROTECTED_LOCK_ENABLED`, its owner alerts on `PROTECTED_ALERTS_ENABLED`),
   `sanctionsStandInRefresh` (#3113, testnets only) on
-  `STANDIN_REFRESH_ENABLED`, `positionUpkeep` (#3097) on
+  `STANDIN_REFRESH_ENABLED`, `termsAnnouncementAlert` (#3734, read-only:
+  tells committed wallets of an announced Terms version) on
+  `TERMS_ALERT_ENABLED`, `positionUpkeep` (#3097) on
   `POSITION_UPKEEP_ENABLED` (its backstop fill step, which lends treasury
   capital from the backstop vault, also on `BACKSTOP_FILL_ENABLED`),
   `expiredTeardown` (#3097) on `EXPIRED_TEARDOWN_ENABLED`,
   `vaultBeaconUpkeep` (#3282) on `VAULT_BEACON_UPKEEP_ENABLED`,
   `priceCheckpoint` (#3384, the hourly price checkpoints the #3359
   forced-sale floor reads) on `PRICE_CHECKPOINT_ENABLED`,
+  `fallbackEnd` (#3865, the dated end of a loan left in the fallback state:
+  holder notices on `FALLBACK_END_ENABLED`, the permissionless
+  `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),
   `assetRankings` (#3446, off-chain only: the daily market-cap rankings
   the app's asset trust tiers read) on `ASSET_RANKINGS_ENABLED`,
   `keeperFeeBalance` (#3365, read-only: an ops alert when the keeper
@@ -2670,11 +2679,15 @@ live in `docs/procedures/`.
   `security` / `audit` / `testnet-rehearsal` / `mainnet-rollout` as
   cross-cutting overlays.
 - The `thread:*`, `priority:p1`..`p5` and `stage:*` labels are the
-  source of truth for the board's `Thread`, `Priority` and `Stage`
-  fields: `.github/workflows/board-label-sync.yml` mirrors them hourly
-  and on every label change, so set the label, never the field. The
-  other fields (`Module`, `Size`, `Estimate`, `Iteration`) are still
-  set by hand.
+  source of truth for the `Thread`, `Priority` and `Stage` ISSUE fields
+  (defined for the repository's owner; the values live on the issue and
+  the board views group by them): `.github/workflows/board-label-sync.yml`
+  mirrors them hourly and on every label change with the workflow's own
+  token, so set the label, never the field. The same job fills the DATE
+  issue fields `Start Date` (when work began) and `Target Date` (the close
+  day; never invented for an open item) on every issue and pull request, by
+  the rules in `.github/LABELS.md`. The project's other fields
+  (`Module`, `Size`, `Estimate`, `Iteration`) are still set by hand.
 - Issue Templates ([`.github/ISSUE_TEMPLATE/bug.yml`](.github/ISSUE_TEMPLATE/bug.yml)
   + [`.github/ISSUE_TEMPLATE/feature_request.yml`](.github/ISSUE_TEMPLATE/feature_request.yml))
   auto-apply the primary label and auto-assign `Raja4Shekar`. Blank

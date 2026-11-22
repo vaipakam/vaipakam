@@ -292,6 +292,25 @@ export interface DeploymentFacets {
 }
 
 /**
+ * The launch list's row ids (#3824), in file order. The list itself is
+ * `contracts/script/launch/launch-list.json`; `scripts/launch-list.test.mjs`
+ * fails when this array and the file disagree.
+ */
+export const LAUNCH_LIST_ROW_IDS = [
+  'platform-token-and-transport',
+  'backstop',
+  'rate-reference',
+  'floating-rate-loans',
+] as const;
+
+/** One launch list row id. */
+export type LaunchListRowId = (typeof LAUNCH_LIST_ROW_IDS)[number];
+
+/** The row covering the platform token and everything that carries it or
+ *  rewards between networks (#3824). */
+export const PLATFORM_TOKEN_AND_TRANSPORT: LaunchListRowId = 'platform-token-and-transport';
+
+/**
  * Per-chain deployment record. Required fields are present on every
  * chain Vaipakam ships to. Optional fields are scoped — narrow on the
  * boolean discriminators (`isCanonicalVPFI`, `isCanonicalReward`)
@@ -341,6 +360,11 @@ export interface Deployment {
    *  this key, to find the reference in force). Optional until each chain's
    *  next fresh deploy writes it. */
   rateReference?: HexAddress;
+  /** #3337 part 2 — the RateReferenceReads companion the RateReference
+   *  deployed (its `READS()`): the term average, the linked rate, the band,
+   *  the unusual state and the status. Read `READS()` on the reference in
+   *  force rather than this key. Optional until the next fresh deploy. */
+  rateReferenceReads?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;
@@ -364,6 +388,29 @@ export interface Deployment {
    *  unset, the admin dashboard's pending-change indicator soft-
    *  skips. Written by `DeployTimelock.s.sol`. */
   timelock?: HexAddress;
+
+  // ── Launch list declaration (#3824) ─────────────────────────────
+  /** The launch list rows this chain declares NOT installed, written by
+   *  `RecordLaunchList.s.sol` from `contracts/script/launch/launch-list.json`
+   *  and proved on the chain when written (the daily launch check compares
+   *  it again). A row named here has no contracts on this chain at all.
+   *  Read it through {@link isNotInstalled}, and narrow on it BEFORE the
+   *  canonical flags below: a chain that declares
+   *  {@link PLATFORM_TOKEN_AND_TRANSPORT} carries no platform token, no
+   *  cross-network transport and no reward messenger, whatever
+   *  `isCanonicalVPFI` / `isCanonicalReward` say. Absent on a chain whose
+   *  artifact predates the declaration. */
+  notInstalled?: readonly LaunchListRowId[];
+
+  /** #3858 — the network's recorded wind-down state. `'closed'` is written
+   *  in a reviewed commit only after the Closed test passes on the chain
+   *  (no loan Active or in the fallback state, the closing switch on); the
+   *  daily launch check fails a closed record the chain contradicts. Absent
+   *  or `'open'` is an open record. Closing is NOT recorded here: it is the
+   *  chain's own fact, read from the closing switch. Read it through
+   *  {@link isClosedNetwork}. A closed network stays in the bundle: its users
+   *  still withdraw, claim, cancel offers and take capital out of slots. */
+  networkState?: NetworkState;
 
   // ── Discriminators ──────────────────────────────────────────────
   /** True on the chain that hosts the canonical VPFIToken + OFT Adapter
@@ -633,4 +680,27 @@ export function getDeployment(
 ): Deployment | undefined {
   if (chainId == null) return undefined;
   return DEPLOYMENTS[chainId];
+}
+
+/** #3858 — the values a deployment record's `networkState` may carry. */
+export const NETWORK_STATES = ['open', 'closed'] as const;
+
+/** A recorded network state. Closing is not one: the chain says it. */
+export type NetworkState = (typeof NETWORK_STATES)[number];
+
+/** Whether the chain's record says the network is Closed. A missing record,
+ *  or one with no `networkState`, is open. */
+export function isClosedNetwork(dep: Pick<Deployment, 'networkState'> | undefined): boolean {
+  return dep?.networkState === 'closed';
+}
+
+/** Whether `deployment` declares the launch list row `row` not installed
+ *  (#3824). False for a missing deployment or a chain whose artifact
+ *  carries no declaration: only a positive declaration says "not
+ *  installed". */
+export function isNotInstalled(
+  deployment: Deployment | undefined,
+  row: LaunchListRowId,
+): boolean {
+  return deployment?.notInstalled?.includes(row) ?? false;
 }

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Vm} from "forge-std/Vm.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ChainContracts} from "./ChainContracts.sol";
+import {LaunchRows} from "./LaunchRows.sol";
 
 /**
  * @title HandoverPlan
@@ -43,6 +44,8 @@ library HandoverPlan {
     bytes32 internal constant PROPOSER_ROLE = keccak256("PROPOSER_ROLE");
     bytes32 internal constant EXECUTOR_ROLE = keccak256("EXECUTOR_ROLE");
     bytes32 internal constant CANCELLER_ROLE = keccak256("CANCELLER_ROLE");
+    /// @dev The timelock role that approves one exact urgent fix (the Pauser Safe).
+    bytes32 internal constant URGENT_APPROVER_ROLE = keccak256("URGENT_APPROVER_ROLE");
 
     /// @notice The Diamond roles that go to the Timelock besides the role
     ///         root: every action that should wait out the review window.
@@ -133,96 +136,120 @@ library HandoverPlan {
         return isCanonical() ? readOptional(json, "vpfiToken") : readOptional(json, "vpfiMirror");
     }
 
+    /// @notice Which chains a listed slot is REQUIRED on.
+    /// @dev `Token`: every chain, unless it declares the platform token not
+    ///      installed. `MirrorToken` / `CanonicalSide`: the mirror or the
+    ///      canonical side of the token, under the same declaration.
+    ///      `Everywhere`: every chain. `RateReference`: every chain, unless it
+    ///      declares the rate reference not installed. `CanonicalToken`: the
+    ///      canonical token, listed only on a canonical chain.
+    enum SlotScope {
+        Token,
+        MirrorToken,
+        CanonicalSide,
+        Everywhere,
+        RateReference,
+        CanonicalToken
+    }
+
+    /// @notice How many slots {_slotSpec} defines.
+    uint256 internal constant SLOT_COUNT = 16;
+    /// @dev The reward messenger's slot, whose artifact key has a legacy
+    ///      fallback (`rewardOApp`).
+    uint256 private constant REWARD_MESSENGER_SLOT = 3;
+
     /// @notice The listed contracts: the ones this chain MUST carry, with
     ///         their guardian flags. {targets} adds every other owned one.
-    /// @dev Which contracts a chain MUST carry follows `DeployCrosschain`:
-    ///      the messenger, the VPFI pool, its rate governor and the reward
-    ///      messenger everywhere; on canonical Base the token, the buyback
-    ///      receiver and the vpfi-return receiver; on a mirror the mirror
-    ///      token, the reward remittance receiver and the vpfi-return sender.
-    ///      Those are listed even when the artifact lacks them (zero
-    ///      address). A contract recorded for the OTHER chain role is still
-    ///      listed, not required, so it is handed over rather than ignored.
-    ///      The guardian flags follow which contracts inherit
-    ///      `GuardianPausable`: the CCIP pool and the rate governor do not.
-    ///      The canonical token does since #937.
+    /// @dev The slots are a table ({_slotSpec}) walked by one loop, so adding
+    ///      a contract is one row, not another call. Which contracts a chain
+    ///      MUST carry follows `DeployCrosschain` and `DeployDiamond`, and the
+    ///      chain's own declaration (#3824): a chain whose `addresses.json`
+    ///      declares a launch list row not installed (`notInstalled`, written
+    ///      by `RecordLaunchList.s.sol` and checked against the chain by the
+    ///      gate) is not required to carry that row's contracts. A required
+    ///      contract the artifact lacks stays in the list with a zero
+    ///      address, so an incomplete artifact is a finding rather than a
+    ///      smaller plan. A contract recorded for the OTHER chain role, or
+    ///      under a declaration, is still listed when present (not
+    ///      required), so it is handed over rather than ignored.
     function read(string memory json) internal view returns (Target[] memory targets) {
         bool canonical = isCanonical();
-        Target[] memory all = new Target[](15);
+        bool tokenInstalled = !LaunchRows.declares(json, LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT);
+        bool rateInstalled = !LaunchRows.declares(json, LaunchRows.RATE_REFERENCE);
+        Target[] memory all = new Target[](SLOT_COUNT);
         uint256 n;
-        n = _slot(all, n, "ccipMessenger", readOptional(json, "ccipMessenger"), OwnableKind.OpenZeppelin, true, true);
-        n = _slot(all, n, "vpfiTokenPool", readOptional(json, "vpfiTokenPool"), OwnableKind.Chainlink, true, false);
-        n = _slot(
-            all, n, "vpfiPoolRateGovernor", readOptional(json, "vpfiPoolRateGovernor"), OwnableKind.OpenZeppelin, true, false
-        );
-        // Pre-#272 artifacts stored the reward messenger under the
-        // LayerZero-era key `rewardOApp`; without the fallback the messenger
-        // would drop out of both the handover and the gate on such an
-        // artifact.
-        address rewardMessenger = readOptional(json, "rewardMessenger");
-        if (rewardMessenger == address(0)) rewardMessenger = readOptional(json, "rewardOApp");
-        n = _slot(all, n, "rewardMessenger", rewardMessenger, OwnableKind.OpenZeppelin, true, true);
-        n = _slot(all, n, "vpfiMirror", readOptional(json, "vpfiMirror"), OwnableKind.OpenZeppelin, !canonical, true);
-        n = _slot(
-            all,
-            n,
-            "buybackRemittanceReceiver",
-            readOptional(json, "buybackRemittanceReceiver"),
-            OwnableKind.OpenZeppelin,
-            canonical,
-            true
-        );
-        n = _slot(
-            all,
-            n,
-            "rewardRemittanceReceiver",
-            readOptional(json, "rewardRemittanceReceiver"),
-            OwnableKind.OpenZeppelin,
-            !canonical,
-            true
-        );
-        n = _slot(
-            all, n, "vpfiReturnSender", readOptional(json, "vpfiReturnSender"), OwnableKind.OpenZeppelin, !canonical, true
-        );
-        n = _slot(
-            all, n, "vpfiReturnReceiver", readOptional(json, "vpfiReturnReceiver"), OwnableKind.OpenZeppelin, canonical, true
-        );
-        // #2880 — every chain prices through its own feed registry. Its
-        // owner can change any feed under the delay, so it moves to the
-        // Timelock like every other owned contract; its guardian holds the
-        // veto, a stop-only power, so it is the Pauser Safe.
-        n = _slot(all, n, "feedRegistry", readOptional(json, "feedRegistry"), OwnableKind.OpenZeppelin, true, true);
-        // #3204 — every chain's vaults resolve their code through the
-        // VaultBeacon. Its owner registers and proposes vault code, so it
-        // moves to the Timelock; its guardian may cancel a proposal and, while
-        // paused, revoke a version (stop-only), so it is the Pauser Safe.
-        n = _slot(all, n, "vaultBeacon", readOptional(json, "vaultBeacon"), OwnableKind.OpenZeppelin, true, true);
-        // #3205 — every chain's position ownership record. Its owner replaces
-        // the renderer and the transfer check under the contract's delay, so
-        // it moves to the Timelock; its guardian may cancel a replacement
-        // (stop-only), so it is the Pauser Safe.
-        n = _slot(all, n, "positionNFT", readOptional(json, "positionNFT"), OwnableKind.OpenZeppelin, true, true);
-        // #3272 — the protocol registry holds the endpoints the Diamond and
-        // the vaults share (the price guard first). Its owner proposes every
-        // change under the delay, so it moves to the Timelock; its guardian
-        // may cancel a pending change and remove a set member (stop-only),
-        // so it is the Pauser Safe.
-        n = _slot(all, n, "protocolRegistry", readOptional(json, "protocolRegistry"), OwnableKind.OpenZeppelin, true, true);
-        // #3272 — the price guard: the one price source the Diamond and the
-        // vaults read. Its owner proposes every config change under the
-        // guard's delay, so it moves to the Timelock; its guardian may cancel
-        // a pending change and stop a secondary source (stop-only), so it is
-        // the Pauser Safe.
-        n = _slot(all, n, "priceGuard", readOptional(json, "priceGuard"), OwnableKind.OpenZeppelin, true, true);
-        // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`,
-        // already listed above.
-        if (canonical) {
-            n = _slot(all, n, "vpfiToken", readOptional(json, "vpfiToken"), OwnableKind.OpenZeppelin, true, true);
+        for (uint256 i; i < SLOT_COUNT; ++i) {
+            (string memory label, OwnableKind kind, SlotScope scope, bool guardian) = _slotSpec(i);
+            if (scope == SlotScope.CanonicalToken && !canonical) continue;
+            address addr = readOptional(json, label);
+            if (i == REWARD_MESSENGER_SLOT && addr == address(0)) addr = readOptional(json, "rewardOApp");
+            bool required = _required(scope, canonical, tokenInstalled, rateInstalled);
+            if (addr == address(0) && !required) continue;
+            all[n++] = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
         }
         targets = new Target[](n);
         for (uint256 i; i < n; ++i) {
             targets[i] = all[i];
         }
+    }
+
+    /// @notice One row of the listed-contract table: its artifact key (also
+    ///         its label), how its pending owner is read, where it is
+    ///         required, and whether its `guardian()` must be the Pauser Safe.
+    /// @dev The guardian flags follow which contracts inherit
+    ///      `GuardianPausable` (the CCIP pool and the rate governor do not;
+    ///      the canonical token does since #937) or otherwise hold a
+    ///      stop-only power under `guardian()`:
+    ///        - #2880 `feedRegistry`: its owner changes feeds under the
+    ///          delay; its guardian holds the veto.
+    ///        - #3204 `vaultBeacon`: its owner registers and proposes vault
+    ///          code; its guardian may cancel a proposal and, while paused,
+    ///          revoke a version.
+    ///        - #3205 `positionNFT`: its owner replaces the renderer and the
+    ///          transfer check under the delay; its guardian may cancel.
+    ///        - #3272 `protocolRegistry` and `priceGuard`: their owners
+    ///          propose every change under a delay; their guardians may
+    ///          cancel and stop a member or a secondary source.
+    ///        - #3337 `rateReference`: its owner proposes series and sources
+    ///          under its delay; its guardian may only mute a source. Not
+    ///          installed on a chain that declares it so (#3824: mainnet at
+    ///          launch).
+    ///      Every one of them moves to the Timelock.
+    function _slotSpec(uint256 i)
+        private
+        pure
+        returns (string memory label, OwnableKind kind, SlotScope scope, bool guardian)
+    {
+        if (i == 0) return ("ccipMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
+        if (i == 1) return ("vpfiTokenPool", OwnableKind.Chainlink, SlotScope.Token, false);
+        if (i == 2) return ("vpfiPoolRateGovernor", OwnableKind.OpenZeppelin, SlotScope.Token, false);
+        if (i == 3) return ("rewardMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
+        if (i == 4) return ("vpfiMirror", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 5) return ("buybackRemittanceReceiver", OwnableKind.OpenZeppelin, SlotScope.CanonicalSide, true);
+        if (i == 6) return ("rewardRemittanceReceiver", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 7) return ("vpfiReturnSender", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 8) return ("vpfiReturnReceiver", OwnableKind.OpenZeppelin, SlotScope.CanonicalSide, true);
+        if (i == 9) return ("feedRegistry", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 10) return ("vaultBeacon", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 11) return ("positionNFT", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 12) return ("protocolRegistry", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 13) return ("priceGuard", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 14) return ("rateReference", OwnableKind.OpenZeppelin, SlotScope.RateReference, true);
+        // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`.
+        return ("vpfiToken", OwnableKind.OpenZeppelin, SlotScope.CanonicalToken, true);
+    }
+
+    function _required(SlotScope scope, bool canonical, bool tokenInstalled, bool rateInstalled)
+        private
+        pure
+        returns (bool)
+    {
+        if (scope == SlotScope.Everywhere) return true;
+        if (scope == SlotScope.RateReference) return rateInstalled;
+        if (!tokenInstalled) return false;
+        if (scope == SlotScope.MirrorToken) return !canonical;
+        if (scope == SlotScope.CanonicalSide) return canonical;
+        return true; // Token, CanonicalToken (already filtered to canonical)
     }
 
     /// @notice Every owned contract the handover moves to the Timelock and
@@ -324,17 +351,66 @@ library HandoverPlan {
         }
     }
 
-    function _slot(
-        Target[] memory all,
-        uint256 n,
-        string memory label,
-        address addr,
-        OwnableKind kind,
-        bool required,
-        bool guardian
-    ) private pure returns (uint256) {
-        if (addr == address(0) && !required) return n;
-        all[n] = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
-        return n + 1;
+    // ── The timelock's restart list ────────────────────────────────────────
+
+    /// @dev `pause()`: the facet that routes it is the pause facet.
+    bytes4 private constant PAUSE_SELECTOR = bytes4(keccak256("pause()"));
+
+    /// @notice Why `timelock`'s restart list does not fit `diamond`, or ""
+    ///         when it does. The list is (target, selector) pairs: the target
+    ///         must be this Diamond, and the Diamond must route every
+    ///         selector to the facet behind `pause()`, so the 48-hour route
+    ///         can only ever reach the pause facet's unpause entries on the
+    ///         contract the handover gives the timelock (design ruling on
+    ///         #3828). A later diamond cut (itself a 7-day change) could move
+    ///         them, so the scheduled launch-list check re-runs this (#3824). One statement, read by `DeployTimelock`,
+    ///         `Handover` and `HandoverGate`.
+    function restartListProblem(address timelock, address diamond) internal view returns (string memory) {
+        if (diamond == address(0)) return "no Diamond to check the timelock's restart list against";
+        address target = IRestartList(timelock).RESTART_TARGET();
+        if (target != diamond) {
+            return string.concat(
+                "timelock RESTART_TARGET ", CHEATS.toString(target), " is not the Diamond ", CHEATS.toString(diamond)
+            );
+        }
+        // The restart route is only as narrow as the code behind it, so every
+        // restart selector must reach the facet that hosts `pause()`: the
+        // pause facet, whose unpause entries only lift a pause. A selector
+        // routed anywhere else would put other code on the 48-hour route.
+        address pauseFacet;
+        try IRestartLoupe(diamond).facetAddress(PAUSE_SELECTOR) returns (address f) {
+            pauseFacet = f;
+        } catch {
+            return "the Diamond's loupe (facetAddress) cannot be read";
+        }
+        if (pauseFacet == address(0)) return "the Diamond does not route pause()";
+        bytes4[] memory sels = IRestartList(timelock).restartSelectors();
+        for (uint256 i = 0; i < sels.length; ++i) {
+            address facet = IRestartLoupe(diamond).facetAddress(sels[i]);
+            if (facet == address(0)) {
+                return string.concat(
+                    "the Diamond does not route restart selector ", CHEATS.toString(abi.encodePacked(sels[i]))
+                );
+            }
+            if (facet != pauseFacet) {
+                return string.concat(
+                    "restart selector ",
+                    CHEATS.toString(abi.encodePacked(sels[i])),
+                    " is not routed to the pause facet (the facet behind pause())"
+                );
+            }
+        }
+        return "";
     }
+}
+
+/// @dev The timelock's restart list, as `restartListProblem` reads it.
+interface IRestartList {
+    function RESTART_TARGET() external view returns (address);
+    function restartSelectors() external pure returns (bytes4[] memory);
+}
+
+/// @dev The one loupe read `restartListProblem` needs.
+interface IRestartLoupe {
+    function facetAddress(bytes4 selector) external view returns (address);
 }

@@ -285,6 +285,12 @@
       "issue": "#3246",
       "why": "moves a recovered account's free balance on to the recovery address its own record names (a payout that reached it after the clawback); the keeper pass is to be built, disarmed, with the protected-account work"
     },
+    "FallbackCustodyFacet.finishFallbackInKind(uint256)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "FALLBACK_FINISH_ENABLED",
+      "evidence": "apps/keeper/src/fallbackEnd.ts"
+    },
     "SettlementLegFacet.releaseParkedTreasury(address,address)": {
       "class": "gap",
       "issue": "#3669",

@@ -19,6 +19,8 @@ import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
 import {DiamondCutFacet} from "../../src/facets/DiamondCutFacet.sol";
 import {OwnershipFacet} from "../../src/facets/OwnershipFacet.sol";
 import {AccessControlFacet} from "../../src/facets/AccessControlFacet.sol";
+import {DiamondLoupeFacet} from "../../src/facets/DiamondLoupeFacet.sol";
+import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
 import {VPFIToken} from "../../src/token/VPFIToken.sol";
@@ -160,6 +162,42 @@ contract HandoverGateTest is Test {
         assertEq(notChecked.length, 0, "nothing should be left notChecked");
     }
 
+    /// @notice The timelock's 48-hour route reaches only the Diamond it was
+    ///         deployed for, and only calls that Diamond routes (#3828).
+    function test_RestartList_FitsOnlyItsDiamondAndItsRoutes() public {
+        _build(_none());
+        assertEq(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "");
+        // Another Diamond: the restart target no longer matches.
+        vm.startPrank(deployer);
+        VaipakamDiamond other = _deployMinDiamond();
+        vm.stopPrank();
+        assertTrue(_has(HandoverPlan.restartListProblem(address(timelock), address(other)), "is not the Diamond"));
+        // The Diamond stops routing a restart call.
+        bytes4[] memory gone = new bytes4[](1);
+        gone[0] = bytes4(keccak256("unpauseAsset(address)"));
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: address(0), action: IDiamondCut.FacetCutAction.Remove, functionSelectors: gone
+        });
+        address owner_ = IERC173(address(diamond)).owner();
+        vm.prank(owner_);
+        IDiamondCut(address(diamond)).diamondCut(cut, address(0), "");
+        assertTrue(
+            _has(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "does not route restart selector")
+        );
+        // A restart selector routed to other code than the pause facet.
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(AdminFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: gone
+        });
+        vm.prank(owner_);
+        IDiamondCut(address(diamond)).diamondCut(cut, address(0), "");
+        assertTrue(
+            _has(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "is not routed to the pause facet")
+        );
+    }
+
     /// @notice The case `hasRole` on known addresses cannot see: a third key
     ///         holding the role root. Only the event history names it.
     function test_UnnamedRootHolder_Fails() public {
@@ -204,6 +242,20 @@ contract HandoverGateTest is Test {
         t.extraProposer = true;
         (string[] memory failures,) = _evaluate(_build(t));
         _assertMentions(failures, "PROPOSER_ROLE is held by", stranger);
+    }
+
+    /// @notice #3880 — the Pauser Safe is the independent canceller and may
+    ///         hold no proposer role: a canceller that also proposes could
+    ///         cancel the single-call removal of itself.
+    function test_PauserSafeThatIsTheProposer_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        inp.pauserSafe = inp.governanceSafe;
+        (string[] memory failures,) = _evaluate(inp);
+        bool named;
+        for (uint256 i; i < failures.length; ++i) {
+            if (_has(failures[i], "PAUSER_ADDRESS is the governance Safe")) named = true;
+        }
+        assertTrue(named, "the collapsed canceller is not named");
     }
 
     function test_UnacceptedOwnership_Fails() public {
@@ -410,13 +462,24 @@ contract HandoverGateTest is Test {
     function test_PlanListsRequiredSlotsOnAnEmptyArtifact() public {
         vm.chainId(421614); // a mirror
         HandoverPlan.Target[] memory m = HandoverPlan.read("{}");
-        assertEq(m.length, 12, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard");
+        assertEq(m.length, 13, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard + rate reference");
         for (uint256 i; i < m.length; ++i) {
             assertTrue(m[i].required && m[i].addr == address(0), "every listed slot is a required gap");
         }
         vm.chainId(84532); // canonical
         HandoverPlan.Target[] memory c = HandoverPlan.read("{}");
-        assertEq(c.length, 12, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, token");
+        assertEq(c.length, 13, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, rate reference, token");
+    }
+
+    /// @notice #3824 — a chain that declares the platform token and the rate
+    ///         reference not installed needs none of their slots: only the
+    ///         five governed contracts every chain carries are required.
+    function test_PlanOmitsDeclaredNotInstalledSlots() public {
+        string memory declared = '{"notInstalled":["platform-token-and-transport","rate-reference"]}';
+        vm.chainId(421614); // a mirror
+        assertEq(HandoverPlan.read(declared).length, 5, "mirror: feed registry, vault beacon, position NFT, protocol registry, price guard");
+        vm.chainId(84532); // canonical
+        assertEq(HandoverPlan.read(declared).length, 5, "canonical: the same five");
     }
 
     /// @notice #2880 — the handover rotates the feed registry's veto from the
@@ -518,7 +581,7 @@ contract HandoverGateTest is Test {
         (string[] memory failures,) = gate.evaluate(inp, _logs());
         _assertContains(failures, "VPFI CCT administrator NOT CHECKED");
         // Production also demands the 48h delay this test's Timelock lacks.
-        _assertContains(failures, "Timelock delay");
+        _assertContains(failures, "Timelock restart delay");
     }
 
     /// @notice The registry routes VPFI through a pool other than the
@@ -573,7 +636,7 @@ contract HandoverGateTest is Test {
         address[] memory executors = new address[](1); // open executor
         address[] memory cancellers = new address[](1);
         cancellers[0] = pauserSafe;
-        timelock = new VaipakamTimelock(DELAY, proposers, executors, cancellers);
+        timelock = new VaipakamTimelock(DELAY, DELAY, address(diamond), proposers, executors, cancellers, cancellers);
 
         messenger = CrossChainGuardianHarness(
             address(
@@ -725,7 +788,7 @@ contract HandoverGateTest is Test {
         DiamondCutFacet cutFacet = DiamondCutFacet(ArtifactDeploy.deploy(type(DiamondCutFacet).name));
         d = new VaipakamDiamond(deployer, address(cutFacet));
         HelperTest h = new HelperTest();
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](4);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OwnershipFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -735,6 +798,24 @@ contract HandoverGateTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(AccessControlFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: h.getAccessControlFacetSelectors()
+        });
+        // The loupe, and the restart calls the timelock's 48-hour route may
+        // reach: the handover refuses a timelock whose restart list names a
+        // call the Diamond does not route (#3828).
+        cuts[2] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(DiamondLoupeFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: h.getDiamondLoupeFacetSelectors()
+        });
+        bytes4[] memory restart = new bytes4[](4);
+        restart[0] = AdminFacet.unpause.selector;
+        restart[1] = AdminFacet.unpauseAsset.selector;
+        restart[2] = AdminFacet.unpauseIfPauseEpoch.selector;
+        restart[3] = AdminFacet.pause.selector;
+        cuts[3] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(AdminFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: restart
         });
         IDiamondCut(address(d)).diamondCut(cuts, address(0), "");
     }

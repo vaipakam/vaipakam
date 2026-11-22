@@ -222,6 +222,8 @@ source "$SCRIPT_DIR/lib/ccip-lanes.sh"
 source "$SCRIPT_DIR/lib/artifact-code-check.sh"
 # shellcheck source=lib/handover-proof.sh
 source "$SCRIPT_DIR/lib/handover-proof.sh"
+# shellcheck source=lib/launch-list.sh
+source "$SCRIPT_DIR/lib/launch-list.sh"
 # shellcheck source=lib/retired-deployment.sh
 source "$SCRIPT_DIR/lib/retired-deployment.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
@@ -916,6 +918,11 @@ record_retired_diamond_for_indexer() {
 
 phase_contracts() {
   _preflight_gate
+  # #3824 — this phase always deploys the platform token and its transport;
+  # the launch list must expect them on this chain.
+  if ! require_skip_vpfi_agrees "$CHAIN_ID" 0 0 "$DEPLOY_DIR/addresses.json"; then
+    exit 1
+  fi
   if [ "$CONFIRM_MULTISIG" != "1" ]; then
     cat >&2 <<EOF
 Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
@@ -1273,6 +1280,12 @@ EOF
   # to sit in this file is gone (#2763): a seed skips every event between
   # the deploy and the seed, and on 2026-05-11 it orphaned 8 offers and 14
   # loans (docs/ReleaseNotes/ReleaseNotes-2026-05-11.md).
+
+  # #3824 — the chain's "not installed" declaration, from the launch list
+  # and the live chain together (read-only; refuses a chain that disagrees).
+  echo
+  echo "[4z] RecordLaunchList.s.sol  (the chain's not-installed declaration)"
+  record_launch_list "$RPC" || exit 1
 
   echo
   echo "✓ contracts phase done."
@@ -1864,10 +1877,13 @@ phase_handover_gate() {
     --rpc-url "$RPC" 2>&1 | tee "$hg_log"
   record_handover_proof "$hg_log" "$MARKERS_DIR" || exit 1
   load_handover_proof "$MARKERS_DIR" || exit 1
+  # #3824 — the record the daily launch check re-runs this comparison from.
+  write_handover_record "$hg_log" "$DEPLOY_DIR" || exit 1
 
   mark_phase_done "handover-gate"
   echo
   echo "✓ handover-gate passed: the chain holds the governance topology (role epoch $HANDOVER_ROLE_EPOCH, after Timelock call $HANDOVER_TIMELOCK_CALLS)."
+  echo "  Commit $DEPLOY_DIR/handover.json: the daily launch check reads it."
 }
 
 # ── Phase: launch ─────────────────────────────────────────────────────
@@ -2552,7 +2568,10 @@ phase_pause_rehearsal() {
       local UNPAUSE_SELECTOR
       UNPAUSE_SELECTOR=$(cast sig 'unpause()' 2>/dev/null || echo "0x3f4ba83a")
       local ZERO32=0x0000000000000000000000000000000000000000000000000000000000000000
-      local TL_DELAY="${UNPAUSE_TIMELOCK_DELAY:-172800}"
+      # The batch below unpauses more than the Diamond, so it is not on the
+      # timelock's restart list (#3828): it waits the standard delay, or the
+      # restart delay once the Pauser Safe approves its id as urgent.
+      local TL_DELAY="${UNPAUSE_TIMELOCK_DELAY:-604800}"
       local RUN_NONCE; RUN_NONCE="$(date +%s)"
       # (1) PRE-handover: direct owner call on each contract.
       echo "  [pre-handover] admin/Pauser EOA -> unpause() direct:"
@@ -2607,7 +2626,7 @@ phase_pause_rehearsal() {
           exit 1
         fi
         echo "  [post-handover] governance timelock ($TL) -> scheduleBatch then executeBatch:"
-        echo "    salt=$USALT   delay=$TL_DELAY s (must be >= getMinDelay())"
+        echo "    salt=$USALT   delay=$TL_DELAY s (must be >= the timelock's requiredDelay: standard, or getMinDelay after an urgent approval)"
         echo "    [1] queue:   to=$TL data=$USCHED"
         echo "    [2] execute: to=$TL data=$UEXEC   (after >= $TL_DELAY s, same salt)"
       fi

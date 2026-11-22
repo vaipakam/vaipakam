@@ -42,6 +42,15 @@
 //      coverage, the borrower's sanctions screen, the intent's terms and
 //      caps). Off unless BACKSTOP_FILL_ENABLED is also set: whether the
 //      keeper key originates treasury-funded loans is its own owner decision.
+//      The backstop lends at most a governed share of its capital in each
+//      lending asset per UTC day (#3849), first come, first served, and the
+//      fill preview does not see it. So the step reads each asset's room
+//      left (`getBackstopDailyLimit`) before it fills, takes the due offers
+//      OLDEST first (lowest offer id), and passes over one larger than the
+//      room left while smaller, later ones still fit. An offer the limit
+//      holds back waits for the day's end and is named on the run's line;
+//      the contract's own `BackstopDailyLimitExceeded` at a fill (the room
+//      moved since the read) is read the same way, never as a fault.
 //
 // Every call is simulated on the current state first and sent only when the
 // simulation succeeds; each waits for its receipt before the next
@@ -68,19 +77,20 @@ import { deadlineClient, PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
 import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { d1EventLedger, type EventLedger } from './eventLedger';
-import { attemptOrder, readLedgerRotation } from './ledgerRotation';
+import { readLedgerRotation } from './ledgerRotation';
 import { PassReader } from './passReader';
 import { pickBatch } from './rotate';
 import { leadStageCutoffMs, runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender } from './stepSender';
+import { TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
 
 export const ABI = [
   ...pick(RepayPeriodicFacetABI, ['autoDeductDaily', 'AutoDailyDeducted']),
-  ...pick(BackstopFacetABI, ['backstopFill', 'BackstopFilled']),
+  ...pick(BackstopFacetABI, ['backstopFill', 'BackstopFilled', 'getBackstopDailyLimit']),
   ...pick(LoanFacetABI, ['getLoanDetails']),
   ...pick(OfferCancelFacetABI, ['getOffer']),
   // Every error the Diamond can revert with, so a refusal from deep in a fill
@@ -138,6 +148,9 @@ export const BACKSTOP_OFF: ReadonlyMap<string, string> = new Map([
   ['BackstopDisabled', 'the backstop or its fill role is switched off on this chain'],
   ['BackstopNotProvisioned', 'no backstop vault is provisioned on this chain'],
 ]);
+/** #3849 — the fill's refusal when the day's room in the lending asset is
+ *  spent: the offer waits for the day's end, which the refusal names. */
+export const DAILY_LIMIT_REFUSAL = 'BackstopDailyLimitExceeded';
 
 /** What one chain's run reads and signs with. Injected so a run is testable. */
 export interface PositionUpkeepDeps {
@@ -187,6 +200,9 @@ export interface FillReport {
   due: number;
   filled: Fill[];
   declined: string[];
+  /** #3849 — due offers the backstop's daily limit held back this run, with
+   *  the room left and when the day ends. */
+  held: string[];
 }
 
 /** What a run did on one chain: its log line's figures, and what tests read. */
@@ -257,6 +273,7 @@ export function describeReport(r: PositionUpkeepReport): string {
           `backstop-due=${f.due}`,
           `backstop-filled=${f.filled.map((x) => `${x.offerId}${x.loanId === null ? '(event unread)' : `->loan ${x.loanId}(${x.amount})`}`).join(',') || 'none'}`,
           ...(f.declined.length > 0 ? [`backstop-declined=${f.declined.join('; ')}`] : []),
+          ...(f.held.length > 0 ? [`backstop-held=${f.held.join('; ')}`] : []),
         ];
   const parts = [
     `[keeper] positionUpkeep chain=${r.chainId}`,
@@ -334,7 +351,7 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
       receiptTimeoutMs: RECEIPT_TIMEOUT_MS,
       races: new Set(),
       pausedRefusal: PAUSED_REFUSAL,
-      unrecorded: new Set([...RENTAL_REFUSALS.keys(), ...FILL_REFUSALS.keys(), ...BACKSTOP_OFF.keys()]),
+      unrecorded: new Set([...RENTAL_REFUSALS.keys(), ...FILL_REFUSALS.keys(), ...BACKSTOP_OFF.keys(), DAILY_LIMIT_REFUSAL, TERMS_REFUSAL]),
       describe: (s) => String(s),
       spends: 'the gas',
     },
@@ -350,7 +367,7 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
     deferred: 0,
     // An armed step reads as armed from the start: a run that ends before it
     // is reached says so, never that the step is off.
-    fills: deps.backstopFill === true ? { off: 'not reached this run', named: 0, due: 0, filled: [], declined: [] } : null,
+    fills: deps.backstopFill === true ? { off: 'not reached this run', named: 0, due: 0, filled: [], declined: [], held: [] } : null,
     refused: sender.refused,
     unread: sender.unread,
     stopped: null,
@@ -372,7 +389,7 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
       // The step writes into the report's own record as it goes, so a read
       // that throws after a fill landed (the floor lift's, at the cutoff)
       // never drops that fill from the report.
-      const fills: FillReport = { off: null, named: 0, due: 0, filled: [], declined: [] };
+      const fills: FillReport = { off: null, named: 0, due: 0, filled: [], declined: [], held: [] };
       report.fills = fills;
       await fillBackstop(r, sender, chainId, deps, fills);
     }
@@ -500,6 +517,7 @@ export function filledEvent(diamond: Address, offerId: bigint, logs: readonly Lo
 export interface BackstopOffer {
   offerType: number;
   accepted: boolean;
+  lendingAsset: Address;
   amountMax: bigint;
   amountFilled: bigint;
   expiresAt: bigint;
@@ -524,6 +542,56 @@ export function offerDue(o: BackstopOffer, now: bigint): boolean {
     now >= BigInt(o.backstopEligibleAfter) &&
     BigInt(o.amountMax) > BigInt(o.amountFilled)
   );
+}
+
+/** #3849 — the backstop's daily limit in one lending asset, as read. */
+export interface DailyRoom {
+  limit: bigint;
+  roomLeft: bigint;
+  /** When the day ends and the room resets (unix seconds). */
+  dayEnd: bigint;
+}
+
+/** Each lending asset's room left today, by lowercase address. An asset
+ *  whose read failed is absent: its offers are still tried, and the
+ *  contract's own check at the fill decides. */
+async function readDailyRoom(r: PassReader, sender: StepSender, assets: readonly Address[]): Promise<Map<string, DailyRoom>> {
+  const distinct = [...new Set(assets.map((a) => a.toLowerCase() as Address))];
+  const out = new Map<string, DailyRoom>();
+  if (distinct.length === 0) return out;
+  const res = await r.many(distinct.map((a) => ({ functionName: 'getBackstopDailyLimit', args: [a] })), 'backstop daily limit');
+  distinct.forEach((a, i) => {
+    const v = res[i] as readonly [bigint, bigint, bigint, bigint, bigint, number] | undefined;
+    if (v === undefined) {
+      sender.noteUnread(`fill:${a}`, "the backstop's daily room in this asset (its offers are still tried; the fill checks the limit)");
+      return;
+    }
+    out.set(a, { limit: BigInt(v[0]), roomLeft: BigInt(v[2]), dayEnd: BigInt(v[3]) });
+  });
+  return out;
+}
+
+/** The day's figures a `BackstopDailyLimitExceeded(asset, amount, limit,
+ *  usedToday, dayEnd)` refusal carries; null when they did not decode.
+ *  Exported for tests. */
+export function limitFromRefusal(args: readonly unknown[] | undefined): DailyRoom | null {
+  if (args === undefined || args.length < 5) return null;
+  try {
+    const limit = BigInt(args[2] as bigint);
+    const used = BigInt(args[3] as bigint);
+    return { limit, roomLeft: limit > used ? limit - used : 0n, dayEnd: BigInt(args[4] as bigint) };
+  } catch {
+    return null;
+  }
+}
+
+/** How the run's line names an offer the daily limit held back. Pure. */
+export function heldWords(offerId: bigint, need: bigint, day: DailyRoom | null): string {
+  if (day === null) return `offer ${offerId}: over the backstop's daily limit in its asset; it waits for the day's end`;
+  const at = new Date(Number(day.dayEnd) * 1000).toISOString();
+  return need > day.limit
+    ? `offer ${offerId}: ${need} is more than the whole daily limit of ${day.limit}; it waits until the backstop's capital in the asset grows`
+    : `offer ${offerId}: ${need} is more than the ${day.roomLeft} left of today's limit of ${day.limit}; it waits until the day ends at ${at}`;
 }
 
 async function fillBackstop(r: PassReader, sender: StepSender, chainId: number, deps: PositionUpkeepDeps, out: FillReport): Promise<void> {
@@ -564,7 +632,7 @@ async function fillBackstop(r: PassReader, sender: StepSender, chainId: number, 
       return;
     }
     const recs = await readOffers(offers, 'backstop offers');
-    const due: bigint[] = [];
+    const due: { id: bigint; asset: Address; need: bigint }[] = [];
     offers.forEach((id, i) => {
       const o = recs[i] as BackstopOffer | undefined;
       if (o === undefined) {
@@ -572,20 +640,46 @@ async function fillBackstop(r: PassReader, sender: StepSender, chainId: number, 
         return;
       }
       if (offerFinished(o, now)) finished.add(id);
-      else if (offerDue(o, now)) due.push(id);
+      else if (offerDue(o, now)) due.push({ id, asset: o.lendingAsset, need: BigInt(o.amountMax) - BigInt(o.amountFilled) });
     });
     out.due = due.length;
-    // Each run starts elsewhere on the page (`attemptOrder`), so a refusal
-    // that costs only a simulation never holds a later offer back for good.
-    for (const j of attemptOrder(due.length, deps.visit)) {
+    // #3849 — oldest first: offer ids rise with creation, so the lowest id
+    // waited longest, and the day's room and the run's share of sends go to
+    // it. A refusal costs only a simulation and never stops the walk, so
+    // nothing behind it is held back for good.
+    due.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const room = await readDailyRoom(r, sender, due.map((d) => d.asset));
+    for (const d of due) {
       if (sender.stopped || sender.budgetReached.has('fill')) break;
-      const id = due[j];
+      const day = room.get(d.asset.toLowerCase());
+      if (day !== undefined && d.need > day.roomLeft) {
+        out.held.push(heldWords(d.id, d.need, day));
+        continue;
+      }
       // eslint-disable-next-line no-await-in-loop
-      const res = await sender.call('fill', String(id), 'backstopFill', [id]);
+      const res = await sender.call('fill', String(d.id), 'backstopFill', [d.id]);
       if (res === 'landed') {
-        const ev = filledEvent(r.diamond, id, sender.receipt?.logs ?? []);
-        out.filled.push({ offerId: id, loanId: ev?.loanId ?? null, amount: ev?.amount ?? null });
-        finished.add(id);
+        const ev = filledEvent(r.diamond, d.id, sender.receipt?.logs ?? []);
+        out.filled.push({ offerId: d.id, loanId: ev?.loanId ?? null, amount: ev?.amount ?? null });
+        finished.add(d.id);
+        if (day !== undefined) {
+          const lent = ev?.amount ?? d.need;
+          day.roomLeft = day.roomLeft > lent ? day.roomLeft - lent : 0n;
+        }
+        continue;
+      }
+      if (res === DAILY_LIMIT_REFUSAL) {
+        // The room moved since it was read (another caller's fill, or the
+        // capital fell): the refusal carries the day's figures.
+        const now2 = limitFromRefusal(sender.refusal?.args);
+        if (now2 !== null) room.set(d.asset.toLowerCase(), now2);
+        out.held.push(heldWords(d.id, d.need, now2 ?? day ?? null));
+        continue;
+      }
+      if (res === TERMS_REFUSAL) {
+        // #3734 — the borrower is not current on the Terms; the refusal names
+        // the wallet and the version it needs. Nothing is recorded for it.
+        out.declined.push(`offer ${d.id}: ${termsRefusalWords(sender.refusal?.args)}`);
         continue;
       }
       const off = BACKSTOP_OFF.get(res);
@@ -594,7 +688,7 @@ async function fillBackstop(r: PassReader, sender: StepSender, chainId: number, 
         break;
       }
       const words = FILL_REFUSALS.get(res);
-      if (words !== undefined) out.declined.push(`offer ${id}: ${words}`);
+      if (words !== undefined) out.declined.push(`offer ${d.id}: ${words}`);
     }
   }
   // A row is finished when its offer is filled, cancelled, cleared or expired

@@ -54,10 +54,12 @@ import { PASS_CADENCE_SEC as PREPAY_AUTO_LIST_CADENCE_SEC, runPrepayAutoList } f
 import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount } from './protectedAccount';
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
+import { runFallbackEnd } from './fallbackEnd';
 import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStagingUpkeep } from './rewardStagingUpkeep';
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
 import { runKeeperFeeBalance } from './keeperFeeBalance';
+import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
 
@@ -362,8 +364,19 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :04, :05, :09 and :10 modulo 15, the other hourly ones on :06, :14, :21,
     // :29, :44, :51 and :59).
     offsetMinutes: 36,
-    why: 'deducts each NFT rental\'s elapsed day and fills opted-in offers the backstop owes; a rental day is due once a day and a backstop deadline is days after opt-in, so an hour is not material (#3097)',
-    run: runPositionUpkeep,
+    why: 'deducts each NFT rental\'s elapsed day, fills opted-in offers the backstop owes, and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day, a backstop deadline is days after opt-in and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
+    // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
+    // after the position steps. Every minute of the hour already carries one
+    // staggered pass, so it cannot have a minute of its own, and its finish
+    // is the same kind of step this pass exists for (a permissionless step on
+    // one loan that nothing else calls on a schedule). It stays its own
+    // module with its own flags (FALLBACK_END_ENABLED, FALLBACK_FINISH_ENABLED),
+    // so arming one does not arm the other. Sequential, never side by side:
+    // both sign from the one keeper key on each chain's nonce lane.
+    run: async (env, tick) => {
+      await runPositionUpkeep(env, tick);
+      await runFallbackEnd(env, tick);
+    },
   },
   {
     name: 'expiredTeardown',
@@ -421,6 +434,18 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     offsetMinutes: 56,
     why: 'refreshes the daily market-cap rankings the app\'s asset trust tiers read; a pair is fetched once a UTC day and a failed fetch is retried the next hour (#3446)',
     run: runAssetRankings,
+  },
+  {
+    name: 'termsAnnouncementAlert',
+    // EVERY TICK, and paced inside: every staggered minute of the hour is
+    // taken (the hourly passes hold :06, :14, :21, :26, :29, :36, :44, :51,
+    // :56 and :59, the 30-minute price checkpoint :11 and :41). The pass looks
+    // at a chain again an hour after a look with nothing to do (one read when
+    // nothing is announced), and the next minute only while subscribed wallets
+    // wait for its per-run cap (termsAnnouncementAlert.nextLook).
+    cadenceMinutes: 1,
+    why: 'tells subscribed wallets about a new version of the Terms during its notice period of at least 7 days; it paces itself hourly per chain, since no staggered minute is free (#3734)',
+    run: runTermsAnnouncementAlert,
   },
 ];
 

@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {Test} from "forge-std/Test.sol";
+import {LaunchList} from "../../script/lib/LaunchList.sol";
+import {LaunchRows} from "../../script/lib/LaunchRows.sol";
+import {LaunchListCheck} from "../../script/lib/LaunchListCheck.sol";
+import {RecordLaunchList} from "../../script/RecordLaunchList.s.sol";
+import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
+
+/// @dev A registry that answers only the rate reference pointer.
+contract LaunchListStubRegistry {
+    mapping(bytes32 => address) public pointer;
+
+    function set(bytes32 key, address a) external {
+        pointer[key] = a;
+    }
+}
+
+/// @dev The Diamond reads {LaunchRows} makes, each settable.
+contract LaunchListStubDiamond {
+    address public token;
+    address public messenger;
+    address public buyback;
+    uint8 public role = 2; // Unconfigured
+    bool public clockActive;
+    address public registry;
+
+    function setToken(address t, address m, uint8 r) external {
+        token = t;
+        messenger = m;
+        role = r;
+    }
+
+    function setBuyback(address b) external {
+        buyback = b;
+    }
+
+    function setClock(bool a) external {
+        clockActive = a;
+    }
+
+    function setRegistry(address r) external {
+        registry = r;
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function getVPFIToken() external view returns (address) {
+        return token;
+    }
+
+    function getCrossChainMessenger() external view returns (address) {
+        return messenger;
+    }
+
+    function getBuybackRemittanceReceiver() external view returns (address) {
+        return buyback;
+    }
+
+    function getRewardRole() external view returns (uint8) {
+        return role;
+    }
+
+    function getInteractionCurrentDay() external view returns (uint256, bool) {
+        return (0, clockActive);
+    }
+
+    function getProtocolRegistry() external view returns (address) {
+        return registry;
+    }
+}
+
+/// @dev External wrappers so a library revert is a call revert.
+contract LaunchListHarness {
+    function rows(string memory json, uint256 chainId, bool production)
+        external
+        view
+        returns (LaunchList.Row[] memory)
+    {
+        return LaunchList.rows(json, chainId, production);
+    }
+
+    function compare(string memory listJson, string memory addressesJson, address diamond, bool production)
+        external
+        view
+        returns (LaunchListCheck.Row[] memory)
+    {
+        return LaunchListCheck.compare(listJson, addressesJson, diamond, production);
+    }
+
+    function findings(string memory listJson, string memory addressesJson, bool production)
+        external
+        view
+        returns (string[] memory)
+    {
+        return LaunchListCheck.findings(listJson, addressesJson, production);
+    }
+
+    function read(string memory id, address diamond) external view returns (LaunchRows.Observed, string memory) {
+        return LaunchRows.read(id, diamond);
+    }
+
+    function publicLine(LaunchListCheck.Row memory r) external pure returns (string memory) {
+        return LaunchListCheck.publicLine(r);
+    }
+}
+
+/**
+ * @title LaunchListTest
+ * @notice The launch list (#3824): the committed file, how a row resolves
+ *         for a chain, the one comparison the handover gate and the daily
+ *         launch check share, and the declaration RecordLaunchList writes.
+ */
+contract LaunchListTest is Test {
+    uint256 internal constant MAINNET = 8453;
+    uint256 internal constant TESTNET = 84532;
+    string internal constant BOTH_DECLARED =
+        '{"notInstalled":["platform-token-and-transport","rate-reference"]}';
+    string internal constant NONE_DECLARED = '{"diamond":"0x0000000000000000000000000000000000000001"}';
+
+    LaunchListHarness internal h;
+    LaunchListStubDiamond internal diamond;
+    LaunchListStubRegistry internal registry;
+    string internal list;
+
+    function setUp() public {
+        h = new LaunchListHarness();
+        diamond = new LaunchListStubDiamond();
+        registry = new LaunchListStubRegistry();
+        diamond.setRegistry(address(registry));
+        list = LaunchList.load();
+    }
+
+    // ── The committed file ──────────────────────────────────────────────
+
+    function test_CommittedList_MainnetValues() public view {
+        LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
+        assertEq(r.length, 4);
+        _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
+        _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
+        _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
+        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
+    }
+
+    function test_CommittedList_TestnetValues() public view {
+        LaunchList.Row[] memory r = h.rows(list, TESTNET, false);
+        _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.On);
+        _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
+        _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
+        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
+    }
+
+    /// @dev Every row of the committed file has a rule this checkout reads.
+    function test_CommittedList_EveryRowKnown() public view {
+        LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
+        for (uint256 i; i < r.length; ++i) {
+            assertTrue(LaunchRows.known(r[i].id), r[i].id);
+        }
+    }
+
+    // ── Resolution and refusals ─────────────────────────────────────────
+
+    function test_ChainEntryWinsOverClass() public view {
+        string memory j =
+            '{"schema":1,"rows":[{"id":"a","launch":{"mainnet":"off","chains":{"8453":"on"}}}]}';
+        assertEq(uint8(h.rows(j, MAINNET, true)[0].expected), uint8(LaunchList.State.On));
+        assertEq(uint8(h.rows(j, 1, true)[0].expected), uint8(LaunchList.State.Off));
+        assertEq(uint8(h.rows(j, TESTNET, false)[0].expected), uint8(LaunchList.State.Unanswered));
+    }
+
+    function test_RefusesValueOutsideTheSet() public {
+        vm.expectRevert(bytes("LaunchList: 'enabled' is not a launch list value (on, off, not-installed)"));
+        h.rows('{"schema":1,"rows":[{"id":"a","launch":{"mainnet":"enabled"}}]}', MAINNET, true);
+    }
+
+    function test_RefusesRepeatedId() public {
+        vm.expectRevert(bytes("LaunchList: the row a is listed twice"));
+        h.rows('{"schema":1,"rows":[{"id":"a","launch":{}},{"id":"a","launch":{}}]}', MAINNET, true);
+    }
+
+    function test_RefusesEmptyId() public {
+        vm.expectRevert(bytes("LaunchList: a launch list row has no id"));
+        h.rows('{"schema":1,"rows":[{"id":"","launch":{}}]}', MAINNET, true);
+    }
+
+    function test_RefusesOtherSchema() public {
+        vm.expectRevert(bytes("LaunchList: the launch list's schema is not 1"));
+        h.rows('{"schema":2,"rows":[{"id":"a","launch":{}}]}', MAINNET, true);
+    }
+
+    function test_RefusesNoRows() public {
+        vm.expectRevert(bytes("LaunchList: the launch list has no rows"));
+        h.rows('{"schema":1,"rows":[]}', MAINNET, true);
+    }
+
+    // ── Row reads ───────────────────────────────────────────────────────
+
+    function test_PlatformToken_NotInstalledOnAFreshChain() public view {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.NotInstalled));
+    }
+
+    function test_PlatformToken_On() public {
+        diamond.setToken(address(0xA), address(0xB), 0);
+        (LaunchRows.Observed o,) = h.read(LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.On));
+    }
+
+    /// @dev Every half state reads unknown, never not installed.
+    function test_PlatformToken_HalfStatesAreUnknown() public {
+        diamond.setToken(address(0xA), address(0), 2);
+        _expectUnknownPlatform();
+        diamond.setToken(address(0), address(0xB), 2);
+        _expectUnknownPlatform();
+        diamond.setToken(address(0), address(0), 1);
+        _expectUnknownPlatform();
+        diamond.setToken(address(0), address(0), 2);
+        diamond.setBuyback(address(0xC));
+        _expectUnknownPlatform();
+        diamond.setBuyback(address(0));
+        diamond.setClock(true);
+        _expectUnknownPlatform();
+    }
+
+    function test_PlatformToken_UnknownWithNoCode() public view {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, address(0xdead));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown));
+    }
+
+    function test_RateReference_States() public {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.RATE_REFERENCE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.NotInstalled));
+        registry.set(RegistryKeys.RATE_REFERENCE, address(0xBEEF));
+        (o,) = h.read(LaunchRows.RATE_REFERENCE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "a pointer with no code is unknown");
+        registry.set(RegistryKeys.RATE_REFERENCE, address(registry));
+        (o,) = h.read(LaunchRows.RATE_REFERENCE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.On));
+    }
+
+    // ── The one comparison ──────────────────────────────────────────────
+
+    /// @dev A main network as launched: both not-installed rows agree; the
+    ///      unanswered backstop and the unreadable floating switch differ.
+    function test_Compare_MainnetAsLaunched() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[0].compared && r[0].agrees, "platform token");
+        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network");
+        assertTrue(r[2].compared && r[2].agrees, "rate reference");
+        assertTrue(r[3].compared && !r[3].agrees, "unknown is never a pass");
+        assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
+    }
+
+    function test_Compare_UnansweredNotComparedOnATestNetwork() public {
+        vm.chainId(TESTNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertFalse(r[1].compared, "backstop");
+        assertTrue(r[1].agrees);
+    }
+
+    function test_Compare_ExpectedNotInstalledButUndeclaredDiffers() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), true);
+        assertTrue(r[0].compared && !r[0].agrees);
+        assertTrue(r[2].compared && !r[2].agrees);
+    }
+
+    function test_Compare_DeclaredButExpectedOnDiffers() public {
+        vm.chainId(TESTNET);
+        diamond.setToken(address(0xA), address(0xB), 0);
+        registry.set(RegistryKeys.RATE_REFERENCE, address(registry));
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), false);
+        assertTrue(r[0].compared && !r[0].agrees, "platform token declared on a chain that expects it");
+        assertTrue(r[2].compared && !r[2].agrees, "rate reference declared on a chain that expects it");
+    }
+
+    function test_Compare_TestnetAgreesWhenInstalled() public {
+        vm.chainId(TESTNET);
+        diamond.setToken(address(0xA), address(0xB), 0);
+        registry.set(RegistryKeys.RATE_REFERENCE, address(registry));
+        LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[0].agrees);
+        assertTrue(r[2].agrees);
+    }
+
+    function test_Findings_UnlistedAndUnprovableDeclarations() public view {
+        string[] memory f = h.findings(list, '{"notInstalled":["no-such-row","backstop"]}', true);
+        assertEq(f.length, 2);
+    }
+
+    /// @dev The public line carries the id and two states, never the detail.
+    function test_PublicLine_IdAndStatesOnly() public {
+        vm.chainId(MAINNET);
+        diamond.setToken(address(0xA), address(0), 2);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertEq(h.publicLine(r[0]), "platform-token-and-transport: expected not-installed, observed unknown");
+    }
+
+    // ── RecordLaunchList ────────────────────────────────────────────────
+
+    function test_Record_DeclaresEveryExpectedNotInstalledRow() public {
+        vm.chainId(MAINNET);
+        string[] memory ids = new RecordLaunchList().plan(list, address(diamond), true);
+        assertEq(ids.length, 2);
+        assertEq(ids[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT);
+        assertEq(ids[1], LaunchRows.RATE_REFERENCE);
+    }
+
+    function test_Record_DeclaresNothingOnATestNetwork() public {
+        vm.chainId(TESTNET);
+        assertEq(new RecordLaunchList().plan(list, address(diamond), false).length, 0);
+    }
+
+    function test_Record_RefusesAChainThatDisagrees() public {
+        vm.chainId(MAINNET);
+        RecordLaunchList rec = new RecordLaunchList();
+        diamond.setToken(address(0xA), address(0), 2);
+        vm.expectRevert();
+        rec.plan(list, address(diamond), true);
+    }
+
+    function test_Record_RefusesAnUnprovableNotInstalledRow() public {
+        vm.chainId(MAINNET);
+        RecordLaunchList rec = new RecordLaunchList();
+        vm.expectRevert(
+            bytes("RecordLaunchList: backstop is expected not-installed but has no on-chain proof")
+        );
+        rec.plan('{"schema":1,"rows":[{"id":"backstop","launch":{"mainnet":"not-installed"}}]}', address(diamond), true);
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    function _expectRow(LaunchList.Row memory r, string memory id, LaunchList.State s) internal pure {
+        assertEq(r.id, id);
+        assertEq(uint8(r.expected), uint8(s), id);
+    }
+
+    function _expectUnknownPlatform() internal view {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown));
+    }
+}

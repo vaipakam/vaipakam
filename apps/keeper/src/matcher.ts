@@ -84,6 +84,7 @@ import {
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
+import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
@@ -153,6 +154,7 @@ const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
  *  younger than the terms-age rule allows. The fresh lane does not count such
  *  a preview as the offer's entry. */
 export const MATCH_ERR_TERMS_TOO_FRESH = 25;
+export { MATCH_ERR_TERMS_NOT_ACCEPTED };
 
 /** `LibVaipakam.OfferType`. */
 const OFFER_TYPE_LENDER = 0;
@@ -262,6 +264,15 @@ export function intentRefusalScope(intentError: number): 'pass' | 'capacity' | '
   if (intentError === INTENT_ERR_CAPACITY_EXHAUSTED) return 'capacity';
   if (INTENT_ERR_INTENT_TERMINAL.has(intentError)) return 'intent';
   return 'borrower';
+}
+
+/** #3734 — whether a non-ok intent preview is the Terms rule's refusal. The
+ *  intent preview has no Terms member of its own: it reports it through
+ *  `matchError`, with `intentError` Ok. Pure. */
+export function intentOpeningVerdict(p: { intentError: number; matchError: number }): 'terms' | null {
+  if (p.intentError !== 0) return null;
+  if (p.matchError === MATCH_ERR_TERMS_NOT_ACCEPTED) return 'terms';
+  return null;
 }
 const INTENT_ERR_INTENT_DISABLED = 4;
 
@@ -1285,6 +1296,9 @@ export async function runIntentFillPass(
   // #2572 r8 — this run's index ({@link runIndex}), which moves where the
   // intent registry walk starts.
   run = 0,
+  // #3734 — the run's record of wallets not current on the Terms, shared with
+  // the offer match: their commitments are passed over without a preview.
+  notCurrent: TermsNotCurrent = new TermsNotCurrent(),
   // #625 WI-2c part 2b — returns the cumulative submit count so the tick can
   // thread the SHARED per-tick budget on into the roll pass.
 ): Promise<number> {
@@ -1352,7 +1366,11 @@ export async function runIntentFillPass(
     // and one with no fill the intent can size. All three cost no preview, so
     // they are passed over inside the walk rather than handed out.
     skip: (i, o) =>
-      uncertainBorrowers.has(o.id.toString()) || !borrowerFitsIntent(i, o) || sizeIntentFill(i, o) === null,
+      uncertainBorrowers.has(o.id.toString()) ||
+      notCurrent.has(i.owner) ||
+      notCurrent.has(o.creator) ||
+      !borrowerFitsIntent(i, o) ||
+      sizeIntentFill(i, o) === null,
     stop: overBudget,
     maxLive: MAX_PREVIEW_CALLS_PER_TICK,
   })) {
@@ -1418,6 +1436,20 @@ export async function runIntentFillPass(
     // `ok` already folds intentError == Ok && matchError == Ok && riskBlock == 0.
     if (!preview.ok) {
       const e = preview.intentError;
+      const verdict = intentOpeningVerdict(preview);
+      // #3734 — a party is not current on the Terms. The intent's owner ends
+      // the intent for the run; the borrower's creator is passed over by every
+      // intent. A side that cannot be read skips only this pairing.
+      if (verdict === 'terms') {
+        const t = await termsSideOf(ctx.client, ctx.diamond, intent.owner, b.creator);
+        if (t?.side === 'a') {
+          notCurrent.note(intent.owner, t.block);
+          deadIntents.add(intent);
+        } else if (t?.side === 'b') {
+          notCurrent.note(b.creator, t.block);
+        }
+        continue;
+      }
       const scope = intentRefusalScope(e);
       // GLOBAL terminal — same verdict for EVERY intent + borrower this tick,
       // so stop the whole pass; the master kill-switches additionally log
@@ -1827,6 +1859,10 @@ export interface MatchWalkIO {
   /** Submits the match; false when it failed or is still uncertain at
    *  `deadlineMs` (the receipt wait ends there). */
   submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<boolean>;
+  /** #3734 — after a `TermsNotAccepted` preview, which side's creator the
+   *  rule refuses ({@link termsSideOf}); null when it cannot tell. Absent: the
+   *  pair is skipped and nothing is remembered. */
+  termsSide?(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<TermsSide>;
 }
 
 export interface MatchWalkArgs {
@@ -1850,6 +1886,9 @@ export interface MatchWalkArgs {
   onEntered: (o: OfferLite) => void;
   io: MatchWalkIO;
   log: (line: string) => void;
+  /** #3734 — the run's record of wallets not current on the Terms, shared
+   *  with the intent pass. A fresh one when absent. */
+  notCurrent?: TermsNotCurrent;
 }
 
 export interface MatchWalkResult {
@@ -1864,6 +1903,9 @@ export interface MatchWalkResult {
   /** Borrowers left in flight by an uncertain submit; the intent pass passes
    *  over them too. */
   uncertainBorrowers: Set<string>;
+  /** #3734 — wallets a preview found not current on the Terms this run; every
+   *  later pair of theirs is passed over, here and in the intent pass. */
+  notCurrent: TermsNotCurrent;
 }
 
 /**
@@ -1895,6 +1937,9 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // doesn't queue a `matchIntent` for the same borrower while the offer-match
   // tx may still mine.
   const uncertainBorrowers = new Set<string>();
+  // #3734 — wallets the rule refuses this run, by creator.
+  const notCurrent = args.notCurrent ?? new TermsNotCurrent();
+  const refusedOnTerms = (L: OfferLite, B: OfferLite) => notCurrent.has(L.creator) || notCurrent.has(B.creator);
   // A lender is `dead` once the walks are done with it for this run: fully
   // filled, or backed off after an uncertain submit.
   const doneLenders = new Set<OfferLite>();
@@ -1917,6 +1962,17 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
       return { code: p.errorCode, stop: true };
+    }
+    if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED && io.termsSide) {
+      // #3734 — one side is not current on the Terms. Every other pair of that
+      // wallet would answer the same until it accepts, so it is remembered and
+      // passed over for the rest of the run; the run's summary names it.
+      const t = await io.termsSide(L, B, deadlineMs);
+      if (t !== null) {
+        notCurrent.note(t.side === 'a' ? L.creator : B.creator, t.block);
+        if (t.side === 'a') doneLenders.add(L);
+      }
+      return { code: p.errorCode, stop: false };
     }
     if (!p || p.errorCode !== MATCH_ERR_OK) {
       // Defence-in-depth: the units never pair a creator with itself (#235 /
@@ -1972,7 +2028,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        (!isFresh(l) && !isFresh(b)) || uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b),
+        (!isFresh(l) && !isFresh(b)) || uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || refusedOnTerms(l, b),
       stop: laneStop,
       maxLive: lane.previews,
     })) {
@@ -1998,7 +2054,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || tried.has(pairKey(l, b)),
+        uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b),
       stop,
       maxLive: MAX_PREVIEW_CALLS_PER_TICK,
     })) {
@@ -2010,7 +2066,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     }
   }
 
-  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers };
+  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers, notCurrent };
 }
 
 /** One pass over a chain's order book. */
@@ -2084,12 +2140,13 @@ async function runOfferMatcherTickForChain(
     io: {
       preview: (L, B, deadlineMs) => beforeDeadline(previewMatch(ctx, L.id, B.id), deadlineMs, null),
       submit: (L, B, p, deadlineMs) => submitMatch(ctx, L.id, B.id, p, deadlineMs),
+      termsSide: (L, B, deadlineMs) => beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
     },
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
   const previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent } = walk;
+  const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
@@ -2118,8 +2175,11 @@ async function runOfferMatcherTickForChain(
       uncertainBorrowers,
       capacitySpent,
       run,
+      notCurrent,
     );
   }
+  const termsLine = notCurrent.summary();
+  if (termsLine !== null) console.log(`[matcher] chain=${ctx.chainId} ${termsLine}`);
 
   if (submits > 0 || previewCalls > 0) {
     console.log(

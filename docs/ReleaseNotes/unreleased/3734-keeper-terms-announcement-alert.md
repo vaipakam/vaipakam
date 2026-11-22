@@ -1,0 +1,27 @@
+# #3734 — the keeper tells committed wallets about a new Terms version
+
+When a new version of the Terms of use is announced, a wallet that has not
+accepted it will find, on the date it comes into force, that its open offers
+and its Auto-lend stop filling and that a loan set to extend or roll no
+longer starts a new term. Until now nothing told it so ahead of time.
+
+A new keeper pass, the Terms announcement alert, looks at each network every
+hour (and again the next minute while wallets are still waiting) while an
+announcement is in its notice period. It looks at the wallets subscribed to
+alerts on each network, and tells those that hold something the change
+affects (an open offer, an active Auto-lend slot, standing instructions on
+an active loan, or a loan whose position it holds that is set to extend or
+to refinance at its due date on its side) and have not yet accepted a version that will count. The
+message names the version, the date it comes into force (UTC), what stops
+until the wallet accepts, and what does not, each only for what the wallet
+holds: a loan set to extend or roll runs to its agreed end, and a standing instruction keeps running as set,
+though setting or changing one waits until the wallet accepts and switching
+one off is always open. Accepting is the wallet's own
+small transaction; the keeper accepts nothing for anyone and writes nothing
+on-chain.
+
+Each wallet is told once per announcement. A delivery that may succeed later
+is tried again on the next run. A run looks at no more than 60 wallets, and
+a daily limit per network (500 delivered alerts by default) bounds the whole
+pass; a run that reaches it says how many wallets wait for the next day. The
+pass ships switched off, behind its own switch.

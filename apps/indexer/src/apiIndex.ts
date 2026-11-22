@@ -31,6 +31,15 @@ const API_INDEX = {
     chainParam:
       "Most endpoints accept ?chainId=<id> (e.g. 84532 for Base Sepolia); omitting it defaults to Base mainnet (8453). Amounts are decimal strings in the asset's smallest unit unless a field says otherwise.",
   },
+  // #3774 — the stable, documented subset for callers outside the
+  // platform. The endpoints below serve the app and may change with it;
+  // build on the feed instead.
+  publicFeed: {
+    path: '/public/v1',
+    description:
+      'A versioned subset of these reads for integrators: each answer is wrapped with the block the indexer had reached, where its figures come from and what they leave out. Rate-limited per IP (120 a minute). GET /public/v1 lists the routes.',
+    docs: 'https://github.com/vaipakam/vaipakam/blob/main/docs/PublicDataFeed.md',
+  },
   endpoints: [
     { method: 'GET', path: '/offers/stats', description: 'Open-offer counts and totals per chain.' },
     { method: 'GET', path: '/offers/active', description: 'The live offer book (paginated).' },
@@ -45,6 +54,8 @@ const API_INDEX = {
     { method: 'GET', path: '/loans/recent', description: 'Recently initiated loans.' },
     { method: 'GET', path: '/loans/timeseries', description: 'Historical loan-activity series.' },
     { method: 'GET', path: '/loans/rate-candles', description: 'Executed-rate OHLC series per market.' },
+    { method: 'GET', path: '/rates/curve', description: "One lending asset's rate curve at 7, 30, 90, 180 and 365 days (?asset=0x…): the outside-source term average and the platform's own repaid loans as a weighted quartile band, side by side and labelled apart, with every setting the own figures were built under. Observed averages only, never advice, a forecast or an offer. Rate-limited per IP." },
+    { method: 'GET', path: '/rates/curve/history', description: "One curve point's daily history (?asset=0x…&days=30&range=90d), both halves. Rate-limited per IP." },
     { method: 'GET', path: '/loans/by-lender/{address}', description: 'Loans where a wallet holds the lender position.' },
     { method: 'GET', path: '/loans/by-borrower/{address}', description: 'Loans where a wallet holds the borrower position.' },
     { method: 'GET', path: '/loans/by-current-holder/{address}', description: 'Loans where a wallet currently holds either position.' },

@@ -43,6 +43,7 @@ const EXPECTED_PRIVATE = [
   'keeper_cutover',
   'keeper_cutover_row',
   'keeper_deployment',
+  'keeper_fallback_alert',
   'keeper_horizon_cursor',
   'keeper_horizon_entry',
   'keeper_ops_alert',
@@ -55,6 +56,7 @@ const EXPECTED_PRIVATE = [
   'keeper_sanctions_watch',
   'keeper_work_cursor',
   'keeper_work_open',
+  'terms_alert_sent',
 ];
 
 /**
@@ -81,7 +83,7 @@ const GRANDFATHERED_SHARED = new Map<string, string[]>([
 const SHARED_COPY_AWAITING_DROP = new Set<string>([]);
 
 describe("the keeper's private database", () => {
-  it('its migrations create exactly the eighteen keeper-private tables', () => {
+  it('its migrations create exactly the nineteen keeper-private tables', () => {
     expect([...KEEPER_PRIVATE_TABLES].sort()).toEqual(EXPECTED_PRIVATE);
   });
 

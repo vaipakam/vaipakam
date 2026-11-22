@@ -22,6 +22,8 @@ import {VaultBeacon} from "../src/VaultBeacon.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
@@ -48,6 +50,7 @@ import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
+import {LibLaunchReadiness} from "../src/governance/LibLaunchReadiness.sol";
 import {TestnetChains} from "../src/compliance/TestnetChains.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
@@ -1510,7 +1513,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeVaultRecovery(vaultRecovery);
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
-        Deployments.writeRateReference(rateReference);
+        if (rateReference != address(0)) {
+            Deployments.writeRateReference(rateReference);
+            Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
+        }
         if (feedRegistryCreated) Deployments.writeFeedRegistry(feedRegistry);
         Deployments.writeTreasury(treasury);
         Deployments.writeAdmin(admin);
@@ -1755,12 +1761,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      raise-then-deal runs in one go. Either may be overridden by the
     ///      variable. The setter enforces its own bounds (at most 30 days, at
     ///      least one hour on a mainnet), and the launch check refuses a
-    ///      mainnet whose wait is zero.
+    ///      mainnet whose wait is under the same 48 hours (#3266).
     function _setRiskAccessWait() internal {
         uint64 wait;
         if (!TestnetChains.isTestnet(block.chainid)) {
-            wait = uint64(vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", uint256(48 hours)));
-            require(wait >= 48 hours, "DeployDiamond: a mainnet's risk access wait is at least 48 hours (#3717)");
+            uint64 least = LibLaunchReadiness.MIN_LAUNCH_RISK_ACCESS_WAIT;
+            wait = uint64(vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", uint256(least)));
+            require(wait >= least, "DeployDiamond: a mainnet's risk access wait is at least 48 hours (#3717, #3266)");
         } else {
             wait = uint64(
                 vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", block.chainid == 31337 ? uint256(0) : uint256(10 minutes))
@@ -1826,19 +1833,28 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     function _deployProtocolRegistry(address admin) internal {
         _deployPriceGuard(admin);
-        _deployRateReference(admin);
+        // #3824 — the launch list decides whether this chain carries a rate
+        // reference: a chain whose row reads `not-installed` gets none, so
+        // its registry names none and every market-linked read reports "no
+        // reference" (LibRateReference). The chain then records that in its
+        // `notInstalled` declaration (RecordLaunchList).
+        bool withRateReference = _launchListInstalls(LaunchRows.RATE_REFERENCE);
+        if (withRateReference) _deployRateReference(admin);
         // #3569 — the treasury is not a registry pointer: it is the vault
         // code's immutable TREASURY, written nowhere else.
-        bytes32[] memory keys = new bytes32[](2);
-        address[] memory values = new address[](2);
+        bytes32[] memory keys = new bytes32[](withRateReference ? 2 : 1);
+        address[] memory values = new address[](keys.length);
         keys[0] = RegistryKeys.PRICE_GUARD;
         values[0] = priceGuard;
-        // #3337 part 1 — RATE_REFERENCE: the rate reference the Diamond reads
-        // for market-linked rate limits and the warning band. Born with no
-        // series; each asset's series is proposed by its owner and opens
-        // after the reference's own delay (a separate configure step).
-        keys[1] = RegistryKeys.RATE_REFERENCE;
-        values[1] = rateReference;
+        if (withRateReference) {
+            // #3337 part 1 — RATE_REFERENCE: the rate reference the Diamond
+            // reads for market-linked rate limits and the warning band. Born
+            // with no series; each asset's series is proposed by its owner
+            // and opens after the reference's own delay (a separate
+            // configure step).
+            keys[1] = RegistryKeys.RATE_REFERENCE;
+            values[1] = rateReference;
+        }
         protocolRegistry = ArtifactDeploy.deploy(
             type(ProtocolRegistry).name,
             abi.encode(admin, admin, uint256(3 days), keys, values, new bytes32[](0), new address[](0))
@@ -1856,6 +1872,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
             IProtocolRegistryReader(protocolRegistry).requirePointer(RegistryKeys.PRICE_GUARD) == priceGuard,
             "DeployDiamond: the protocol registry does not name the price guard"
         );
+    }
+
+    /// @dev #3824 — whether the launch list expects `id` installed on this
+    ///      chain: every value but `not-installed` (an unanswered row is
+    ///      installed, and the handover gate then refuses it on a main
+    ///      network until it is answered).
+    function _launchListInstalls(string memory id) internal view returns (bool) {
+        LaunchList.Row[] memory rows =
+            LaunchList.rows(LaunchList.load(), block.chainid, Deployments.requiresProductionGovernance());
+        for (uint256 i; i < rows.length; ++i) {
+            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) {
+                return rows[i].expected != LaunchList.State.NotInstalled;
+            }
+        }
+        revert(string.concat("DeployDiamond: the launch list has no row ", id));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin
@@ -2564,7 +2595,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      settlement leg the token refuses: deliver or park it in the
     ///      payer's vault under a lien, and release it at the claim.
     function _getSettlementLegSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](16);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -2580,6 +2611,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[11] = SettlementLegFacet.vaultLegToStoredLender.selector;
         s[12] = SettlementLegFacet.payRepaymentLegs.selector;
         s[13] = SettlementLegFacet.payRentalLegs.selector;
+        // #3865 — a fallback's lender slice at its dated in-kind finish.
+        s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
+        s[15] = SettlementLegFacet.fallbackSliceMove.selector;
     }
 
     function _getRepaySelectors() internal pure returns (bytes4[] memory s) {
