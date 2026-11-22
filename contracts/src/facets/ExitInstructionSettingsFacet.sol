@@ -168,18 +168,19 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
             );
         }
 
-        LibStandingInstructions.promoteExit(br);
+        LibStandingInstructions.promoteExit(s, b, br);
         uint64 v = LibBorrowing.bumpVersion(br);
         uint32 delay = _delayOf(owner);
         if (delay != 0 && _loosens(br.exitLive, next)) {
+            // A loosening waits the delay, and is refused while the owner's
+            // vault is locked (`queueExitChange`): a lock holds the
+            // settings where they are. A tightening applies at once below.
             uint64 at = uint64(block.timestamp + delay);
-            br.exitPending = next;
-            br.exitPendingAt = at;
+            LibStandingInstructions.queueExitChange(s, b, br, next, at);
             emit ExitInstructionChangeQueued(b, owner, msg.sender, next, at, v);
         } else {
             br.exitLive = next;
-            delete br.exitPending;
-            br.exitPendingAt = 0;
+            LibStandingInstructions.dropExitChange(s, b, br);
             emit ExitInstructionSet(b, owner, msg.sender, next, v);
         }
     }
@@ -193,8 +194,7 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
             revert ExitInstructionNotSet(0, 0);
         }
         delete br.exitLive;
-        delete br.exitPending;
-        br.exitPendingAt = 0;
+        LibStandingInstructions.dropExitChange(s, borrowingId, br);
         uint64 v = LibBorrowing.bumpVersion(br);
         emit ExitInstructionCleared(borrowingId, br.owner, msg.sender, v);
     }
