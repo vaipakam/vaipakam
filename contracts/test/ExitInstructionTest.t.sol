@@ -910,4 +910,28 @@ contract ExitInstructionTest is SetupTest {
         (closing,) = LegalFacet(address(diamond)).getNetworkClosing();
         assertTrue(closing, "still closing");
     }
+
+    // ─── 19 — a per-asset pause does not stop the exit ───────────────
+
+    /// @dev The exit is a pre-set repayment from collateral and opens
+    ///      nothing, so it follows the manual swap-to-repay route, which a
+    ///      per-asset pause leaves open (#3887): with both the lending and the
+    ///      collateral asset paused, the preview reports no skip and a run
+    ///      sells and repays.
+    function test_19_assetPause_exitStillRuns() public {
+        _scaffold(false);
+        _set(CLOSE, LEVEL, 0, 0, false);
+        _fall();
+        AdminFacet(address(diamond)).pauseAsset(address(principalAsset));
+        AdminFacet(address(diamond)).pauseAsset(address(collateralAsset));
+
+        ExitInstructionFacet.ExitPreview memory pv = _x().previewExit(LOAN);
+        assertEq(pv.skip, 0, "no skip under a per-asset pause");
+        assertTrue(pv.due, "due");
+
+        adapter1.setOutputMultiplierBps(6800);
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "run under asset pause");
+    }
 }
