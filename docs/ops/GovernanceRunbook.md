@@ -1141,10 +1141,11 @@ And nothing is moved, ended early or swept on a user's behalf; withdrawing,
 claiming, cancelling an offer and taking capital out of a slot stay available
 with no end date.
 
-> **The closing switch is not built yet** (its own card from #3858). Until it
-> is, steps 2 to 4 cannot be run, and the daily launch check reports every
-> network as `open: closing switch not built`. A record set to closed before
-> then fails the check by name.
+> **The closing switch is `LegalFacet.setNetworkClosing`** (#3864); the check
+> reads `getNetworkClosing`. A Diamond deployed before the switch does not
+> route it: the daily launch check reports such a network as
+> `open: closing switch not routed`, steps 2 to 4 cannot be run on it, and a
+> record set to closed fails the check by name.
 
 ### Step 1: decision and announcement
 
@@ -1158,7 +1159,7 @@ with no end date.
 
 ### Step 2: the switch
 
-- **Who:** governance, through the timelock, on the announced day (the
+- **Who:** governance, through the timelock (`setNetworkClosing(true)`), on the announced day (the
   routine admin action above). In an incident, the Pauser Safe.
 - **Also at the switch:** disarm the keeper passes that open positions (the
   matcher, the backstop fill, renewals) for that network only, through the

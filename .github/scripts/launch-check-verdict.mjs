@@ -150,7 +150,7 @@ function selftest() {
     'LAUNCH_CHECK_ROW=platform-token-and-transport: expected not-installed, observed not-installed|ok',
     'LAUNCH_CHECK_TOPOLOGY=not recorded',
     'LAUNCH_CHECK_PAUSES=read',
-    'LAUNCH_CHECK_NETWORK=open: closing switch not built|ok',
+    'LAUNCH_CHECK_NETWORK=open: closing switch not routed|ok',
     'LAUNCH_CHECK_VERDICT=pass',
   ].join('\n');
   ok(judge(pass).problems.length === 0 && !judge(pass).broken, 'an agreeing chain passes');
@@ -159,20 +159,20 @@ function selftest() {
     '  detail: never read',
     'LAUNCH_CHECK_TOPOLOGY=pass',
     'LAUNCH_CHECK_PAUSES=read',
-    'LAUNCH_CHECK_NETWORK=open: closing switch not built|ok',
+    'LAUNCH_CHECK_NETWORK=open: closing switch not routed|ok',
     'LAUNCH_CHECK_VERDICT=unknown',
   ].join('\n');
   const d = judge(diff);
   ok(d.problems.length === 1 && d.problems[0].key === 'row:backstop:unknown', 'an unknown row is a problem');
   ok(!d.problems[0].text.includes('never read'), 'a detail line never reaches the issue');
   ok(judge('LAUNCH_CHECK_ROW=a: expected on, observed on|ok').broken, 'no verdict is a broken run');
-  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not built|ok\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
+  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
   ok(judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_VERDICT=pass').broken, 'no pause read is a broken run');
-  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not built|ok\nLAUNCH_CHECK_VERDICT=differences');
+  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_VERDICT=differences');
   ok(t.problems[0].key === 'topology:differences', 'a topology difference is a problem');
   const A = '0x' + 'ab'.repeat(20);
   const B = '0x' + 'cd'.repeat(20);
-  const clean = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not built|ok\nLAUNCH_CHECK_VERDICT=pass';
+  const clean = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_VERDICT=pass';
   const logged = `<!-- pause network=base-sepolia asset=${A} -->\n<!-- pause network=base-sepolia asset=${B} -->\n<!-- lift network=base-sepolia asset=${B} -->`;
   const p1 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'base-sepolia');
   ok(p1.problems.length === 0 && p1.verdict === 'pass', 'a logged pause passes');
@@ -180,7 +180,7 @@ function selftest() {
   ok(p2.verdict === 'differences' && p2.problems.map((p) => p.key).join() === `pause:${B}:unlogged,pause:${A}:not-paused`, 'an unlogged pause and a stale entry both differ');
   const p3 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'arb-sepolia');
   ok(p3.problems[0].key === `pause:${A}:unlogged`, 'an entry for another network does not cover this one');
-  const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_NETWORK=open: closing switch not built|ok\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
+  const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
   ok(p4.verdict === 'unknown' && p4.problems[0].key === 'pauses:unknown', 'an unread pause list is unknown');
   ok(openPauses('<!-- pause network=x asset=0x<address> -->', 'x').size === 0, 'a template marker opens nothing');
   const r2 = (fields) => `<!-- pause network=base-sepolia asset=${A} -->\n### x\n\n- Reason: 2 (the platform's own reading). Feed stale.\n${fields}`;

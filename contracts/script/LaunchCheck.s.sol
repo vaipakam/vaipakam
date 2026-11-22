@@ -112,7 +112,7 @@ contract LaunchCheck is HandoverGate {
 
     /// @dev The network's wind-down state (#3858 part 2), compared with the
     ///      record. An open record agrees with a chain whose switch is off or
-    ///      not built, and with a closing chain, whose facts it reports. A
+    ///      not routed, and with a closing chain, whose facts it reports. A
     ///      closed record agrees only with a chain whose switch is on, that
     ///      has no open loan, routes every exit and whose ownership the gate
     ///      proved. Unknown is never a pass.
@@ -123,17 +123,17 @@ contract LaunchCheck is HandoverGate {
     {
         NetworkWindDown.Recorded rec = NetworkWindDown.recorded(json);
         (NetworkWindDown.Switch sw, string memory why) = NetworkWindDown.closingSwitch(diamond);
-        if (_detail() && (sw == NetworkWindDown.Switch.NotBuilt || sw == NetworkWindDown.Switch.Unknown)) {
+        if (_detail() && (sw == NetworkWindDown.Switch.NotRouted || sw == NetworkWindDown.Switch.Unknown)) {
             console.log(string.concat("network: ", why));
         }
         if (rec == NetworkWindDown.Recorded.Open) {
             if (sw == NetworkWindDown.Switch.Unknown) return ("open: closing switch unknown", "unknown");
-            if (sw == NetworkWindDown.Switch.NotBuilt) return ("open: closing switch not built", "ok");
+            if (sw == NetworkWindDown.Switch.NotRouted) return ("open: closing switch not routed", "ok");
             if (sw == NetworkWindDown.Switch.Off) return ("open", "ok");
             return (string.concat("closing: ", _factsText(NetworkWindDown.facts(diamond))), "ok");
         }
         if (sw == NetworkWindDown.Switch.Unknown) return ("closed: closing switch unknown", "unknown");
-        if (sw == NetworkWindDown.Switch.NotBuilt) return ("closed: closing switch not built", "differs");
+        if (sw == NetworkWindDown.Switch.NotRouted) return ("closed: closing switch not routed", "differs");
         if (sw == NetworkWindDown.Switch.Off) return ("closed: closing switch off", "differs");
         NetworkWindDown.Facts memory f = NetworkWindDown.facts(diamond);
         if (!f.loansRead) return ("closed: open loans unknown", "unknown");

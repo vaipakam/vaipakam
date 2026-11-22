@@ -16,6 +16,6 @@ The governance runbook gains the steps for winding a network down, with the
 signer and the readback for each, and the list of networks says that a main
 network that has opened to users is never removed from it.
 
-**Not yet.** The closing switch itself is a separate piece of work. Until it
-lands, every network reports "closing switch not built", and a record set to
-closed fails the check.
+The check reads the closing switch (#3864). A network deployed before the
+switch existed reports "closing switch not routed": it cannot be closing, so
+an open record agrees with it, and a record set to closed fails the check.

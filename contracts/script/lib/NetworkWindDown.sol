@@ -6,6 +6,7 @@ import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
+import {LegalFacet} from "../../src/facets/LegalFacet.sol";
 
 /**
  * @title NetworkWindDown
@@ -24,12 +25,11 @@ import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
  *      The check never decides a state by itself; it compares the record with
  *      the chain, and a closed record the chain contradicts fails by name.
  *
- *      The closing switch is not built yet (its own card, design section 13).
- *      Until it is, {closingSwitch} answers `NotBuilt`: no Diamond deployed
- *      from this repository can be closing, so an open record agrees with it,
- *      and a closed record never does. When the switch lands, {closingSwitch}
- *      reads its view and answers On, Off or Unknown (an unreadable view),
- *      and `NotBuilt` goes away.
+ *      The closing switch is `LegalFacet.getNetworkClosing` (#3864). A
+ *      Diamond that does not route it (one deployed before the switch) reads
+ *      `NotRouted`: it cannot be closing, so an open record agrees with it and
+ *      a closed record never does. A routed switch whose read fails is
+ *      `Unknown`, which is never a pass.
  */
 library NetworkWindDown {
     address private constant VM_ADDR = address(uint160(uint256(keccak256("hevm cheat code"))));
@@ -43,7 +43,7 @@ library NetworkWindDown {
 
     /// @notice What the chain says about the closing switch.
     enum Switch {
-        NotBuilt,
+        NotRouted,
         Unknown,
         Off,
         On
@@ -74,9 +74,17 @@ library NetworkWindDown {
 
     /// @notice The closing switch on `diamond`, with the reason behind an
     ///         answer that is not On or Off.
-    function closingSwitch(address diamond) internal pure returns (Switch s, string memory why) {
-        diamond;
-        return (Switch.NotBuilt, "the closing switch is not built yet (#3858, its own card)");
+    function closingSwitch(address diamond) internal view returns (Switch s, string memory why) {
+        bytes4 sel = LegalFacet.getNetworkClosing.selector;
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("facetAddress(bytes4)", sel));
+        if (!ok || ret.length != 32) return (Switch.Unknown, "the Diamond's loupe (facetAddress) cannot be read");
+        if (abi.decode(ret, (address)) == address(0)) {
+            return (Switch.NotRouted, "the Diamond does not route the closing switch (deployed before #3864)");
+        }
+        (ok, ret) = diamond.staticcall(abi.encodeWithSelector(sel));
+        if (!ok || ret.length != 64) return (Switch.Unknown, "the closing switch (getNetworkClosing) cannot be read");
+        (bool closing,) = abi.decode(ret, (bool, uint64));
+        return (closing ? Switch.On : Switch.Off, "");
     }
 
     /// @notice Open loans and offers, and the earliest Closed day (design

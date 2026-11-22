@@ -6,6 +6,8 @@ import {NetworkWindDown} from "../../script/lib/NetworkWindDown.sol";
 import {LaunchCheck} from "../../script/LaunchCheck.s.sol";
 import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
+import {LegalFacet} from "../../src/facets/LegalFacet.sol";
+import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 
 /// @dev A Diamond stand-in with the reads the wind-down check makes.
 contract WindDownStub {
@@ -14,6 +16,21 @@ contract WindDownStub {
     uint256 public offers;
     bool public countsRevert;
     mapping(bytes4 => bool) public unrouted;
+    bool public closing;
+    bool public closingReverts;
+
+    function setClosing(bool v) external {
+        closing = v;
+    }
+
+    function setClosingReverts(bool v) external {
+        closingReverts = v;
+    }
+
+    function getNetworkClosing() external view returns (bool, uint64) {
+        require(!closingReverts, "down");
+        return (closing, closing ? uint64(1) : uint64(0));
+    }
 
     function setLoans(uint256[] memory l, uint256[] memory g) external {
         ids = l;
@@ -112,9 +129,24 @@ contract NetworkWindDownTest is Test {
         h.recorded('{"networkState":"closing"}');
     }
 
-    function test_SwitchNotBuiltYet() public view {
-        (NetworkWindDown.Switch s,) = NetworkWindDown.closingSwitch(address(d));
-        assertEq(uint8(s), uint8(NetworkWindDown.Switch.NotBuilt));
+    function _switch() internal view returns (NetworkWindDown.Switch s) {
+        (s,) = NetworkWindDown.closingSwitch(address(d));
+    }
+
+    function test_SwitchReadOffAndOn() public {
+        assertEq(uint8(_switch()), uint8(NetworkWindDown.Switch.Off));
+        d.setClosing(true);
+        assertEq(uint8(_switch()), uint8(NetworkWindDown.Switch.On));
+    }
+
+    function test_SwitchNotRoutedOnAnOlderDiamond() public {
+        d.setUnrouted(LegalFacet.getNetworkClosing.selector);
+        assertEq(uint8(_switch()), uint8(NetworkWindDown.Switch.NotRouted));
+    }
+
+    function test_SwitchUnreadableIsUnknown() public {
+        d.setClosingReverts(true);
+        assertEq(uint8(_switch()), uint8(NetworkWindDown.Switch.Unknown));
     }
 
     function test_FactsEarliestDayIsLatestGraceEnd() public {
@@ -158,11 +190,31 @@ contract NetworkWindDownTest is Test {
         assertEq(NetworkWindDown.isoDay(1_900_000_000), "2030-03-17");
     }
 
-    /// Until the switch is built, an open record agrees and a closed one
-    /// never does, whatever else the chain says.
-    function test_LineOpenRecordAgrees() public view {
+    function test_LineOpenRecordSwitchOff() public view {
         (string memory line, string memory st) = lc.network('{"chainId":1}', address(d), "not recorded");
-        assertEq(line, "open: closing switch not built");
+        assertEq(line, "open");
+        assertEq(st, "ok");
+    }
+
+    function test_LineOpenRecordOlderDiamondAgrees() public {
+        d.setUnrouted(LegalFacet.getNetworkClosing.selector);
+        (string memory line, string memory st) = lc.network('{"chainId":1}', address(d), "not recorded");
+        assertEq(line, "open: closing switch not routed");
+        assertEq(st, "ok");
+    }
+
+    function test_LineOpenRecordSwitchUnknown() public {
+        d.setClosingReverts(true);
+        (, string memory st) = lc.network('{"chainId":1}', address(d), "not recorded");
+        assertEq(st, "unknown");
+    }
+
+    function test_LineClosingReportsFacts() public {
+        d.setClosing(true);
+        _loans(7, 1_800_000_000, 9, 1_900_000_000);
+        d.setOffers(4);
+        (string memory line, string memory st) = lc.network('{"chainId":1}', address(d), "not recorded");
+        assertEq(line, "closing: open loans 2, open offers 4, earliest closed 2030-03-17");
         assertEq(st, "ok");
     }
 
@@ -178,9 +230,48 @@ contract NetworkWindDownTest is Test {
         assertEq(lc.factsText(address(d)), "open loans 0, open offers 0, earliest closed now");
     }
 
-    function test_LineClosedRecordFailsByName() public view {
+    function test_LineClosedRecordSwitchOffFails() public view {
         (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "pass");
-        assertEq(line, "closed: closing switch not built");
+        assertEq(line, "closed: closing switch off");
         assertEq(st, "differs");
+    }
+
+    function test_LineClosedRecordOlderDiamondFails() public {
+        d.setUnrouted(LegalFacet.getNetworkClosing.selector);
+        (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "pass");
+        assertEq(line, "closed: closing switch not routed");
+        assertEq(st, "differs");
+    }
+
+    function test_LineClosedRecordOpenLoanFails() public {
+        d.setClosing(true);
+        _loans(7, 1_800_000_000, 9, 1_900_000_000);
+        (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "pass");
+        assertEq(line, "closed: open loans 2");
+        assertEq(st, "differs");
+    }
+
+    function test_LineClosedRecordUnroutedExitFails() public {
+        d.setClosing(true);
+        d.setUnrouted(ClaimFacet.claimAsLender.selector);
+        (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "pass");
+        assertEq(line, "closed: an exit is not routed");
+        assertEq(st, "differs");
+    }
+
+    function test_LineClosedRecordOwnership() public {
+        d.setClosing(true);
+        (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "not recorded");
+        assertEq(line, "closed: ownership not proved");
+        assertEq(st, "differs");
+        (, st) = lc.network('{"networkState":"closed"}', address(d), "unknown");
+        assertEq(st, "unknown");
+    }
+
+    function test_LineClosedRecordAgrees() public {
+        d.setClosing(true);
+        (string memory line, string memory st) = lc.network('{"networkState":"closed"}', address(d), "pass");
+        assertEq(line, "closed: switch on, no open loans, exits routed");
+        assertEq(st, "ok");
     }
 }
