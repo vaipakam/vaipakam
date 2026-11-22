@@ -1085,6 +1085,8 @@ const copySource = {
       slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
       protection_lowered: 'A step on your account lowered its protection.',
       protection_changed: 'Who controls your protected account changed.',
+      // #3808 — a protected account's delayed gather into a borrowing.
+      borrowing_gather: 'A loan of yours is scheduled to join a borrowing.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
@@ -1118,6 +1120,35 @@ const copySource = {
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
       nft: tmpl('NFT {{addr}}', ['addr']),
       notYou: 'Not you? Review your account in Settings now.',
+    },
+    // #3808 — the delayed gather's row: which loan, which borrowing, what it
+    // switches on, when it takes effect, and its cancel while it waits.
+    gather: {
+      gloss: 'A borrowing is your loans on one pair, managed as one.',
+      borrowing: tmpl('It joins borrowing #{{id}}.', ['id']),
+      effective: tmpl(
+        'It can take effect from {{when}}, once the change is completed. Until it joins, you can cancel it.',
+        ['when'],
+      ),
+      joined: tmpl('It joined the borrowing on {{when}}.', ['when']),
+      cancelled: tmpl('It was cancelled on {{when}}.', ['when']),
+      replaced: 'A later change for this loan replaced it.',
+      setBy: tmpl('Scheduled by {{addr}}.', ['addr']),
+      switchesOn: 'When it joins, these settings of the borrowing act on this loan:',
+      exit: 'its exit instruction, which sells collateral to repay before liquidation',
+      topUp: 'collateral top-ups from the reserve',
+      payInterest: 'interest paid from the reserve',
+      repayAtDue: 'repayment from the reserve when the loan falls due',
+      extend: 'automatic extension within the borrowing’s limits',
+      noSettings: 'The borrowing carries no settings now.',
+      settingsLoading: 'Reading the borrowing’s settings…',
+      settingsUnread: 'We couldn’t read the borrowing’s settings right now.',
+      stillWaiting: 'Still waiting on chain.',
+      notWaiting: 'It is no longer waiting on chain; this record updates once the indexer reads the change.',
+      waitUnread: 'We couldn’t check on chain whether it is still waiting.',
+      cancel: 'Cancel this change',
+      cancelling: 'Cancelling…',
+      cancelledNow: 'Cancelled. The loan will not join the borrowing.',
     },
     // #3719 — each protection-lowering step, as the row's detail line.
     protection: {
@@ -5167,7 +5198,8 @@ const copySource = {
         'The reserve is shared by the {{count}} loans in this borrowing. Payments your standing instructions owe now are kept back first, and only the loan due earliest draws on it for an extension.',
         ['count'],
       ),
-      noBorrowing: 'This loan is not in a borrowing yet. Your first deposit opens one for it.',
+      noBorrowing:
+        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.',
       otherFree: tmpl('Other free balance in your vault: {{amount}}', ['amount']),
       chargeNow: tmpl('An extension now would charge: {{amount}}', ['amount']),
       chargeAtEnd: tmpl('At the end of the window it would charge: {{amount}}', ['amount']),
@@ -5249,7 +5281,7 @@ const copySource = {
     },
     claims: {
       title: 'Borrowing reserves',
-      lede: 'Money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
       rowTitle: tmpl('Borrowing #{{id}}', ['id']),
       payment: 'Payment reserve',
       collateral: 'Collateral reserve',

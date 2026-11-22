@@ -473,7 +473,8 @@
         "offer_terms": "Der Eintrag der Plattform zu einem Ihrer Angebote. Prüfen Sie diese Bedingungen.",
         "slot_terms": "Der Eintrag der Plattform zu den Zinsbedingungen eines Ihrer Verleih-Slots.",
         "protection_lowered": "Ein Schritt in Ihrem Konto hat dessen Schutz verringert.",
-        "protection_changed": "Wer Ihr geschütztes Konto steuert, hat sich geändert."
+        "protection_changed": "Wer Ihr geschütztes Konto steuert, hat sich geändert.",
+        "borrowing_gather": "Ein Kredit von Ihnen soll einer Kreditgruppe beitreten."
       },
       "loanRef": "Kredit #{{loanId}} · antippen zum Anzeigen",
       "unreadBadgeTitle_zero": "{{count}} ungelesene Benachrichtigungen",
@@ -536,6 +537,30 @@
         "body": "Diese Hinweise können Sie auch über Telegram erreichen, während diese Seite geschlossen ist. Dieses Gerät zeigt keinen verknüpften Kanal.",
         "cta": "Kanal in den Einstellungen verknüpfen",
         "dismiss": "Nicht jetzt"
+      },
+      "gather": {
+        "gloss": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet.",
+        "borrowing": "Er tritt Kreditgruppe #{{id}} bei.",
+        "effective": "Er kann ab {{when}} wirksam werden, sobald die Änderung abgeschlossen ist. Bis zum Beitritt können Sie ihn abbrechen.",
+        "joined": "Er ist der Kreditgruppe am {{when}} beigetreten.",
+        "cancelled": "Er wurde am {{when}} abgebrochen.",
+        "replaced": "Eine spätere Änderung für diesen Kredit hat ihn ersetzt.",
+        "setBy": "Geplant von {{addr}}.",
+        "switchesOn": "Nach dem Beitritt wirken diese Einstellungen der Kreditgruppe auf diesen Kredit:",
+        "exit": "ihre Ausstiegsanweisung, die Sicherheiten verkauft, um vor der Liquidation zurückzuzahlen",
+        "topUp": "Sicherheiten-Aufstockungen aus der Reserve",
+        "payInterest": "Zinszahlungen aus der Reserve",
+        "repayAtDue": "Rückzahlung aus der Reserve bei Fälligkeit des Kredits",
+        "extend": "automatische Verlängerung innerhalb der Grenzen der Kreditgruppe",
+        "noSettings": "Die Kreditgruppe hat derzeit keine Einstellungen.",
+        "settingsLoading": "Einstellungen der Kreditgruppe werden gelesen…",
+        "settingsUnread": "Die Einstellungen der Kreditgruppe konnten gerade nicht gelesen werden.",
+        "stillWaiting": "Wartet noch auf der Chain.",
+        "notWaiting": "Er wartet nicht mehr auf der Chain; dieser Eintrag wird aktualisiert, sobald der Indexer die Änderung liest.",
+        "waitUnread": "Wir konnten auf der Chain nicht prüfen, ob er noch wartet.",
+        "cancel": "Diese Änderung abbrechen",
+        "cancelling": "Wird abgebrochen…",
+        "cancelledNow": "Abgebrochen. Der Kredit tritt der Kreditgruppe nicht bei."
       }
     },
     "errorBoundary": {
@@ -4238,7 +4263,7 @@
         "balance": "Ihre Reserve für die Kreditgruppe dieses Kredits: {{amount}}",
         "reserved": "Die nächste Verlängerung dieses Kredits darf jetzt daraus entnehmen: {{amount}}",
         "shared": "Die Reserve teilen sich die {{count}} Kredite dieser Kreditgruppe. Was Ihre Daueraufträge jetzt zahlen müssen, wird zuerst zurückgehalten, und nur der zuerst fällige Kredit greift für eine Verlängerung darauf zu.",
-        "noBorrowing": "Dieser Kredit ist noch in keiner Kreditgruppe. Ihre erste Einzahlung eröffnet eine für ihn.",
+        "noBorrowing": "Dieser Kredit ist noch in keiner Kreditgruppe. Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet; Ihre erste Einzahlung eröffnet eine für diesen Kredit.",
         "otherFree": "Anderes freies Guthaben in Ihrem Vault: {{amount}}",
         "chargeNow": "Eine Verlängerung jetzt würde kosten: {{amount}}",
         "chargeAtEnd": "Am Ende des Fensters würde sie kosten: {{amount}}",
@@ -4290,7 +4315,7 @@
       },
       "claims": {
         "title": "Reserven von Kreditgruppen",
-        "lede": "Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen, und Sie können es jederzeit abheben.",
+        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen, und Sie können es jederzeit abheben.",
         "rowTitle": "Kreditgruppe #{{id}}",
         "payment": "Zahlungsreserve",
         "collateral": "Sicherheitenreserve",

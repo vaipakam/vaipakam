@@ -473,7 +473,8 @@
         "offer_terms": "平台对你的一笔报价的记录。请核对这些条款。",
         "slot_terms": "平台对你某个出借槽位利率条款的记录。",
         "protection_lowered": "你的账户上有一步操作降低了保护。",
-        "protection_changed": "控制您受保护账户的人已更改。"
+        "protection_changed": "控制您受保护账户的人已更改。",
+        "borrowing_gather": "您的一笔贷款已安排加入借款组。"
       },
       "loanRef": "贷款 #{{loanId}} · 点击查看",
       "unreadBadgeTitle_zero": "{{count}} 条未读通知",
@@ -536,6 +537,30 @@
         "body": "在本站关闭时，这些通知也可以通过 Telegram 发送给你。此设备未显示已关联的渠道。",
         "cta": "在设置中关联渠道",
         "dismiss": "暂不"
+      },
+      "gather": {
+        "gloss": "借款组是您在同一交易对上的贷款，作为一个整体管理。",
+        "borrowing": "它将加入借款组 #{{id}}。",
+        "effective": "变更完成后，它可自 {{when}} 起生效。在加入之前，您可以取消。",
+        "joined": "它已于 {{when}} 加入借款组。",
+        "cancelled": "它已于 {{when}} 取消。",
+        "replaced": "此贷款的后续变更取代了它。",
+        "setBy": "由 {{addr}} 安排。",
+        "switchesOn": "加入后，借款组的以下设置将作用于此贷款：",
+        "exit": "其退出指令，在清算前出售抵押品以还款",
+        "topUp": "从储备金补充抵押品",
+        "payInterest": "从储备金支付利息",
+        "repayAtDue": "贷款到期时从储备金还款",
+        "extend": "在借款组限额内自动展期",
+        "noSettings": "借款组目前没有任何设置。",
+        "settingsLoading": "正在读取借款组的设置…",
+        "settingsUnread": "目前无法读取借款组的设置。",
+        "stillWaiting": "链上仍在等待。",
+        "notWaiting": "链上已不再等待；索引器读取到该变更后，此记录会更新。",
+        "waitUnread": "无法在链上确认它是否仍在等待。",
+        "cancel": "取消此变更",
+        "cancelling": "正在取消…",
+        "cancelledNow": "已取消。此贷款不会加入借款组。"
       }
     },
     "errorBoundary": {
@@ -4238,7 +4263,7 @@
         "balance": "您为这笔贷款所在借款组准备的储备：{{amount}}",
         "reserved": "这笔贷款的下一次展期现在可从中动用：{{amount}}",
         "shared": "该储备由这个借款组中的 {{count}} 笔贷款共享。您的常设指令现在应付的款项会先被留出，且只有最早到期的贷款能为展期动用它。",
-        "noBorrowing": "这笔贷款尚未加入借款组。您的第一笔存入会为它开立一个。",
+        "noBorrowing": "这笔贷款尚未加入借款组。借款组是您在同一交易对上的贷款，作为一个整体管理；您的第一笔存入会为这笔贷款开立一个。",
         "otherFree": "您 vault 中的其他可用余额：{{amount}}",
         "chargeNow": "现在展期的费用：{{amount}}",
         "chargeAtEnd": "窗口结束时的费用：{{amount}}",
@@ -4290,7 +4315,7 @@
       },
       "claims": {
         "title": "借款组储备",
-        "lede": "您在 vault 中为某个借款组的常设指令和自动展期留出的资金。它归您所有，您可以随时提取。",
+        "lede": "借款组是您在同一交易对上的贷款，作为一个整体管理。 您在 vault 中为某个借款组的常设指令和自动展期留出的资金。它归您所有，您可以随时提取。",
         "rowTitle": "借款组 #{{id}}",
         "payment": "付款储备",
         "collateral": "抵押品储备",

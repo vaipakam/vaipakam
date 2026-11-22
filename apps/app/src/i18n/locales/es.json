@@ -473,7 +473,8 @@
         "offer_terms": "El registro de la plataforma de una oferta tuya. Revisa estas condiciones.",
         "slot_terms": "El registro de la plataforma de las condiciones de tipo en uno de tus espacios de préstamo.",
         "protection_lowered": "Un paso en tu cuenta redujo su protección.",
-        "protection_changed": "Cambió quién controla tu cuenta protegida."
+        "protection_changed": "Cambió quién controla tu cuenta protegida.",
+        "borrowing_gather": "Un préstamo tuyo está programado para unirse a un grupo de préstamos."
       },
       "loanRef": "Préstamo #{{loanId}} · toca para ver",
       "unreadBadgeTitle_zero": "{{count}} notificaciones sin leer",
@@ -536,6 +537,30 @@
         "body": "Estas notas también pueden llegarte por Telegram mientras este sitio está cerrado. Este dispositivo no muestra ningún canal vinculado.",
         "cta": "Vincula un canal en Ajustes",
         "dismiss": "Ahora no"
+      },
+      "gather": {
+        "gloss": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno.",
+        "borrowing": "Se une al grupo de préstamos #{{id}}.",
+        "effective": "Puede surtir efecto a partir del {{when}}, una vez completado el cambio. Hasta que se una, puedes cancelarlo.",
+        "joined": "Se unió al grupo de préstamos el {{when}}.",
+        "cancelled": "Se canceló el {{when}}.",
+        "replaced": "Un cambio posterior para este préstamo lo reemplazó.",
+        "setBy": "Programado por {{addr}}.",
+        "switchesOn": "Cuando se una, estos ajustes del grupo de préstamos actuarán sobre este préstamo:",
+        "exit": "su instrucción de salida, que vende garantía para pagar antes de la liquidación",
+        "topUp": "aportes de garantía desde la reserva",
+        "payInterest": "intereses pagados desde la reserva",
+        "repayAtDue": "pago desde la reserva cuando el préstamo vence",
+        "extend": "extensión automática dentro de los límites del grupo de préstamos",
+        "noSettings": "El grupo de préstamos no tiene ajustes ahora.",
+        "settingsLoading": "Leyendo los ajustes del grupo de préstamos…",
+        "settingsUnread": "No pudimos leer los ajustes del grupo de préstamos en este momento.",
+        "stillWaiting": "Sigue en espera en la cadena.",
+        "notWaiting": "Ya no está en espera en la cadena; este registro se actualiza cuando el indexador lee el cambio.",
+        "waitUnread": "No pudimos comprobar en la cadena si sigue en espera.",
+        "cancel": "Cancelar este cambio",
+        "cancelling": "Cancelando…",
+        "cancelledNow": "Cancelado. El préstamo no se unirá al grupo de préstamos."
       }
     },
     "errorBoundary": {
@@ -4238,7 +4263,7 @@
         "balance": "Tu reserva para el grupo de préstamos de este préstamo: {{amount}}",
         "reserved": "La próxima extensión de este préstamo puede tomar de ella ahora: {{amount}}",
         "shared": "La reserva la comparten los {{count}} préstamos de este grupo. Primero se aparta lo que tus instrucciones permanentes deben pagar ahora, y solo el préstamo que vence antes la usa para una extensión.",
-        "noBorrowing": "Este préstamo aún no está en un grupo de préstamos. Tu primer depósito abre uno para él.",
+        "noBorrowing": "Este préstamo aún no está en un grupo de préstamos. Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno; tu primer depósito abre uno para este préstamo.",
         "otherFree": "Otro saldo libre en tu vault: {{amount}}",
         "chargeNow": "Una extensión ahora costaría: {{amount}}",
         "chargeAtEnd": "Al final de la ventana costaría: {{amount}}",
@@ -4290,7 +4315,7 @@
       },
       "claims": {
         "title": "Reservas de grupos de préstamos",
-        "lede": "Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo y puedes retirarlo en cualquier momento.",
+        "lede": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno. Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo y puedes retirarlo en cualquier momento.",
         "rowTitle": "Grupo de préstamos #{{id}}",
         "payment": "Reserva de pagos",
         "collateral": "Reserva de garantía",

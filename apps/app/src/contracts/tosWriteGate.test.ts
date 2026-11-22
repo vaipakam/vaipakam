@@ -33,6 +33,8 @@ describe('isExitWrite', () => {
       'claimAsSeller',
       // #2814 — the depositor's own unused extension reserve.
       'withdrawBorrowingReserve',
+      // #3808 — stopping a queued gather of one's own loan.
+      'cancelGather',
       'withdrawVPFIFromVault',
       'cancelOffer',
       'addCollateral',
