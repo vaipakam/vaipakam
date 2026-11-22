@@ -56,6 +56,7 @@ const EXPECTED_PRIVATE = [
   'keeper_sanctions_watch',
   'keeper_work_cursor',
   'keeper_work_open',
+  'terms_alert_sent',
 ];
 
 /**

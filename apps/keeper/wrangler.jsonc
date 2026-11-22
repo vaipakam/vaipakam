@@ -467,6 +467,13 @@
   //     LIQUIDATION_GAS gas (default 2500000) at the current fee, and a
   //     recovery message once it does. Read-only; sends no transaction.
   //     Ships unset.
+  //   - TERMS_ALERT_ENABLED — 'true' arms the #3734 Terms announcement
+  //     alert, hourly: while a new version of the Terms is in its notice
+  //     period, one alert (Telegram through the agent, and Push) to each
+  //     subscribed wallet whose open offers, Auto-lend or standing
+  //     instructions it affects, at most TERMS_ALERT_DAILY_BUDGET (default
+  //     500) delivered a network a day. Read-only; sends no transaction.
+  //     Ships unset.
   //   - PRICE_CHECKPOINT_ENABLED — 'true' arms the #3384 price checkpoint
   //     pass, at :11 and :41 each hour: checkpointHourlyPrices for the assets
   //     of active ERC-20 loans with no checkpoint for the UTC hour and an

@@ -99,6 +99,40 @@ describe('renderTelegramAlert', () => {
   });
 });
 
+describe('the Terms announcement', () => {
+  const terms = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'termsAnnounced', version: 5, effectiveAt: 1_800_000_000, offers: true, autoLend: false, instructions: true, ...over },
+  });
+
+  it('accepts the shape and refuses one that affects nothing or carries a malformed field', () => {
+    expect(parseAddressedAlert(terms())).not.toBeNull();
+    expect(parseAddressedAlert(terms({ offers: false, instructions: false }))).toBeNull();
+    expect(parseAddressedAlert(terms({ version: 0 }))).toBeNull();
+    expect(parseAddressedAlert(terms({ effectiveAt: 1.5 }))).toBeNull();
+    expect(parseAddressedAlert(terms({ autoLend: 'yes' }))).toBeNull();
+  });
+
+  it('names the version, the date, and only the kinds the wallet holds', () => {
+    const { text, title } = renderTelegramAlert(parseAddressedAlert(terms()) as AddressedAlert, ctx);
+    expect(title).toBe('New Terms of use announced');
+    expect(text).toContain('Version 5');
+    expect(text).toContain(new Date(1_800_000_000 * 1000).toISOString().slice(0, 16).replace('T', ' '));
+    expect(text).toContain('open offers stop filling');
+    expect(text).not.toContain('Auto-lend');
+    expect(text).toContain('set to extend or roll does not start a new term; it runs to its agreed end');
+    expect(text).toContain('standing instructions keep running as set, but you cannot set or change one until you accept; switching one off is always open');
+    expect(text).toContain('https://app.example');
+  });
+
+  it('still tells a wallet whose only commitment is a standing instruction, with the instruction line', () => {
+    const { text } = renderTelegramAlert(parseAddressedAlert(terms({ offers: false }))! as AddressedAlert, ctx);
+    expect(text).not.toContain('stop filling');
+    expect(text).toContain('switching one off is always open');
+  });
+});
+
 describe('plainField', () => {
   it('reduces a free field to what the parser accepts, so a token symbol cannot get a payout alert refused', () => {
     expect(plainField('2.5 USDC (0xA0b869…eB48)')).toBe('2.5 USDC (0xA0b869…eB48)');

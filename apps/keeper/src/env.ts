@@ -299,6 +299,16 @@ interface BaseEnv {
    *  2500000). */
   KEEPER_FEE_RESERVE_LIQUIDATION_GAS?: string;
 
+  // Terms announcement alert (#3734). `secret_text` like the flags above.
+  /** 'true' arms the Terms announcement alert (in addition to KEEPER_ENABLED):
+   *  hourly, per chain, while a new version of the Terms is in its notice
+   *  period, one alert to each subscribed wallet whose open offers, Auto-lend
+   *  or standing instructions it affects. Read-only; sends no transaction. */
+  TERMS_ALERT_ENABLED?: string;
+  /** Delivered Terms alerts per network per UTC day (positive whole number,
+   *  default 500). */
+  TERMS_ALERT_DAILY_BUDGET?: string;
+
   // Price checkpoint pass (#3384). `secret_text` like the flags above.
   /** 'true' arms the price checkpoint pass (in addition to KEEPER_ENABLED):
    *  twice an hour, per chain, `checkpointHourlyPrices` for the assets of
@@ -623,6 +633,8 @@ export const PLAIN_VAR_KEYS = [
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
+  'TERMS_ALERT_ENABLED',
+  'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
@@ -832,6 +844,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
+    TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,
+    TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,

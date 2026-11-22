@@ -59,6 +59,7 @@ import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStaging
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
 import { runKeeperFeeBalance } from './keeperFeeBalance';
+import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
 
@@ -433,6 +434,18 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     offsetMinutes: 56,
     why: 'refreshes the daily market-cap rankings the app\'s asset trust tiers read; a pair is fetched once a UTC day and a failed fetch is retried the next hour (#3446)',
     run: runAssetRankings,
+  },
+  {
+    name: 'termsAnnouncementAlert',
+    // EVERY TICK, and paced inside: every staggered minute of the hour is
+    // taken (the hourly passes hold :06, :14, :21, :26, :29, :36, :44, :51,
+    // :56 and :59, the 30-minute price checkpoint :11 and :41). The pass looks
+    // at a chain again an hour after a look with nothing to do (one read when
+    // nothing is announced), and the next minute only while subscribed wallets
+    // wait for its per-run cap (termsAnnouncementAlert.nextLook).
+    cadenceMinutes: 1,
+    why: 'tells subscribed wallets about a new version of the Terms during its notice period of at least 7 days; it paces itself hourly per chain, since no staggered minute is free (#3734)',
+    run: runTermsAnnouncementAlert,
   },
 ];
 

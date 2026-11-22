@@ -125,6 +125,7 @@ describe('the stagger reduces real dispatched work', () => {
         'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
         'protectedAccount', // due the second a delay ends; no staggered minute is free
         'remitAck', // first-receipt discovery is unbounded by the re-send backoff
+        'termsAnnouncementAlert', // no staggered minute is free; paces itself hourly per chain (#3734)
         'watcher', // protocol safety
       ].sort(),
     );

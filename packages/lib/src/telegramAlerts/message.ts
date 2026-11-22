@@ -46,7 +46,11 @@ export type TelegramAlert =
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
-  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean };
+  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean }
+  /** #3734 — a new version of the Terms is announced, and the wallet holds
+   *  commitments it would affect: which kinds, the version, and when it comes
+   *  into force. Sent once per wallet per announcement. */
+  | { kind: 'termsAnnounced'; version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean };
 
 /** A message with where it goes. */
 export interface AddressedAlert {
@@ -124,6 +128,12 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (typeof a.code !== 'string' || !CODE.test(a.code)) return null;
       if (typeof a.lockHint !== 'boolean') return null;
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
+    case 'termsAnnounced':
+      if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+      if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean') return null;
+      // An announcement with nothing it affects is not an alert.
+      if (!a.offers && !a.autoLend && !a.instructions) return null;
+      return { kind: 'termsAnnounced', version: a.version, effectiveAt: a.effectiveAt, offers: a.offers, autoLend: a.autoLend, instructions: a.instructions };
     default:
       return null;
   }
@@ -185,7 +195,46 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const when = new Date(a.releaseAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint), title: copy.pushTitle };
     }
+    case 'termsAnnounced':
+      return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };
   }
+}
+
+/**
+ * #3734 — the Terms announcement (TermsAcceptanceEnforcementDesign §5.2). It
+ * states what changes on the date and what does not: offers and Auto-lend
+ * stop filling until the wallet accepts; a loan set to extend or roll does
+ * not start a new term and runs to its agreed end; a standing instruction
+ * keeps running as set, but setting or changing one waits for acceptance and
+ * switching one off is always open; nothing else about open loans changes. English only for now, like the
+ * pre-grace warning.
+ */
+export function formatTermsAnnounced(
+  chainName: string,
+  a: { version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean },
+  frontendOrigin: string,
+): string {
+  const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  const stops: string[] = [];
+  if (a.offers) stops.push('• your open offers stop filling');
+  if (a.autoLend) stops.push('• your Auto-lend stops filling');
+  const lines = [
+    `📜 New Terms of use on ${chainName}`,
+    ``,
+    `Version ${a.version} comes into force on ${when} UTC.`,
+    `To keep your commitments working after that, open ${frontendOrigin} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
+  ];
+  lines.push(
+    ``,
+    `Until you accept, from that date:`,
+    ...stops,
+    `• a loan of yours set to extend or roll does not start a new term; it runs to its agreed end`,
+  );
+  if (a.instructions) {
+    lines.push(`• your standing instructions keep running as set, but you cannot set or change one until you accept; switching one off is always open`);
+  }
+  lines.push(``, `Nothing else about your open loans changes.`);
+  return lines.join('\n');
 }
 
 /** The pre-grace warning (moved from the keeper's pre-grace watcher). English

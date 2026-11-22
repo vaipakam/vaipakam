@@ -8,5 +8,6 @@
   "0007_keeper_private_nonce.sql",
   "0008_keeper_private_send.sql",
   "0009_keeper_runner_lease.sql",
-  "0010_keeper_fallback_alert.sql"
+  "0010_keeper_fallback_alert.sql",
+  "0011_terms_alert_sent.sql"
 ]
