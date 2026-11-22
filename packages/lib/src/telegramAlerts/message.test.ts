@@ -114,13 +114,13 @@ describe('the queued gather', () => {
     expect(parseAddressedAlert(gather({ effectiveAt: 0 }))).toBeNull();
   });
 
-  it('names the loan, the borrowing, who queued it, the UTC time, and that a lock does not stop it', () => {
+  it('names the loan, the borrowing, who queued it, the UTC time, and that locking the vault also cancels it', () => {
     const { text, title } = renderTelegramAlert(parseAddressedAlert(gather()) as AddressedAlert, ctx);
     expect(text).toContain('#7');
     expect(text).toContain('#2');
     expect(text).toContain(OTHER.toLowerCase());
     expect(text).toContain(new Date(1_800_000_000 * 1000).toISOString().slice(0, 16).replace('T', ' '));
-    expect(text).toContain('A lock on the vault does not stop it');
+    expect(text).toContain('Locking the vault also cancels it');
     expect(title).toBeTruthy();
     const de = renderTelegramAlert(parseAddressedAlert(gather()) as AddressedAlert, { ...ctx, locale: 'de' }).text;
     expect(de).not.toBe(text);
