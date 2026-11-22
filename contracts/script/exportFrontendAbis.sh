@@ -341,6 +341,13 @@ FACETS=(
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
   # link admission); the app previews the band and the linked bound with it.
   "RateLinkFacet"
+  # #3843 — the sale reads (saleAdmission, quoteSellerBounds,
+  # getSaleListingBounds), split off RiskPreviewFacet (EIP-170).
+  "SaleAdmissionFacet"
+  # #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
+  "BackstopAbsorbFacet"
+  # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
+  "IntentPreviewFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"
@@ -472,6 +479,10 @@ FACETS=(
   # facet). The rate reference per series, its averages, the term average
   # and the band; the rate-curve page and the indexer read it.
   "RateReference"
+  # #3337 part 2 — the RateReference's read side (standalone; deployed by the
+  # reference, found through its READS()): term average, linked rate, band,
+  # unusual state and status.
+  "RateReferenceReads"
   # #3379 B2 — the vault code (standalone; NOT a diamond facet). Every user
   # vault runs it; the app reads its protected record and its owner from it
   # and sends protected-mode writes to it (`protect`).

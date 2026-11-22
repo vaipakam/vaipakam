@@ -138,7 +138,10 @@
     "ServiceCapacityFacet",
     "OfferMatchIntentFacet",
     "DiamondCutFacet",
-    "RateLinkFacet"
+    "RateLinkFacet",
+    "SaleAdmissionFacet",
+    "BackstopAbsorbFacet",
+    "IntentPreviewFacet"
   ],
   "proxy": [
     "VaipakamDiamond"
@@ -167,6 +170,7 @@
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",
-    "RateReference"
+    "RateReference",
+    "RateReferenceReads"
   ]
 }

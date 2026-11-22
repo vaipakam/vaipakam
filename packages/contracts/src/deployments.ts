@@ -274,6 +274,12 @@ export interface DeploymentFacets {
   referralFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
+  /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
+  saleAdmissionFacet?: HexAddress;
+  /** #3843 — backstop Role B (absorb) governance, split off backstopFacet. */
+  backstopAbsorbFacet?: HexAddress;
+  /** #3843 — the standing-intent fill preview, split off riskPreviewFacet. */
+  intentPreviewFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -351,6 +357,11 @@ export interface Deployment {
    *  this key, to find the reference in force). Optional until each chain's
    *  next fresh deploy writes it. */
   rateReference?: HexAddress;
+  /** #3337 part 2 — the RateReferenceReads companion the RateReference
+   *  deployed (its `READS()`): the term average, the linked rate, the band,
+   *  the unusual state and the status. Read `READS()` on the reference in
+   *  force rather than this key. Optional until the next fresh deploy. */
+  rateReferenceReads?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;

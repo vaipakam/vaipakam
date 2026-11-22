@@ -3957,6 +3957,7 @@ export const copy = {
     codeGuard: B('a maker’s price-move guard refuses it now.'),
     codeFresh: B('one of them was posted or changed moments ago; it can be matched shortly.'),
     codeTermsNotAccepted: B('one of the two makers has not accepted the Terms of Service in force on this network.'),
+    codeNetworkClosing: B('this network is closing, so no new loan may start on it.'),
     codeOther: B('reason code {{code}}.'),
     whySummary: B('How a match works'),
     why: C(
@@ -6067,6 +6068,7 @@ export const copy = {
       RateReferenceUnavailable: A("This offer's rate follows the market reference, and that reference cannot be read for this term now, so it cannot be taken. It may clear later."),
       RateReferenceUnusual: A("This offer's rate follows the market reference, and the market is unusual now, so an offer for a term over 30 days cannot be taken. It may clear later."),
       RateRangeEmpty: A("This offer's rate follows the market reference, which has moved past the offer's own limit, so no rate is acceptable now. It may clear later."),
+      NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
       Unrecognised: A('The protocol refused this offer with a code this build cannot name.'),
       // OFF-60 — a signed order's own refusals, reported only by the
       // protocol's preview of a signed order's fill (#3552).
@@ -7771,7 +7773,8 @@ export const copy = {
     empty: B('Nothing is queued on {{chain}}.'),
     readAt: B('Read at block {{block}}, {{time}}.'),
     rereadFailed: A('The latest re-read failed ({{reason}}). What is shown is the queue as of the block above, not now.'),
-    minDelay: B('A change queued now must wait at least {{delay}}; each change below shows its own wait.'),
+    waits: B('A change queued now waits at least {{standard}}. Each change below shows its own wait.'),
+    waitsRestart: B('Only lifting a pause, or an urgent fix the pause wallet approved by id, may wait {{restart}} instead.'),
     count: B('{{count}} changes queued.'),
     noExpiry: A(
       'A queued change stays runnable until it is run or cancelled; it does not expire. A canceller can still cancel it until then. Once it has run, it is part of the protocol and this queue no longer lists it.',
