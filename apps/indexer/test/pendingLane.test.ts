@@ -14,6 +14,7 @@ import { REQUIRED_D1_MIGRATIONS } from '../src/requiredMigrations';
 import { RECONCILE_BUDGET_SHARED_TICK, runChainIndexerForChain } from '../src/chainIndexer';
 import { invalidationKeysFromResult } from '../src/chainIngestDO';
 import { createBudget } from '../src/subrequestBudget';
+import { RENTAL_SEED_CURSOR_KIND } from '../src/rentalRights';
 import { handleActivity } from '../src/loanRoutes';
 import {
   PENDING_MAX_BLOCKS,
@@ -158,6 +159,15 @@ function chainDb() {
   h.db
     .prepare('INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, ?, ?, ?)')
     .run(BASE, 'diamond', CURSOR, 1);
+  // The rental table is already seeded, as on any database past its first
+  // pass since #3882. An unseeded one spends its first pass's spare D1
+  // queries on the seed step (`seedRentalRights`, run ahead of the scan by
+  // design so it always progresses), which leaves the best-effort pending
+  // lane short of its cost on that one pass; the lane fills on the next.
+  // These tests are about the lane, so they start past that pass.
+  h.db
+    .prepare('INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, ?, ?, ?)')
+    .run(BASE, RENTAL_SEED_CURSOR_KIND, CURSOR, 1);
   return h;
 }
 
