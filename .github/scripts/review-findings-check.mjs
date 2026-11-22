@@ -186,11 +186,14 @@ export function evaluate(s) {
 
 /**
  * The coverage report's JSON, produced by the coverage tooling:
- *   { "coveredBoth": <declaration code covered by both layers>,
- *     "total": <all declaration code>,
- *     "uncovered": [ { "declaration": "<id>", "ownerAcceptance": "<link>" | null } ] }
- * Point 5 passes when every uncovered declaration carries an acceptance link
- * (which includes the 100% case, where the list is empty).
+ *   { "coveredBoth": <bytes of normalized declaration text covered by both layers>,
+ *     "total": <bytes of all normalized declaration text>,
+ *     "uncovered": [ { "declaration": "<src path>:<label>",
+ *                      "ownerAcceptance": { "reason": "...", "owner": "..." } | null } ] }
+ * plus per-layer, per-area and per-file shares, exclusions and the
+ * combinations-limit line, which this check does not read. Point 5 passes
+ * when every uncovered declaration carries an acceptance (which includes the
+ * 100% case, coveredBoth == total, where the list is empty).
  */
 export function coverageVerdict(c) {
   if (!c || typeof c !== 'object') {
@@ -201,7 +204,7 @@ export function coverageVerdict(c) {
     return { pass: false, reason: 'coverage report unreadable', summary: 'unknown' };
   }
   const pct = Math.floor((coveredBoth / total) * 10000) / 100;
-  const unaccepted = uncovered.filter((u) => !(typeof u?.ownerAcceptance === 'string' && /^https:\/\/\S+$/.test(u.ownerAcceptance)));
+  const unaccepted = uncovered.filter((u) => !isAccepted(u?.ownerAcceptance));
   if (coveredBoth < total && uncovered.length === 0) {
     return { pass: false, reason: 'coverage below 100% with no uncovered declarations listed', summary: `${pct}%` };
   }
@@ -209,6 +212,17 @@ export function coverageVerdict(c) {
     return { pass: false, reason: `coverage ${pct}%: ${unaccepted.length} uncovered declaration(s) without the owner's acceptance`, summary: `${pct}%` };
   }
   return { pass: true, reason: '', summary: `${pct}%, ${uncovered.length} accepted exception(s)` };
+}
+
+/** An owner acceptance as the coverage tool writes it (from
+ *  contracts/review-coverage/accepted.json): `{ reason, owner }`, both
+ *  non-empty strings. A bare https link to the owner's words is accepted too.
+ *  Anything else, null included, is no acceptance. */
+export function isAccepted(a) {
+  if (typeof a === 'string') return /^https:\/\/\S+$/.test(a);
+  return !!a && typeof a === 'object'
+    && typeof a.reason === 'string' && a.reason.trim().length > 0
+    && typeof a.owner === 'string' && a.owner.trim().length > 0;
 }
 
 /** A digest of the thread set: what the findings report was generated from. */
@@ -441,6 +455,9 @@ function selftest() {
   check('no coverage report refuses', pass(base({ coverage: null })).verdict === 'refuse');
   check('coverage below 100% unaccepted refuses', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: null }] } })).verdict === 'refuse');
   check('coverage below 100% all accepted passes', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: 'https://example.test/ok' }] } })).verdict === 'pass');
+  check('coverage tool acceptance object passes', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: 'vendored', owner: 'Raaj 2026-11-22' } }] } })).verdict === 'pass');
+  check('acceptance with an empty reason refuses', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: '', owner: 'x' } }] } })).verdict === 'refuse');
+  check('extra coverage fields are ignored', pass(base({ coverage: { ...full, layers: {}, areas: {}, files: {}, exclusions: [], limit: 'text' } })).verdict === 'pass');
 
   const stale = mk(thread());
   const r1 = pass(stale);

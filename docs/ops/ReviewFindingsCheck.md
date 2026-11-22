@@ -81,12 +81,17 @@ The check reads the coverage tooling's JSON from `REVIEW_COVERAGE_JSON`:
 
 ```json
 { "coveredBoth": 0, "total": 0,
-  "uncovered": [ { "declaration": "<id>", "ownerAcceptance": "<https link or null>" } ] }
+  "uncovered": [ { "declaration": "<src path>:<label>",
+                   "ownerAcceptance": { "reason": "...", "owner": "..." } } ] }
 ```
 
-`coveredBoth` is the declaration code covered by both the reader pass and
-the reviewer loop. `total` is all declaration code. Every declaration that
-is not covered by both is listed in `uncovered`. In the workflows, the file
+Both counts are in bytes of normalized declaration text. `coveredBoth`
+counts the text covered by both the reader pass and the reviewer loop, and
+`total` counts all of it, so full coverage means the two are equal. Every
+declaration not covered by both appears in `uncovered`. Its
+`ownerAcceptance` is `null`, or the entry from
+`contracts/review-coverage/accepted.json`. Any other fields the tool
+writes are ignored. In the workflows, the file
 comes from `node contracts/script/review-coverage.mjs report --json <path>`.
 Until that tool lands, there is no report, and the check refuses.
 
