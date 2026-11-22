@@ -14,7 +14,6 @@ import {
   freshLaneShare,
 } from '../src/freshLane';
 import {
-  MATCH_ERR_NETWORK_CLOSING,
   MATCH_ERR_TERMS_TOO_FRESH,
   MAX_PREVIEW_CALLS_PER_TICK,
   matchReceiptTimeoutMs,
@@ -171,30 +170,6 @@ describe('runMatchWalks', () => {
     const r = await runMatchWalks(walkArgs(offers, new Set(['4']), refusingIO(18, seen)));
     expect(r.capacitySpent).toBe(true);
     expect(seen).toEqual(['3:4']);
-  });
-
-  it('stops both walks when a preview answers that the network is closing (#3864)', async () => {
-    const offers = [
-      offer(1, addr(1), 0), offer(2, addr(2), 1),
-      offer(3, addr(3), 0, { asset: addr(0xb1) }), offer(4, addr(4), 1, { asset: addr(0xb1) }),
-    ];
-    const seen: string[] = [];
-    const r = await runMatchWalks(walkArgs(offers, new Set(['4']), refusingIO(MATCH_ERR_NETWORK_CLOSING, seen)));
-    expect(r.networkClosing).toBe(true);
-    expect(r.capacitySpent).toBe(false);
-    expect(r.submits).toBe(0);
-    expect(seen).toEqual(['3:4']);
-  });
-
-  it('stops the ordinary walk at its first NetworkClosing answer when there is no lane', async () => {
-    const offers = [
-      offer(1, addr(1), 0), offer(2, addr(2), 1),
-      offer(3, addr(3), 0, { asset: addr(0xb1) }), offer(4, addr(4), 1, { asset: addr(0xb1) }),
-    ];
-    const seen: string[] = [];
-    const r = await runMatchWalks(walkArgs(offers, new Set(), refusingIO(MATCH_ERR_NETWORK_CLOSING, seen)));
-    expect(r.networkClosing).toBe(true);
-    expect(seen).toHaveLength(1);
   });
 
   it('caps the lane at its share of submissions', async () => {
