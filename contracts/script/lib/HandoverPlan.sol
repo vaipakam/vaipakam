@@ -156,7 +156,7 @@ library HandoverPlan {
     }
 
     /// @notice How many slots {_slotSpec} defines.
-    uint256 internal constant SLOT_COUNT = 16;
+    uint256 internal constant SLOT_COUNT = 17;
     /// @dev The reward messenger's slot, whose artifact key has a legacy
     ///      fallback (`rewardOApp`).
     uint256 private constant REWARD_MESSENGER_SLOT = 3;
@@ -182,18 +182,31 @@ library HandoverPlan {
         Target[] memory all = new Target[](SLOT_COUNT);
         uint256 n;
         for (uint256 i; i < SLOT_COUNT; ++i) {
-            (string memory label, OwnableKind kind, SlotScope scope, bool guardian) = _slotSpec(i);
-            if (scope == SlotScope.CanonicalToken && !canonical) continue;
-            address addr = readOptional(json, label);
-            if (i == REWARD_MESSENGER_SLOT && addr == address(0)) addr = readOptional(json, "rewardOApp");
-            bool required = _required(scope, canonical, tokenInstalled, rateInstalled);
-            if (addr == address(0) && !required) continue;
-            all[n++] = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
+            (Target memory t, bool listed) = _slotTarget(json, i, canonical, tokenInstalled, rateInstalled);
+            if (listed) all[n++] = t;
         }
         targets = new Target[](n);
         for (uint256 i; i < n; ++i) {
             targets[i] = all[i];
         }
+    }
+
+    /// @dev One slot of {read}: the row's target as the artifact records it,
+    ///      and whether it is listed (present, or required). Its own frame,
+    ///      so the walk in {read} keeps only the loop and the result.
+    function _slotTarget(string memory json, uint256 i, bool canonical, bool tokenInstalled, bool rateInstalled)
+        private
+        view
+        returns (Target memory t, bool listed)
+    {
+        (string memory label, OwnableKind kind, SlotScope scope, bool guardian) = _slotSpec(i);
+        if (scope == SlotScope.CanonicalToken && !canonical) return (t, false);
+        address addr = readOptional(json, label);
+        if (i == REWARD_MESSENGER_SLOT && addr == address(0)) addr = readOptional(json, "rewardOApp");
+        bool required = _required(scope, canonical, tokenInstalled, rateInstalled);
+        if (addr == address(0) && !required) return (t, false);
+        t = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
+        listed = true;
     }
 
     /// @notice One row of the listed-contract table: its artifact key (also
@@ -217,6 +230,8 @@ library HandoverPlan {
     ///          under its delay; its guardian may only mute a source. Not
     ///          installed on a chain that declares it so (#3824: mainnet at
     ///          launch).
+    ///        - Deploy step 4 `collateralListingExecutor`: no guardian; its
+    ///          owner upgrades it and edits its conduit list.
     ///      Every one of them moves to the Timelock.
     function _slotSpec(uint256 i)
         private
@@ -238,6 +253,11 @@ library HandoverPlan {
         if (i == 12) return ("protocolRegistry", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
         if (i == 13) return ("priceGuard", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
         if (i == 14) return ("rateReference", OwnableKind.OpenZeppelin, SlotScope.RateReference, true);
+        // Deploy step 4: the Seaport zone the prepay-listing path trusts. Its
+        // owner can upgrade it and change its conduit list; it has no
+        // guardian. Required everywhere, so a chain the deploy left without
+        // one fails the gate.
+        if (i == 15) return ("collateralListingExecutor", OwnableKind.OpenZeppelin, SlotScope.Everywhere, false);
         // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`.
         return ("vpfiToken", OwnableKind.OpenZeppelin, SlotScope.CanonicalToken, true);
     }

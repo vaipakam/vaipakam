@@ -852,6 +852,17 @@
   },
   {
     "type": "error",
+    "name": "CollateralListingExecutorInvalid",
+    "inputs": [
+      {
+        "name": "executor",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CollectionParentNotFillable",
     "inputs": [
       {

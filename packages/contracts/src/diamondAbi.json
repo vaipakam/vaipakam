@@ -3028,6 +3028,7 @@
 {"type":"event","name":"OfferConsumedBySale","inputs":[{"name":"offerId","type":"uint96","indexed":true,"internalType":"uint96"},{"name":"executor","type":"address","indexed":true,"internalType":"address"}],"anonymous":false},
 {"type":"event","name":"OfferSaleProceedsCredited","inputs":[{"name":"offerId","type":"uint96","indexed":true,"internalType":"uint96"},{"name":"borrower","type":"address","indexed":true,"internalType":"address"},{"name":"principalAsset","type":"address","indexed":true,"internalType":"address"},{"name":"amount","type":"uint256","indexed":false,"internalType":"uint256"}],"anonymous":false},
 {"type":"event","name":"PrepayCollateralSaleSettled","inputs":[{"name":"loanId","type":"uint256","indexed":true,"internalType":"uint256"},{"name":"executor","type":"address","indexed":true,"internalType":"address"}],"anonymous":false},
+{"type":"error","name":"CollateralListingExecutorInvalid","inputs":[{"name":"executor","type":"address","internalType":"address"}]},
 {"type":"error","name":"ExecutorNotSet","inputs":[]},
 {"type":"error","name":"NotExecutor","inputs":[{"name":"caller","type":"address","internalType":"address"},{"name":"expected","type":"address","internalType":"address"}]},
 {"type":"error","name":"NotOfferExecutor","inputs":[{"name":"offerId","type":"uint96","internalType":"uint96"},{"name":"caller","type":"address","internalType":"address"}]},

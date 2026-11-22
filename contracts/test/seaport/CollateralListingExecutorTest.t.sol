@@ -244,14 +244,13 @@ contract CollateralListingExecutorTest is Test {
         CollateralListingExecutor implementation = new CollateralListingExecutor();
         bytes memory initData = abi.encodeCall(
             CollateralListingExecutor.initialize,
-            (seaport, address(diamond), owner)
+            (seaport, address(diamond), owner, conduit)
         );
         ERC1967Proxy proxy = new ERC1967Proxy(address(implementation), initData);
         executor = CollateralListingExecutor(address(proxy));
 
-        // Seed an approved conduit + a default context state.
-        vm.prank(owner);
-        executor.addApprovedConduit(conduit);
+        // The initializer allowed exactly the one conduit it was given.
+        assertTrue(executor.approvedConduits(conduit), "init allows its conduit");
 
         _setDefaultContext();
         _stubSeaport();
@@ -381,6 +380,39 @@ contract CollateralListingExecutorTest is Test {
         vm.prank(owner);
         vm.expectRevert(CollateralListingExecutor.ZeroAddress.selector);
         executor.addApprovedConduit(address(0));
+    }
+
+    /// @notice Deploy step 4: the initializer refuses a zero conduit, and the
+    ///         implementation itself cannot be initialized.
+    function test_initialize_rejectsZeroConduit() public {
+        CollateralListingExecutor impl = new CollateralListingExecutor();
+        vm.expectRevert(CollateralListingExecutor.ZeroAddress.selector);
+        new ERC1967Proxy(
+            address(impl),
+            abi.encodeCall(CollateralListingExecutor.initialize, (seaport, address(diamond), owner, address(0)))
+        );
+        vm.expectRevert();
+        impl.initialize(seaport, address(diamond), owner, conduit);
+    }
+
+    /// @notice The initializer allows exactly the conduit it was given.
+    function test_initialize_allowsOnlyItsConduit() public {
+        assertTrue(executor.approvedConduits(conduit));
+        assertFalse(executor.approvedConduits(makeAddr("anotherConduit")));
+    }
+
+    /// @notice Deploy step 4: ownership is two-step; a transfer is pending
+    ///         until the new owner accepts it.
+    function test_ownership_isTwoStep() public {
+        address timelock = makeAddr("timelock");
+        vm.prank(owner);
+        executor.transferOwnership(timelock);
+        assertEq(executor.owner(), owner, "owner unchanged until accepted");
+        assertEq(executor.pendingOwner(), timelock);
+        vm.prank(timelock);
+        executor.acceptOwnership();
+        assertEq(executor.owner(), timelock);
+        assertEq(executor.pendingOwner(), address(0));
     }
 
     function test_removeApprovedConduit_clears() public {

@@ -160,6 +160,12 @@ contract Handover is Script {
         address vpfiToken;
         /// @dev The CCIP `TokenAdminRegistry`; zero skips the CCT leg.
         address cctRegistry;
+        /// @dev Deploy step 4: the chain's `SanctionsList` (`.sanctionsList`),
+        ///      zero when none is recorded. Its owner moves to the Timelock
+        ///      with the other found contracts; before that the governance
+        ///      Safe becomes its direct remover and the admin keeps no adder
+        ///      or remover role.
+        address sanctionsList;
     }
 
     function run() external {
@@ -199,6 +205,7 @@ contract Handover is Script {
         HandoverPlan.logTestnetAdminHeld(addrJson, c.diamond);
         c.vpfiToken = HandoverPlan.vpfiToken(addrJson);
         c.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
+        c.sanctionsList = HandoverPlan.readOptional(addrJson, "sanctionsList");
     }
 
     /// @dev The whole handover for one resolved `Config`.
@@ -206,6 +213,7 @@ contract Handover is Script {
         _preflight(c);
         _rotateDiamond(c);
         _rotateGuardians(c);
+        _rotateSanctionsRoles(c);
 
         // ── Owned contracts → Timelock ──────────────────────────────────
         // The whole CCIP stack is ADMIN-owned two-step: `DeployCrosschain`
@@ -262,6 +270,36 @@ contract Handover is Script {
             vm.broadcast(c.adminKey);
             IFeedRegistryGuardian(t.addr).setGuardian(c.pauserSafe);
             console.log(string.concat(t.label, " guardian -> Pauser Safe:"), c.pauserSafe);
+        }
+    }
+
+    /// @dev Deploy step 4: while the admin still owns the sanctions list,
+    ///      make the governance Safe its direct remover and take the adder
+    ///      and remover roles off the admin. Ownership itself then moves to
+    ///      the Timelock with the other found contracts (two-step). The
+    ///      automated adder and the delisting timelock keep their roles; the
+    ///      gate checks the result.
+    function _rotateSanctionsRoles(Config memory c) internal {
+        if (c.sanctionsList == address(0)) return;
+        ISanctionsListRoles list = ISanctionsListRoles(c.sanctionsList);
+        if (IOwnable2Step(c.sanctionsList).owner() != c.admin) {
+            console.log("sanctionsList: not owned by the admin; roles left as they are (the gate checks them)");
+            return;
+        }
+        if (!list.isRemover(c.governanceSafe)) {
+            vm.broadcast(c.adminKey);
+            list.setRemover(c.governanceSafe, true);
+            console.log("sanctionsList remover -> governance Safe:", c.governanceSafe);
+        }
+        if (list.isRemover(c.admin)) {
+            vm.broadcast(c.adminKey);
+            list.setRemover(c.admin, false);
+            console.log("sanctionsList: admin remover role removed");
+        }
+        if (list.isAdder(c.admin)) {
+            vm.broadcast(c.adminKey);
+            list.setAdder(c.admin, false);
+            console.log("sanctionsList: admin adder role removed");
         }
     }
 
@@ -631,6 +669,13 @@ interface ITimelockRoles {
 
 interface IOwnership {
     function transferOwnership(address newOwner) external;
+}
+
+interface ISanctionsListRoles {
+    function isAdder(address account) external view returns (bool);
+    function isRemover(address account) external view returns (bool);
+    function setAdder(address account, bool enabled) external;
+    function setRemover(address account, bool enabled) external;
 }
 
 interface IFeedRegistryGuardian {
