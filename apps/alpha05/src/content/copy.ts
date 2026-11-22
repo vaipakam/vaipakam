@@ -3043,6 +3043,7 @@ export const copy = {
       OffsetOfferCreated: B('An offer was posted to close a loan early by offset.'),
       OwedAtDefaultRecorded: B('What was owed at default was recorded.'),
       OwedAtInternalMatchRecorded: B('What was owed at an internal match was recorded.'),
+      FallbackShortfallAtInternalMatch: B('What an internal match left unpaid on a loan in the fallback was recorded.'),
       ParallelSaleLockReleased: B('A lock held during a parallel sale was released.'),
       ParallelSaleReleaseConsolidationDeferred: B('Moving held collateral together after a sale was deferred.'),
       PartialCollateralWithdrawn: B('Part of a loan’s collateral was withdrawn.'),

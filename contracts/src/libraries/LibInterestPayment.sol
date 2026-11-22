@@ -59,10 +59,14 @@ library LibInterestPayment {
     uint8 internal constant SOURCE_PAYMENT_RESERVE = 1;
     /// @notice #3779 — paid from a wallet by `RepayPeriodicFacet.payInterest`.
     uint8 internal constant SOURCE_WALLET = 2;
+    /// @notice #3819 — collected by an internal match from the other loan's
+    ///         collateral (`RiskMatchLiquidationFacet`), interest and late fee
+    ///         together.
+    uint8 internal constant SOURCE_INTERNAL_MATCH = 3;
 
     /// @notice Interest was paid on an open loan, without touching principal.
-    /// @param source     {SOURCE_PERIODIC_SALE}, {SOURCE_PAYMENT_RESERVE} or
-    ///                   {SOURCE_WALLET}.
+    /// @param source     {SOURCE_PERIODIC_SALE}, {SOURCE_PAYMENT_RESERVE},
+    ///                   {SOURCE_WALLET} or {SOURCE_INTERNAL_MATCH}.
     /// @param gross      The interest the payment was for.
     /// @param recovered  What reached the Diamond toward it (`<= gross`).
     /// @param lenderPaid What the lender side received (sellers' claims and
