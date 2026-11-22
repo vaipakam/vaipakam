@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "Instrucción de salida establecida",
         "ExitInstructionChangeQueued": "Cambio de instrucción de salida programado",
         "ExitInstructionCleared": "Instrucción de salida eliminada",
-        "ExitInstructionChangeApplied": "Cambio programado de la instrucción de salida aplicado",
+        "ExitInstructionChangeApplied": "Cambio programado de la instrucción de salida ya vigente",
         "ExitInstructionChangeCancelled": "Cambio programado de la instrucción de salida cancelado",
         "ExitInstructionRun": "Préstamo cerrado por instrucción de salida",
         "ExitReductionRun": "Préstamo reducido por instrucción de salida",

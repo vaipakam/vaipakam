@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "已设置退出指令",
         "ExitInstructionChangeQueued": "已安排退出指令变更",
         "ExitInstructionCleared": "已清除退出指令",
-        "ExitInstructionChangeApplied": "预定的退出指令变更已生效",
+        "ExitInstructionChangeApplied": "预定的退出指令变更现已生效",
         "ExitInstructionChangeCancelled": "预定的退出指令变更已取消",
         "ExitInstructionRun": "贷款已按退出指令结清",
         "ExitReductionRun": "贷款已按退出指令减少",

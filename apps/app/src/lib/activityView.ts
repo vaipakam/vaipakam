@@ -264,7 +264,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ExitInstructionSet: { label: 'Exit instruction set', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeQueued: { label: 'Exit instruction change scheduled', category: 'loan-modify', priority: 40 },
   ExitInstructionCleared: { label: 'Exit instruction cleared', category: 'loan-modify', priority: 40 },
-  ExitInstructionChangeApplied: { label: 'Scheduled exit instruction change took effect', category: 'loan-modify', priority: 40 },
+  ExitInstructionChangeApplied: { label: 'Scheduled exit instruction change now in force', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeCancelled: { label: 'Scheduled exit instruction change cancelled', category: 'loan-modify', priority: 40 },
   ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
   ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },

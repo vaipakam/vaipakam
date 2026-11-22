@@ -7119,7 +7119,7 @@ const copySource = {
       ExitInstructionSet: 'Exit instruction set',
       ExitInstructionChangeQueued: 'Exit instruction change scheduled',
       ExitInstructionCleared: 'Exit instruction cleared',
-      ExitInstructionChangeApplied: 'Scheduled exit instruction change took effect',
+      ExitInstructionChangeApplied: 'Scheduled exit instruction change now in force',
       ExitInstructionChangeCancelled: 'Scheduled exit instruction change cancelled',
       ExitInstructionRun: 'Loan closed by exit instruction',
       ExitReductionRun: 'Loan reduced by exit instruction',

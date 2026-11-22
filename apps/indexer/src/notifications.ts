@@ -243,9 +243,9 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   ExitInstructionChangeQueued: "#3752 — the owner's own settings change, waiting its protected delay; the app shows it, no inbox row",
   ExitInstructionCleared: "#3752 — the owner's own settings change; the app shows them, no inbox row",
   ExitInstructionChangeApplied:
-    '#3808 — a waiting exit-instruction change took effect at a lock; the queued change itself has no inbox row (#3752), so neither does its end',
+    '#3808 — a due exit-instruction change recorded as live by the next run or setting (never at a lock); the queued change itself has no inbox row (#3752), so neither does its end',
   ExitInstructionChangeCancelled:
-    "#3808 — a waiting exit-instruction change cancelled by a lock or replacement of the owner's protected vault; the queued change has no inbox row (#3752), and the lock's own alerts tell the owner",
+    "#3808 — a waiting exit-instruction change, due or not, cancelled by a lock or replacement of the owner's protected vault; the queued change has no inbox row (#3752), and the lock's own alerts tell the owner",
   ExitInstructionRun: "PR2 — a loan closed by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   // ── General safety nets — the SPECIFIC event carries the notification ─

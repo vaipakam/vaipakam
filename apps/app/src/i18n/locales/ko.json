@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "출구 지시 설정됨",
         "ExitInstructionChangeQueued": "출구 지시 변경 예약됨",
         "ExitInstructionCleared": "출구 지시 해제됨",
-        "ExitInstructionChangeApplied": "예약된 출구 지시 변경이 적용됨",
+        "ExitInstructionChangeApplied": "예약된 출구 지시 변경이 이제 적용 중",
         "ExitInstructionChangeCancelled": "예약된 출구 지시 변경이 취소됨",
         "ExitInstructionRun": "출구 지시로 대출 종료됨",
         "ExitReductionRun": "출구 지시로 대출 축소됨",

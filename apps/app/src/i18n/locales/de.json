@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "Ausstiegsauftrag festgelegt",
         "ExitInstructionChangeQueued": "Änderung des Ausstiegsauftrags geplant",
         "ExitInstructionCleared": "Ausstiegsauftrag entfernt",
-        "ExitInstructionChangeApplied": "Geplante Änderung der Ausstiegsanweisung wirksam geworden",
+        "ExitInstructionChangeApplied": "Geplante Änderung der Ausstiegsanweisung jetzt in Kraft",
         "ExitInstructionChangeCancelled": "Geplante Änderung der Ausstiegsanweisung abgebrochen",
         "ExitInstructionRun": "Kredit durch Ausstiegsauftrag geschlossen",
         "ExitReductionRun": "Kredit durch Ausstiegsauftrag verringert",

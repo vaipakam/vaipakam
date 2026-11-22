@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "निकास निर्देश सेट किया गया",
         "ExitInstructionChangeQueued": "निकास निर्देश में बदलाव निर्धारित किया गया",
         "ExitInstructionCleared": "निकास निर्देश हटाया गया",
-        "ExitInstructionChangeApplied": "निकास निर्देश का निर्धारित बदलाव लागू हुआ",
+        "ExitInstructionChangeApplied": "निकास निर्देश का निर्धारित बदलाव अब लागू",
         "ExitInstructionChangeCancelled": "निकास निर्देश का निर्धारित बदलाव रद्द हुआ",
         "ExitInstructionRun": "निकास निर्देश द्वारा ऋण बंद किया गया",
         "ExitReductionRun": "निकास निर्देश द्वारा ऋण घटाया गया",

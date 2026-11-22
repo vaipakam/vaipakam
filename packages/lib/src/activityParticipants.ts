@@ -131,9 +131,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['ExitInstructionSet', ['owner', 'setBy']],
   ['ExitInstructionChangeQueued', ['owner', 'setBy']],
   ['ExitInstructionCleared', ['owner', 'by']],
-  // #3808 — a waiting change settled by a lock of the owner's protected
-  // vault: applied if its delay had ended, else cancelled (by = the Diamond,
-  // so only the owner is a party).
+  // #3808 — a waiting exit change: recorded as live once due by the next run
+  // or setting, or cancelled by a lock or replacement of the owner's
+  // protected vault (by = the Diamond, so only the owner is a party).
   ['ExitInstructionChangeApplied', ['owner']],
   ['ExitInstructionChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],

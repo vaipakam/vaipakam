@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "退出指示を設定",
         "ExitInstructionChangeQueued": "退出指示の変更を予約",
         "ExitInstructionCleared": "退出指示を解除",
-        "ExitInstructionChangeApplied": "予定していた出口指示の変更が適用されました",
+        "ExitInstructionChangeApplied": "予定していた出口指示の変更が有効になりました",
         "ExitInstructionChangeCancelled": "予定していた出口指示の変更がキャンセルされました",
         "ExitInstructionRun": "退出指示によりローンを完済",
         "ExitReductionRun": "退出指示によりローンを縮小",

@@ -2899,7 +2899,7 @@
         "ExitInstructionSet": "تم ضبط تعليمة الخروج",
         "ExitInstructionChangeQueued": "تمت جدولة تغيير تعليمة الخروج",
         "ExitInstructionCleared": "تم مسح تعليمة الخروج",
-        "ExitInstructionChangeApplied": "سرى التغيير المجدول لتعليمة الخروج",
+        "ExitInstructionChangeApplied": "التغيير المجدول لتعليمة الخروج سارٍ الآن",
         "ExitInstructionChangeCancelled": "أُلغي التغيير المجدول لتعليمة الخروج",
         "ExitInstructionRun": "تم إغلاق القرض بتعليمة الخروج",
         "ExitReductionRun": "تم تخفيض القرض بتعليمة الخروج",

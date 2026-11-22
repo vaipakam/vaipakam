@@ -83,9 +83,9 @@ const DELIBERATELY_NOT_HANDLED = {
   ExitInstructionCleared:
     '#3752 — as ExitInstructionSet: settings only, no loans-row field changes',
   ExitInstructionChangeApplied:
-    '#3808 — a waiting exit-instruction change of a borrowing took effect (at a protected-vault lock); settings only, no loans-row field changes',
+    '#3808 — a due exit-instruction change of a borrowing written as the live settings by an ordinary write (a run or the next setting) while the vault is unlocked, never at a lock; settings only, no loans-row field changes',
   ExitInstructionChangeCancelled:
-    '#3808 — a waiting exit-instruction change of a borrowing was cancelled by a protected-vault lock or replacement; settings only, no loans-row field changes',
+    '#3808 — a waiting exit-instruction change of a borrowing was cancelled by a protected-vault lock or replacement, due or not; settings only, no loans-row field changes',
   ExitInstructionRun:
     "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
   ExitReductionRun:
