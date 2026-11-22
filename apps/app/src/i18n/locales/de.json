@@ -469,7 +469,10 @@
         "generic": "Es gibt ein Update zu Ihrem Kredit.",
         "reward_final_notice": "Eine deiner Interaktionsbelohnungen ist in ihre letzte Hinweisfrist eingetreten – fordere sie im Claim Center an, bevor sie an das Belohnungsprogramm zurückgeht.",
         "reward_expired": "Eine nicht angeforderte Interaktionsbelohnung von dir hat das Ende ihres Anforderungszeitraums erreicht; ihre Rückführung ins Belohnungsprogramm hat begonnen, und sie kann nicht mehr angefordert werden.",
-        "grace_ended": "Die Nachfrist eines Kredits ist abgelaufen — öffnen Sie ihn, um den Stand zu sehen."
+        "grace_ended": "Die Nachfrist eines Kredits ist abgelaufen — öffnen Sie ihn, um den Stand zu sehen.",
+        "offer_terms": "Der Eintrag der Plattform zu einem Ihrer Angebote. Prüfen Sie diese Bedingungen.",
+        "slot_terms": "Der Eintrag der Plattform zu den Zinsbedingungen eines Ihrer Verleih-Slots.",
+        "protection_lowered": "Ein Schritt in Ihrem Konto hat dessen Schutz verringert."
       },
       "loanRef": "Kredit #{{loanId}} · antippen zum Anzeigen",
       "unreadBadgeTitle_zero": "{{count}} ungelesene Benachrichtigungen",
@@ -478,7 +481,49 @@
       "unreadBadgeTitle_few": "{{count}} ungelesene Benachrichtigungen",
       "unreadBadgeTitle_many": "{{count}} ungelesene Benachrichtigungen",
       "unreadBadgeTitle_other": "{{count}} ungelesene Benachrichtigungen",
-      "rewardRef": "Belohnung Nr. {{entryId}} · tippen, um das Claim Center zu öffnen"
+      "rewardRef": "Belohnung Nr. {{entryId}} · tippen, um das Claim Center zu öffnen",
+      "terms": {
+        "amount": "Betrag: {{value}}",
+        "amountRange": "Betrag: {{min}} bis {{max}}",
+        "collateral": "Sicherheit: {{value}}",
+        "collateralRange": "Sicherheit: {{min}} bis {{max}}",
+        "rate": "Zins: {{pct}} % pro Jahr",
+        "rateRange": "Zins: {{min}} % bis {{max}} % pro Jahr",
+        "rateFromLink": "Zins: {{pct}} % pro Jahr, durch eine Zinsbindung festgelegt",
+        "linkReference": "Zinsbindung: die variable Zinsreferenz, {{margin}}",
+        "linkTermAverage": "Zinsbindung: der Laufzeitdurchschnitt des variablen Zinses, {{margin}}",
+        "linkUnknown": "Zinsbindung: eine Art, die diese App nicht kennt ({{kind}})",
+        "term": "Laufzeit: {{days}} Tage",
+        "due": "Fällig: {{date}}",
+        "slot": "Verleih-Slot {{slot}}: {{lend}} gegen {{coll}}",
+        "offerRef": "Angebot Nr. {{offerId}}",
+        "integrator": "Über den Integrator {{id}}",
+        "noIntegrator": "Kein Integrator angegeben.",
+        "warnFarAbove": "Warnung akzeptiert: Der feste Zins lag weit über dem Laufzeitdurchschnitt.",
+        "warnFarBelow": "Warnung akzeptiert: Der feste Zins lag weit unter dem Laufzeitdurchschnitt.",
+        "warnOther": "Eine Warnung, die diese App nicht kennt, wurde erfasst (Code {{bit}}).",
+        "editNotStated": "Diese Änderung nennt weder die Vermögenswerte noch die Laufzeit, daher werden ihre Beträge hier nicht angezeigt.",
+        "nft": "NFT {{addr}}",
+        "notYou": "Waren Sie das nicht? Prüfen Sie jetzt Ihr Konto in den Einstellungen."
+      },
+      "protection": {
+        "illiquid_pair_consent": "Sie haben dem illiquiden Paar {{lend}} gegen {{coll}} zugestimmt, nutzbar ab {{when}}.",
+        "asset_access_raised": "Ihr Asset-Zugang wurde von Stufe {{from}} auf Stufe {{to}} angehoben, wirksam ab {{when}}.",
+        "nft_protection_off": "Der NFT-Schutz wurde ausgeschaltet.",
+        "protected_mode_off": "Der geschützte Modus ist in Ihrem Konto aus.",
+        "keeper_access_on": "Der Keeper-Zugang wurde eingeschaltet.",
+        "keeper_actions_added": "Keeper {{keeper}} hat mehr Aktionen erhalten.",
+        "loan_keeper_on": "Keeper {{keeper}} wurde für Darlehen Nr. {{loanId}} aktiviert.",
+        "offer_keeper_on": "Keeper {{keeper}} wurde für Angebot Nr. {{offerId}} aktiviert.",
+        "position_approval": "{{who}} darf jetzt den Positions-Token Nr. {{tokenId}} bewegen.",
+        "position_approval_all": "{{who}} darf jetzt alle Ihre Positions-Token bewegen.",
+        "unknown": "Ein Schutzschritt, den diese App nicht kennt."
+      },
+      "linkPrompt": {
+        "body": "Diese Hinweise können Sie auch über Telegram erreichen, während diese Seite geschlossen ist. Dieses Gerät zeigt keinen verknüpften Kanal.",
+        "cta": "Kanal in den Einstellungen verknüpfen",
+        "dismiss": "Nicht jetzt"
+      }
     },
     "errorBoundary": {
       "detailAria": "Fehlerdetails",
