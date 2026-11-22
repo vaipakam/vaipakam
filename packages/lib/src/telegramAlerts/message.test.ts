@@ -28,6 +28,7 @@ describe('parseAddressedAlert', () => {
       { kind: 'locked', by: null },
       { kind: 'locked', by: OTHER },
       { kind: 'replacement', nominee: OTHER, by: OTHER },
+      { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: 1_800_000_000 },
       payout().alert,
     ];
     for (const alert of shapes) {
@@ -96,6 +97,33 @@ describe('renderTelegramAlert', () => {
     const raw = { chainId: 84532, wallet: WALLET, alert: { kind: 'lock', outcome: 'refused', reason: 'NotOwner' } };
     expect(render(raw, 'xx').text).toContain('the protocol refused the call (NotOwner)');
     expect(render(raw, 'de').text).not.toBe(render(raw, 'en').text);
+  });
+});
+
+describe('the queued gather', () => {
+  const gather = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: 1_800_000_000, ...over },
+  });
+
+  it('refuses a malformed field', () => {
+    expect(parseAddressedAlert(gather({ by: 'x.io' }))).toBeNull();
+    expect(parseAddressedAlert(gather({ loanId: -1 }))).toBeNull();
+    expect(parseAddressedAlert(gather({ borrowingId: 1.5 }))).toBeNull();
+    expect(parseAddressedAlert(gather({ effectiveAt: 0 }))).toBeNull();
+  });
+
+  it('names the loan, the borrowing, who queued it, the UTC time, and that a lock does not stop it', () => {
+    const { text, title } = renderTelegramAlert(parseAddressedAlert(gather()) as AddressedAlert, ctx);
+    expect(text).toContain('#7');
+    expect(text).toContain('#2');
+    expect(text).toContain(OTHER.toLowerCase());
+    expect(text).toContain(new Date(1_800_000_000 * 1000).toISOString().slice(0, 16).replace('T', ' '));
+    expect(text).toContain('A lock on the vault does not stop it');
+    expect(title).toBeTruthy();
+    const de = renderTelegramAlert(parseAddressedAlert(gather()) as AddressedAlert, { ...ctx, locale: 'de' }).text;
+    expect(de).not.toBe(text);
   });
 });
 

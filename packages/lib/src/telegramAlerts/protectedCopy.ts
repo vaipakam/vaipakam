@@ -45,6 +45,8 @@ type Copy = {
    *  so the advice to cancel says so instead of offering an action that
    *  would fail (Codex #3092). */
   alertReplacement: (w: string, c: number, nominee: string, by: string) => string;
+  /** A loan queued to join a borrowing; `when` is UTC, "YYYY-MM-DD HH:MM". */
+  alertGather: (w: string, c: number, loanId: number, borrowingId: number, by: string, when: string) => string;
   pushTitle: string;
 };
 
@@ -61,6 +63,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `The protected vault of wallet ${w} on chain ${c} was locked by ${by}, a wallet allowed to lock it (one of its signers, or its primary wallet after a replacement). Every queued payout and position transfer was cancelled. If you did not expect this, check its signers and primary wallet in the app.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `A payout from the protected vault of wallet ${w} on chain ${c} was queued: ${what} to ${to}, released no earlier than ${when} UTC. Request code ${code}; the app shows the same code for this payout. ${lockHint ? 'If you did not ask for it, cancel it in the app or send LOCK.' : 'If you did not ask for it, cancel it or lock the vault in the app.'}`,
     alertReplacement: (w, c, n, by) => `A replacement of the primary wallet ${w} on chain ${c} was proposed by ${by}, naming ${n} as the new primary. If you did not ask for it, cancel it in the app. While one of your signers holds a lock on the vault, only a signer can cancel it, so ask one of them to.`,
+    alertGather: (w, c, l, b, by, when) => `${by} queued loan #${l} to join borrowing #${b} of the wallet ${w} on chain ${c}. It can join no earlier than ${when} UTC, and from then that borrowing's exit instruction can sell this loan's collateral. If you did not ask for it, cancel it in the app before then. A lock on the vault does not stop it.`,
     pushTitle: 'Vaipakam protected vault',
   },
   es: {
@@ -75,6 +78,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `La bóveda protegida de la billetera ${w} en la cadena ${c} fue bloqueada por ${by}, una billetera autorizada para bloquearla (uno de sus firmantes, o su billetera principal tras un reemplazo). Se cancelaron todos los pagos y transferencias de posiciones en cola. Si no lo esperabas, revisa sus firmantes y su billetera principal en la app.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `Se puso en cola un pago desde la bóveda protegida de la billetera ${w} en la cadena ${c}: ${what} a ${to}, liberado no antes de ${when} UTC. Código de solicitud ${code}; la app muestra el mismo código para este pago. ${lockHint ? 'Si no lo pediste, cancélalo en la app o envía LOCK.' : 'Si no lo pediste, cancélalo o bloquea la bóveda en la app.'}`,
     alertReplacement: (w, c, n, by) => `${by} propuso reemplazar la billetera principal ${w} en la cadena ${c}, nombrando a ${n} como nueva principal. Si no lo pediste, cancélalo en la app. Mientras uno de tus firmantes mantenga un bloqueo sobre la bóveda, solo un firmante puede cancelarlo, así que pídeselo a uno de ellos.`,
+    alertGather: (w, c, l, b, by, when) => `${by} puso en cola el préstamo #${l} para unirse al préstamo agrupado #${b} de la billetera ${w} en la cadena ${c}. Puede unirse no antes de ${when} UTC y, desde entonces, la instrucción de salida de ese préstamo agrupado puede vender la garantía de este préstamo. Si no lo pediste, cancélalo en la app antes de esa hora. Un bloqueo de la bóveda no lo detiene.`,
     pushTitle: 'Bóveda protegida de Vaipakam',
   },
   fr: {
@@ -89,6 +93,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `Le coffre protégé du portefeuille ${w} sur la chaîne ${c} a été verrouillé par ${by}, un portefeuille autorisé à le verrouiller (l'un de ses signataires, ou son portefeuille principal après un remplacement). Tous les paiements et transferts de position en file d'attente ont été annulés. Si vous ne vous y attendiez pas, vérifiez ses signataires et son portefeuille principal dans l'application.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `Un paiement depuis le coffre protégé du portefeuille ${w} sur la chaîne ${c} a été mis en file : ${what} vers ${to}, libéré au plus tôt le ${when} UTC. Code de demande ${code} ; l'application affiche le même code pour ce paiement. ${lockHint ? 'Si vous ne l\'avez pas demandé, annulez-le dans l\'application ou envoyez LOCK.' : 'Si vous ne l\'avez pas demandé, annulez-le ou verrouillez le coffre dans l\'application.'}`,
     alertReplacement: (w, c, n, by) => `${by} a proposé de remplacer le portefeuille principal ${w} sur la chaîne ${c}, en désignant ${n} comme nouveau principal. Si vous ne l'avez pas demandé, annulez-le dans l'application. Tant qu'un de vos signataires maintient un verrouillage sur le coffre, seul un signataire peut l'annuler : demandez-le à l'un d'eux.`,
+    alertGather: (w, c, l, b, by, when) => `${by} a mis en file le prêt n°${l} pour rejoindre l'emprunt groupé n°${b} du portefeuille ${w} sur la chaîne ${c}. Il peut le rejoindre au plus tôt le ${when} UTC, et dès lors l'instruction de sortie de cet emprunt groupé peut vendre la garantie de ce prêt. Si vous ne l'avez pas demandé, annulez-le dans l'application avant cette heure. Un verrouillage du coffre ne l'arrête pas.`,
     pushTitle: 'Coffre protégé Vaipakam',
   },
   de: {
@@ -103,6 +108,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `Der geschützte Tresor von Wallet ${w} auf Chain ${c} wurde von ${by} gesperrt, einer Wallet, die ihn sperren darf (einer seiner Unterzeichner oder nach einer Ersetzung seine primäre Wallet). Alle wartenden Auszahlungen und Positionsübertragungen wurden storniert. Falls Sie das nicht erwartet haben, prüfen Sie seine Unterzeichner und seine primäre Wallet in der App.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `Eine Auszahlung aus dem geschützten Tresor von Wallet ${w} auf Chain ${c} wurde eingereiht: ${what} an ${to}, frühestens freigegeben am ${when} UTC. Anfragecode ${code}; die App zeigt für diese Auszahlung denselben Code. ${lockHint ? 'Falls Sie sie nicht angefordert haben, stornieren Sie sie in der App oder senden Sie LOCK.' : 'Falls Sie sie nicht angefordert haben, stornieren Sie sie oder sperren Sie den Tresor in der App.'}`,
     alertReplacement: (w, c, n, by) => `${by} hat vorgeschlagen, die primäre Wallet ${w} auf Chain ${c} zu ersetzen, mit ${n} als neuer primärer Wallet. Falls Sie das nicht angefordert haben, stornieren Sie es in der App. Solange einer Ihrer Unterzeichner den Tresor gesperrt hält, kann nur ein Unterzeichner es stornieren; bitten Sie einen von ihnen darum.`,
+    alertGather: (w, c, l, b, by, when) => `${by} hat Kredit #${l} eingereiht, um der Kreditgruppe #${b} der Wallet ${w} auf Chain ${c} beizutreten. Er kann frühestens am ${when} UTC beitreten, und ab dann kann die Ausstiegsanweisung dieser Kreditgruppe die Sicherheit dieses Kredits verkaufen. Falls Sie das nicht angefordert haben, stornieren Sie es vorher in der App. Eine Sperre des Tresors hält es nicht auf.`,
     pushTitle: 'Geschützter Vaipakam-Tresor',
   },
   ja: {
@@ -117,6 +123,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `チェーン ${c} のウォレット ${w} の保護ボールトが、ロック権限を持つウォレット ${by}（署名者の一人、または置き換え後のプライマリウォレット）によってロックされました。キュー中の支払いとポジション移転はすべて取り消されました。心当たりがない場合は、アプリで署名者とプライマリウォレットを確認してください。`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `チェーン ${c} のウォレット ${w} の保護ボールトから支払いがキューに入りました：${what} を ${to} へ、${when} UTC 以降に解放。リクエストコード ${code}（アプリにもこの支払いの同じコードが表示されます）。${lockHint ? '心当たりがない場合は、アプリで取り消すか LOCK を送ってください。' : '心当たりがない場合は、アプリで取り消すかボールトをロックしてください。'}`,
     alertReplacement: (w, c, n, by) => `${by} が、チェーン ${c} のプライマリウォレット ${w} を ${n} に置き換えることを提案しました。心当たりがない場合は、アプリで取り消してください。 署名者のいずれかがボールトをロックしている間は、署名者しか取り消せないため、署名者に依頼してください。`,
+    alertGather: (w, c, l, b, by, when) => `${by} が、チェーン ${c} のウォレット ${w} のローン #${l} を借入グループ #${b} に加える予約をしました。加わるのは早くても ${when} UTC で、それ以降はその借入グループの退出指示がこのローンの担保を売却できます。心当たりがない場合は、それまでにアプリで取り消してください。ボールトのロックではこれを止められません。`,
     pushTitle: 'Vaipakam 保護ボールト',
   },
   zh: {
@@ -131,6 +138,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `链 ${c} 上钱包 ${w} 的受保护金库已被 ${by} 锁定，该钱包有权锁定它（其签名人之一，或替换后的主钱包）。所有排队中的付款和头寸转移均已取消。如非预期，请在应用中检查其签名人和主钱包。`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `链 ${c} 上钱包 ${w} 的受保护金库有一笔付款已排队：${what} 付给 ${to}，最早于 ${when} UTC 放行。请求码 ${code}；应用中这笔付款显示相同的码。${lockHint ? '如果不是你发起的，请在应用中取消或发送 LOCK。' : '如果不是你发起的，请在应用中取消或锁定金库。'}`,
     alertReplacement: (w, c, n, by) => `${by} 提议替换链 ${c} 上的主钱包 ${w}，新的主钱包为 ${n}。如果不是你发起的，请在应用中取消。 当你的某位签名人对金库设有锁定时，只有签名人可以取消，请让其中一位签名人取消。`,
+    alertGather: (w, c, l, b, by, when) => `${by} 已将链 ${c} 上钱包 ${w} 的贷款 #${l} 排队加入借款组 #${b}。最早于 ${when} UTC 加入，此后该借款组的退出指令可以出售这笔贷款的抵押品。如果不是你发起的，请在此之前在应用中取消。金库锁定不会阻止它。`,
     pushTitle: 'Vaipakam 受保护金库',
   },
   ko: {
@@ -145,6 +153,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `체인 ${c}의 지갑 ${w} 보호 볼트가 잠금 권한이 있는 지갑 ${by}(서명자 중 한 명, 또는 교체 후의 기본 지갑)에 의해 잠겼습니다. 대기 중인 모든 지급과 포지션 이전이 취소되었습니다. 예상하지 못했다면 앱에서 서명자와 기본 지갑을 확인하세요.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `체인 ${c}의 지갑 ${w} 보호 볼트에서 지급이 대기열에 들어갔습니다: ${what}을(를) ${to}에게, ${when} UTC 이후 지급. 요청 코드 ${code}(앱에도 이 지급에 같은 코드가 표시됩니다). ${lockHint ? '요청하지 않았다면 앱에서 취소하거나 LOCK을 보내세요.' : '요청하지 않았다면 앱에서 취소하거나 볼트를 잠그세요.'}`,
     alertReplacement: (w, c, n, by) => `${by}이(가) 체인 ${c}의 기본 지갑 ${w}을(를) ${n}(으)로 교체할 것을 제안했습니다. 요청하지 않았다면 앱에서 취소하세요. 서명자 중 한 명이 볼트를 잠그고 있는 동안에는 서명자만 취소할 수 있으므로, 서명자에게 요청하세요.`,
+    alertGather: (w, c, l, b, by, when) => `${by}이(가) 체인 ${c}의 지갑 ${w}에서 대출 #${l}을(를) 차입 그룹 #${b}에 합류하도록 대기열에 넣었습니다. 가장 빠른 합류 시점은 ${when} UTC이며, 그 이후에는 해당 차입 그룹의 종료 지시가 이 대출의 담보를 매도할 수 있습니다. 요청하지 않았다면 그 전에 앱에서 취소하세요. 볼트 잠금으로는 이를 막을 수 없습니다.`,
     pushTitle: 'Vaipakam 보호 볼트',
   },
   hi: {
@@ -159,6 +168,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `चेन ${c} पर वॉलेट ${w} का सुरक्षित वॉल्ट ${by} ने लॉक किया, जो इसे लॉक करने की अनुमति वाला वॉलेट है (इसका कोई हस्ताक्षरकर्ता, या बदलाव के बाद इसका प्राथमिक वॉलेट)। कतार में लगे सभी भुगतान और पोज़िशन ट्रांसफ़र रद्द कर दिए गए। अगर आपको इसकी उम्मीद नहीं थी, तो ऐप में इसके हस्ताक्षरकर्ता और प्राथमिक वॉलेट जाँचें।`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `चेन ${c} पर वॉलेट ${w} के सुरक्षित वॉल्ट से एक भुगतान कतार में लगा: ${what}, ${to} को, ${when} UTC से पहले जारी नहीं होगा। अनुरोध कोड ${code}; ऐप इस भुगतान के लिए यही कोड दिखाता है। ${lockHint ? 'अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें या LOCK भेजें।' : 'अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें या वॉल्ट लॉक करें।'}`,
     alertReplacement: (w, c, n, by) => `${by} ने चेन ${c} पर प्राथमिक वॉलेट ${w} को ${n} से बदलने का प्रस्ताव रखा है। अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें। जब तक आपके किसी हस्ताक्षरकर्ता ने वॉल्ट पर लॉक लगा रखा है, केवल हस्ताक्षरकर्ता ही इसे रद्द कर सकता है, इसलिए उनमें से किसी से कहें।`,
+    alertGather: (w, c, l, b, by, when) => `${by} ने चेन ${c} पर वॉलेट ${w} के ऋण #${l} को उधार समूह #${b} में शामिल करने के लिए कतार में रखा है। यह ${when} UTC से पहले शामिल नहीं हो सकता, और उसके बाद उस उधार समूह का निकास निर्देश इस ऋण की संपार्श्विक बेच सकता है। अगर आपने यह नहीं माँगा, तो उससे पहले ऐप में इसे रद्द करें। वॉल्ट पर लॉक इसे नहीं रोकता।`,
     pushTitle: 'Vaipakam सुरक्षित वॉल्ट',
   },
   ta: {
@@ -173,6 +183,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் பாதுகாக்கப்பட்ட பெட்டகம், அதைப் பூட்ட அனுமதி உள்ள வாலெட்டான ${by} ஆல் பூட்டப்பட்டது (அதன் கையொப்பமிடுபவர்களில் ஒருவர், அல்லது மாற்றத்துக்குப் பின் அதன் முதன்மை வாலெட்). வரிசையில் இருந்த அனைத்துக் கொடுப்பனவுகளும் நிலை மாற்றங்களும் ரத்து செய்யப்பட்டன. இதை நீங்கள் எதிர்பார்க்கவில்லை என்றால், செயலியில் அதன் கையொப்பமிடுபவர்களையும் முதன்மை வாலெட்டையும் சரிபாருங்கள்.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் பாதுகாக்கப்பட்ட பெட்டகத்திலிருந்து ஒரு பணம் செலுத்துதல் வரிசையில் சேர்க்கப்பட்டது: ${what}, ${to} க்கு, ${when} UTC க்கு முன் விடுவிக்கப்படாது. கோரிக்கைக் குறியீடு ${code}; இந்தப் பணம் செலுத்துதலுக்குச் செயலியும் அதே குறியீட்டைக் காட்டும். ${lockHint ? 'நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள் அல்லது LOCK அனுப்புங்கள்.' : 'நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள் அல்லது பெட்டகத்தைப் பூட்டுங்கள்.'}`,
     alertReplacement: (w, c, n, by) => `சங்கிலி ${c} இல் உள்ள முதன்மை வாலெட் ${w} ஐ ${n} ஆல் மாற்ற ${by} முன்மொழிந்துள்ளார். நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள். உங்கள் கையொப்பமிடுபவர்களில் ஒருவர் வால்ட்டில் பூட்டு வைத்திருக்கும் வரை, கையொப்பமிடுபவர் மட்டுமே இதை ரத்து செய்ய முடியும், எனவே அவர்களில் ஒருவரிடம் கேளுங்கள்.`,
+    alertGather: (w, c, l, b, by, when) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் கடன் #${l} ஐ கடன் குழு #${b} இல் சேர்க்க ${by} வரிசையில் வைத்துள்ளார். இது ${when} UTC க்கு முன் சேர முடியாது, அதன் பிறகு அந்தக் கடன் குழுவின் வெளியேறும் அறிவுறுத்தல் இந்தக் கடனின் பிணையத்தை விற்கலாம். நீங்கள் இதைக் கோரவில்லை என்றால், அதற்கு முன் செயலியில் ரத்து செய்யுங்கள். வால்ட் பூட்டு இதை நிறுத்தாது.`,
     pushTitle: 'Vaipakam பாதுகாக்கப்பட்ட பெட்டகம்',
   },
   ar: {
@@ -187,6 +198,7 @@ const COPY: Record<Locale, Copy> = {
     alertLockedBy: (w, c, by) => `أُقفلت الخزنة المحمية للمحفظة ${w} على السلسلة ${c} بواسطة ${by}، وهي محفظة مخوّلة بإقفالها (أحد موقّعيها، أو محفظتها الرئيسية بعد استبدال). أُلغيت كل المدفوعات وعمليات نقل المراكز في قائمة الانتظار. إن لم تكن تتوقع ذلك، فراجع موقّعيها ومحفظتها الرئيسية في التطبيق.`,
     alertPayout: (w, c, what, to, when, code, lockHint) => `أُضيفت دفعة من الخزنة المحمية للمحفظة ${w} على السلسلة ${c} إلى قائمة الانتظار: ${what} إلى ${to}، لا تُصرف قبل ${when} UTC. رمز الطلب ${code}؛ يعرض التطبيق الرمز نفسه لهذه الدفعة. ${lockHint ? 'إن لم تطلبها، فألغها في التطبيق أو أرسل LOCK.' : 'إن لم تطلبها، فألغها أو اقفل الخزنة في التطبيق.'}`,
     alertReplacement: (w, c, n, by) => `اقترح ${by} استبدال المحفظة الرئيسية ${w} على السلسلة ${c} بالمحفظة ${n}. إن لم تطلب ذلك، فألغه في التطبيق. ما دام أحد الموقّعين لديك يُبقي الخزنة مقفلة، فلا يستطيع إلغاءه إلا موقّع، فاطلب ذلك من أحدهم.`,
+    alertGather: (w, c, l, b, by, when) => `وضع ${by} القرض رقم ${l} في الانتظار للانضمام إلى مجموعة الاقتراض رقم ${b} للمحفظة ${w} على السلسلة ${c}. لا يمكنه الانضمام قبل ${when} UTC، ومن ذلك الحين يمكن لتعليمات الخروج لتلك المجموعة بيع ضمان هذا القرض. إن لم تطلب ذلك، فألغه في التطبيق قبل ذلك الوقت. قفل الخزنة لا يوقفه.`,
     pushTitle: 'خزنة Vaipakam المحمية',
   },
 };
