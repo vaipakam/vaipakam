@@ -481,6 +481,13 @@
   //     two hours' checkpoints; without them every forced sale uses the full
   //     slippage cap. Simulated first. Permissionless; moves no value and
   //     pays only gas. Ships unset.
+  //   - RATE_REFERENCE_UPDATE_ENABLED — 'true' arms the #3337 rate reference
+  //     update pass, every minute: RateReference.update(asset) for each
+  //     asset with a pending or live series due by its interval (the reference is the one the Diamond's
+  //     getRateReference names). Without it every series goes stale three
+  //     intervals after its last update and every rate link is refused.
+  //     Simulated first. Permissionless; moves no value and pays only gas.
+  //     Ships unset.
   //   - FALLBACK_END_ENABLED — 'true' arms the #3865 fallback-end pass, hourly
   //     at :36 after positionUpkeep: for each loan left in the fallback state (getFallbackEnd), a
   //     notice to both position holders when the end date is set, a week
