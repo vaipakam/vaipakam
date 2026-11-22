@@ -393,7 +393,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         ERC20(mockERC20).approve(address(diamond), 10 ether);
         StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
         vm.stopPrank();
-        (uint64 opensAt,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt,,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         if (vm.getBlockTimestamp() < opensAt) vm.warp(opensAt);
         uint64 startBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).startTime;
 
