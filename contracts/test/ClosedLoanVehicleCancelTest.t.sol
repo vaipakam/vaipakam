@@ -200,6 +200,33 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
 
     // ─── offset offer ──────────────────────────────────────────────────
 
+    /// @dev #3887 — pinned: an offset opens a new borrowing offer, so it is
+    ///      refused while the loan's collateral asset is paused (through the
+    ///      offer-creation check, not a copy of it).
+    function test_offset_refusedWhileCollateralAssetPaused() public {
+        uint256 id = _activeLoan();
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        vm.expectRevert(abi.encodeWithSignature("AssetPaused(address)", mockCollateralERC20));
+        this.offsetExternal(id);
+    }
+
+    function offsetExternal(uint256 loanId) external returns (uint256) {
+        return _offset(loanId);
+    }
+
+    /// @dev #3887 — pinned: a refinance request posts a new borrowing offer,
+    ///      so it is refused while the loan's collateral asset is paused.
+    function test_refinanceRequest_refusedWhileCollateralAssetPaused() public {
+        uint256 id = _activeLoan();
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        vm.expectRevert(abi.encodeWithSignature("AssetPaused(address)", mockCollateralERC20));
+        this.requestExternal(id);
+    }
+
+    function requestExternal(uint256 loanId) external returns (uint256) {
+        return _request(loanId);
+    }
+
     function test_offset_liveLoan_strangerCannotCancel() public {
         uint256 id = _activeLoan();
         uint256 o = _offset(id);

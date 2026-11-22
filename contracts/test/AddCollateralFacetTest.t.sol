@@ -464,6 +464,20 @@ contract AddCollateralFacetTest is Test {
         assertEq(loanAfter.collateralAmount, loanBefore.collateralAmount + addAmount);
     }
 
+    /// @dev #3887 — a top-up adds backing, so the per-asset pause leaves it
+    ///      open whichever of the loan's assets is paused (as the global pause
+    ///      already does, D2).
+    function testAddCollateral_openWhileEitherAssetPaused() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether, "the top-up ran");
+    }
+
     function testAddCollateralMovesTokensIntoVault() public {
         uint256 loanId = _createActiveLiquidLoan();
 

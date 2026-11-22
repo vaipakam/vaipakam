@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -184,6 +185,8 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         ) revert UnsupportedLoanShape();
         // Codex round-1 PR #390 P1 #3 (same fix as `swapToRepayFull`).
         LibAuth.requireBorrowerNftOwner(loan);
+        // #3887 — no priced collateral close while the holder is Held.
+        LibProtectedAccount.requirePositionNotHeld(msg.sender);
 
         // Codex round-2 PR #390 P2 #1 — block lender self-repay on
         // the partial path too. The full path had this guard from
