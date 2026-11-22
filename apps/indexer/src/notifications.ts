@@ -205,6 +205,13 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanObligationTransferred: 'PR2 — obligation transfer → both sides',
   LoanExtended: 'PR2 — loan extended → both sides',
   PeriodicInterestAutoLiquidated: 'PR2 — periodic-interest auto-liquidation → borrower',
+  // ── #3808 borrowings (a group of one owner's loans) ────────────────
+  BorrowingOpened: "#3808 — the owner's own grouping of their loans; the app shows it, no inbox row",
+  BorrowingLoanAdded: "#3808 — membership of the owner's own borrowing; the app shows it, no inbox row",
+  BorrowingLoanDropped: "#3808 — follows the loan's own close or token move, whose event carries the row",
+  BorrowingLoanSeparated: "#3808 — the owner's own change to a borrowing; the app shows it, no inbox row",
+  BorrowingGatherQueued: "#3808 — a waiting gather the app shows on the borrowing; an inbox row for a manager's queued change is a design question (raised with the batch fix)",
+  BorrowingGatherCancelled: '#3808 — the owner withdrew a waiting gather; the app shows it, no inbox row',
   // ── #3681 standing instructions and loan reserves ──────────────────
   StandingInstructionsSet: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   StandingInstructionsCleared: "#3681 — the owner's own settings change; the app shows them, no inbox row",

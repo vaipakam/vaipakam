@@ -56,7 +56,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   //    page of a party the event names, whatever the loan list says).
   ['LoanInitiated', ['lender']],
   ['LoanInitiatedDetails', ['lender', 'borrower']],
-  ['AutoExtendBorrowerCapsChanged', ['borrower']],
+  // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
+  // set them for that owner.
+  ['AutoExtendBorrowerCapsChanged', ['owner', 'setBy']],
   ['AutoExtendLenderCapsChanged', ['lender']],
   ['AutoRefinanceCapsChanged', ['borrower']],
   // #1558 — the borrower's single-use payoff permit on a refinance request;
@@ -114,6 +116,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['CollateralTopUpRun', ['caller']],
   ['StandingInstructionSkipped', ['caller']],
   ['StandingInstructionsSet', ['owner', 'setBy']],
+  // #3808 — a borrowing (one owner's loans sharing reserves and standing
+  // instructions): its owner when it opens, and whoever queued, withdrew or
+  // made a change to its membership. The loans each event names also reach
+  // their parties through the loan filter.
+  ['BorrowingOpened', ['owner']],
+  ['BorrowingGatherQueued', ['setBy']],
+  ['BorrowingGatherCancelled', ['by']],
+  ['BorrowingLoanSeparated', ['by']],
   ['StandingInstructionsCleared', ['owner', 'by']],
   // #3752 — the exit instruction ("sell and repay before liquidation"):
   // whoever set, queued or cleared it for the holder it names, and a run's

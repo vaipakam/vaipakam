@@ -238,8 +238,17 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // the companion of `LoanExtended` in the same transaction, so it rides
   // inside that row (below the default of 20) and states where the charge
   // came from.
-  LoanReserveFunded: { label: 'Loan reserve funded', category: 'loan-modify', priority: 40 },
-  LoanReserveWithdrawn: { label: 'Loan reserve withdrawn', category: 'loan-modify', priority: 40 },
+  // #3808 — the reserve is the borrowing's (a group of one owner's loans
+  // sharing reserves and standing instructions), and membership moves are
+  // recorded as their own rows.
+  BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
+  BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
+  BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
+  BorrowingLoanAdded: { label: 'Loan added to a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingLoanDropped: { label: 'Loan left a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingLoanSeparated: { label: 'Loan separated from its borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingGatherQueued: { label: 'Loan scheduled to join a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingGatherCancelled: { label: 'Scheduled join to a borrowing cancelled', category: 'loan-modify', priority: 40 },
   ExtendChargeDrawn: { label: 'Extension charge paid', category: 'loan-modify', priority: 15 },
   // #3681 — the loan reserves' runs and the standing instructions; the
   // interest booking and extension fee ride inside their parent rows.
@@ -262,7 +271,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #3681 / #3682 / #3722 / #3246 — reserve legs, Auto-lend settings, fee
   // shares, invitations and recovery moves.
   RepaymentLegsFromReserve: { label: 'Repayment paid from loan reserve', category: 'loan-repay', priority: 15 },
-  InterestPaymentAttemptFailed: { label: 'Interest payment from reserve did not go through', category: 'loan-repay', priority: 20 },
+  StandingInstructionAttemptFailed: { label: 'Standing instruction did not go through', category: 'loan-repay', priority: 20 },
   IntentCalmCheckSet: { label: 'Auto-lend price check changed', category: 'loan-modify', priority: 40 },
   LenderIntentIntegratorNamed: { label: 'Auto-lend integrator named', category: 'loan-modify', priority: 40 },
   LenderIntentRateTermsSet: { label: 'Auto-lend rate link set', category: 'loan-modify', priority: 40 },
@@ -395,8 +404,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   VPFIDiscountConsentChanged: { label: 'VPFI fee discount setting updated', category: 'other', priority: 40 },
   NotificationFeeConsentSet: { label: 'Paid notification billing consent updated', category: 'other', priority: 40 },
   LenderIntentSet: { label: 'Standing lending intent set', category: 'offer', priority: 50 },
-  LenderIntentFunded: { label: 'Standing lending intent funded', category: 'offer', priority: 50 },
-  LenderIntentCapitalWithdrawn: { label: 'Capital withdrawn from a standing lending intent', category: 'offer', priority: 50 },
   LenderIntentCancelled: { label: 'Standing lending intent cancelled', category: 'offer', priority: 50 },
   LenderIntentPrioritySet: { label: 'Priority routing setting updated', category: 'offer', priority: 30 },
   LendingBalanceAdded: { label: 'Added to Auto-lend balance', category: 'offer', priority: 50 },

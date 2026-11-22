@@ -1,8 +1,10 @@
 /**
- * #2814 — the Claims page's card for extension reserves: money a wallet set
- * aside in its vault for a loan's automatic extensions. It is the depositor's
- * own and withdrawable at any time, so it is listed here for every loan it
- * sits on, with what (if anything) can still draw it.
+ * #2814 / #3808 — the Claims page's card for borrowing reserves: money a
+ * wallet set aside in its vault for a borrowing (a group of its loans that
+ * share reserves and standing instructions), for the loans' standing
+ * instructions and automatic extensions. It is the depositor's own and
+ * withdrawable at any time, so every reserve is listed here, by borrowing and
+ * kind (payment or collateral), with what (if anything) can still draw it.
  */
 import { useState } from 'react';
 import { CalendarClock } from 'lucide-react';
@@ -11,13 +13,14 @@ import type { Address } from 'viem';
 import { copy } from '../content/copy';
 import { useTokenMeta } from '../contracts/erc20';
 import { formatTokenAmount } from '../lib/format';
-import { useMyExtendReserves, useReserveOutcomes, type ReserveRow } from '../data/autoExtend';
+import { PAYMENT_RESERVE, reserveKey, useMyExtendReserves, useReserveOutcomes, type ReserveRow } from '../data/autoExtend';
 import { ReserveWithdraw } from './AutoExtendCard';
 
 function ReserveItem({ row }: { row: ReserveRow }) {
   const meta = useTokenMeta(row.asset as Address);
   const [busy, setBusy] = useState(false);
   const r = copy.autoExtend.reserve;
+  const c = copy.autoExtend.claims;
   const amount = meta.data
     ? `${formatTokenAmount(row.reserved, meta.data.decimals)} ${meta.data.symbol}`
     : meta.isError
@@ -33,18 +36,30 @@ function ReserveItem({ row }: { row: ReserveRow }) {
       data-amount={meta.data ? 'ready' : meta.isError ? 'unavailable' : 'loading'}
     >
       <span className="row-main">
-        <Link to={`/positions/${row.loanId}`} className="row-title">
-          {copy.autoExtend.claims.rowTitle(String(row.loanId))}
-        </Link>
+        <span className="row-title">
+          {c.rowTitle(row.borrowingId.toString())} · {row.kind === PAYMENT_RESERVE ? c.payment : c.collateral}
+        </span>
         <span className="row-sub" style={{ display: 'block' }}>
           {r.leftover(amount)}
         </span>
+        {row.loans.length > 0 ? (
+          <span className="row-sub" style={{ display: 'block' }}>
+            {c.loans}{' '}
+            {row.loans.map((id, i) => (
+              <span key={id.toString()}>
+                {i > 0 ? ', ' : null}
+                <Link to={`/positions/${id.toString()}`}>#{id.toString()}</Link>
+              </span>
+            ))}
+          </span>
+        ) : null}
         <span className="row-sub" style={{ display: 'block' }}>
           {row.use === 'kept' ? r.kept : row.use === 'ended' ? r.ended : r.notHolder}
         </span>
         <span style={{ display: 'block', marginTop: 8 }}>
           <ReserveWithdraw
-            loanId={row.loanId}
+            borrowingId={row.borrowingId}
+            kind={row.kind}
             reserved={row.reserved}
             meta={meta.data}
             metaFailed={meta.isError}
@@ -62,11 +77,11 @@ function ReserveItem({ row }: { row: ReserveRow }) {
  * live drive), the way the forced-close card publishes its state: `loading`
  * until the list and every row's chain read have answered, `empty` when they
  * answered with nothing, `unavailable` when the list could not be read, and
- * `listed` otherwise. `data-unread` names loans whose row could not be read
+ * `listed` otherwise. `data-unread` names borrowings whose row could not be read
  * and `data-truncated` a list cut short, so a reader never takes a row
  * missing for one of those reasons as a reserve that is not there.
  */
-function DiscoveryState({ state, unread = [], truncated = false }: { state: 'loading' | 'empty' | 'unavailable' | 'listed'; unread?: readonly number[]; truncated?: boolean }) {
+function DiscoveryState({ state, unread = [], truncated = false }: { state: 'loading' | 'empty' | 'unavailable' | 'listed'; unread?: readonly bigint[]; truncated?: boolean }) {
   return (
     <span
       hidden
@@ -85,12 +100,14 @@ export function ExtendReservesCard() {
   const c = copy.autoExtend.claims;
   // A withdrawal this session clears its row, so its outcome is listed here
   // on its own rather than with the row.
-  const outcomeList = Object.entries(outcomes).map(([id, text]) => (
-    <div key={id} className="banner banner-info" role="status" style={{ marginTop: 12 }}>
+  // Keyed `${borrowingId}:${kind}` (`reserveKey`).
+  const outcomeList = Object.entries(outcomes).map(([key, text]) => (
+    <div key={key} className="banner banner-info" role="status" style={{ marginTop: 12 }}>
       <span className="banner-body">
-        <Link to={`/positions/${id}`} style={{ display: 'block' }}>
-          {copy.autoExtend.claims.rowTitle(id)}
-        </Link>
+        <span style={{ display: 'block' }}>
+          {c.rowTitle(key.split(':')[0] ?? '')} ·{' '}
+          {key.endsWith(`:${PAYMENT_RESERVE}`) ? c.payment : c.collateral}
+        </span>
         {text}
       </span>
     </div>
@@ -127,12 +144,12 @@ export function ExtendReservesCard() {
       <p className="muted">{c.lede}</p>
       <ul className="row-list" style={{ listStyle: 'none', padding: 0 }}>
         {rows.map((row) => (
-          <ReserveItem key={row.loanId} row={row} />
+          <ReserveItem key={reserveKey(row.borrowingId, row.kind)} row={row} />
         ))}
       </ul>
       {unread.map((id) => (
-        <p key={id} className="muted">
-          {c.unread(String(id))}
+        <p key={id.toString()} className="muted">
+          {c.unread(id.toString())}
         </p>
       ))}
       {truncated ? <p className="muted">{c.truncated}</p> : null}
