@@ -20,7 +20,14 @@
  *     an illiquid pair consent given, the wallet's asset access raised, NFT
  *     protection or protected mode switched off, keeper access switched on,
  *     a keeper given more actions, a keeper enabled on one loan or offer, or
- *     an approval over a position token. `data.step` names which.
+ *     an approval over a position token. `data.step` names which;
+ *   - `protection_changed` — a protected account's owner, signer, recovery
+ *     nominee or recovery address added, replaced or removed
+ *     (`ProtectionRoleChanged`, emitted by the account's own VAULT, not the
+ *     Diamond; the indexer reads it by topic and keeps only a log its
+ *     account's vault emitted, `protectionRoleScan.ts`). It is not called a
+ *     lowering: adding a signer is not one. It names the role and both
+ *     addresses, and the reader asks "not you?" the same way.
  *
  * The loan-opened terms are not a fourth kind: the existing `loan_matched`
  * row carries them (see {@link loanOpenedTermsData}), so a loan opening stays
@@ -39,10 +46,12 @@
  */
 
 /** The kinds this module writes. */
-export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'protection_lowered']);
+export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'protection_lowered', 'protection_changed']);
 
-/** The source events this module reads. The indexer's archive replay
- *  re-derives rows for these kinds. */
+/** The Diamond and position-token events this module reads. The indexer's
+ *  archive replay re-derives rows for these. `ProtectionRoleChanged` is read
+ *  too but is not here: it is a vault event, not in the archive, so the
+ *  replay cannot re-derive its rows. */
 export const TERMS_ALERT_EVENTS = Object.freeze([
   'OfferCreatedDetails',
   'OfferModified',
@@ -253,6 +262,16 @@ function planOne(log, ctx) {
         recipient: addr(a.owner),
         data: compact({ step: 'offer_keeper_on', offerId: dec(a.offerId), keeper: addr(a.keeper) }),
       };
+    case 'ProtectionRoleChanged': {
+      const role = num(a.role);
+      return {
+        kind: 'protection_changed',
+        recipient: addr(a.account),
+        // A zero old address means the role was added, a zero new one that it
+        // was removed: those keys are left out rather than stated as zero.
+        data: compact({ step: 'protection_role', role, oldAddr: addr(a.oldAddr), newAddr: addr(a.newAddr) }),
+      };
+    }
     case 'Approval': {
       // ERC-721 Approval: a revocation (approved = 0) or an approval of the
       // platform's own contracts does not lower the holder's protection.

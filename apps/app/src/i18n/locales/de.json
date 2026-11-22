@@ -472,7 +472,8 @@
         "grace_ended": "Die Nachfrist eines Kredits ist abgelaufen — öffnen Sie ihn, um den Stand zu sehen.",
         "offer_terms": "Der Eintrag der Plattform zu einem Ihrer Angebote. Prüfen Sie diese Bedingungen.",
         "slot_terms": "Der Eintrag der Plattform zu den Zinsbedingungen eines Ihrer Verleih-Slots.",
-        "protection_lowered": "Ein Schritt in Ihrem Konto hat dessen Schutz verringert."
+        "protection_lowered": "Ein Schritt in Ihrem Konto hat dessen Schutz verringert.",
+        "protection_changed": "Wer Ihr geschütztes Konto steuert, hat sich geändert."
       },
       "loanRef": "Kredit #{{loanId}} · antippen zum Anzeigen",
       "unreadBadgeTitle_zero": "{{count}} ungelesene Benachrichtigungen",
@@ -499,9 +500,11 @@
         "offerRef": "Angebot Nr. {{offerId}}",
         "integrator": "Über den Integrator {{id}}",
         "noIntegrator": "Kein Integrator angegeben.",
+        "warnPairConsent": "Warnung akzeptiert: Eine Zustimmung zu einem illiquiden oder ungewöhnlichen Paar wurde verwendet.",
         "warnFarAbove": "Warnung akzeptiert: Der feste Zins lag weit über dem Laufzeitdurchschnitt.",
         "warnFarBelow": "Warnung akzeptiert: Der feste Zins lag weit unter dem Laufzeitdurchschnitt.",
-        "warnOther": "Eine Warnung, die diese App nicht kennt, wurde erfasst (Code {{bit}}).",
+        "warnConcentration": "Warnung akzeptiert: Die Sicherheit lag auf oder über der Vorsichtsstufe für Konzentration.",
+        "warnOther": "Eine Warnung, die diese Version nicht kennt, wurde erfasst (Kennzeichen {{bit}}).",
         "editNotStated": "Diese Änderung nennt weder die Vermögenswerte noch die Laufzeit, daher werden ihre Beträge hier nicht angezeigt.",
         "nft": "NFT {{addr}}",
         "notYou": "Waren Sie das nicht? Prüfen Sie jetzt Ihr Konto in den Einstellungen."
@@ -517,7 +520,17 @@
         "offer_keeper_on": "Keeper {{keeper}} wurde für Angebot Nr. {{offerId}} aktiviert.",
         "position_approval": "{{who}} darf jetzt den Positions-Token Nr. {{tokenId}} bewegen.",
         "position_approval_all": "{{who}} darf jetzt alle Ihre Positions-Token bewegen.",
-        "unknown": "Ein Schutzschritt, den diese App nicht kennt."
+        "unknown": "Ein Schutzschritt, den diese App nicht kennt.",
+        "roleAdded": "{{role}} hinzugefügt: {{added}}.",
+        "roleReplaced": "{{role}} geändert von {{from}} zu {{to}}.",
+        "roleRemoved": "{{role}} entfernt: {{removed}}.",
+        "roleNames": {
+          "owner": "Eigentümer",
+          "signer": "Unterzeichner",
+          "recovery_nominee": "Wiederherstellungskandidat",
+          "recovery_address": "Wiederherstellungsadresse",
+          "unknown": "Eine Rolle, die diese App nicht erkennt ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "Diese Hinweise können Sie auch über Telegram erreichen, während diese Seite geschlossen ist. Dieses Gerät zeigt keinen verknüpften Kanal.",

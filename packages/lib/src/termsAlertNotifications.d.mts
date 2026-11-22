@@ -1,6 +1,6 @@
 /** Types for `termsAlertNotifications.mjs`, imported by the indexer and the app. */
 
-export type TermsAlertKind = 'offer_terms' | 'slot_terms' | 'protection_lowered';
+export type TermsAlertKind = 'offer_terms' | 'slot_terms' | 'protection_lowered' | 'protection_changed';
 
 export declare const TERMS_ALERT_KINDS: readonly TermsAlertKind[];
 export declare const TERMS_ALERT_EVENTS: readonly string[];

@@ -932,4 +932,23 @@ describe('#3719 — terms and protection rows', () => {
     expect(row.kind).toBe('protection_lowered');
     expect(JSON.parse(row.data_json)).toEqual({ step: 'nft_protection_off' });
   });
+
+  it("a protected account's role change is a protection_changed row to that account, naming the role and both addresses", () => {
+    const rows = plan([
+      ev('ProtectionRoleChanged', { account: LENDER, role: 1, oldAddr: '0x0000000000000000000000000000000000000000', newAddr: KEEPER }, 400n, 1),
+      ev('ProtectionRoleChanged', { account: LENDER, role: 3, oldAddr: SITE, newAddr: KEEPER }, 400n, 2),
+      ev('ProtectionRoleChanged', { account: '0x0000000000000000000000000000000000000000', role: 0, oldAddr: SITE, newAddr: KEEPER }, 400n, 3),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.kind === 'protection_changed' && r.recipient === LENDER.toLowerCase())).toBe(true);
+    // An added role leaves the zero old address out rather than stating it.
+    expect(JSON.parse(rows[0].dataJson)).toEqual({ step: 'protection_role', role: 1, newAddr: KEEPER.toLowerCase() });
+    expect(JSON.parse(rows[1].dataJson)).toEqual({
+      step: 'protection_role',
+      role: 3,
+      oldAddr: SITE.toLowerCase(),
+      newAddr: KEEPER.toLowerCase(),
+    });
+    expect(rows[0].createdAt).toBe(1_700);
+  });
 });

@@ -498,6 +498,7 @@
         "offer_terms": "The platform’s record of an offer of yours. Check these terms.",
         "slot_terms": "The platform’s record of rate terms on one of your lending slots.",
         "protection_lowered": "A step on your account lowered its protection.",
+        "protection_changed": "Who controls your protected account changed.",
         "generic": "There’s an update on your loan."
       },
       "terms": {
@@ -517,9 +518,11 @@
         "offerRef": "Offer #{{offerId}}",
         "integrator": "Through integrator {{id}}",
         "noIntegrator": "No integrator named.",
+        "warnPairConsent": "Warning accepted: an illiquid or unusual pair consent was used.",
         "warnFarAbove": "Warning accepted: the fixed rate was far above the term average.",
         "warnFarBelow": "Warning accepted: the fixed rate was far below the term average.",
-        "warnOther": "A warning this app does not recognise was recorded (code {{bit}}).",
+        "warnConcentration": "Warning accepted: the collateral was at or above the concentration caution level.",
+        "warnOther": "A warning this build does not know was recorded (flag {{bit}}).",
         "editNotStated": "This edit does not name the assets or the term, so its amounts are not shown here.",
         "nft": "NFT {{addr}}",
         "notYou": "Not you? Review your account in Settings now."
@@ -535,7 +538,17 @@
         "offer_keeper_on": "Keeper {{keeper}} was enabled on offer #{{offerId}}.",
         "position_approval": "{{who}} was approved to move position token #{{tokenId}}.",
         "position_approval_all": "{{who}} was approved to move all your position tokens.",
-        "unknown": "A protection step this app does not recognise."
+        "unknown": "A protection step this app does not recognise.",
+        "roleAdded": "{{role}} added: {{added}}.",
+        "roleReplaced": "{{role}} changed from {{from}} to {{to}}.",
+        "roleRemoved": "{{role}} removed: {{removed}}.",
+        "roleNames": {
+          "owner": "Owner",
+          "signer": "Signer",
+          "recovery_nominee": "Recovery nominee",
+          "recovery_address": "Recovery address",
+          "unknown": "A role this app does not recognise ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "These notes can also reach you on Telegram while this site is closed. This device shows no linked channel.",

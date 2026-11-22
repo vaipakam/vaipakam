@@ -472,7 +472,8 @@
         "grace_ended": "ローンの猶予期間が終了しました — 開いて状況を確認してください。",
         "offer_terms": "あなたのオファーについてのプラットフォームの記録です。条件をご確認ください。",
         "slot_terms": "あなたの貸出スロットの金利条件についてのプラットフォームの記録です。",
-        "protection_lowered": "あなたのアカウントで保護を弱める操作が行われました。"
+        "protection_lowered": "あなたのアカウントで保護を弱める操作が行われました。",
+        "protection_changed": "保護されたアカウントを管理する人が変わりました。"
       },
       "loanRef": "ローン #{{loanId}} · タップして表示",
       "unreadBadgeTitle_zero": "未読通知 {{count}} 件",
@@ -499,9 +500,11 @@
         "offerRef": "オファー #{{offerId}}",
         "integrator": "インテグレーター {{id}} 経由",
         "noIntegrator": "インテグレーターの記載はありません。",
+        "warnPairConsent": "警告を承認済み: 流動性の低い、または通常と異なるペアへの同意が使われました。",
         "warnFarAbove": "承諾済みの警告：固定金利が期間平均を大きく上回っていました。",
         "warnFarBelow": "承諾済みの警告：固定金利が期間平均を大きく下回っていました。",
-        "warnOther": "このアプリが認識しない警告が記録されました（コード {{bit}}）。",
+        "warnConcentration": "警告を承認済み: 担保が集中の注意水準以上でした。",
+        "warnOther": "このバージョンが知らない警告が記録されました (フラグ {{bit}})。",
         "editNotStated": "この編集には資産と期間の記載がないため、金額はここに表示されません。",
         "nft": "NFT {{addr}}",
         "notYou": "心当たりがない場合は、今すぐ設定でアカウントを確認してください。"
@@ -517,7 +520,17 @@
         "offer_keeper_on": "オファー #{{offerId}} でキーパー {{keeper}} が有効になりました。",
         "position_approval": "{{who}} がポジショントークン #{{tokenId}} の移動を承認されました。",
         "position_approval_all": "{{who}} があなたのすべてのポジショントークンの移動を承認されました。",
-        "unknown": "このアプリが認識しない保護の操作です。"
+        "unknown": "このアプリが認識しない保護の操作です。",
+        "roleAdded": "{{role}}を追加: {{added}}。",
+        "roleReplaced": "{{role}}を変更: {{from}} から {{to}}。",
+        "roleRemoved": "{{role}}を削除: {{removed}}。",
+        "roleNames": {
+          "owner": "所有者",
+          "signer": "署名者",
+          "recovery_nominee": "復旧候補者",
+          "recovery_address": "復旧アドレス",
+          "unknown": "このアプリが認識しない役割 ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "このサイトを閉じている間も、これらの通知を Telegram で受け取れます。この端末にはリンク済みのチャンネルがありません。",

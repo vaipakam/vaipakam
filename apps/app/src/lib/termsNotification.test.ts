@@ -40,10 +40,13 @@ describe('#3719 — reading a terms bag', () => {
     expect(marginOfBps(0)).toBe('+0.00%');
   });
 
-  it('names the two rate warnings and reports every other set bit', () => {
-    expect(warningsOf(0)).toEqual({ farAbove: false, farBelow: false, other: [] });
-    expect(warningsOf(2)).toEqual({ farAbove: true, farBelow: false, other: [] });
-    expect(warningsOf(4 | 1 | 8)).toEqual({ farAbove: false, farBelow: true, other: [0, 3] });
+  it('names the four warnings of the #3719 table and reports every other set bit', () => {
+    const none = { pairConsent: false, farAbove: false, farBelow: false, concentration: false, other: [] };
+    expect(warningsOf(0)).toEqual(none);
+    expect(warningsOf(2)).toEqual({ ...none, farAbove: true });
+    expect(warningsOf(4 | 1 | 8)).toEqual({ ...none, pairConsent: true, farBelow: true, concentration: true });
+    // A bit this build does not know is kept, never dropped.
+    expect(warningsOf(16 | 128 | 256)).toEqual({ ...none, other: [4, 7, 8] });
   });
 
   it('says "no integrator" only for an event that carries the field', () => {
@@ -51,16 +54,18 @@ describe('#3719 — reading a terms bag', () => {
     expect(statesIntegrator({ principal: '1' })).toBe(false);
   });
 
-  it('finds the newest ERC-20 amount a loan or offer row states, skipping NFTs and other kinds', () => {
+  it('takes the newest loan or offer row that states an amount; an NFT leg has no price', () => {
     const rows = [
       row('protection_lowered', { step: 'keeper_access_on' }),
       row('offer_terms', { step: 'edited', amount: '5' }),
-      row('loan_matched', { principal: '7', principalAsset: USDC, assetType: 1 }),
       row('offer_terms', { step: 'created', amount: '10', amountMax: '20', lendingAsset: USDC, assetType: 0 }),
+      row('loan_matched', { principal: '7', principalAsset: USDC, assetType: 1 }),
     ];
-    expect(newestStatedAmount(rows)).toEqual({ asset: USDC.toLowerCase(), amount: 20n });
-    expect(newestStatedAmount(rows.slice(0, 3))).toBeNull();
+    expect(newestStatedAmount(rows)).toEqual({ kind: 'erc20', asset: USDC.toLowerCase(), amount: 20n });
+    expect(newestStatedAmount([rows[0], rows[1], rows[3]])).toEqual({ kind: 'unpriced' });
+    expect(newestStatedAmount(rows.slice(0, 2))).toBeNull();
     expect(hasProtectionRow(rows)).toBe(true);
     expect(hasProtectionRow(rows.slice(1))).toBe(false);
+    expect(hasProtectionRow([row('protection_changed', { step: 'protection_role', role: 1 })])).toBe(true);
   });
 });

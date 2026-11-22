@@ -8,12 +8,16 @@
  * it is a line in the notification panel with a link to Settings and a
  * "Not now" that hides it for this wallet on this network.
  *
- * "Above a small value" is the newest loan or offer row's stated amount,
- * valued by the Diamond's own numeraire rule (`getNumeraireValue`, rounding
- * down) at {@link SMALL_VALUE_NUMERAIRE} or more. A protection-lowering step
- * always qualifies: it has no amount, and it is the step a channel matters
- * most for. An amount the Diamond cannot value (no price) does not qualify
- * on its own.
+ * "Above a small value" is the triggering step's own amount (the newest loan
+ * or offer row's principal), valued by the Diamond's own numeraire rule
+ * (`getNumeraireValue`, rounding down) at {@link SMALL_VALUE_NUMERAIRE} or
+ * more (design ruling 2026-11-22). A protection step always qualifies: it has
+ * no amount, and it is the step a channel matters most for. An asset with no
+ * price counts as ABOVE the small value, since an unknown value must not hide
+ * the ask: an NFT leg, and an amount the Diamond's valuation refuses. A
+ * read that fails for another reason looks the same from here, so it asks
+ * too; the ask never blocks anything. A slot's rate terms carry no amount
+ * and do not qualify on their own.
  *
  * "No linked channel" is this device's own record (`telegramLinked` /
  * `pushEnabled` in the saved alert preferences): the agent has no read-back
@@ -32,7 +36,9 @@ import { loadAlertPrefs } from '../data/alerts';
 import type { IndexedNotification } from '../data/indexer';
 import { hasProtectionRow, newestStatedAmount } from '../lib/termsNotification';
 
-/** The small value, in 1e18-scaled numeraire units ($100 on the USD numeraire). */
+/** The small value, in 1e18-scaled numeraire units ($100 on the USD
+ *  numeraire). The default the design ruling confirmed; the owner can change
+ *  it. */
 export const SMALL_VALUE_NUMERAIRE = 100n * 10n ** 18n;
 
 const dismissKey = (chainId: number, wallet: string) => `app.notif.linkPrompt.${chainId}.${wallet.toLowerCase()}`;
@@ -65,21 +71,31 @@ export function LinkChannelPrompt({ rows, onNavigate }: { rows: readonly Indexed
   const stated = protection ? null : newestStatedAmount(rows);
 
   const value = useQuery({
-    queryKey: ['notifLinkPromptValue', readChain.chainId, stated?.asset, stated?.amount.toString()],
-    enabled: !dismissed && !linked && stated !== null && Boolean(client),
+    queryKey: [
+      'notifLinkPromptValue',
+      readChain.chainId,
+      stated?.kind === 'erc20' ? stated.asset : null,
+      stated?.kind === 'erc20' ? stated.amount.toString() : null,
+    ],
+    enabled: !dismissed && !linked && stated?.kind === 'erc20' && Boolean(client),
     staleTime: 5 * 60_000,
     retry: false,
-    queryFn: async (): Promise<bigint> =>
-      (await (client as PublicClient).readContract({
+    queryFn: async (): Promise<bigint> => {
+      if (stated?.kind !== 'erc20') throw new Error('no amount to value');
+      return (await (client as PublicClient).readContract({
         address: readChain.diamondAddress as Address,
         abi: DIAMOND_ABI_VIEM,
         functionName: 'getNumeraireValue',
-        args: [stated!.asset, stated!.amount, false],
-      })) as bigint,
+        args: [stated.asset, stated.amount, false],
+      })) as bigint;
+    },
   });
 
   if (!address || dismissed || linked) return null;
-  const qualifies = protection || (value.data !== undefined && value.data >= SMALL_VALUE_NUMERAIRE);
+  const qualifies =
+    protection ||
+    stated?.kind === 'unpriced' ||
+    (stated?.kind === 'erc20' && (value.isError || (value.data !== undefined && value.data >= SMALL_VALUE_NUMERAIRE)));
   if (!qualifies) return null;
 
   return (

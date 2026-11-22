@@ -472,7 +472,8 @@
         "grace_ended": "一笔贷款的宽限期已结束 — 打开查看当前状态。",
         "offer_terms": "平台对你的一笔报价的记录。请核对这些条款。",
         "slot_terms": "平台对你某个出借槽位利率条款的记录。",
-        "protection_lowered": "你的账户上有一步操作降低了保护。"
+        "protection_lowered": "你的账户上有一步操作降低了保护。",
+        "protection_changed": "控制您受保护账户的人已更改。"
       },
       "loanRef": "贷款 #{{loanId}} · 点击查看",
       "unreadBadgeTitle_zero": "{{count}} 条未读通知",
@@ -499,9 +500,11 @@
         "offerRef": "报价 #{{offerId}}",
         "integrator": "通过集成方 {{id}}",
         "noIntegrator": "未注明集成方。",
+        "warnPairConsent": "已接受警告：使用了对流动性不足或不寻常交易对的同意。",
         "warnFarAbove": "已接受的警告：固定利率远高于期限平均。",
         "warnFarBelow": "已接受的警告：固定利率远低于期限平均。",
-        "warnOther": "记录了一条本应用无法识别的警告（代码 {{bit}}）。",
+        "warnConcentration": "已接受警告：抵押品达到或超过集中度警示水平。",
+        "warnOther": "记录了一条此版本不认识的警告（标志 {{bit}}）。",
         "editNotStated": "此次修改未注明资产和期限，因此此处不显示其金额。",
         "nft": "NFT {{addr}}",
         "notYou": "不是你本人？请立即在设置中检查你的账户。"
@@ -517,7 +520,17 @@
         "offer_keeper_on": "已在报价 #{{offerId}} 上启用 keeper {{keeper}}。",
         "position_approval": "{{who}} 已获准转移头寸代币 #{{tokenId}}。",
         "position_approval_all": "{{who}} 已获准转移你的所有头寸代币。",
-        "unknown": "一项本应用无法识别的保护操作。"
+        "unknown": "一项本应用无法识别的保护操作。",
+        "roleAdded": "已添加{{role}}：{{added}}。",
+        "roleReplaced": "{{role}}已从 {{from}} 更改为 {{to}}。",
+        "roleRemoved": "已移除{{role}}：{{removed}}。",
+        "roleNames": {
+          "owner": "所有者",
+          "signer": "签名人",
+          "recovery_nominee": "恢复提名人",
+          "recovery_address": "恢复地址",
+          "unknown": "此应用无法识别的角色（{{role}}）"
+        }
       },
       "linkPrompt": {
         "body": "在本站关闭时，这些通知也可以通过 Telegram 发送给你。此设备未显示已关联的渠道。",

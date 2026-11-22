@@ -472,7 +472,8 @@
         "grace_ended": "Le délai de grâce d’un prêt a pris fin — ouvrez-le pour voir où il en est.",
         "offer_terms": "Le relevé de la plateforme pour une de vos offres. Vérifiez ces conditions.",
         "slot_terms": "Le relevé de la plateforme des conditions de taux sur un de vos créneaux de prêt.",
-        "protection_lowered": "Une étape sur votre compte a réduit sa protection."
+        "protection_lowered": "Une étape sur votre compte a réduit sa protection.",
+        "protection_changed": "Les personnes qui contrôlent votre compte protégé ont changé."
       },
       "loanRef": "Prêt n°{{loanId}} · toucher pour voir",
       "unreadBadgeTitle_zero": "{{count}} notifications non lues",
@@ -499,9 +500,11 @@
         "offerRef": "Offre n° {{offerId}}",
         "integrator": "Via l’intégrateur {{id}}",
         "noIntegrator": "Aucun intégrateur indiqué.",
+        "warnPairConsent": "Avertissement accepté : un consentement à une paire illiquide ou inhabituelle a été utilisé.",
         "warnFarAbove": "Avertissement accepté : le taux fixe était bien au-dessus de la moyenne à terme.",
         "warnFarBelow": "Avertissement accepté : le taux fixe était bien en dessous de la moyenne à terme.",
-        "warnOther": "Un avertissement que cette app ne reconnaît pas a été enregistré (code {{bit}}).",
+        "warnConcentration": "Avertissement accepté : la garantie atteignait ou dépassait le niveau de vigilance de concentration.",
+        "warnOther": "Un avertissement que cette version ne connaît pas a été enregistré (indicateur {{bit}}).",
         "editNotStated": "Cette modification n’indique ni les actifs ni la durée, ses montants ne sont donc pas affichés ici.",
         "nft": "NFT {{addr}}",
         "notYou": "Ce n’était pas vous ? Vérifiez votre compte dans Paramètres maintenant."
@@ -517,7 +520,17 @@
         "offer_keeper_on": "Le keeper {{keeper}} a été activé sur l’offre n° {{offerId}}.",
         "position_approval": "{{who}} a été autorisé à déplacer le jeton de position n° {{tokenId}}.",
         "position_approval_all": "{{who}} a été autorisé à déplacer tous vos jetons de position.",
-        "unknown": "Une étape de protection que cette app ne reconnaît pas."
+        "unknown": "Une étape de protection que cette app ne reconnaît pas.",
+        "roleAdded": "{{role}} ajouté : {{added}}.",
+        "roleReplaced": "{{role}} remplacé : {{from}} par {{to}}.",
+        "roleRemoved": "{{role}} retiré : {{removed}}.",
+        "roleNames": {
+          "owner": "Propriétaire",
+          "signer": "Signataire",
+          "recovery_nominee": "Candidat à la récupération",
+          "recovery_address": "Adresse de récupération",
+          "unknown": "Un rôle que cette application ne reconnaît pas ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "Ces notes peuvent aussi vous parvenir sur Telegram quand ce site est fermé. Cet appareil n’indique aucun canal lié.",

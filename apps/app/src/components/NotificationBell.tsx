@@ -82,6 +82,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   offer_terms: FileText,
   slot_terms: FileText,
   protection_lowered: ShieldOff,
+  protection_changed: ShieldAlert,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where
