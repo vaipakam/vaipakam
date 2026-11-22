@@ -22,6 +22,8 @@ import {VaultBeacon} from "../src/VaultBeacon.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
@@ -1500,8 +1502,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeVaultRecovery(vaultRecovery);
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
-        Deployments.writeRateReference(rateReference);
-        Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
+        if (rateReference != address(0)) {
+            Deployments.writeRateReference(rateReference);
+            Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
+        }
         if (feedRegistryCreated) Deployments.writeFeedRegistry(feedRegistry);
         Deployments.writeTreasury(treasury);
         Deployments.writeAdmin(admin);
@@ -1815,19 +1819,28 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     function _deployProtocolRegistry(address admin) internal {
         _deployPriceGuard(admin);
-        _deployRateReference(admin);
+        // #3824 — the launch list decides whether this chain carries a rate
+        // reference: a chain whose row reads `not-installed` gets none, so
+        // its registry names none and every market-linked read reports "no
+        // reference" (LibRateReference). The chain then records that in its
+        // `notInstalled` declaration (RecordLaunchList).
+        bool withRateReference = _launchListInstalls(LaunchRows.RATE_REFERENCE);
+        if (withRateReference) _deployRateReference(admin);
         // #3569 — the treasury is not a registry pointer: it is the vault
         // code's immutable TREASURY, written nowhere else.
-        bytes32[] memory keys = new bytes32[](2);
-        address[] memory values = new address[](2);
+        bytes32[] memory keys = new bytes32[](withRateReference ? 2 : 1);
+        address[] memory values = new address[](keys.length);
         keys[0] = RegistryKeys.PRICE_GUARD;
         values[0] = priceGuard;
-        // #3337 part 1 — RATE_REFERENCE: the rate reference the Diamond reads
-        // for market-linked rate limits and the warning band. Born with no
-        // series; each asset's series is proposed by its owner and opens
-        // after the reference's own delay (a separate configure step).
-        keys[1] = RegistryKeys.RATE_REFERENCE;
-        values[1] = rateReference;
+        if (withRateReference) {
+            // #3337 part 1 — RATE_REFERENCE: the rate reference the Diamond
+            // reads for market-linked rate limits and the warning band. Born
+            // with no series; each asset's series is proposed by its owner
+            // and opens after the reference's own delay (a separate
+            // configure step).
+            keys[1] = RegistryKeys.RATE_REFERENCE;
+            values[1] = rateReference;
+        }
         protocolRegistry = ArtifactDeploy.deploy(
             type(ProtocolRegistry).name,
             abi.encode(admin, admin, uint256(3 days), keys, values, new bytes32[](0), new address[](0))
@@ -1845,6 +1858,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
             IProtocolRegistryReader(protocolRegistry).requirePointer(RegistryKeys.PRICE_GUARD) == priceGuard,
             "DeployDiamond: the protocol registry does not name the price guard"
         );
+    }
+
+    /// @dev #3824 — whether the launch list expects `id` installed on this
+    ///      chain: every value but `not-installed` (an unanswered row is
+    ///      installed, and the handover gate then refuses it on a main
+    ///      network until it is answered).
+    function _launchListInstalls(string memory id) internal view returns (bool) {
+        LaunchList.Row[] memory rows =
+            LaunchList.rows(LaunchList.load(), block.chainid, Deployments.requiresProductionGovernance());
+        for (uint256 i; i < rows.length; ++i) {
+            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) {
+                return rows[i].expected != LaunchList.State.NotInstalled;
+            }
+        }
+        revert(string.concat("DeployDiamond: the launch list has no row ", id));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin

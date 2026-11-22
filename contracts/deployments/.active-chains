@@ -1,54 +1,34 @@
-# Active chain IDs for the current rehearsal cycle.
-
+# Active chain IDs — the chains Vaipakam currently runs.
 #
-
-# The export script (`exportFrontendDeployments.sh`) filters the
-
-# consolidated `deployments.json` by this list:
-
+# Two readers use this list:
 #
-
-# - Per-chain folders whose chainId is listed → included in the
-
-# consolidated `deployments.json` and crawled by the hf-watcher.
-
-# - Folders for retired chains stay on disk for forensic value
-
-# (audit trail of what was deployed when) but stop being
-
-# crawled and stop appearing in the frontend's chain picker.
-
+# - `contracts/script/exportFrontendDeployments.sh` builds the
+#   consolidated `deployments.json` from the per-chain folders whose
+#   chainId is listed. The app, the indexer, the keeper and the agent
+#   read that bundle, so an unlisted chain is not crawled and does not
+#   appear in the app's chain picker.
+# - The daily launch check (`.github/workflows/launch-check.yml`, #3824)
+#   checks every listed chain whose folder records a Diamond. A folder
+#   recording a Diamond that is not listed is named "retired, not
+#   checked"; a listed chain with no RPC URL in the check's secret is
+#   named "check not running, state unknown".
 #
-
-# To retire a chain: remove its line from this file, run
-
-# `bash contracts/script/exportFrontendDeployments.sh`, redeploy
-
-# the watcher with `cd ops/hf-watcher && npx wrangler deploy`, then
-
-# purge stale rows with
-
-# `FORCE=1 bash ops/hf-watcher/scripts/purge-chain.sh <chainId>`.
-
+# A main network that has opened to users is never removed from this
+# list: the daily check keeps comparing it with the launch list for as
+# long as anyone may hold a position there. Winding a network down is a
+# separate procedure, not an edit of this file: its state goes in the
+# network's addresses.json (#3858; steps in docs/ops/GovernanceRunbook.md,
+# "Winding down a network").
 #
-
-# Format: one chainId per line, integer; `#` starts a comment;
-
-# blank lines ignored. The allow-list is intentionally explicit —
-
-# adding a new chain folder to disk does NOT auto-include it.
-
+# Retiring a test network: remove its line, run
+# `bash contracts/script/exportFrontendDeployments.sh` and commit both.
+# Its folder stays on disk as the record of what was deployed when.
 #
-
-# Phase 1 testnet trio (Base canonical, Arb + OP mirrors). Diamond
-
-# addresses are NOT listed here — the canonical source is each chain's
-
-# `contracts/deployments/<slug>/addresses.json`, auto-rewritten by
-
-# `deploy-chain.sh` on every redeploy. Duplicating addresses here was
-
-# drift-prone (stale after every fresh redeploy).
+# Format: one chainId per line, integer; `#` starts a comment; blank
+# lines ignored. The list is explicit: a new chain folder on disk is
+# NOT included until its chainId is added here. Diamond addresses are
+# not listed here; each chain's `contracts/deployments/<slug>/addresses.json`
+# is the source.
 
 # 31337 # anvil (local devnet) — commented for the testnet cut; its local
 #         addresses.json is stale (chain wiped). Re-add after a fresh

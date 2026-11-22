@@ -58,3 +58,35 @@ load_handover_proof() {
   fi
   export HANDOVER_ROLE_EPOCH="$epoch" HANDOVER_TIMELOCK_CALLS="$calls"
 }
+
+# write_handover_record <gate log> <deploy dir>
+#   #3824 — writes `<deploy dir>/handover.json` from the gate's
+#   HANDOVER_RECORD_JSON line: the principals the gate proved the topology
+#   against, the proof values and the block. Commit it with the chain's
+#   artifact. The daily launch check re-runs the gate's comparison only where
+#   this file exists. Returns 1, with a message on stderr, when the line is
+#   missing or is not one JSON object of schema 1 naming this chain's folder's
+#   Diamond.
+write_handover_record() {
+  local log="$1" dir="$2" line tmp
+  line=$(sed -n 's/^ *HANDOVER_RECORD_JSON=\({.*}\) *$/\1/p' "$log" | tail -n 1)
+  if [ -z "$line" ]; then
+    echo "handover-gate: the gate passed but printed no HANDOVER_RECORD_JSON; refusing to write handover.json." >&2
+    return 1
+  fi
+  tmp="$dir/handover.json.tmp"
+  if ! printf '%s' "$line" | python3 -c '
+import json, sys
+rec = json.load(sys.stdin)
+addrs = json.load(open(sys.argv[1]))
+assert rec.get("schema") == 1, "schema is not 1"
+assert str(rec.get("diamond", "")).lower() == str(addrs.get("diamond", "")).lower(), "the record names another Diamond"
+json.dump(rec, sys.stdout, indent=2)
+print()
+' "$dir/addresses.json" > "$tmp"; then
+    rm -f "$tmp"
+    echo "handover-gate: HANDOVER_RECORD_JSON is not a schema-1 record for this chain's Diamond; refusing to write handover.json." >&2
+    return 1
+  fi
+  mv -f "$tmp" "$dir/handover.json"
+}

@@ -244,6 +244,20 @@ contract HandoverGateTest is Test {
         _assertMentions(failures, "PROPOSER_ROLE is held by", stranger);
     }
 
+    /// @notice #3880 — the Pauser Safe is the independent canceller and may
+    ///         hold no proposer role: a canceller that also proposes could
+    ///         cancel the single-call removal of itself.
+    function test_PauserSafeThatIsTheProposer_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        inp.pauserSafe = inp.governanceSafe;
+        (string[] memory failures,) = _evaluate(inp);
+        bool named;
+        for (uint256 i; i < failures.length; ++i) {
+            if (_has(failures[i], "PAUSER_ADDRESS is the governance Safe")) named = true;
+        }
+        assertTrue(named, "the collapsed canceller is not named");
+    }
+
     function test_UnacceptedOwnership_Fails() public {
         Twist memory t = _none();
         t.skipMessengerAccept = true;
@@ -448,13 +462,24 @@ contract HandoverGateTest is Test {
     function test_PlanListsRequiredSlotsOnAnEmptyArtifact() public {
         vm.chainId(421614); // a mirror
         HandoverPlan.Target[] memory m = HandoverPlan.read("{}");
-        assertEq(m.length, 12, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard");
+        assertEq(m.length, 13, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard + rate reference");
         for (uint256 i; i < m.length; ++i) {
             assertTrue(m[i].required && m[i].addr == address(0), "every listed slot is a required gap");
         }
         vm.chainId(84532); // canonical
         HandoverPlan.Target[] memory c = HandoverPlan.read("{}");
-        assertEq(c.length, 12, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, token");
+        assertEq(c.length, 13, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, rate reference, token");
+    }
+
+    /// @notice #3824 — a chain that declares the platform token and the rate
+    ///         reference not installed needs none of their slots: only the
+    ///         five governed contracts every chain carries are required.
+    function test_PlanOmitsDeclaredNotInstalledSlots() public {
+        string memory declared = '{"notInstalled":["platform-token-and-transport","rate-reference"]}';
+        vm.chainId(421614); // a mirror
+        assertEq(HandoverPlan.read(declared).length, 5, "mirror: feed registry, vault beacon, position NFT, protocol registry, price guard");
+        vm.chainId(84532); // canonical
+        assertEq(HandoverPlan.read(declared).length, 5, "canonical: the same five");
     }
 
     /// @notice #2880 — the handover rotates the feed registry's veto from the
