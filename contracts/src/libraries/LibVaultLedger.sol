@@ -3,9 +3,16 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 
-/// @dev The two vault entries the Diamond uses for a vault's balance record.
+/// @dev The vault entry the Diamond uses for a vault's balance record.
 interface IVaultLedgerEntry {
     function ledger(bytes calldata data) external returns (bytes memory);
+}
+
+/// @dev The same entry (same selector) declared without its return value,
+///      for the write: `adjust` returns nothing, so the Diamond decodes
+///      nothing. Saves the return decoder in every facet that books.
+interface IVaultLedgerWrite {
+    function ledger(bytes calldata data) external;
 }
 
 /// @dev The ledger code's one write, encoded by selector only.
@@ -39,7 +46,7 @@ library LibVaultLedger {
         if (amount == 0) return;
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
         if (vault == address(0)) revert LedgerVaultMissing(user);
-        IVaultLedgerEntry(vault).ledger(
+        IVaultLedgerWrite(vault).ledger(
             abi.encodeCall(IVaultLedgerCode.adjust, (figure, asset, tokenId, amount, up))
         );
     }
