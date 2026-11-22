@@ -97,6 +97,8 @@ class FakeDiamond {
   /** Offers the contract refuses at fill for a reason past the offer's own
    *  record (an intent cap), by error name. */
   fillRefusal = new Map<bigint, string>();
+  /** #3734 — the arguments a refusal in `fillRefusal` carries. */
+  fillRefusalArgs = new Map<bigint, readonly unknown[]>();
   /** #3849 — the backstop's daily limit per lending asset (lowercase); an
    *  asset absent here has no limit set in this fake. */
   dayLimit = new Map<string, { limit: bigint; used: bigint }>();
@@ -167,7 +169,7 @@ class FakeDiamond {
         throw revert('OfferNotBackstopFillable');
       }
       const why = this.fillRefusal.get(id);
-      if (why !== undefined) throw revert(why);
+      if (why !== undefined) throw revert(why, this.fillRefusalArgs.get(id) ?? []);
       const lim = this.dayLimit.get(o.lendingAsset.toLowerCase());
       const need = o.amountMax - o.amountFilled;
       if (lim !== undefined && lim.used + need > lim.limit) {
@@ -441,6 +443,20 @@ describe('a run', () => {
       expect(r.refused.get('fill:1')).toBe('LenderIntentExposureExceeded');
       expect(r.fills?.declined).toEqual([expect.stringMatching(/^offer 2: not fillable/)]);
       expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'neither row is finished').toBe(false);
+    });
+
+    it('declines an offer whose borrower is not current on the Terms, naming the wallet and version, and records no refusal (#3734)', async () => {
+      d.offers.set(1n, optedIn());
+      d.offers.set(2n, optedIn());
+      ledger.add(1n);
+      ledger.add(2n);
+      const wallet = '0x00000000000000000000000000000000000000b7';
+      d.fillRefusal.set(1n, 'TermsNotAccepted');
+      d.fillRefusalArgs.set(1n, [wallet, 3]);
+      const r = await run({ backstopFill: true });
+      expect(r.fills?.declined).toEqual([`offer 1: ${wallet} has not accepted Terms version 3; it waits until that wallet accepts`]);
+      expect(r.refused.has('fill:1')).toBe(false);
+      expect(r.fills?.filled.map((f) => f.offerId)).toEqual([2n]);
     });
 
     it('stops the step when the backstop is switched off on the chain', async () => {

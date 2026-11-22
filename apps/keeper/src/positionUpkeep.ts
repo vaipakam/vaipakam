@@ -83,6 +83,7 @@ import { pickBatch } from './rotate';
 import { leadStageCutoffMs, runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender } from './stepSender';
+import { TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
@@ -350,7 +351,7 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
       receiptTimeoutMs: RECEIPT_TIMEOUT_MS,
       races: new Set(),
       pausedRefusal: PAUSED_REFUSAL,
-      unrecorded: new Set([...RENTAL_REFUSALS.keys(), ...FILL_REFUSALS.keys(), ...BACKSTOP_OFF.keys(), DAILY_LIMIT_REFUSAL]),
+      unrecorded: new Set([...RENTAL_REFUSALS.keys(), ...FILL_REFUSALS.keys(), ...BACKSTOP_OFF.keys(), DAILY_LIMIT_REFUSAL, TERMS_REFUSAL]),
       describe: (s) => String(s),
       spends: 'the gas',
     },
@@ -673,6 +674,12 @@ async function fillBackstop(r: PassReader, sender: StepSender, chainId: number, 
         const now2 = limitFromRefusal(sender.refusal?.args);
         if (now2 !== null) room.set(d.asset.toLowerCase(), now2);
         out.held.push(heldWords(d.id, d.need, now2 ?? day ?? null));
+        continue;
+      }
+      if (res === TERMS_REFUSAL) {
+        // #3734 — the borrower is not current on the Terms; the refusal names
+        // the wallet and the version it needs. Nothing is recorded for it.
+        out.declined.push(`offer ${d.id}: ${termsRefusalWords(sender.refusal?.args)}`);
         continue;
       }
       const off = BACKSTOP_OFF.get(res);
