@@ -16,7 +16,9 @@
 // `<!-- pause network=<folder> asset=<address> -->` marker and closes with a
 // matching `<!-- lift ... -->` marker below it. An asset paused on the chain
 // with no open entry, or an open entry for an asset the chain does not
-// pause, is a difference that names only the network and the asset. The
+// pause, is a difference that names only the network and the asset, and so
+// is an open second-reason entry with no stated discrepancy (the reading,
+// what it disagrees with, and the block or transaction). The
 // forge script cannot read the log (forge reads only deployments/, script/
 // and out/), so its own verdict covers the rows and the topology and this
 // comparison is added here.
@@ -49,6 +51,31 @@ export function openPauses(logText, slug) {
     else open.delete(asset);
   }
   return open;
+}
+
+/** Open second-reason entries for `slug` that do not state their
+ *  discrepancy (#3880): an entry whose "Reason:" line starts with 2 must
+ *  carry filled "Reading", "Disagrees with" and "Shown by" lines. Returns
+ *  the assets, lower case. */
+export function undisclosedSecondReason(logText, slug) {
+  const marker = /<!--\s*(pause|lift)\s+network=([a-z0-9-]+)\s+asset=(0x[0-9a-fA-F]{40})\s*-->/g;
+  const marks = [...logText.matchAll(marker)];
+  const open = openPauses(logText, slug);
+  const out = new Set();
+  marks.forEach((m, i) => {
+    if (m[1] !== 'pause' || m[2] !== slug) return;
+    const asset = m[3].toLowerCase();
+    if (!open.has(asset)) return;
+    const end = i + 1 < marks.length ? marks[i + 1].index : logText.length;
+    const body = logText.slice(m.index, end);
+    if (!/^- Reason:\s*2\b/m.test(body)) return;
+    const filled = (label) => {
+      const f = new RegExp(`^- ${label}(?: \\(reason 2 only\\))?:\\s*(.+)$`, 'm').exec(body);
+      return f !== null && f[1].trim() !== '' && !f[1].trim().startsWith('<');
+    };
+    if (!filled('Reading') || !filled('Disagrees with') || !filled('Shown by')) out.add(asset);
+  });
+  return out;
 }
 
 export function judge(log, pauseLogText = '', slug = '') {
@@ -90,6 +117,10 @@ export function judge(log, pauseLogText = '', slug = '') {
     for (const a of [...paused].sort()) {
       if (open.has(a)) continue;
       problems.push({ text: `paused assets — ${a} is paused on ${slug} with no open entry in the pause log`, key: `pause:${a}:unlogged` });
+      combined = 'differences';
+    }
+    for (const a of [...undisclosedSecondReason(pauseLogText, slug)].sort()) {
+      problems.push({ text: `paused assets — the pause log's entry for ${a} on ${slug} gives the second reason with no stated discrepancy`, key: `pause:${a}:no-discrepancy` });
       combined = 'differences';
     }
     for (const a of [...open].sort()) {
@@ -139,6 +170,13 @@ function selftest() {
   const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
   ok(p4.verdict === 'unknown' && p4.problems[0].key === 'pauses:unknown', 'an unread pause list is unknown');
   ok(openPauses('<!-- pause network=x asset=0x<address> -->', 'x').size === 0, 'a template marker opens nothing');
+  const r2 = (fields) => `<!-- pause network=base-sepolia asset=${A} -->\n### x\n\n- Reason: 2 (the platform's own reading). Feed stale.\n${fields}`;
+  const full = '- Reading (reason 2 only): the price feed\n- Disagrees with (reason 2 only): two venues, 9%\n- Shown by (reason 2 only): block 123\n';
+  ok(judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, r2(full), 'base-sepolia').problems.length === 0, 'a second-reason entry with its discrepancy passes');
+  const bare = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, r2('- Reading (reason 2 only): <the reading>\n'), 'base-sepolia');
+  ok(bare.problems.length === 1 && bare.problems[0].key === `pause:${A}:no-discrepancy`, 'a second-reason entry with no discrepancy differs');
+  const one = `<!-- pause network=base-sepolia asset=${A} -->\n- Reason: 1 (the asset's own code). Seizes balances.\n- Evidence: Evidence follows.\n`;
+  ok(judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, one, 'base-sepolia').problems.length === 0, 'a first-reason entry may say evidence follows');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }
