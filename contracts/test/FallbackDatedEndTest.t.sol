@@ -461,6 +461,111 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
     }
 
     // =====================================================================
+    //  D14-D16: a refusing treasury, an already parked lender leg
+    // =====================================================================
+
+    /// @notice D14. A token that refuses the treasury does not stop the
+    ///         step: the treasury slice waits in the borrower's vault under a
+    ///         lien for the treasury (#3669), and its release pays it later.
+    function test_D14_treasuryRefused_sliceParks_stepCompletes() public {
+        uint256 id = _forward(weth);
+        _liquidateToFallback(id);
+        (uint256 l, uint256 t, uint256 b) = _slices(id);
+        assertGt(t, 0, "fixture-live: a treasury slice");
+        (,, uint256 endAt,) = _end(id);
+        vm.warp(endAt);
+        address bVault = _vault(deBorrower);
+        vm.mockCallRevert(weth, abi.encodeWithSelector(IERC20.transfer.selector, treasuryEOA, t), bytes("refused"));
+
+        uint256 bVault0 = IERC20(weth).balanceOf(bVault);
+        uint256 treasury0 = IERC20(weth).balanceOf(treasuryEOA);
+        (,,, bool finishable) = _end(id);
+        assertTrue(finishable, "a refusing treasury is no reason to report it unfinishable");
+        vm.prank(stranger);
+        FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
+        assertEq(uint8(_status(id)), uint8(LibVaipakam.LoanStatus.Defaulted), "the step completed");
+        assertEq(IERC20(weth).balanceOf(treasuryEOA), treasury0, "nothing reached the treasury");
+        (uint256 parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        assertEq(parkedT, t, "the treasury slice is parked in the borrower's vault");
+        assertEq(bVault0 - IERC20(weth).balanceOf(bVault), l, "only the lender slice left the borrower's vault");
+        assertEq(_row(id), 0, "the custody row is spent");
+        assertEq(_lien(id), b, "the lien is the borrower slice; the park is its own encumbrance");
+
+        uint256 bVaultPre = IERC20(weth).balanceOf(bVault);
+        uint256 b0 = _owned(deBorrower, weth);
+        vm.prank(deBorrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(id);
+        assertEq(_owned(deBorrower, weth) - b0, b, "the borrower's claim pays its slice, not the parked share");
+        assertEq(IERC20(weth).balanceOf(bVault), bVaultPre, "the borrower's claim credits inside the vault; nothing leaves it");
+        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        assertEq(parkedT, t, "the parked share is still parked after the borrower's claim");
+
+        vm.clearMockedCalls();
+        SettlementLegFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
+        assertEq(IERC20(weth).balanceOf(treasuryEOA) - treasury0, t, "the release pays the treasury the slice");
+        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        assertEq(parkedT, 0, "and clears the park");
+    }
+
+    /// @notice D16. The lender's claim without a route takes the same rule: a
+    ///         token that refuses the treasury parks the treasury slice and the
+    ///         claim completes; the release moves it once the token allows.
+    function test_D16_treasuryRefused_onTheClaim_sliceParks_claimCompletes() public {
+        uint256 id = _forward(weth);
+        _liquidateToFallback(id);
+        (uint256 l, uint256 t, uint256 b) = _slices(id);
+        address bVault = _vault(deBorrower);
+        vm.mockCallRevert(weth, abi.encodeWithSelector(IERC20.transfer.selector, treasuryEOA, t), bytes("refused"));
+
+        uint256 treasury0 = IERC20(weth).balanceOf(treasuryEOA);
+        uint256 lender0 = _owned(deLender, weth);
+        vm.prank(deLender);
+        ClaimFacet(address(diamond)).claimAsLender(id);
+        assertEq(_owned(deLender, weth) - lender0, l, "the lender's claim pays the lender slice");
+        assertEq(IERC20(weth).balanceOf(treasuryEOA), treasury0, "nothing reached the treasury");
+        (uint256 parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        assertEq(parkedT, t, "the treasury slice is parked in the borrower's vault");
+        assertEq(_lien(id), b, "the loan's lien is the borrower slice; the park is its own encumbrance");
+
+        uint256 bVault1 = IERC20(weth).balanceOf(bVault);
+        uint256 b0 = _owned(deBorrower, weth);
+        vm.prank(deBorrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(id);
+        assertEq(_owned(deBorrower, weth) - b0, b, "the borrower's claim pays its slice, not the parked share");
+        assertEq(IERC20(weth).balanceOf(bVault), bVault1, "the borrower's claim credits inside the vault; nothing leaves it");
+        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        assertEq(parkedT, t, "the parked share is still parked after the borrower's claim");
+
+        vm.clearMockedCalls();
+        SettlementLegFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
+        assertEq(IERC20(weth).balanceOf(treasuryEOA) - treasury0, t, "the release pays the treasury the slice");
+    }
+
+    /// @notice D15. A lender leg already parked on the loan would leave the
+    ///         lender slice no place to park, so the step refuses by name and
+    ///         the view reports it unfinishable. No path parks a leg on a loan
+    ///         still in fallback; the state is written directly.
+    function test_D15_lenderLegAlreadyParked_refusedByName() public {
+        uint256 id = _forward(weth);
+        _liquidateToFallback(id);
+        (,, uint256 endAt,) = _end(id);
+        vm.warp(endAt);
+        vm.store(address(diamond), _parkedLegSlot(id), bytes32(uint256(uint160(deBorrower))));
+        (,,, bool finishable) = _end(id);
+        assertFalse(finishable, "a parked lender leg is not finishable");
+        vm.expectRevert(abi.encodeWithSelector(FallbackCustodyFacet.FallbackLenderLegParked.selector, id));
+        FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
+    }
+
+    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 725
+    ///      of the Vaipakam namespace (storage-layout golden file).
+    function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
+        uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
+            & ~uint256(0xff);
+        return keccak256(abi.encode(loanId, base + 725));
+    }
+
+    // =====================================================================
     //  Fixtures
     // =====================================================================
 

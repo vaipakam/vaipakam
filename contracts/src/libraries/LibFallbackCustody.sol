@@ -98,7 +98,12 @@ library LibFallbackCustody {
     /// @param counterparty The other side of the move, as the caller names it:
     ///                     the recipient of a debit that leaves the vault
     ///                     (treasury, lender, backstop vault, matcher, or the
-    ///                     Diamond for `RetryPulled`); the stored borrower for
+    ///                     Diamond for `RetryPulled`). A `ToTreasury` or
+    ///                     `ToLender` debit names whose slice left the ROW,
+    ///                     not that it arrived: a slice the token refuses is
+    ///                     parked in the borrower's vault for that side, and
+    ///                     the park's own event (`TreasuryShareParked`, the
+    ///                     parked lender leg's) states it. The stored borrower for
     ///                     the credits and for the debits that keep the value
     ///                     in the borrower's vault.
     /// @param asset        The collateral asset (`loan.collateralAsset`).
