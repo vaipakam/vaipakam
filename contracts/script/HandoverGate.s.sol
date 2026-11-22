@@ -108,6 +108,13 @@ contract HandoverGate is Script {
         ///      sanctions list (zero when not recorded).
         address listingExecutor;
         address sanctionsList;
+        /// @dev Deploy step 4 (security review): the automated adder the list
+        ///      must keep (`SANCTIONS_ADDER_ADDRESS`, zero when unset) and the
+        ///      artifact's delisting timelock, which must keep its remover
+        ///      role. Without them the list could only change by a Timelock
+        ///      proposal.
+        address sanctionsAdder;
+        address sanctionsDelistingTimelock;
     }
 
     /// @notice One event, reduced to what the gate reads. `order` sorts
@@ -125,6 +132,9 @@ contract HandoverGate is Script {
     bytes32 internal constant OWNERSHIP_TRANSFERRED = keccak256("OwnershipTransferred(address,address)");
     /// @dev OpenZeppelin `TimelockController`; `(0, minDelay)` only in its constructor.
     bytes32 internal constant MIN_DELAY_CHANGE = keccak256("MinDelayChange(uint256,uint256)");
+    /// @dev `CollateralListingExecutor`'s conduit allow-list events.
+    bytes32 internal constant CONDUIT_APPROVED = keccak256("ConduitApproved(address)");
+    bytes32 internal constant CONDUIT_REVOKED = keccak256("ConduitRevoked(address)");
 
     string[] private _failures;
     string[] private _unchecked;
@@ -139,7 +149,7 @@ contract HandoverGate is Script {
         require(fromBlock <= head, "HandoverGate: deployBlock is ahead of the RPC head (wrong chain or wrong artifact)");
 
         (address[] memory emitters, uint256 n) = _emitters(inp);
-        LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, head);
+        LogEntry[] memory logs = _withExecutorLogs(_fetchLogs(emitters, n, fromBlock, head), inp, fromBlock, head);
         console.log("HandoverGate: read %s role/ownership events, blocks %s..%s", logs.length, fromBlock, head);
 
         (string[] memory failures, string[] memory notChecked) = evaluate(inp, logs);
@@ -203,6 +213,8 @@ contract HandoverGate is Script {
             vm.toString(inp.executor),
             "\",\"CCIP_TOKEN_ADMIN_REGISTRY\":\"",
             vm.toString(inp.cctRegistry),
+            "\",\"SANCTIONS_ADDER_ADDRESS\":\"",
+            vm.toString(inp.sanctionsAdder),
             "\"",
             bots,
             ",\"roleEpoch\":",
@@ -274,7 +286,7 @@ contract HandoverGate is Script {
         _checkTargets(inp, logs);
         _checkCct(inp);
         _checkLaunchList(inp);
-        _checkListingExecutor(inp);
+        _checkListingExecutor(inp, logs);
         _checkSanctionsList(inp);
 
         return (_failures, _unchecked);
@@ -749,7 +761,7 @@ contract HandoverGate is Script {
     ///      it is bound to this Diamond. A missing executor fails on every
     ///      chain, testnets included. Its ownership is checked with the other
     ///      targets (a required slot in `HandoverPlan`).
-    function _checkListingExecutor(Inputs memory inp) internal {
+    function _checkListingExecutor(Inputs memory inp, LogEntry[] memory logs) internal {
         if (inp.listingExecutor == address(0)) {
             _fail("collateralListingExecutor is missing from addresses.json - every chain must carry one");
             return;
@@ -767,6 +779,102 @@ contract HandoverGate is Script {
         if (bound != inp.diamond) {
             _fail(string.concat("collateralListingExecutor: bound to ", vm.toString(bound), ", not this Diamond"));
         }
+        _checkExecutorEndpoints(inp, logs);
+    }
+
+    /// @dev Deploy step 4 (security review): the executor serves the vault
+    ///      code's Seaport and allows exactly the vault code's conduit. Read
+    ///      live (its `seaport()` and `approvedConduits`), and from its event
+    ///      history: every `ConduitApproved` naming another conduit must be
+    ///      followed by a matching `ConduitRevoked`.
+    function _checkExecutorEndpoints(Inputs memory inp, LogEntry[] memory logs) internal {
+        (address seaport, address conduit) = _vaultCodeEndpoints(inp.diamond);
+        if (seaport == address(0) || conduit == address(0)) {
+            _fail("collateralListingExecutor: the vault code's SEAPORT and CONDUIT are unreadable, so its endpoints cannot be checked");
+            return;
+        }
+        address served = ChainContracts.readWord(inp.listingExecutor, "seaport()", 0);
+        if (served != seaport) {
+            _fail(
+                string.concat(
+                    "collateralListingExecutor: serves Seaport ", vm.toString(served), ", not the vault code's ",
+                    vm.toString(seaport)
+                )
+            );
+        }
+        (bool ok, bool allowed) =
+            _readBool(inp.listingExecutor, abi.encodeWithSignature("approvedConduits(address)", conduit));
+        if (!ok || !allowed) {
+            _fail(string.concat("collateralListingExecutor: does not allow the vault code's conduit ", vm.toString(conduit)));
+        }
+        address stray = _strayConduit(logs, inp.listingExecutor, conduit);
+        if (stray != address(0)) {
+            _fail(
+                string.concat(
+                    "collateralListingExecutor: approved conduit ", vm.toString(stray),
+                    " (not the vault code's) and never revoked it"
+                )
+            );
+        }
+    }
+
+    /// @dev The vault code's fixed Seaport and conduit, through the Diamond's
+    ///      vault beacon. Zero when any read fails.
+    function _vaultCodeEndpoints(address diamond) internal view returns (address seaport, address conduit) {
+        address beacon = ChainContracts.readWord(diamond, "getVaultBeacon()", 0);
+        if (beacon == address(0)) return (address(0), address(0));
+        address impl = ChainContracts.readWord(beacon, "implementation()", 0);
+        if (impl == address(0)) return (address(0), address(0));
+        seaport = ChainContracts.readWord(impl, "SEAPORT()", 0);
+        conduit = ChainContracts.readWord(impl, "CONDUIT()", 0);
+    }
+
+    /// @dev The first conduit other than `expected` that the executor's
+    ///      event history leaves approved (an approval with no later
+    ///      revocation), or zero. `logs` is in chain order.
+    function _strayConduit(LogEntry[] memory logs, address executor, address expected)
+        internal
+        pure
+        returns (address)
+    {
+        for (uint256 i; i < logs.length; ++i) {
+            LogEntry memory l = logs[i];
+            if (l.emitter != executor || l.topics.length < 2 || l.topics[0] != CONDUIT_APPROVED) continue;
+            address c = address(uint160(uint256(l.topics[1])));
+            if (c == expected) continue;
+            bool revoked;
+            for (uint256 j = i + 1; j < logs.length; ++j) {
+                LogEntry memory r = logs[j];
+                if (r.emitter == executor && r.topics.length >= 2 && r.topics[0] == CONDUIT_REVOKED) {
+                    address rc = address(uint160(uint256(r.topics[1])));
+                    if (rc == c) revoked = true;
+                }
+                if (revoked) break;
+            }
+            if (!revoked) return c;
+        }
+        return address(0);
+    }
+
+    /// @dev The executor's conduit allow-list events since `fromBlock`,
+    ///      merged into `logs` in chain order. Unchanged when the artifact
+    ///      records no executor.
+    function _withExecutorLogs(LogEntry[] memory logs, Inputs memory inp, uint256 fromBlock, uint256 head)
+        internal
+        returns (LogEntry[] memory)
+    {
+        if (inp.listingExecutor == address(0)) return logs;
+        uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
+        bytes32[2] memory sigs = [CONDUIT_APPROVED, CONDUIT_REVOKED];
+        for (uint256 s; s < 2; ++s) {
+            bytes32[] memory topics = new bytes32[](1);
+            topics[0] = sigs[s];
+            for (uint256 b = fromBlock; b <= head; b += chunk) {
+                uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
+                logs = _append(logs, vm.eth_getLogs(b, to, inp.listingExecutor, topics));
+            }
+        }
+        return _sortByOrder(logs);
     }
 
     /// @dev Deploy step 4: the sanctions list's owner is the Timelock
@@ -790,6 +898,44 @@ contract HandoverGate is Script {
         if (!safeRemover) _fail("sanctionsList: the governance Safe is not its remover");
         if (adminAdder) _fail("sanctionsList: ADMIN_ADDRESS still holds the adder role");
         if (adminRemover) _fail("sanctionsList: ADMIN_ADDRESS still holds the remover role");
+        _checkSanctionsUpdaters(inp);
+    }
+
+    /// @dev Deploy step 4 (security review): the list keeps the two routes
+    ///      that change it without a Timelock proposal. The automated adder
+    ///      (`SANCTIONS_ADDER_ADDRESS`) must hold the adder role, or new
+    ///      listings stop; the delisting timelock the artifact records must
+    ///      hold the remover role, or proposed delistings cannot execute.
+    ///      Not configured: a failure on a production chain, reported as
+    ///      not checked on a testnet. Configured but without its role: a
+    ///      failure everywhere.
+    function _checkSanctionsUpdaters(Inputs memory inp) internal {
+        if (inp.sanctionsAdder == address(0)) {
+            _notCheckable("sanctionsList: SANCTIONS_ADDER_ADDRESS is not set - no automated adder is named, so new listings would wait on a Timelock proposal");
+        } else if (inp.sanctionsAdder == inp.admin) {
+            _fail("sanctionsList: SANCTIONS_ADDER_ADDRESS is ADMIN_ADDRESS - the automated adder must be its own key");
+        } else {
+            (bool ok, bool isAdder) =
+                _readBool(inp.sanctionsList, abi.encodeWithSignature("isAdder(address)", inp.sanctionsAdder));
+            if (!ok || !isAdder) {
+                _fail(string.concat("sanctionsList: the automated adder ", vm.toString(inp.sanctionsAdder), " does not hold the adder role"));
+            }
+        }
+        if (inp.sanctionsDelistingTimelock == address(0)) {
+            _notCheckable("sanctionsList: no sanctionsDelistingTimelock is recorded - proposed delistings have no route");
+        } else {
+            (bool ok, bool isRemover) = _readBool(
+                inp.sanctionsList, abi.encodeWithSignature("isRemover(address)", inp.sanctionsDelistingTimelock)
+            );
+            if (!ok || !isRemover) {
+                _fail(
+                    string.concat(
+                        "sanctionsList: the delisting timelock ", vm.toString(inp.sanctionsDelistingTimelock),
+                        " does not hold the remover role"
+                    )
+                );
+            }
+        }
     }
 
     function _readBool(address target, bytes memory data) internal view returns (bool ok, bool value) {
@@ -833,6 +979,8 @@ contract HandoverGate is Script {
         inp.addressesJson = json;
         inp.listingExecutor = HandoverPlan.readOptional(json, "collateralListingExecutor");
         inp.sanctionsList = HandoverPlan.readOptional(json, "sanctionsList");
+        inp.sanctionsAdder = vm.envOr("SANCTIONS_ADDER_ADDRESS", address(0));
+        inp.sanctionsDelistingTimelock = HandoverPlan.readOptional(json, "sanctionsDelistingTimelock");
     }
 
     /// @dev The Diamond's and the Timelock's role and construction events and

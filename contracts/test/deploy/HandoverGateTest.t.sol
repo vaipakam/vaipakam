@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {LibTestVaultEndpoints} from "../helpers/LibTestVaultEndpoints.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 import {VaultBeacon} from "../../src/VaultBeacon.sol";
 import {ProtocolRegistry} from "../../src/governance/ProtocolRegistry.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
@@ -84,6 +85,8 @@ contract HandoverGateTest is Test {
     address internal watcherBot = makeAddr("watcherBot");
     address internal billerBot = makeAddr("billerBot");
     address internal stranger = makeAddr("stranger");
+    address internal sanctionsAdder = makeAddr("sanctionsAdder");
+    address internal delistingTimelock = makeAddr("delistingTimelock");
 
     VaipakamDiamond internal diamond;
     VaipakamTimelock internal timelock;
@@ -128,6 +131,11 @@ contract HandoverGateTest is Test {
         bool executorElsewhere; // deploy step 4: the Diamond trusts a different executor
         bool withSanctionsList; // deploy step 4: the chain records a sanctions list
         bool adminKeepsAdder; // deploy step 4: the admin is still a sanctions adder (handover skipped the list)
+        bool noAutomatedAdder; // security review: the automated adder never received the role
+        bool delisterNotRemover; // security review: the delisting timelock never received the remover role
+        bool executorOtherSeaport; // security review: the executor serves a Seaport the vault code does not
+        bool strayConduit; // security review: the executor's owner approved a second conduit
+        bool strayConduitRevoked; // ... and revoked it afterwards
     }
 
     function setUp() public {
@@ -222,6 +230,72 @@ contract HandoverGateTest is Test {
         _assertContains(failures, "sanctionsList: the governance Safe is not its remover");
         _assertContains(failures, "sanctionsList: ADMIN_ADDRESS still holds the adder role");
         _assertContains(failures, "sanctionsList: ADMIN_ADDRESS still holds the remover role");
+    }
+
+    /// @notice Security review: an automated adder named but without the
+    ///         role would freeze new listings; the gate refuses it.
+    function test_SanctionsList_AdderWithoutRole_Fails() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        t.noAutomatedAdder = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "does not hold the adder role");
+    }
+
+    /// @notice Security review: a delisting timelock without the remover
+    ///         role could never execute a delisting; the gate refuses it.
+    function test_SanctionsList_DelisterWithoutRemover_Fails() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        t.delisterNotRemover = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "does not hold the remover role");
+    }
+
+    /// @notice No automated adder named: a production failure, reported as
+    ///         not checked on a testnet.
+    function test_SanctionsList_AdderUnset_FailsOnProduction() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        HandoverGate.Inputs memory inp = _build(t);
+        inp.sanctionsAdder = address(0);
+        (string[] memory failures, string[] memory notChecked) = _evaluate(inp);
+        _assertNoFailures(failures);
+        _assertContains(notChecked, "SANCTIONS_ADDER_ADDRESS is not set");
+        inp.production = true;
+        (failures,) = _evaluate(inp);
+        _assertContains(failures, "SANCTIONS_ADDER_ADDRESS is not set");
+    }
+
+    /// @notice Security review: the executor must serve the vault code's
+    ///         Seaport.
+    function test_ListingExecutor_OtherSeaport_Fails() public {
+        Twist memory t;
+        t.executorOtherSeaport = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "collateralListingExecutor: serves Seaport");
+    }
+
+    /// @notice Security review: a second conduit approved and never revoked
+    ///         fails; once revoked, the gate passes again.
+    function test_ListingExecutor_StrayConduit_FailsUntilRevoked() public {
+        Twist memory t;
+        t.strayConduit = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "and never revoked it");
+        t.strayConduitRevoked = true;
+        (failures,) = _evaluate(_build(t));
+        _assertNoFailures(failures);
+    }
+
+    /// @notice Security review: the conduit the vault code names must be
+    ///         allowed (the narrow stop shows up as a failure).
+    function test_ListingExecutor_VaultConduitRevoked_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        vm.prank(address(timelock));
+        listingExecutor.removeApprovedConduit(makeAddr("conduit"));
+        (string[] memory failures,) = _evaluate(inp);
+        _assertContains(failures, "does not allow the vault code's conduit");
     }
 
     /// @notice A production chain must record a sanctions list.
@@ -743,9 +817,11 @@ contract HandoverGateTest is Test {
                 new PriceGuardState.Change[](0)
             )
         );
-        vaultBeacon = new VaultBeacon(
-            admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none()))
-        );
+        VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultEndpoints.none();
+        e.seaport = makeAddr("seaport");
+        e.conduit = makeAddr("conduit");
+        vaultBeacon = new VaultBeacon(admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), e)));
+        vm.mockCall(address(diamond), abi.encodeWithSignature("getVaultBeacon()"), abi.encode(address(vaultBeacon)));
         if (!t.noListingExecutor) {
             listingExecutor = CollateralListingExecutor(
                 address(
@@ -753,7 +829,12 @@ contract HandoverGateTest is Test {
                         ArtifactDeploy.deploy(type(CollateralListingExecutor).name),
                         abi.encodeCall(
                             CollateralListingExecutor.initialize,
-                            (makeAddr("seaport"), address(diamond), admin, makeAddr("conduit"))
+                            (
+                                t.executorOtherSeaport ? makeAddr("otherSeaport") : makeAddr("seaport"),
+                                address(diamond),
+                                admin,
+                                makeAddr("conduit")
+                            )
                         )
                     )
                 )
@@ -771,6 +852,8 @@ contract HandoverGateTest is Test {
             vm.startPrank(admin);
             sanctionsList.setAdder(admin, true);
             sanctionsList.setRemover(admin, true);
+            if (!t.noAutomatedAdder) sanctionsList.setAdder(sanctionsAdder, true);
+            if (!t.delisterNotRemover) sanctionsList.setRemover(delistingTimelock, true);
             vm.stopPrank();
         }
         cctRegistry = new TokenAdminRegistryStub();
@@ -813,6 +896,14 @@ contract HandoverGateTest is Test {
         _accept(address(protocolRegistry), abi.encodeWithSignature("acceptOwnership()"));
         _accept(address(priceGuard), abi.encodeWithSignature("acceptOwnership()"));
         if (!t.noListingExecutor) _accept(address(listingExecutor), abi.encodeWithSignature("acceptOwnership()"));
+        if (t.strayConduit) {
+            vm.prank(address(timelock));
+            listingExecutor.addApprovedConduit(stranger);
+            if (t.strayConduitRevoked) {
+                vm.prank(address(timelock));
+                listingExecutor.removeApprovedConduit(stranger);
+            }
+        }
         if (t.withSanctionsList) _accept(address(sanctionsList), abi.encodeWithSignature("acceptOwnership()"));
         if (!t.adapterOnDeployer) _accept(address(swapAdapter), abi.encodeWithSignature("acceptOwnership()"));
         if (!t.skipCctAccept) {
@@ -834,6 +925,8 @@ contract HandoverGateTest is Test {
         inp.production = false;
         inp.listingExecutor = t.noListingExecutor ? address(0) : address(listingExecutor);
         inp.sanctionsList = t.withSanctionsList ? address(sanctionsList) : address(0);
+        inp.sanctionsAdder = t.withSanctionsList ? sanctionsAdder : address(0);
+        inp.sanctionsDelistingTimelock = t.withSanctionsList ? delistingTimelock : address(0);
     }
 
     function _targets() internal view returns (HandoverPlan.Target[] memory t) {

@@ -871,14 +871,18 @@ contract PrepayListingFacet is
     ///         Security Policy). The address must be a contract whose
     ///         `vaipakamDiamond()` is this Diamond; zero and anything else
     ///         revert `CollateralListingExecutorInvalid` (deploy step 4).
+    ///         That read guards against a wrong address; it authorizes
+    ///         nothing, since any contract can return it.
     ///         `ExecutorNotSet` now only describes a Diamond the deploy
     ///         never wired.
     function setCollateralListingExecutor(address executor) external {
         LibAccessControl.checkRole(LibAccessControl.ADMIN_ROLE, msg.sender);
-        // Deploy step 4: only an executor bound to THIS Diamond is accepted.
-        // Zero is refused too: a listing path is stopped by the pause, not
-        // by unsetting the executor, so the trusted callback address is
-        // always a contract that names this Diamond.
+        // Deploy step 4: a sanity check against a wrong address, NOT an
+        // authorization (any contract can answer `vaipakamDiamond()`; the
+        // authority is ADMIN_ROLE above). Zero is refused too: the listing
+        // path is stopped by the global pause, or more narrowly by the
+        // executor's owner revoking its conduit (`removeApprovedConduit`),
+        // never by unsetting the executor.
         if (executor.code.length == 0) revert CollateralListingExecutorInvalid(executor);
         // A raw staticcall, so a short or missing return is refused by name
         // instead of reverting in the decoder.

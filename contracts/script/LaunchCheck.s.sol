@@ -147,12 +147,20 @@ contract LaunchCheck is HandoverGate {
         for (uint256 i; i < bots.length; ++i) {
             vm.setEnv(bots[i], vm.toString(vm.parseJsonAddress(record, string.concat(".", bots[i]))));
         }
+        // Deploy step 4: the automated sanctions adder the gate checked. A
+        // record written before the key existed replays it as unset.
+        address adder;
+        if (vm.keyExistsJson(record, ".SANCTIONS_ADDER_ADDRESS")) {
+            adder = vm.parseJsonAddress(record, ".SANCTIONS_ADDER_ADDRESS");
+        }
+        vm.setEnv("SANCTIONS_ADDER_ADDRESS", vm.toString(adder));
     }
 
     /// @dev The gate's own comparison over the role history since `fromBlock`.
     function _topologyFailures(Inputs memory inp, uint256 fromBlock) internal returns (uint256) {
         (address[] memory emitters, uint256 n) = _emitters(inp);
-        LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, _rpcBlockNumber());
+        uint256 head = _rpcBlockNumber();
+        LogEntry[] memory logs = _withExecutorLogs(_fetchLogs(emitters, n, fromBlock, head), inp, fromBlock, head);
         (string[] memory f, string[] memory notChecked) = evaluate(inp, logs);
         if (_detail()) {
             for (uint256 i; i < f.length; ++i) {
