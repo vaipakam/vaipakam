@@ -412,7 +412,7 @@ export async function stagingUpkeepOnce(chainId: number, diamond: Address, deps:
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: StagingUpkeepReport = {
     chainId,

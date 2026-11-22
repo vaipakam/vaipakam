@@ -372,6 +372,37 @@ export const CLASSIFICATION = {
       'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
       'Terms banner still shows',
   },
+  keeper_pass_run: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, pass runs (#3920), keeper-PRIVATE (keeper migration 0012); a troubleshooting ' +
+      'history nothing acts on: an empty table loses only the record of past runs, and a forged row would ' +
+      'only mislead a case, so it is cleared with the rest of the keeper\'s state',
+  },
+  keeper_decision: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the current decision per subject (#3920), cleared WITH keeper_decision_history; ' +
+      'nothing acts on it, and an empty table starts each subject\'s history afresh',
+  },
+  keeper_decision_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, decisions by change (#3920), cleared WITH keeper_decision; a troubleshooting ' +
+      'history nothing acts on, so an empty table loses only the record',
+  },
+  keeper_send: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, every broadcast with its pass and subject (#3920); the transactions themselves ' +
+      'stay on chain, and nothing acts on this record',
+  },
+  keeper_switch_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
+      'every switch again, and nothing acts on the history',
+  },
   asset_ranking: {
     class: 'replay-derived',
     reason:

@@ -230,7 +230,7 @@ describe('the tier-push retry', () => {
         describe: (s) => String(s),
         spends: 'the gas',
       },
-      { context: () => d.ctx(), sendDeadline },
+      { chainId: 1, context: () => d.ctx(), sendDeadline },
     );
     return retryTierPushes(CHAIN, DIAMOND, sender, {
       readClient: d.client(),

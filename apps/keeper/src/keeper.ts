@@ -72,6 +72,7 @@ import {
   readDiscountedLiquidation,
 } from './discountedLiquidation';
 import { estimateTxFeeWei } from './txFee';
+import { noteSwitch } from './decisionRecord';
 import {
   BPS,
   MAX_PARTIAL_FRACTION_BPS,
@@ -1098,9 +1099,11 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
+    noteSwitch(false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
+  noteSwitch(true);
   return true;
 }
 
