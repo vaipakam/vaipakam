@@ -310,6 +310,9 @@ Phases (mirror mainnet phase-for-phase except pause-rehearsal):
                      ConfigureNFTImageURIs in one operator-action.
                      ConfigureVPFIBuy is opt-in (--configure-vpfi-peg);
                      the launch posture leaves VPFI unpriced (#884).
+                     Then ConfigureSanctionsOracle, and
+                     ConfigureRateReference (mock rate sources, a series
+                     and the standard levels per liquid mock asset, #3337).
   handover         — Rotate roles + ownership to governance topology.
                      Requires --confirm-i-have-multisig-ready
   handover-gate    — Read-only live exit gate (HandoverGate.s.sol): the
@@ -1655,6 +1658,19 @@ EOF
   forge script script/ConfigureSanctionsOracle.s.sol \
     --rpc-url "$RPC" --broadcast --slow
   require_broadcast_ok ConfigureSanctionsOracle.s.sol
+
+  # #3337 — every feature is on for testnets (owner, 2026-11-22), and the
+  # rate links need a series per asset: the rate reference is born with none.
+  # ConfigureRateReference gives each liquid mock lending asset four mock
+  # sources, a series and the standard cap / floor levels; it is idempotent.
+  # It needs the faucet rig, so it is skipped (and said so) without one.
+  if [ -n "$(jq -r '.testnetMocks.liquidToken2 // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null)" ]; then
+    forge script script/ConfigureRateReference.s.sol \
+      --rpc-url "$RPC" --broadcast --slow
+    require_broadcast_ok ConfigureRateReference.s.sol
+  else
+    echo "  · ConfigureRateReference skipped: no testnet mock rig on $CHAIN_SLUG (run --phase testnet-mocks first, then re-run it by hand)"
+  fi
 
   mark_phase_done "configure"
 }
