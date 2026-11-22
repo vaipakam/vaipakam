@@ -97,6 +97,7 @@
   "0116_settings_issued_at.sql",
   "0117_asset_issuer_powers.sql",
   "0118_loan_opening_parties.sql",
+  "0119_rental_rights.sql",
   "0120_rate_curve_daily.sql",
   "0121_activity_payload_loan_index.sql",
   "0122_terms_acceptance.sql"

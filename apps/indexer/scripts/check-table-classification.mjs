@@ -136,6 +136,10 @@ export const CLASSIFICATION = {
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
+  rental_rights: {
+    class: 'replay-derived',
+    reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
+  },
   loan_lifecycle_state: {
     class: 'replay-derived',
     reason: 'the status each loan last announced, read off LoanInitiated / LoanStatusChanged (#2337)',

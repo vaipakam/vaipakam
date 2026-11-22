@@ -580,10 +580,28 @@ EOF
   echo "  ✓ Mainnet hardware-signer attestation passed"
 }
 
+_assert_review_findings_closed() {
+  # The launch check `review findings closed` (#3937): every review-only pull
+  # request closed, every review thread closed by a closing line whose fix is
+  # in this checkout's HEAD, no open `review-finding` card in either
+  # repository, the coverage report at 100% or every exception accepted by
+  # the owner, and the committed findings report current. It reads the
+  # private review repository with REVIEW_REPO_TOKEN (read-only); no answer
+  # is a refusal. It prints the verdict and counts only.
+  if ! (cd "$REPO_ROOT" && LAUNCH_COMMIT="$(git rev-parse HEAD)" \
+        PUBLIC_REPO="${PUBLIC_REPO:-vaipakam/vaipakam}" \
+        node .github/scripts/review-findings-check.mjs); then
+    echo "FAIL: review findings are not all closed (#3937); no mainnet broadcast." >&2
+    exit 1
+  fi
+  echo "  ✓ Review findings closed"
+}
+
 # The critical gate every broadcasting phase runs first.
 _preflight_gate() {
   _assert_rpc_chain
   _assert_mainnet_hw_signer
+  _assert_review_findings_closed
 }
 
 # ── Phase: preflight ──────────────────────────────────────────────────
