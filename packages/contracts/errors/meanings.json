@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1372,
+  "maxErrorsWithoutEntry": 1363,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -254,10 +254,6 @@
     "InsufficientProceeds": {
       "actor": "user",
       "message": "Liquidation proceeds were insufficient to cover the loan."
-    },
-    "IntentCapitalInsufficient": {
-      "actor": "user",
-      "message": "The Auto-lend taking over this loan does not hold enough unlent funds to pay its principal. Nothing was sent."
     },
     "IntentTermsTooFresh": {
       "actor": "user",
@@ -753,6 +749,237 @@
       "actor": "nobody",
       "message": "A new vault could not be created, because the vault beacon address it was given has no contract code. The beacon is set when the platform is deployed, and the vault factory refuses one with no code when it records it, so this should never happen; if it does, that is a fault in the platform's setup. Please report it with the transaction.",
       "internal": true
+    },
+    "BorrowingConfigInvalid": {
+      "actor": "operator",
+      "message": "The most loans a borrowing may hold must be within the governed range, or zero for the default. Nothing was changed."
+    },
+    "BorrowingFull": {
+      "actor": "user",
+      "message": "This borrowing already holds as many loans as it may. Repay or separate a loan from it, or start a new borrowing. Nothing was changed."
+    },
+    "BorrowingLoanNotEligible": {
+      "actor": "user",
+      "message": "This loan cannot join the borrowing: it must be an active loan of a token, on the same pair, and you must hold its borrower position. Nothing was changed."
+    },
+    "BorrowingNotOwner": {
+      "actor": "user",
+      "message": "This borrowing belongs to another wallet, so you cannot change it or add to it. Nothing was changed."
+    },
+    "BorrowingOrLoanRequired": {
+      "actor": "user",
+      "message": "Name either a borrowing or a loan, not both and not neither. Nothing was changed."
+    },
+    "BorrowingPairMismatch": {
+      "actor": "user",
+      "message": "This loan or request is for a different lending asset or collateral than the borrowing. A borrowing holds loans of one pair only. Nothing was changed."
+    },
+    "BorrowingUnknown": {
+      "actor": "user",
+      "message": "There is no borrowing with this number. Check the borrowing you named. Nothing was changed."
+    },
+    "BorrowingWalkActive": {
+      "actor": "nobody",
+      "message": "A step tried to change a borrowing while the same transaction was already working through its loans. This should be impossible, so it is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "CollateralListingExecutorInvalid": {
+      "actor": "operator",
+      "message": "The collateral sale executor must be a deployed contract bound to this platform. A zero address, an address with no code or an executor of another deployment is refused. Nothing was changed."
+    },
+    "DelayBelowRequired": {
+      "actor": "operator",
+      "message": "This governance change was scheduled with a shorter wait than it needs. Schedule it again with at least the required wait. Nothing was scheduled."
+    },
+    "ExitFormInvalid": {
+      "actor": "user",
+      "message": "The exit instruction must be either close the loan or reduce it. Nothing was changed."
+    },
+    "ExitHealthAtOrAboveLevel": {
+      "actor": "user",
+      "message": "The loan's health is still at or above the level the exit instruction waits for, so there is nothing to run yet. Nothing was sold."
+    },
+    "ExitHealthUnreadable": {
+      "actor": "user",
+      "message": "The loan's health could not be read just now, usually because a price is unavailable, so the exit instruction did not run. Nothing was sold; it can run once prices are back."
+    },
+    "ExitInstructionConfigInvalid": {
+      "actor": "operator",
+      "message": "The exit instruction's settings must keep the level range above the standing floor, below the ceiling and in order, and the tolerance within its bounds. Nothing was changed."
+    },
+    "ExitInstructionNotOffered": {
+      "actor": "user",
+      "message": "An exit instruction is not offered on this loan. It needs an active loan of a token with both assets priced and tradable, and the reduce form also needs a loan that allows part repayment. Nothing was changed."
+    },
+    "ExitInstructionNotSet": {
+      "actor": "user",
+      "message": "This loan has no exit instruction of this form set, so there is nothing to run. Nothing was sold."
+    },
+    "ExitLevelAboveHealth": {
+      "actor": "user",
+      "message": "The loan's health is already below this level, so the instruction would run at once. Use a manual sell-and-repay instead, or choose a lower level. Nothing was changed."
+    },
+    "ExitLevelNotBelowTopUp": {
+      "actor": "user",
+      "message": "This loan also has a collateral top-up instruction. The exit level must sit below the top-up's trigger by the required margin, so the top-up acts first. Choose a lower exit level or a higher top-up trigger. Nothing was changed."
+    },
+    "ExitLevelOutOfBounds": {
+      "actor": "user",
+      "message": "The exit level must be within the allowed range shown. Nothing was changed."
+    },
+    "ExitReduceTooSoon": {
+      "actor": "user",
+      "message": "The reduce instruction ran on this loan recently and may run again only after the set interval. Nothing was sold; try again after the time shown."
+    },
+    "ExitReductionTooFine": {
+      "actor": "user",
+      "message": "This reduction is too close to what a sale at this tolerance can achieve for a run to size it. Choose a lower target or tolerance, or the close form. Nothing was changed."
+    },
+    "ExitTargetOutOfBounds": {
+      "actor": "user",
+      "message": "The health the reduction aims for must be within the allowed range shown. Nothing was changed."
+    },
+    "ExitToleranceOutOfBounds": {
+      "actor": "user",
+      "message": "The price tolerance for the sale must be within the allowed range shown. Nothing was changed."
+    },
+    "ExitWindowClosed": {
+      "actor": "user",
+      "message": "The loan is past its grace period, so the exit instruction can no longer run. The loan now follows the default route. Nothing was sold."
+    },
+    "FallbackEndNotReached": {
+      "actor": "user",
+      "message": "This loan's fallback period has not ended yet, so it cannot be finished in kind. Try again after the date shown, which moves later while the platform is paused. Nothing was changed."
+    },
+    "FallbackEndWaitOutOfRange": {
+      "actor": "operator",
+      "message": "The fallback wait must be within the governed range of days. Nothing was changed."
+    },
+    "FallbackLenderLegParked": {
+      "actor": "nobody",
+      "message": "The fallback finish found a lender payment already held on this loan, so it stopped rather than overwrite it. This should be impossible, so it is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "FallbackNotFinishable": {
+      "actor": "user",
+      "message": "This loan is not waiting in the fallback state with a dated end, so there is nothing to finish. Nothing was changed."
+    },
+    "FloorNotBelowCap": {
+      "actor": "user",
+      "message": "The rate floor named must be below the rate cap. Choose levels where the floor is lower. Nothing was changed."
+    },
+    "GatherNotDue": {
+      "actor": "user",
+      "message": "This loan's move into the borrowing is still waiting out its delay. It can complete after the time shown. Nothing was changed."
+    },
+    "GatherNotPending": {
+      "actor": "user",
+      "message": "This loan has no waiting move into a borrowing, so there is nothing to complete or cancel. Nothing was changed."
+    },
+    "GatherTokenMoved": {
+      "actor": "user",
+      "message": "The loan's borrower position changed hands after the move into the borrowing was requested, so the move no longer applies. Request it again if you still want it. Nothing was changed."
+    },
+    "InterestPaymentBelowFloor": {
+      "actor": "user",
+      "message": "A part payment of interest must be at least the smallest amount shown for this asset. Pay at least that, or the whole interest due. Nothing was paid."
+    },
+    "InterestPaymentNotErc20Loan": {
+      "actor": "user",
+      "message": "Paying interest by hand applies to loans of a token. A rental's fees come from the renter's prepaid amount. Nothing was paid."
+    },
+    "LedgerClosingDaysFull": {
+      "actor": "nobody",
+      "message": "A lender's record had no place for another closing day. This should be impossible, so it is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "LendingBalanceInsufficient": {
+      "actor": "user",
+      "message": "This asks for more than the lending balance set aside for this asset holds. Nothing was sent."
+    },
+    "LendingBalanceInvalidAmount": {
+      "actor": "user",
+      "message": "Name an asset and an amount above zero. Nothing was changed."
+    },
+    "LendingClosingDayLimitReached": {
+      "actor": "user",
+      "message": "Your Auto-lend slots on this asset would close on more different days than allowed. Line this slot's closing day up with one you already use, or end a slot first. Nothing was changed."
+    },
+    "LendingSlotLimitReached": {
+      "actor": "user",
+      "message": "You already have as many active Auto-lend slots on this asset as allowed. End one before setting another. Nothing was changed."
+    },
+    "LevelForOtherAsset": {
+      "actor": "user",
+      "message": "The rate level named belongs to a different asset. Choose a level for this asset. Nothing was changed."
+    },
+    "LevelNotOpen": {
+      "actor": "user",
+      "message": "The rate level named has been retired. Choose an open level. Nothing was changed."
+    },
+    "LevelRefused": {
+      "actor": "operator",
+      "message": "The rate level could not be added: its rate is out of range, the list for that side is full, it would cross a level of the other side, or an open level already has that rate. Nothing was changed."
+    },
+    "LevelWrongSide": {
+      "actor": "user",
+      "message": "The rate level named is on the other side: a floor was given where a cap is needed, or the reverse. Nothing was changed."
+    },
+    "LoanAlreadyInBorrowing": {
+      "actor": "user",
+      "message": "This loan is already in a borrowing. Name that borrowing instead. Nothing was changed."
+    },
+    "LoanNotInBorrowing": {
+      "actor": "user",
+      "message": "This loan is not in a borrowing, so there is nothing to separate. Nothing was changed."
+    },
+    "NothingToRun": {
+      "actor": "user",
+      "message": "No loan in this borrowing had this instruction due, so nothing ran. Nothing was changed."
+    },
+    "ProposerCannotApproveUrgent": {
+      "actor": "operator",
+      "message": "One account cannot both propose governance changes and approve urgent ones, so no single party can shorten a wait. Nothing was changed."
+    },
+    "RestartDelayAboveStandard": {
+      "actor": "operator",
+      "message": "The restart wait cannot be longer than the standard wait. Nothing was changed."
+    },
+    "SeriesStale": {
+      "actor": "user",
+      "message": "The rate reference for this asset has not been updated recently enough, or is on hold, so a rate tied to it cannot be read now. Try again once it is updated. Nothing was changed."
+    },
+    "SlippageAboveRouteCap": {
+      "actor": "user",
+      "message": "The price tolerance asked for is looser than the most this sale route allows. Choose a tolerance at or below the cap shown. Nothing was changed."
+    },
+    "StandardDelayAboveMax": {
+      "actor": "operator",
+      "message": "The standard governance wait cannot be longer than the most allowed. Nothing was changed."
+    },
+    "StandardDelayOutOfRange": {
+      "actor": "operator",
+      "message": "The standard governance wait cannot be shorter than its floor or than the restart wait. Nothing was changed."
+    },
+    "StepOutOfGas": {
+      "actor": "user",
+      "message": "One loan's step ran out of the gas given to it, so the whole run stopped rather than skip that loan. Send it again with more gas. Nothing was changed."
+    },
+    "TooManyPendingChanges": {
+      "actor": "user",
+      "message": "You already have as many waiting changes of this kind as allowed. Let one complete or cancel it first. Nothing was changed."
+    },
+    "UnknownLevel": {
+      "actor": "user",
+      "message": "There is no rate level with this number. Check the level you named. Nothing was changed."
+    },
+    "UrgentApprovalForScheduledOperation": {
+      "actor": "operator",
+      "message": "This governance change is already scheduled, so an urgent approval can no longer apply to it. Nothing was changed."
+    },
+    "UrgentApprovalNotPending": {
+      "actor": "operator",
+      "message": "There is no pending urgent approval for this governance change. Nothing was changed."
     }
   }
 }
