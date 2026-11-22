@@ -355,8 +355,8 @@ function defaultFor(p: AbiParameter, fnName = '', chainKey = ''): unknown {
     // to walk and never returned. Names are the only signal available here,
     // and they are reliable enough for a profiling fixture.
     // Parameter names may match loosely; FUNCTION names must not. Testing the
-    // whole function name for `len` matched `getActiveLenderIntents` (retired in #3811) and
-    // `getAutoExtendLenderCaps` inside the word "Lender", so amounts, rates,
+    // whole function name for `len` matched every function with the word
+    // "Lender" in its name (`getAutoExtendLenderCaps` among them), so amounts, rates,
     // durations and expiries all came back as COUNT_VALUE and drove matcher /
     // lifecycle control flow off fixture artifacts (Codex #1945 r1).
     const COUNTISH_PARAM = /^(count|total|length|len|num|size|pages)$|Count$|Total$|Length$/;
