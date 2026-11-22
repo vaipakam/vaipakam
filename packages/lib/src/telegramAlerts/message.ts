@@ -46,6 +46,10 @@ export type TelegramAlert =
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
+  /** A loan queued to join a borrowing of a protected account (a delayed
+   *  change: it joins no earlier than `effectiveAt`, and from then that
+   *  borrowing's exit instruction can sell its collateral). */
+  | { kind: 'gather'; loanId: number; borrowingId: number; by: string; effectiveAt: number }
   | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -121,6 +125,11 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (typeof a.nominee !== 'string' || !ADDRESS.test(a.nominee)) return null;
       if (typeof a.by !== 'string' || !ADDRESS.test(a.by)) return null;
       return { kind: 'replacement', nominee: a.nominee.toLowerCase(), by: a.by.toLowerCase() };
+    case 'gather':
+      if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.borrowingId, 0, Number.MAX_SAFE_INTEGER)) return null;
+      if (typeof a.by !== 'string' || !ADDRESS.test(a.by)) return null;
+      if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+      return { kind: 'gather', loanId: a.loanId, borrowingId: a.borrowingId, by: a.by.toLowerCase(), effectiveAt: a.effectiveAt };
     case 'payout':
       if (typeof a.what !== 'string' || !PLAIN.test(a.what)) return null;
       if (typeof a.recipient !== 'string' || !ADDRESS.test(a.recipient)) return null;
@@ -191,6 +200,10 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'replacement':
       return { text: copy.alertReplacement(w, c, a.nominee, a.by), title: copy.pushTitle };
+    case 'gather': {
+      const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+      return { text: copy.alertGather(w, c, a.loanId, a.borrowingId, a.by, when), title: copy.pushTitle };
+    }
     case 'payout': {
       const when = new Date(a.releaseAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint), title: copy.pushTitle };
