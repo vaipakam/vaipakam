@@ -1864,10 +1864,13 @@ phase_handover_gate() {
     --rpc-url "$RPC" 2>&1 | tee "$hg_log"
   record_handover_proof "$hg_log" "$MARKERS_DIR" || exit 1
   load_handover_proof "$MARKERS_DIR" || exit 1
+  # #3824 — the record the daily launch check re-runs this comparison from.
+  write_handover_record "$hg_log" "$DEPLOY_DIR" || exit 1
 
   mark_phase_done "handover-gate"
   echo
   echo "✓ handover-gate passed: the chain holds the governance topology (role epoch $HANDOVER_ROLE_EPOCH, after Timelock call $HANDOVER_TIMELOCK_CALLS)."
+  echo "  Commit $DEPLOY_DIR/handover.json: the daily launch check reads it."
 }
 
 # ── Phase: launch ─────────────────────────────────────────────────────

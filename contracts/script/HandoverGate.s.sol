@@ -7,6 +7,9 @@ import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
+import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
+import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
 import {LibLaunchReadiness} from "../src/governance/LibLaunchReadiness.sol";
 
 /**
@@ -95,6 +98,11 @@ contract HandoverGate is Script {
         address cctRegistry;
         /// @dev `Deployments.requiresProductionGovernance()` for the chain.
         bool production;
+        /// @dev #3824 — the launch list and the chain's `addresses.json`,
+        ///      compared through `LaunchListCheck` (the one comparison the
+        ///      daily launch check also runs).
+        string listJson;
+        string addressesJson;
     }
 
     /// @notice One event, reduced to what the gate reads. `order` sorts
@@ -120,7 +128,7 @@ contract HandoverGate is Script {
 
     // ── Entry point ─────────────────────────────────────────────────────
 
-    function run() external {
+    function run() external virtual {
         (Inputs memory inp, uint256 fromBlock) = _loadInputs();
         uint256 head = _rpcBlockNumber();
         require(fromBlock <= head, "HandoverGate: deployBlock is ahead of the RPC head (wrong chain or wrong artifact)");
@@ -142,7 +150,56 @@ contract HandoverGate is Script {
         if (failures.length > 0) {
             revert(string.concat("HandoverGate: FAILED with ", vm.toString(failures.length), " finding(s) - see above"));
         }
-        _printHandoverProof(inp.diamond, inp.timelock);
+        (uint64 epoch, uint64 calls) = _printHandoverProof(inp.diamond, inp.timelock);
+        console.log(string.concat("HANDOVER_RECORD_JSON=", handoverRecord(inp, epoch, calls, head)));
+    }
+
+    /// @notice #3824 — what this passing run proved, as the one-line JSON the
+    ///         deploy wrappers commit as `deployments/<slug>/handover.json`
+    ///         (`write_handover_record` in `lib/handover-proof.sh`). The daily
+    ///         launch check re-runs this gate's comparison against those
+    ///         principals, and only where the file exists: a chain that has
+    ///         not been handed over has no topology to hold.
+    /// @dev Schema 1. The keys are the gate's own env names, so the daily
+    ///      check replays them into `_loadInputs` unchanged (one input path).
+    ///      Principals only; no secret, no finding detail.
+    function handoverRecord(Inputs memory inp, uint64 epoch, uint64 calls, uint256 provenAtBlock)
+        public
+        view
+        returns (string memory)
+    {
+        string memory bots = "";
+        string[] memory names = HandoverPlan.botRoleEnvNames();
+        for (uint256 i; i < names.length; ++i) {
+            bots = string.concat(bots, ",\"", names[i], "\":\"", vm.toString(inp.botHolders[i]), "\"");
+        }
+        return string.concat(
+            "{\"schema\":1,\"chainId\":",
+            vm.toString(block.chainid),
+            ",\"diamond\":\"",
+            vm.toString(inp.diamond),
+            "\",\"timelock\":\"",
+            vm.toString(inp.timelock),
+            "\",\"ADMIN_ADDRESS\":\"",
+            vm.toString(inp.admin),
+            "\",\"EMERGENCY_REVOKER_ADDRESS\":\"",
+            vm.toString(inp.governanceSafe),
+            "\",\"PAUSER_ADDRESS\":\"",
+            vm.toString(inp.pauserSafe),
+            "\",\"TIMELOCK_EXECUTOR\":\"",
+            vm.toString(inp.executor),
+            "\",\"CCIP_TOKEN_ADMIN_REGISTRY\":\"",
+            vm.toString(inp.cctRegistry),
+            "\"",
+            bots,
+            ",\"roleEpoch\":",
+            vm.toString(uint256(epoch)),
+            ",\"timelockCalls\":",
+            vm.toString(uint256(calls)),
+            ",\"provenAtBlock\":",
+            vm.toString(provenAtBlock),
+            "}"
+        );
     }
 
     /// @dev What this run proved, on lines of their own that the deploy
@@ -203,6 +260,7 @@ contract HandoverGate is Script {
         _checkTimelock(inp, logs);
         _checkTargets(inp, logs);
         _checkCct(inp);
+        _checkLaunchList(inp);
 
         return (_failures, _unchecked);
     }
@@ -619,6 +677,33 @@ contract HandoverGate is Script {
         }
     }
 
+    /// @dev #3824 — the chain must match the launch list, row by row, through
+    ///      `LaunchListCheck`. A row the chain shows in another state, or that
+    ///      `addresses.json` declares differently from the list, fails; a row
+    ///      the chain could not show (unknown) cannot be checked, which fails
+    ///      on a production chain and is reported on a testnet. An unanswered
+    ///      row fails on a production chain. A declared id outside the list
+    ///      fails everywhere.
+    function _checkLaunchList(Inputs memory inp) internal {
+        if (bytes(inp.listJson).length == 0) return; // evaluate() driven without a list (tests of other legs)
+        LaunchListCheck.Row[] memory rows =
+            LaunchListCheck.compare(inp.listJson, inp.addressesJson, inp.diamond, inp.production);
+        for (uint256 i; i < rows.length; ++i) {
+            LaunchListCheck.Row memory r = rows[i];
+            if (r.agrees) continue;
+            string memory line = string.concat("launch list - ", LaunchListCheck.publicLine(r), " (", r.detail, ")");
+            if (r.observed == LaunchRows.Observed.Unknown && r.expected != LaunchList.State.Unanswered) {
+                _notCheckable(line);
+            } else {
+                _fail(line);
+            }
+        }
+        string[] memory extra = LaunchListCheck.findings(inp.listJson, inp.addressesJson, inp.production);
+        for (uint256 i; i < extra.length; ++i) {
+            _fail(string.concat("launch list - ", extra[i]));
+        }
+    }
+
     // ── Inputs and logs ─────────────────────────────────────────────────
 
     function _loadInputs() internal returns (Inputs memory inp, uint256 fromBlock) {
@@ -647,6 +732,8 @@ contract HandoverGate is Script {
         inp.rateGovernor = HandoverPlan.readOptional(json, "vpfiPoolRateGovernor");
         inp.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         inp.production = Deployments.requiresProductionGovernance();
+        inp.listJson = LaunchList.load();
+        inp.addressesJson = json;
     }
 
     /// @dev The Diamond's and the Timelock's role and construction events and
