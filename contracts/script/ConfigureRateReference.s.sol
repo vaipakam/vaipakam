@@ -85,6 +85,11 @@ contract ConfigureRateReference is Script {
         string label;
         string key;
         uint16 baseBps;
+        /// @notice The level list exists only to exercise levels on a
+        ///         volatile asset in testing. The rule gives level lists to
+        ///         top-tier assets only, so no mainnet asset of this kind
+        ///         carries one (design ruling 2026-11-22, #3337).
+        bool levelsTestOnly;
     }
 
     error NotATestnet(uint256 chainId);
@@ -143,7 +148,7 @@ contract ConfigureRateReference is Script {
                 continue;
             }
             _setRates(sources, assets[i], plans[i].baseBps);
-            if (_series(rr, sources, assets[i], plans[i].label)) _levels(rr, assets[i], plans[i].baseBps, plans[i].label);
+            if (_series(rr, sources, assets[i], plans[i].label)) _levels(rr, assets[i], plans[i]);
         }
     }
 
@@ -156,9 +161,9 @@ contract ConfigureRateReference is Script {
     ///      asset (a stablecoin, ETH, a volatile token) so the levels and
     ///      links read plausibly. Change one with the sources' `setRate`.
     function _plans() internal pure returns (AssetPlan[3] memory p) {
-        p[0] = AssetPlan({label: "mUSDC", key: "liquidToken2", baseBps: 500});
-        p[1] = AssetPlan({label: "mWETH", key: "mWeth", baseBps: 250});
-        p[2] = AssetPlan({label: "tLIQ", key: "liquidToken", baseBps: 800});
+        p[0] = AssetPlan({label: "mUSDC", key: "liquidToken2", baseBps: 500, levelsTestOnly: false});
+        p[1] = AssetPlan({label: "mWETH", key: "mWeth", baseBps: 250, levelsTestOnly: false});
+        p[2] = AssetPlan({label: "tLIQ", key: "liquidToken", baseBps: 800, levelsTestOnly: true});
     }
 
     function _setRates(address[SOURCE_COUNT] memory sources, address asset, uint16 baseBps) internal {
@@ -210,7 +215,9 @@ contract ConfigureRateReference is Script {
         return true;
     }
 
-    function _levels(RateReference rr, address asset, uint16 baseBps, string memory label) internal {
+    function _levels(RateReference rr, address asset, AssetPlan memory plan) internal {
+        string memory label = plan.label;
+        uint16 baseBps = plan.baseBps;
         if (rr.trackedLevels(asset).length != 0) {
             console.log(string.concat(label, ": levels already set, left as they are"));
             return;
@@ -226,6 +233,14 @@ contract ConfigureRateReference is Script {
         _addLevel(rr, asset, baseBps + 500, true);
         _addLevel(rr, asset, baseBps + 1000, true);
         console.log(string.concat("levels set for ", label));
+        if (plan.levelsTestOnly) {
+            console.log(
+                string.concat(
+                    label,
+                    ": TEST-ONLY level list (the rule gives level lists to top-tier assets only; no mainnet asset like this carries one)"
+                )
+            );
+        }
     }
 
     function _addLevel(RateReference rr, address asset, uint16 rateBps, bool isCap) internal {

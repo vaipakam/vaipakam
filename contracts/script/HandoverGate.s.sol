@@ -760,6 +760,7 @@ contract HandoverGate is Script {
             inp.botHolders[i] = vm.envAddress(botEnv[i]);
         }
         inp.targets = HandoverPlan.targets(json, inp.diamond, inp.timelock);
+        HandoverPlan.logTestnetAdminHeld(json, inp.diamond);
         inp.vpfiToken = HandoverPlan.vpfiToken(json);
         inp.vpfiPool = HandoverPlan.readOptional(json, "vpfiTokenPool");
         inp.rateGovernor = HandoverPlan.readOptional(json, "vpfiPoolRateGovernor");
