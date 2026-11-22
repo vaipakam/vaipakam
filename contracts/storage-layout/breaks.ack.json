@@ -39,6 +39,20 @@
       "reason": "Batch PR 1 against main: #3626 gives the four per-pair lender-intent mappings an innermost slot key (up to eight intents per pair), and fields added to Storage ahead of protectedManagedAccounts move it from slot 707 to 721. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
     },
     {
+      "baseSha256": "40fb041a513b1cd0da6f15b276e259b0c635f9d652a3685418f8b5829056e868",
+      "lines": [
+        "L|vaipakam@20[uint256]|9|8|uint128|loans[].interestPaidSinceLastPeriod"
+      ],
+      "reason": "#3779: the per-period interest counter is retired; whether a period is covered is read from the one interest ledger. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
+    },
+    {
+      "baseSha256": "82f1c8719381afaf224c572d0d6e32329228524918314c3c6e62a78aa8ddeeda",
+      "lines": [
+        "L|vaipakam@20[uint256]|9|8|uint128|loans[].interestPaidSinceLastPeriod"
+      ],
+      "reason": "#3779: the per-period interest counter is retired; whether a period is covered is read from the one interest ledger. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this. (Same break, named against the batch-2026-11 golden file.)"
+    },
+    {
       "baseSha256": "072e07b57318139242f24520db0deb879fad67ed34a07e89e27072d30a611ba5",
       "lines": [
         "C|vaipakam@709[address]|0|0|declaredByAsset[]",
@@ -81,7 +95,7 @@
       "reason": "#3811: one lending balance per lender and lending asset replaces the per-slot intent capital, the active-intent registry becomes the funded-balance registry, and the Declared ledger and the per-pair Available figures are retired (one balance serves several pairs). Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
     },
     {
-      "baseSha256": "52c4e777261b7cc8e74c49d42e5f0b4cf17218060e368b8b118dfb59b6ecfcb9",
+      "baseSha256": "13232136102919ffc693cafd9876f5dc964e924f0938c23d6ce28e72355905a3",
       "lines": [
         "C|vaipakam@247[uint256]|0|0|autoExtendBorrowerCaps[]",
         "C|vaipakam@732[uint256]|0|0|standingInstructions[]",

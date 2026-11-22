@@ -79,6 +79,15 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // carries no value leg (the figure is stated on the claim), and the same
   // LOW priority keeps it from ever representing the transaction.
   OwedAtInternalMatchRecorded: { label: 'Amount cleared by internal matching recorded', category: 'loan-close', priority: 8 },
+  // #3819 — a match closed a loan in the fallback with its collateral used
+  // up and part of the lender's due unpaid; the record above does not cover
+  // a fallback loan, so this states the shortfall. Book-keeping beside the
+  // match, at the same LOW priority, so it never represents the transaction.
+  FallbackShortfallAtInternalMatch: {
+    label: 'Amount left unpaid at internal match recorded',
+    category: 'loan-close',
+    priority: 8,
+  },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
@@ -235,6 +244,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #3681 — the loan reserves' runs and the standing instructions; the
   // interest booking and extension fee ride inside their parent rows.
   InterestPaidFromReserve: { label: 'Interest paid from loan reserve', category: 'loan-repay', priority: 30 },
+  InterestPaidFromWallet: { label: 'Interest paid', category: 'loan-repay', priority: 30 },
   DueRepaymentRun: { label: 'Repaid from loan reserve', category: 'loan-repay', priority: 30 },
   CollateralTopUpRun: { label: 'Collateral topped up from loan reserve', category: 'collateral', priority: 30 },
   StandingInstructionsSet: { label: 'Standing instructions set', category: 'loan-modify', priority: 40 },

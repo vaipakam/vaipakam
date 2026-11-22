@@ -407,7 +407,7 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
 
   it('carries the recorded figure on an internally matched lender claim', async () => {
     const r = await probeClaim(
-      client({ ...lenderReads, getOwedAtInternalMatch: [1000n, 30n, 20n, 990n, 1_700_000_000n, false] }),
+      client({ ...lenderReads, getOwedAtInternalMatch: [1000n, 30n, 20n, 749n, 1_700_000_000n, false, 10n, 300n] }),
       DIAMOND,
       ME,
       matchedLoan,
@@ -417,14 +417,16 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
       principal: 1000n,
       interest: 30n,
       lateFee: 20n,
-      lenderProceeds: 990n,
+      lenderProceeds: 749n,
+      matcherFee: 10n,
+      principalUnpaid: 300n,
     });
     expect(isMemoizableProbe(r)).toBe(true);
   });
 
   it('reads an incomplete record as incomplete, never as a figure', async () => {
     const r = await probeClaim(
-      client({ ...lenderReads, getOwedAtInternalMatch: [0n, 0n, 0n, 0n, 0n, true] }),
+      client({ ...lenderReads, getOwedAtInternalMatch: [0n, 0n, 0n, 0n, 0n, true, 0n, 0n] }),
       DIAMOND,
       ME,
       matchedLoan,
@@ -433,7 +435,7 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
   });
 
   it('reads no record as none, whether unwritten or from a deployment without the view', async () => {
-    for (const read of [[0n, 0n, 0n, 0n, 0n, false], () => { throw revert(); }]) {
+    for (const read of [[0n, 0n, 0n, 0n, 0n, false, 0n, 0n], () => { throw revert(); }]) {
       const r = await probeClaim(client({ ...lenderReads, getOwedAtInternalMatch: read }), DIAMOND, ME, matchedLoan);
       expect(r.kind === 'claimable' && r.loan.claim.owedAtInternalMatch).toEqual({ kind: 'none' });
     }

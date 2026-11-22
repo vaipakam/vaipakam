@@ -550,7 +550,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
 
     /// @notice One interest payment: drawn from the owner's payment reserve
-    ///         for the borrowing, booked once, and credited to the period.
+    ///         for the borrowing, booked once, and the periods it covers
+    ///         closed (#3779).
     ///         Self-only, run by {runPayments} as one attempt under the
     ///         Diamond guard, so a delivery the token refuses undoes the whole
     ///         payment and the loan is skipped by name.
@@ -574,7 +575,10 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         );
         // The period is credited only with interest that arrived.
         if (settled != amount) revert IVaipakamErrors.TokenDeliveryShort(loan.principalAsset, amount, settled);
-        LibPeriodicInterest.creditInterestPaid(loan, loanId, amount);
+        // #3779 — the settled interest is the period's record: every period
+        // that is over and now has nothing short closes inline, through the
+        // one close rule.
+        LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
     }
 
     /// @notice The reserve-paid legs of a due repayment: the borrowing's

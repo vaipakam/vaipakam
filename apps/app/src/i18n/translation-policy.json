@@ -476,6 +476,21 @@
       "locales": [
         "fr"
       ]
+    },
+    "copy.notifications.terms.nft": {
+      "reason": "The label names an NFT collection the inbox cannot price, by its contract address alone: \"NFT\" plus the address placeholder. \"NFT\" is the term every one of these locales already uses untranslated across the app (see copy.assetKind.nft), and the address is data, so there is nothing left to translate. The sibling Terms notification lines around it are localized.",
+      "source": "NFT {{addr}}",
+      "locales": [
+        "ar",
+        "de",
+        "es",
+        "fr",
+        "hi",
+        "ja",
+        "ko",
+        "ta",
+        "zh"
+      ]
     }
   }
 }

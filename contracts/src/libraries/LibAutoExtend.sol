@@ -60,7 +60,13 @@ library LibAutoExtend {
         // full-term minimum when the loan carries it. It priced the full-term
         // case at the minimum alone, which past maturity (the window runs to
         // the grace end) undercharged the time actually elapsed.
-        accruedInterest = LibEntitlement.settlementInterest(loan, at);
+        // #3779 — net of the interest already settled on the segment (a
+        // periodic sale, the reserve instruction or a wallet payment), the
+        // charge every other restart makes ({LibInterestLedger.restartAccrual}):
+        // the gross alone charged that interest a second time.
+        accruedInterest = LibEntitlement.creditSettledInterest(
+            loan, LibEntitlement.settlementInterest(loan, at)
+        );
         lateFee = LibVaipakam.calculateLateFeeAt(loanId, at);
     }
 }

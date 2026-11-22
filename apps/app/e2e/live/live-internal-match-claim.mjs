@@ -154,7 +154,15 @@ const POSITIONS = readJson('apps/app/src/i18n/locales/en.json')?.copy?.positions
 for (const k of ['owedInternalMatched', 'owedClosed']) {
   if (typeof POSITIONS[k] !== 'string') blockedSync(`en.json no longer carries copy.positions.${k}`);
 }
-for (const k of ['matchCleared', 'matchClearedNoCharges', 'matchPaidShort', 'matchPaidFull', 'whyInternalMatchLender']) {
+for (const k of [
+  'matchCleared',
+  'matchClearedNoCharges',
+  'matchProceeds',
+  'matchFeeOnTop',
+  'matchPaidFull',
+  'matchPrincipalUnpaid',
+  'whyInternalMatchLender',
+]) {
   if (typeof ROW[k] !== 'string') blockedSync(`en.json no longer carries copy.claims.row.${k}`);
 }
 /** Every fallback line the note can show instead of a comparison. */
@@ -330,8 +338,11 @@ let decimals;
 let lenderHolder;
 try {
   loan = await read('getLoanDetails', [LOAN_ID]);
-  const [principal, interest, lateFee, lenderProceeds, recordedAt, incomplete] = await read('getOwedAtInternalMatch', [LOAN_ID]);
-  rec = { principal, interest, lateFee, lenderProceeds, recordedAt, incomplete };
+  // #3819 — eight values: the record gained the matcher's fee (paid on top)
+  // and the principal a close that used up the collateral left unpaid.
+  const [principal, interest, lateFee, lenderProceeds, recordedAt, incomplete, matcherFee, principalUnpaid] =
+    await read('getOwedAtInternalMatch', [LOAN_ID]);
+  rec = { principal, interest, lateFee, lenderProceeds, recordedAt, incomplete, matcherFee, principalUnpaid };
   [symbol, decimals] = await Promise.all([
     pub.readContract({ address: loan.principalAsset, abi: ERC20, functionName: 'symbol' }),
     pub.readContract({ address: loan.principalAsset, abi: ERC20, functionName: 'decimals' }),
@@ -363,7 +374,8 @@ try {
 const fmt = (v) => `${formatTokenAmount(v, Number(decimals))} ${symbol}`;
 console.log(
   `record: principal ${fmt(rec.principal)}, interest ${fmt(rec.interest)}, late fee ${fmt(rec.lateFee)}, ` +
-    `lender proceeds ${fmt(rec.lenderProceeds)}, recordedAt ${rec.recordedAt}`,
+    `lender proceeds ${fmt(rec.lenderProceeds)}, matcher fee ${fmt(rec.matcherFee)}, ` +
+    `principal unpaid ${fmt(rec.principalUnpaid)}, recordedAt ${rec.recordedAt}`,
 );
 
 const charges = rec.interest + rec.lateFee;
@@ -371,11 +383,16 @@ const cleared =
   charges > 0n
     ? fill(ROW.matchCleared, { principal: fmt(rec.principal), charges: fmt(charges) })
     : fill(ROW.matchClearedNoCharges, { principal: fmt(rec.principal) });
-const short = rec.principal > rec.lenderProceeds ? rec.principal - rec.lenderProceeds : 0n;
-const EXPECTED_NOTE =
-  short > 0n
-    ? `${cleared} ${fill(ROW.matchPaidShort, { paid: fmt(rec.lenderProceeds), short: fmt(short) })}`
-    : `${cleared} ${ROW.matchPaidFull}`;
+// The same rule as `internalMatchNote` (#3819): charges first, what the
+// lender side received, the matcher's fee on top, then principal left unpaid.
+const EXPECTED_NOTE = [
+  cleared,
+  fill(ROW.matchProceeds, { paid: fmt(rec.lenderProceeds) }),
+  rec.matcherFee > 0n ? fill(ROW.matchFeeOnTop, { fee: fmt(rec.matcherFee) }) : null,
+  rec.principalUnpaid > 0n ? fill(ROW.matchPrincipalUnpaid, { unpaid: fmt(rec.principalUnpaid) }) : ROW.matchPaidFull,
+]
+  .filter((part) => part !== null)
+  .join(' ');
 console.log(`expected note: ${EXPECTED_NOTE}`);
 
 // ── 3. The claim row ───────────────────────────────────────────────────

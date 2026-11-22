@@ -346,6 +346,9 @@ export interface Deployment {
   /** #3431 — the backstop vault, provisioned by the deploy before the vault
    *  code, which fixes its address as the only backstop-class owner. */
   backstopVault?: HexAddress;
+  /** Deploy step 4: the collateral listing executor proxy (the Seaport zone
+   *  the prepay-listing path trusts), bound to the Diamond. */
+  collateralListingExecutor?: HexAddress;
   /** #3379 B2 — the protected-mode code every vault delegatecalls; fixed in
    *  the vault code. */
   vaultProtection?: HexAddress;

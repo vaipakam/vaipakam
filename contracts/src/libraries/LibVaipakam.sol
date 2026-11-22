@@ -2445,25 +2445,15 @@ library LibVaipakam {
         address principalAsset;
         // Slot 8
         uint256 interestRateBps;
-        // Slot 9: startTime(8) + interestPaidSinceLastPeriod(16)
-        //        = 24 bytes packed; 8 free
-        // T-034 downsized startTime from uint256 to uint64 to free 24
-        // bytes for `interestPaidSinceLastPeriod` and future expansion.
-        // uint64 holds Unix-seconds through year 2554 — well past any
-        // plausible loan horizon. Every reader implicitly widens to
-        // uint256 via Solidity arithmetic; only the three write sites
-        // (`LoanFacet.initiateLoan`, `RepayFacet`, `PrecloseFacet`) need
-        // explicit `uint64(block.timestamp)` casts.
+        // Slot 9: startTime(8); 24 bytes free.
+        // T-034 downsized startTime from uint256 to uint64. uint64 holds
+        // Unix-seconds through year 2554 — well past any plausible loan
+        // horizon. Every reader implicitly widens to uint256 via Solidity
+        // arithmetic. #3779 removed the per-period interest counter that
+        // shared this slot: a period's standing is read from the loan's
+        // settled interest against its accrual
+        // ({LibPeriodicInterest.periodShortfall}).
         uint64 startTime; // Timestamp of initiation
-        // T-034 — interest paid by the borrower since the most recent
-        // periodic checkpoint (or since `startTime` for the first
-        // period). Reset to zero on each settlement. Only the interest
-        // portion of `repayPartial` payments accumulates here — under
-        // T-034's interest-first allocation, that's the same value as
-        // `min(payment, accruedThisPeriod)`. uint128 is plenty: it
-        // overflows at ~3.4 × 10^38 wei, far above any conceivable
-        // single-period interest amount in any asset.
-        uint128 interestPaidSinceLastPeriod;
         // Slot 10
         uint256 durationDays;
         // Slot 11
@@ -2737,6 +2727,17 @@ library LibVaipakam {
         uint256 treasuryPrincipalDue;
         bool active;
         bool retryAttempted;
+        /// @dev #3819 — the fallback bonus part of `lenderPrincipalDue`
+        ///      (principal asset), written at entry and reduced only by what an
+        ///      internal match pays of it. A match pays the due's frozen
+        ///      interest, then principal, then this bonus last, so an unpaid
+        ///      bonus never reads as principal lost. It moves only with
+        ///      `lenderPrincipalDue`: the entry (`FallbackCustodyFacet.enterFallback`)
+        ///      and the internal match's partial leg are today the only
+        ///      writers of either, and any new writer that lowers the due must
+        ///      lower this field in the same step, or the match reads interest
+        ///      as bonus.
+        uint256 lenderBonusDue;
     }
 
     /**
@@ -2766,24 +2767,18 @@ library LibVaipakam {
     }
 
     /**
-     * @notice #2427 — what internal matching cleared from an ERC-20 loan that
-     *         it closed: the debt every match step discharged, and what the
-     *         lender was paid for it.
+     * @notice #2427 — what internal matching charged an ERC-20 loan that it
+     *         closed, and what the lender was paid for it.
      * @dev    A match can clear a loan in several steps while it stays
      *         `Active`, so one snapshot at the closing step would miss the
-     *         earlier ones. Each step instead adds the debt it discharged —
-     *         the principal it moved, the accrued interest that is now never
-     *         charged on that principal, and the late fee on it — measured on
-     *         the {OwedAtDefault} basis, before and after the step's principal
-     *         decrement at the step's own timestamp. Repayments between steps
-     *         are not match steps and are not counted.
-     *
-     *         `principal + interest + lateFee` is GROSS debt: had the loan
-     *         been repaid, the protocol's share of interest and late fee would
-     *         have come out of it first. `lenderProceeds` is what the lender
-     *         side was actually paid by the steps: each step's moved principal
-     *         less the matcher incentive. Interest and late fee are never
-     *         charged on this path.
+     *         earlier ones. Each step adds what it charged (#3819): it pays
+     *         interest first, then the late fee, then principal, so
+     *         `principal + interest + lateFee` is the debt the steps cleared.
+     *         `lenderProceeds` is what the lender side received for it (the
+     *         treasury's ordinary share of interest and late fee aside);
+     *         `matcherFee` was paid on top, out of the other loan's collateral.
+     *         `principalUnpaid` is the principal a close with no collateral
+     *         left wrote off, zero on a full match.
      */
     struct OwedAtInternalMatch {
         uint256 principal;
@@ -2801,6 +2796,11 @@ library LibVaipakam {
         ///      held proceeds when the first recorded step ran (a step before
         ///      this record existed, or a preclose / offset). Never stamped.
         bool incomplete;
+        /// @dev #3819 — the matchers' fees the steps paid on top.
+        uint256 matcherFee;
+        /// @dev #3819 — principal written off by a close that left the loan
+        ///      with no collateral; zero on a full match.
+        uint256 principalUnpaid;
     }
 
     /**
@@ -11077,9 +11077,9 @@ library LibVaipakam {
     // storage migration (mapping values are one-per-slot, right-aligned, so a
     // value written as `uint8` reads back identically as `uint16`).
     uint16 internal constant KEEPER_ACTION_COMPLETE_LOAN_SALE = 1 << 0; // 0x01
-    uint16 internal constant KEEPER_ACTION_COMPLETE_OFFSET = 1 << 1; // 0x02
+    uint16 internal constant KEEPER_ACTION_COMPLETE_OFFSET = 1 << 1; // 0x02 — grants nothing since K1 (the external completeOffset is gone)
     uint16 internal constant KEEPER_ACTION_INIT_EARLY_WITHDRAW = 1 << 2; // 0x04
-    uint16 internal constant KEEPER_ACTION_INIT_PRECLOSE = 1 << 3; // 0x08
+    uint16 internal constant KEEPER_ACTION_INIT_PRECLOSE = 1 << 3; // 0x08 — grants nothing since K1 (early close is the holder's own)
     // Bit 4 (0x10) was `KEEPER_ACTION_REFINANCE`, the delegation a keeper
     // needed to complete a refinance after the fact. #3042 retired that
     // completion: every refinance now completes inside the accept of its
@@ -12256,18 +12256,6 @@ library LibVaipakam {
         return loan.interestAccrualStart != 0
             ? uint256(loan.interestAccrualStart)
             : uint256(loan.startTime);
-    }
-
-    /// @notice #641 — seed the interest clock from the term for a loan that
-    ///         predates the fields, BEFORE the first partial re-stamps it. A
-    ///         no-op for loans originated with the clock set. Called at the head
-    ///         of every interest-clock re-stamp (partial liquidation, partial
-    ///         repay, swap-to-repay) so a legacy loan's first partial doesn't
-    ///         compute elapsed from timestamp 0 and zero out the remaining term.
-    function seedInterestClockIfUnset(Loan storage loan) internal {
-        if (loan.interestAccrualStart == 0) {
-            loan.interestAccrualStart = loan.startTime;
-        }
     }
 
     /// @notice T-034 — interval-in-days lookup for a cadence enum value.

@@ -14,6 +14,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 
 /// @notice Integration tests for the diamond-side `PrepayListingFacet`
 ///         (T-086 step 5). Exercises:
@@ -48,6 +49,7 @@ contract PrepayListingFacetTest is SetupTest {
     // ─── Admin setter / getter ──────────────────────────────────────────
 
     function test_setCollateralListingExecutor_revertsForNonAdmin() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(someOtherUser);
         vm.expectRevert(); // LibAccessControl.AccessControlUnauthorizedAccount
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
@@ -56,6 +58,7 @@ contract PrepayListingFacetTest is SetupTest {
     function test_setCollateralListingExecutor_happyPath() public {
         // SetupTest grants ADMIN_ROLE to `owner` via the initialize
         // call; that's the address we prank.
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
         assertEq(
@@ -66,9 +69,11 @@ contract PrepayListingFacetTest is SetupTest {
     }
 
     function test_setCollateralListingExecutor_rotation() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
 
+        LibTestListingExecutor.bindTo(mockExecutor2, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor2);
 
@@ -79,18 +84,41 @@ contract PrepayListingFacetTest is SetupTest {
         );
     }
 
-    function test_setCollateralListingExecutor_disableViaZero() public {
+    function test_setCollateralListingExecutor_revertsForZero() public {
         vm.prank(owner);
-        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
-
-        vm.prank(owner);
-        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(address(0));
-
-        assertEq(
-            PrepayListingFacet(address(diamond)).getCollateralListingExecutor(),
-            address(0),
-            "setting to address(0) disables the path"
+        vm.expectRevert(
+            abi.encodeWithSelector(PrepayListingFacet.CollateralListingExecutorInvalid.selector, address(0))
         );
+        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(address(0));
+    }
+
+    function test_setCollateralListingExecutor_revertsForCodelessAddress() public {
+        address eoa = makeAddr("plainWallet");
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(PrepayListingFacet.CollateralListingExecutorInvalid.selector, eoa)
+        );
+        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(eoa);
+    }
+
+    function test_setCollateralListingExecutor_revertsWhenBoundElsewhere() public {
+        address other = makeAddr("otherDiamondExecutor");
+        LibTestListingExecutor.bindTo(other, makeAddr("someOtherDiamond"));
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(PrepayListingFacet.CollateralListingExecutorInvalid.selector, other)
+        );
+        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(other);
+    }
+
+    function test_setCollateralListingExecutor_revertsWithoutBindingGetter() public {
+        address stub = makeAddr("noGetter");
+        vm.etch(stub, hex"00");
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(PrepayListingFacet.CollateralListingExecutorInvalid.selector, stub)
+        );
+        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(stub);
     }
 
     // ─── executorFinalizePrepaySale ─────────────────────────────────────
@@ -103,6 +131,7 @@ contract PrepayListingFacetTest is SetupTest {
     }
 
     function test_executorFinalizePrepaySale_revertsNotExecutor() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
 
@@ -118,6 +147,7 @@ contract PrepayListingFacetTest is SetupTest {
     }
 
     function test_executorFinalizePrepaySale_revertsIfLoanNotActive() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
 
@@ -136,6 +166,7 @@ contract PrepayListingFacetTest is SetupTest {
     }
 
     function test_executorFinalizePrepaySale_happyPath() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
 
@@ -183,6 +214,7 @@ contract PrepayListingFacetTest is SetupTest {
     ///         marketplace conduit, so the settlement records its outflow:
     ///         the tracked holding drops by the sold quantity.
     function test_executorFinalizePrepaySale_debitsTheSoldCollateral() public {
+        LibTestListingExecutor.bindTo(mockExecutor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(mockExecutor);
         address nftAsset = makeAddr("collateralNft");

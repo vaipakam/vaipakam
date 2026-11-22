@@ -357,7 +357,8 @@ contract FallbackCustodyFacet is
             lenderPrincipalDue: lenderPrincDue,
             treasuryPrincipalDue: treasuryPrincDue,
             active: true,
-            retryAttempted: false
+            retryAttempted: false,
+            lenderBonusDue: LibFallback.lenderBonus(loan)
         });
 
         // Record claims in collateral units. ClaimFacet will either rewrite

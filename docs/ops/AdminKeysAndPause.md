@@ -125,6 +125,13 @@ User flows: `createOffer`, `acceptOffer`, `initiateLoan`, `repayLoan`, `repayPar
 
 This is audited and enforced by `PauseGatingTest` — any change to the gated set must update that test.
 
+### Stopping only the collateral listing path (deploy step 4)
+
+The Diamond no longer accepts the zero address as its collateral listing executor, so "unset the executor" is not a stop. Two levers remain:
+
+- **The global pause** above stops the listing entry points with everything else.
+- **The narrow stop:** the executor's owner (the Timelock after handover) calls `CollateralListingExecutor.removeApprovedConduit(<the vault code's conduit>)`. New listings are then refused when recorded and open ones refuse at fill (`ConduitNotApproved`), while the rest of the platform keeps running. Restore it with `addApprovedConduit` for the same conduit. The handover gate and the daily launch check report the executor failing while the conduit is revoked, which is the intended signal.
+
 ---
 
 ## Key rotation procedure (post-deploy)
