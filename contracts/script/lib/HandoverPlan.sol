@@ -2,9 +2,12 @@
 pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
+import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ChainContracts} from "./ChainContracts.sol";
 import {LaunchRows} from "./LaunchRows.sol";
+import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
+import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
 
 /**
  * @title HandoverPlan
@@ -265,11 +268,13 @@ library HandoverPlan {
     ///          initializers are disabled, or renounced ownership).
     ///      Anyone else, the admin before the handover and the Timelock
     ///      after it included, keeps it in the plan, so the gate checks it.
-    ///      There is no list of contracts to skip. An artifact key naming a
+    ///      There is no list of contracts to skip, except the one listed
+    ///      testnet exception, {isTestnetAdminHeld}. An artifact key naming a
     ///      third-party contract that answers `owner()` (today the artifact
-    ///      names none: its tokens are WETH and the testnet mocks are not
-    ///      ownable) is therefore reported rather than ignored, and the
-    ///      operator decides about it.
+    ///      names none: its tokens are WETH, and the only ownable testnet
+    ///      mocks are the rate sources the listed exception covers) is
+    ///      therefore reported rather than ignored, and the operator decides
+    ///      about it.
     ///
     ///      A found contract's pending owner is read with `pendingOwner()`
     ///      where it answers (OpenZeppelin's two-step). Where it does not,
@@ -288,6 +293,7 @@ library HandoverPlan {
         for (uint256 i; i < found.length; ++i) {
             address a = found[i].addr;
             if (a == diamond || a == timelock || _listed(listed, a)) continue;
+            if (isTestnetAdminHeld(a)) continue;
             (bool owned, address owner_) = ownerOf(a);
             if (!owned || owner_ == diamond || owner_ == address(0)) continue;
             (bool readable,) = pendingOwnerOf(a);
@@ -306,6 +312,61 @@ library HandoverPlan {
         all = new Target[](n);
         for (uint256 i; i < n; ++i) {
             all[i] = buf[i];
+        }
+    }
+
+    /// @notice The ONE listed exception to "everything owned moves" (design
+    ///         ruling 2026-11-22, #3337): on a TESTNET chain id, the rate
+    ///         reference's mock rate sources stay with the admin wallet. A
+    ///         mock source's only power is its own test rate (`setRate`,
+    ///         `setFailing`), each change a public event; the test admin moves
+    ///         it to exercise the reference. What governance owns on mainnet
+    ///         still moves as usual: the rate reference itself, so its source
+    ///         bindings, unmutes, step limit and series changes.
+    ///         A mock source cannot exist on a mainnet chain id (its
+    ///         constructor refuses one), and this exception is false there
+    ///         whatever code an address carries.
+    /// @dev Matched by chain id and exact runtime code (the mock has no
+    ///      immutables, so every deployment carries the same code), never by
+    ///      artifact key or label.
+    function isTestnetAdminHeld(address a) internal view returns (bool) {
+        if (!TestnetChains.isTestnet(block.chainid) || a.code.length == 0) return false;
+        return a.codehash == keccak256(type(MockRateSource).runtimeCode);
+    }
+
+    /// @notice The contracts {isTestnetAdminHeld} leaves with the admin on
+    ///         this chain, for the handover and the gate to report by name.
+    function testnetAdminHeld(string memory json, address diamond)
+        internal
+        view
+        returns (ChainContracts.Found[] memory held)
+    {
+        ChainContracts.Found[] memory found = ChainContracts.walk(diamond, json);
+        ChainContracts.Found[] memory buf = new ChainContracts.Found[](found.length);
+        uint256 n;
+        for (uint256 i; i < found.length; ++i) {
+            if (isTestnetAdminHeld(found[i].addr)) buf[n++] = found[i];
+        }
+        held = new ChainContracts.Found[](n);
+        for (uint256 i; i < n; ++i) {
+            held[i] = buf[i];
+        }
+    }
+
+    /// @notice Names every contract {isTestnetAdminHeld} leaves with the
+    ///         admin, so neither the handover nor the gate passes over one
+    ///         silently. Prints nothing on a chain with none.
+    function logTestnetAdminHeld(string memory json, address diamond) internal view {
+        ChainContracts.Found[] memory held = testnetAdminHeld(json, diamond);
+        for (uint256 i; i < held.length; ++i) {
+            console.log(
+                string.concat(
+                    "Listed testnet exception (#3337): ",
+                    held[i].source,
+                    " is a mock rate source and stays with the admin wallet:"
+                ),
+                held[i].addr
+            );
         }
     }
 
