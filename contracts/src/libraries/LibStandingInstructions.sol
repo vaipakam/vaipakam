@@ -27,8 +27,10 @@ library LibStandingInstructions {
 
     // ─── The exit instruction's waiting change: events ───────────────
 
-    /// @notice A waiting exit-instruction change of `borrowingId` became the
-    ///         settings in force (its protected delay ended).
+    /// @notice A waiting exit-instruction change of `borrowingId` was
+    ///         written as the live settings (its protected delay had ended
+    ///         and the owner's vault was not locked). It counts from its due
+    ///         time; this marks when the record caught up.
     /// @custom:event-category state-change/loan-mutation
     event ExitInstructionChangeApplied(
         uint256 indexed borrowingId, address indexed owner, LibVaipakam.ExitSettings settings, uint64 settingsVersion
@@ -36,8 +38,8 @@ library LibStandingInstructions {
 
     /// @notice A waiting exit-instruction change of `borrowingId` was
     ///         cancelled by a lock or a replacement of `owner`'s protected
-    ///         vault (`by` = the Diamond) before its delay ended. The
-    ///         settings in force stay as they were.
+    ///         vault (`by` = the Diamond), whether or not its delay had
+    ///         ended. The live settings stay as they were.
     /// @custom:event-category state-change/loan-mutation
     event ExitInstructionChangeCancelled(
         uint256 indexed borrowingId, address indexed owner, address by, uint64 settingsVersion
@@ -264,8 +266,8 @@ library LibStandingInstructions {
 
     /// @notice Applies a waiting exit change whose time has come (the
     ///         protected delay ended): it becomes the live settings. Never
-    ///         while the owner's vault is locked (a lock settles every
-    ///         waiting change itself, {settleExitChangesOnLock}).
+    ///         while the owner's vault is locked (a lock cancels every
+    ///         waiting change, {cancelExitChangesOnLock}).
     function promoteExit(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
         if (br.exitPendingAt == 0 || block.timestamp < br.exitPendingAt) return;
         if (LibProtectedAccount.core(br.owner).locked) return;
@@ -283,22 +285,18 @@ library LibStandingInstructions {
     }
 
     /// @notice A lock or a replacement of `account`'s protected vault, in
-    ///         the transaction that takes it: each waiting exit change whose
-    ///         delay had already ended is applied (it was in force before
-    ///         the lock), and every other is cancelled, so the settings in
-    ///         force do not loosen under the lock and an unlock revives
+    ///         the transaction that takes it: every waiting exit change is
+    ///         cancelled, whether or not its delay has ended, unless it was
+    ///         already applied. A lock ends any change that waited but did
+    ///         not apply; the live settings stay, and an unlock revives
     ///         nothing. Bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
-    function settleExitChangesOnLock(LibVaipakam.Storage storage s, address account, address by) internal {
+    function cancelExitChangesOnLock(LibVaipakam.Storage storage s, address account, address by) internal {
         EnumerableSet.UintSet storage set = s.pendingExitChangesOf[account];
         while (set.length() != 0) {
             uint256 b = set.at(set.length() - 1);
             LibVaipakam.Borrowing storage br = s.borrowings[b];
-            if (br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt) {
-                _applyExitChange(s, b, br);
-            } else {
-                dropExitChange(s, b, br);
-                emit ExitInstructionChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
-            }
+            dropExitChange(s, b, br);
+            emit ExitInstructionChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
         }
     }
 
