@@ -34,6 +34,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSeaport} from "./mocks/MockSeaport.sol";
 import {MockConduitController} from "./mocks/MockConduitController.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 
 /**
  * @notice T-086 step 6 — `NFTPrepayListingFacet` unit tests.
@@ -123,6 +124,7 @@ contract NFTPrepayListingFacetTest is SetupTest {
         // post-deploy gates the facet enforces). All ADMIN_ROLE-
         // gated. The kill-switch flip is the new step 6 dependency
         // that gates the path on steps 7 + 10 landing.
+        LibTestListingExecutor.bindTo(address(mockExecutor), address(diamond));
         vm.startPrank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(mockExecutor));
@@ -332,10 +334,9 @@ contract NFTPrepayListingFacetTest is SetupTest {
     }
 
     function test_postPrepayListing_revertsExecutorNotSet() public {
-        // Reset executor to address(0) AFTER setUp wired it.
-        vm.prank(owner);
-        PrepayListingFacet(address(diamond))
-            .setCollateralListingExecutor(address(0));
+        // Clear the executor AFTER setUp wired it. The setter refuses the
+        // zero address, so the "no executor" state is written directly.
+        LibTestListingExecutor.clear(address(diamond));
 
         _scaffoldActiveLoan({allowsPrepay: true});
         vm.prank(borrowerHolder);
@@ -673,6 +674,7 @@ contract NFTPrepayListingFacetTest is SetupTest {
         // Governance rotates to executor B.
         MockListingExecutorRecorder mockExecutorB = new MockListingExecutorRecorder();
         mockExecutorB.setApprovedConduit(conduit, true);
+        LibTestListingExecutor.bindTo(address(mockExecutorB), address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(mockExecutorB));

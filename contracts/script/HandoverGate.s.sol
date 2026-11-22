@@ -7,6 +7,7 @@ import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
+import {ChainContracts} from "./lib/ChainContracts.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
@@ -103,6 +104,10 @@ contract HandoverGate is Script {
         ///      daily launch check also runs).
         string listJson;
         string addressesJson;
+        /// @dev Deploy step 4: the artifact's collateral listing executor and
+        ///      sanctions list (zero when not recorded).
+        address listingExecutor;
+        address sanctionsList;
     }
 
     /// @notice One event, reduced to what the gate reads. `order` sorts
@@ -269,6 +274,8 @@ contract HandoverGate is Script {
         _checkTargets(inp, logs);
         _checkCct(inp);
         _checkLaunchList(inp);
+        _checkListingExecutor(inp);
+        _checkSanctionsList(inp);
 
         return (_failures, _unchecked);
     }
@@ -737,6 +744,63 @@ contract HandoverGate is Script {
         }
     }
 
+    /// @dev Deploy step 4: every chain carries a collateral listing executor,
+    ///      the one the artifact records is the one the Diamond trusts, and
+    ///      it is bound to this Diamond. A missing executor fails on every
+    ///      chain, testnets included. Its ownership is checked with the other
+    ///      targets (a required slot in `HandoverPlan`).
+    function _checkListingExecutor(Inputs memory inp) internal {
+        if (inp.listingExecutor == address(0)) {
+            _fail("collateralListingExecutor is missing from addresses.json - every chain must carry one");
+            return;
+        }
+        address trusted = ChainContracts.readWord(inp.diamond, "getCollateralListingExecutor()", 0);
+        if (trusted != inp.listingExecutor) {
+            _fail(
+                string.concat(
+                    "collateralListingExecutor: the Diamond trusts ", vm.toString(trusted), ", not the recorded ",
+                    vm.toString(inp.listingExecutor)
+                )
+            );
+        }
+        address bound = ChainContracts.readWord(inp.listingExecutor, "vaipakamDiamond()", 0);
+        if (bound != inp.diamond) {
+            _fail(string.concat("collateralListingExecutor: bound to ", vm.toString(bound), ", not this Diamond"));
+        }
+    }
+
+    /// @dev Deploy step 4: the sanctions list's owner is the Timelock
+    ///      (checked with the other found targets); the governance Safe is
+    ///      its direct remover; the admin holds neither the adder nor the
+    ///      remover role. A production chain must record one (the retail
+    ///      deploy screens wallets); a testnet screens through its overlay
+    ///      and may have none.
+    function _checkSanctionsList(Inputs memory inp) internal {
+        if (inp.sanctionsList == address(0)) {
+            if (inp.production) _fail("sanctionsList is missing from addresses.json - a production chain must record one");
+            return;
+        }
+        (bool okR, bool safeRemover) = _readBool(inp.sanctionsList, abi.encodeWithSignature("isRemover(address)", inp.governanceSafe));
+        (bool okA, bool adminAdder) = _readBool(inp.sanctionsList, abi.encodeWithSignature("isAdder(address)", inp.admin));
+        (bool okB, bool adminRemover) = _readBool(inp.sanctionsList, abi.encodeWithSignature("isRemover(address)", inp.admin));
+        if (!okR || !okA || !okB) {
+            _fail("sanctionsList: its adder and remover roles are unreadable");
+            return;
+        }
+        if (!safeRemover) _fail("sanctionsList: the governance Safe is not its remover");
+        if (adminAdder) _fail("sanctionsList: ADMIN_ADDRESS still holds the adder role");
+        if (adminRemover) _fail("sanctionsList: ADMIN_ADDRESS still holds the remover role");
+    }
+
+    function _readBool(address target, bytes memory data) internal view returns (bool ok, bool value) {
+        bytes memory ret;
+        (ok, ret) = target.staticcall(data);
+        if (!ok || ret.length < 32) return (false, false);
+        uint256 w = abi.decode(ret, (uint256));
+        if (w > 1) return (false, false);
+        return (true, w == 1);
+    }
+
     // ── Inputs and logs ─────────────────────────────────────────────────
 
     function _loadInputs() internal returns (Inputs memory inp, uint256 fromBlock) {
@@ -767,6 +831,8 @@ contract HandoverGate is Script {
         inp.production = Deployments.requiresProductionGovernance();
         inp.listJson = LaunchList.load();
         inp.addressesJson = json;
+        inp.listingExecutor = HandoverPlan.readOptional(json, "collateralListingExecutor");
+        inp.sanctionsList = HandoverPlan.readOptional(json, "sanctionsList");
     }
 
     /// @dev The Diamond's and the Timelock's role and construction events and

@@ -91,6 +91,8 @@ import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {ISeaportOrderHash, IConduitController} from "../src/seaport/ISeaportOrderHash.sol";
+import {CollateralListingExecutor} from "../src/seaport/CollateralListingExecutor.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
@@ -201,6 +203,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev #3379 B2 — the VaultProtection code fixed in the vault code (5d).
     address internal vaultProtection;
     address internal vaultRecovery;
+    /// @dev Deploy step 4 — the Seaport and listing conduit the vault code
+    ///      fixes (5d), recorded so the collateral listing executor (5d-i)
+    ///      approves exactly that conduit on exactly that Seaport.
+    address internal _vaultSeaport;
+    address internal _vaultConduit;
+    /// @dev Deploy step 4 — the collateral listing executor proxy (5d-i).
+    address public collateralListingExecutor;
     /// @dev OpenZeppelin's Initializable namespace (ERC-7201); a template
     ///      whose initializers are disabled reads `type(uint64).max` there.
     bytes32 internal constant _OZ_INITIALIZABLE_SLOT =
@@ -1309,6 +1318,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         );
         console.log("Treasury (the vault code's):", treasury);
 
+        // 5d-i. Deploy step 4 — the collateral listing executor, bound to
+        // this Diamond and to the vault code's conduit, initialized in its
+        // own creation. Required on every chain: the handover gate refuses a
+        // chain without one.
+        _deployListingExecutor(admin);
+        console.log("Collateral listing executor:", collateralListingExecutor);
+
         // 5d-ii. #1566 slice 4 PR A — the delivered reward custody holder.
         //     CONSTRUCTED BY THE DIAMOND ITSELF and bound once, here, while
         //     the Diamond is still paused — no address is supplied, so no
@@ -1498,6 +1514,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writePositionNFT(positionNFT);
         Deployments.writeProtocolRegistry(protocolRegistry);
         Deployments.writeBackstopVault(backstopVault);
+        Deployments.writeCollateralListingExecutor(collateralListingExecutor);
         Deployments.writeVaultProtection(vaultProtection);
         Deployments.writeVaultRecovery(vaultRecovery);
         Deployments.writePriceGuard(priceGuard);
@@ -1815,6 +1832,37 @@ contract DeployDiamond is Script, ArtifactRootBase {
             require(!production, "DeployDiamond: no code at the vault's Seaport");
             e.conduit = 0x1E0049783F008A0085193E00003D00cd54003c71; // local only: OpenSea's conduit, unresolved
         }
+        _vaultSeaport = e.seaport;
+        _vaultConduit = e.conduit;
+    }
+
+    /// @dev Step 5d-i, deploy step 4 — the collateral listing executor, the
+    ///      Seaport zone the prepay-listing path trusts. In one creation the
+    ///      proxy is built and initialized (so nobody can initialize it
+    ///      first), owned by `admin` (the Timelock takes it at handover,
+    ///      Ownable2Step), bound to this Diamond, and approving exactly one
+    ///      conduit: the one the vault code fixes, on the vault code's
+    ///      Seaport. No other conduit is approved. The implementation's
+    ///      initializers must be disabled at construction. The Diamond's
+    ///      setter then refuses anything that is not bound to it.
+    function _deployListingExecutor(address admin) internal {
+        address impl = ArtifactDeploy.deploy(type(CollateralListingExecutor).name);
+        require(
+            uint256(vm.load(impl, _OZ_INITIALIZABLE_SLOT)) == type(uint64).max,
+            "DeployDiamond: the listing executor implementation's initializer can still be called"
+        );
+        collateralListingExecutor = ArtifactDeploy.deploy(
+            type(ERC1967Proxy).name,
+            abi.encode(
+                impl,
+                abi.encodeCall(CollateralListingExecutor.initialize, (_vaultSeaport, diamond, admin, _vaultConduit))
+            )
+        );
+        PrepayListingFacet(diamond).setCollateralListingExecutor(collateralListingExecutor);
+        require(
+            PrepayListingFacet(diamond).getCollateralListingExecutor() == collateralListingExecutor,
+            "DeployDiamond: the Diamond does not name the listing executor"
+        );
     }
 
     function _deployProtocolRegistry(address admin) internal {

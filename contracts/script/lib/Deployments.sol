@@ -600,6 +600,8 @@ library Deployments {
     function writePositionNFT(address a)    internal { _writeAddr(".positionNFT",    a); }
     function writeProtocolRegistry(address a) internal { _writeAddr(".protocolRegistry", a); }
     function writeBackstopVault(address a)   internal { _writeAddr(".backstopVault",   a); }
+    /// @notice Deploy step 4 — the collateral listing executor proxy.
+    function writeCollateralListingExecutor(address a) internal { _writeAddr(".collateralListingExecutor", a); }
     function writeVaultProtection(address a) internal { _writeAddr(".vaultProtection", a); }
     function writeVaultRecovery(address a) internal { _writeAddr(".vaultRecovery", a); }
     /// @notice #3272 — the chain's PriceGuard, the one price source the

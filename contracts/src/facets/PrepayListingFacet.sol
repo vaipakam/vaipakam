@@ -30,6 +30,12 @@ import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 
+/// @notice The one executor read the executor setter needs: the Diamond the
+///         executor was initialized for.
+interface IListingExecutorBinding {
+    function vaipakamDiamond() external view returns (address);
+}
+
 /**
  * @title PrepayListingFacet
  * @author Vaipakam Developer Team
@@ -96,6 +102,10 @@ contract PrepayListingFacet is
 
     error NotExecutor(address caller, address expected);
     error ExecutorNotSet();
+    /// @notice Deploy step 4: `setCollateralListingExecutor` refuses an
+    ///         address that is zero, has no code, or is an executor bound
+    ///         to another Diamond.
+    error CollateralListingExecutorInvalid(address executor);
     error PrepayLoanNotActive(uint256 loanId, LibVaipakam.LoanStatus actual);
     /// @notice T-086 Round-8 (#358) §19.7d — the 3 new offer-keyed
     ///         callbacks revert this when called from anyone other
@@ -858,11 +868,25 @@ contract PrepayListingFacet is
     /// @dev    ADMIN_ROLE-gated. On mainnet this address resolves to
     ///         the governance multisig at deploy, rotated to the
     ///         timelock post-handover (per CLAUDE.md Cross-Chain
-    ///         Security Policy). Setting to `address(0)` disables the
-    ///         prepay-listing path entirely (next callback reverts
-    ///         `ExecutorNotSet`).
+    ///         Security Policy). The address must be a contract whose
+    ///         `vaipakamDiamond()` is this Diamond; zero and anything else
+    ///         revert `CollateralListingExecutorInvalid` (deploy step 4).
+    ///         `ExecutorNotSet` now only describes a Diamond the deploy
+    ///         never wired.
     function setCollateralListingExecutor(address executor) external {
         LibAccessControl.checkRole(LibAccessControl.ADMIN_ROLE, msg.sender);
+        // Deploy step 4: only an executor bound to THIS Diamond is accepted.
+        // Zero is refused too: a listing path is stopped by the pause, not
+        // by unsetting the executor, so the trusted callback address is
+        // always a contract that names this Diamond.
+        if (executor.code.length == 0) revert CollateralListingExecutorInvalid(executor);
+        // A raw staticcall, so a short or missing return is refused by name
+        // instead of reverting in the decoder.
+        (bool ok, bytes memory ret) =
+            executor.staticcall(abi.encodeCall(IListingExecutorBinding.vaipakamDiamond, ()));
+        if (!ok || ret.length != 32 || abi.decode(ret, (address)) != address(this)) {
+            revert CollateralListingExecutorInvalid(executor);
+        }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address previous = s.collateralListingExecutor;
         s.collateralListingExecutor = executor;
