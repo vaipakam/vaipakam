@@ -102,6 +102,8 @@ class FakeDiamond {
   dayLimit = new Map<string, { limit: bigint; used: bigint }>();
   /** Assets whose `getBackstopDailyLimit` read fails. */
   limitReadFails = new Set<string>();
+  /** #3864 — the closing switch: 0 = open, else the switch-on time; null = the read fails. */
+  closingSince: bigint | null = 0n;
   sent: { fn: string; id: bigint }[] = [];
   simulated: { fn: string; id: bigint }[] = [];
   lastLogs: ReturnType<typeof logOf>[] = [];
@@ -122,6 +124,9 @@ class FakeDiamond {
         const book = blockNumber !== undefined && this.finalOffers !== null ? this.finalOffers : this.offers;
         return { ...(book.get(a[0]) ?? { offerType: 0, accepted: false, lendingAsset: USDC, amountMax: 0n, amountFilled: 0n, expiresAt: 0n, backstopEligibleAfter: 0n }) };
       }
+      case 'getNetworkClosing':
+        if (this.closingSince === null) throw new Error('rpc timeout');
+        return [this.closingSince !== 0n, this.closingSince];
       case 'getBackstopDailyLimit': {
         const k = String(a[0]).toLowerCase();
         if (this.limitReadFails.has(k)) throw new Error('rpc timeout');
@@ -453,6 +458,26 @@ describe('a run', () => {
       expect(d.simulated.filter((s) => s.fn === 'backstopFill'), 'one try, not three').toHaveLength(1);
       expect(d.sent).toEqual([]);
       expect(r.fills?.off).toMatch(/switched off/);
+    });
+
+    it('stands down on a closing network, naming since when, and tries no fill (#3864)', async () => {
+      d.offers.set(1n, optedIn());
+      ledger.add(1n);
+      d.closingSince = 1_800_000_000n;
+      const r = await run({ backstopFill: true });
+      expect(d.simulated.filter((s) => s.fn === 'backstopFill')).toEqual([]);
+      expect(d.sent).toEqual([]);
+      expect(r.fills?.off).toMatch(/the network is closing \(since 2027-01-15T08:00:00\.000Z\)/);
+      expect(describeReport(r)).toContain('backstop-fill-idle=the network is closing');
+    });
+
+    it('stands down when the closing switch cannot be read, and still deducts rentals', async () => {
+      d.offers.set(1n, optedIn());
+      ledger.add(1n);
+      d.closingSince = null;
+      const r = await run({ backstopFill: true });
+      expect(d.simulated.filter((s) => s.fn === 'backstopFill')).toEqual([]);
+      expect(r.fills?.off).toMatch(/the closing switch could not be read/);
     });
 
     it('moves its floor past expired, cancelled and cleared offers only on what the finalized block shows', async () => {

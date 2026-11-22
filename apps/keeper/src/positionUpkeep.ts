@@ -79,6 +79,7 @@ import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWind
 import { d1EventLedger, type EventLedger } from './eventLedger';
 import { readLedgerRotation } from './ledgerRotation';
 import { PassReader } from './passReader';
+import { networkStateOf, openingStandDown, type NetworkState } from './networkClosing';
 import { pickBatch } from './rotate';
 import { leadStageCutoffMs, runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
@@ -390,7 +391,18 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
       // never drops that fill from the report.
       const fills: FillReport = { off: null, named: 0, due: 0, filled: [], declined: [], held: [] };
       report.fills = fills;
-      await fillBackstop(r, sender, chainId, deps, fills);
+      // #3864 — a backstop fill opens a loan, which a closing network refuses:
+      // the step stands down there, and the rental deductions above go on.
+      let state: NetworkState;
+      try {
+        state = await r.call('the closing switch', (c) => networkStateOf(c, diamond));
+      } catch (err) {
+        if (err instanceof PastRunDeadline) throw err;
+        state = { kind: 'unread', why: shortErr(err) };
+      }
+      const standDown = openingStandDown(state);
+      if (standDown !== null) fills.off = standDown;
+      else await fillBackstop(r, sender, chainId, deps, fills);
     }
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
