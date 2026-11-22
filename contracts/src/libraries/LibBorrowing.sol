@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+
+/**
+ * @title LibBorrowing — the one membership rule for a borrowing (Borrowing A).
+ * @notice A borrowing is a record over a borrower's loans on one pair
+ *         (`docs/DesignsAndPlans/BorrowingDesign.md` §3–§4). It holds no
+ *         debt, collateral, lien or health factor; each loan stays whole. This
+ *         library is the only writer of the record's identity and list, of
+ *         `borrowingOf` and of each loan's membership entry, and the only
+ *         place the rule "does this loan count in this borrowing" is written.
+ * @dev    A loan counts in borrowing `b` while all of these hold:
+ *         - `borrowingOf[loanId] == b` (it was added here last);
+ *         - its borrower token has the transfer count recorded at the add,
+ *           so a token that moved (an obligation handover, a transfer) left
+ *           for good, and a round trip does not restore it;
+ *         - the token's holder is still the borrowing's owner;
+ *         - the loan is open: Active, or in the liquidation fallback.
+ *         No close-out path writes here (design rule 6): a closed or moved
+ *         loan is dropped from the stored list lazily, by the next prune.
+ */
+library LibBorrowing {
+    // ─── Events ──────────────────────────────────────────────────────
+
+    /// @notice A borrowing was opened for `owner` on the pair.
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingOpened(
+        uint256 indexed borrowingId, address indexed owner, address lendingAsset, address collateralAsset
+    );
+
+    /// @notice `loanId` was added to the borrowing.
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingLoanAdded(uint256 indexed borrowingId, uint256 indexed loanId);
+
+    /// @notice `loanId` was dropped from the borrowing's stored list: it had
+    ///         closed, its borrower token had moved, or it was added to
+    ///         another borrowing (`reason`: the `DROP_*` constants).
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingLoanDropped(uint256 indexed borrowingId, uint256 indexed loanId, uint8 reason);
+
+    // ─── Constants ───────────────────────────────────────────────────
+
+    /// @notice Why a loan does not count in a borrowing (0 = it counts).
+    uint8 internal constant DROP_CLOSED = 1;
+    uint8 internal constant DROP_TOKEN_MOVED = 2;
+    uint8 internal constant DROP_ELSEWHERE = 3;
+
+    // ─── Errors ──────────────────────────────────────────────────────
+
+    error BorrowingUnknown(uint256 borrowingId);
+    error BorrowingFull(uint256 borrowingId, uint256 cap);
+    error BorrowingPairMismatch(uint256 borrowingId, uint256 loanId);
+    error BorrowingLoanNotEligible(uint256 loanId);
+    error BorrowingNotOwner(uint256 borrowingId, address caller);
+    error BorrowingWalkActive();
+    /// @notice Exactly one of a borrowing id and a loan id must be named.
+    error BorrowingOrLoanRequired();
+    /// @notice The loan already counts in borrowing `borrowingId`; name it.
+    error LoanAlreadyInBorrowing(uint256 loanId, uint256 borrowingId);
+
+    /// @dev The transient lock a walk over a borrowing holds, so a token
+    ///      callback inside one loan's step cannot start a second walk.
+    bytes32 private constant WALK_LOCK = keccak256("vaipakam.borrowing.walk");
+
+    // ─── Membership ──────────────────────────────────────────────────
+
+    /// @notice 0 when `loanId` counts in borrowing `b`, else the `DROP_*`
+    ///         reason it does not.
+    function dropReason(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal view returns (uint8) {
+        if (s.borrowingOf[loanId] != b) return DROP_ELSEWHERE;
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (loan.status != LibVaipakam.LoanStatus.Active && loan.status != LibVaipakam.LoanStatus.FallbackPending) {
+            return DROP_CLOSED;
+        }
+        uint256 token = loan.borrowerTokenId;
+        if (
+            LibPositionNFT.isRetired(token) ||
+            uint64(LibPositionNFT.transferCountOf(token)) != s.borrowingEntry[loanId].transferCount ||
+            LibPositionNFT.holderOrZero(token) != s.borrowings[b].owner
+        ) return DROP_TOKEN_MOVED;
+        return 0;
+    }
+
+    /// @notice True when `loanId` counts in borrowing `b`.
+    function counts(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal view returns (bool) {
+        return b != 0 && dropReason(s, b, loanId) == 0;
+    }
+
+    /// @notice The borrowing `loanId` counts in, or 0 when none.
+    function current(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (uint256 b) {
+        b = s.borrowingOf[loanId];
+        if (b != 0 && dropReason(s, b, loanId) != 0) b = 0;
+    }
+
+    /// @notice The governed cap on a borrowing's stored list.
+    function cap(LibVaipakam.Storage storage s) internal view returns (uint256 v) {
+        v = s.borrowingCfg.maxLoans;
+        if (v == 0) v = LibVaipakam.BORROWING_MAX_LOANS_DEFAULT;
+    }
+
+    /// @notice Refuses unless `b` exists.
+    function requireExists(LibVaipakam.Storage storage s, uint256 b)
+        internal
+        view
+        returns (LibVaipakam.Borrowing storage br)
+    {
+        br = s.borrowings[b];
+        if (br.owner == address(0)) revert BorrowingUnknown(b);
+    }
+
+    /// @notice Refuses unless the caller manages the borrowing's owner (the
+    ///         owner itself, or its controller once a replacement retired it).
+    function requireOwnerManager(LibVaipakam.Storage storage s, uint256 b)
+        internal
+        view
+        returns (LibVaipakam.Borrowing storage br)
+    {
+        br = requireExists(s, b);
+        if (msg.sender != LibProtectedAccount.manager(br.owner)) revert BorrowingNotOwner(b, msg.sender);
+    }
+
+    // ─── Writers ─────────────────────────────────────────────────────
+
+    /// @notice Open a borrowing for `owner` on the pair.
+    function open(LibVaipakam.Storage storage s, address owner, address lendingAsset, address collateralAsset)
+        internal
+        returns (uint256 b)
+    {
+        b = ++s.lastBorrowingId;
+        LibVaipakam.Borrowing storage br = s.borrowings[b];
+        br.owner = owner;
+        br.lendingAsset = lendingAsset;
+        br.collateralAsset = collateralAsset;
+        emit BorrowingOpened(b, owner, lendingAsset, collateralAsset);
+    }
+
+    /// @notice The borrowing a holder's settings call acts on: `borrowingId`
+    ///         when named; else the borrowing `loanId` counts in; else one
+    ///         opened for `loanId` at first use (design rule 8), owned by its
+    ///         current borrower-position holder. A setting always binds the
+    ///         whole borrowing, and the setter's event names it. The caller
+    ///         checks who may act.
+    function resolveOrOpen(LibVaipakam.Storage storage s, uint256 borrowingId, uint256 loanId)
+        internal
+        returns (uint256 b)
+    {
+        if ((borrowingId == 0) == (loanId == 0)) revert BorrowingOrLoanRequired();
+        if (borrowingId != 0) {
+            requireExists(s, borrowingId);
+            return borrowingId;
+        }
+        b = current(s, loanId);
+        if (b != 0) return b;
+        b = openFor(s, loanId);
+    }
+
+    /// @notice Open a borrowing for `loanId`, which must count in none, owned
+    ///         by its current borrower-position holder, and add the loan.
+    function openFor(LibVaipakam.Storage storage s, uint256 loanId) internal returns (uint256 b) {
+        uint256 existing = current(s, loanId);
+        if (existing != 0) revert LoanAlreadyInBorrowing(loanId, existing);
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
+        if (holder == address(0)) revert BorrowingLoanNotEligible(loanId);
+        b = open(s, holder, loan.principalAsset, loan.collateralAsset);
+        add(s, b, loanId);
+    }
+
+    /// @notice Whether `loanId` may join borrowing `b`: an open ERC-20 loan
+    ///         on the borrowing's pair whose borrower token the owner holds.
+    function requireEligible(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal view {
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (
+            loan.startTime == 0 ||
+            loan.status != LibVaipakam.LoanStatus.Active ||
+            loan.assetType != LibVaipakam.AssetType.ERC20 ||
+            LibPositionNFT.holderOrZero(loan.borrowerTokenId) != s.borrowings[b].owner
+        ) revert BorrowingLoanNotEligible(loanId);
+        LibVaipakam.Borrowing storage br = s.borrowings[b];
+        if (loan.principalAsset != br.lendingAsset || loan.collateralAsset != br.collateralAsset) {
+            revert BorrowingPairMismatch(b, loanId);
+        }
+    }
+
+    /// @notice Add `loanId` to `b`: prune the list, check the cap against the
+    ///         stored list, then record the loan. The caller has checked who
+    ///         may add and whether the loan may carry the borrowing's
+    ///         settings; this checks the loan and the pair.
+    function add(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal {
+        requireEligible(s, b, loanId);
+        prune(s, b);
+        LibVaipakam.Borrowing storage br = s.borrowings[b];
+        uint256 n = br.loans.length;
+        for (uint256 i; i < n; ++i) {
+            // Already listed (pruning kept it, so it still counts here).
+            if (br.loans[i] == loanId) return;
+        }
+        uint256 c = cap(s);
+        if (n >= c) revert BorrowingFull(b, c);
+        br.loans.push(loanId);
+        s.borrowingOf[loanId] = b;
+        LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        e.transferCount = uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId));
+        e.pendingTo = 0;
+        e.pendingAt = 0;
+        e.pendingTransferCount = 0;
+        emit BorrowingLoanAdded(b, loanId);
+    }
+
+    /// @notice Drop every listed loan that no longer counts. Bounded by the
+    ///         cap, since nothing else adds an entry.
+    function prune(LibVaipakam.Storage storage s, uint256 b) internal {
+        uint256[] storage list = s.borrowings[b].loans;
+        uint256 i;
+        while (i < list.length) {
+            uint256 loanId = list[i];
+            uint8 why = dropReason(s, b, loanId);
+            if (why == 0) {
+                ++i;
+                continue;
+            }
+            list[i] = list[list.length - 1];
+            list.pop();
+            emit BorrowingLoanDropped(b, loanId, why);
+        }
+    }
+
+    /// @notice Take `loanId` out of borrowing `b` (the owner's separate):
+    ///         it then counts in none, and the list drops it now.
+    function separate(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal {
+        s.borrowingOf[loanId] = 0;
+        prune(s, b);
+    }
+
+    /// @notice Record a gather of `loanId` into `b` that waits until `at`
+    ///         (a protected account's delay). It completes only while the
+    ///         loan's borrower token has not moved since.
+    function queueGather(LibVaipakam.Storage storage s, uint256 b, uint256 loanId, uint64 at) internal {
+        LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        e.pendingTo = b;
+        e.pendingAt = at;
+        e.pendingTransferCount = uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId));
+    }
+
+    /// @notice Drop a waiting gather of `loanId`.
+    function clearGather(LibVaipakam.Storage storage s, uint256 loanId) internal {
+        LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        e.pendingTo = 0;
+        e.pendingAt = 0;
+        e.pendingTransferCount = 0;
+    }
+
+    /// @notice The loans that count in `b` now, in stored order, without
+    ///         writing. Every walk reads this.
+    function countedLoans(LibVaipakam.Storage storage s, uint256 b) internal view returns (uint256[] memory out) {
+        uint256[] storage list = s.borrowings[b].loans;
+        out = new uint256[](list.length);
+        uint256 n;
+        for (uint256 i; i < list.length; ++i) {
+            if (dropReason(s, b, list[i]) == 0) out[n++] = list[i];
+        }
+        assembly ("memory-safe") {
+            mstore(out, n)
+        }
+    }
+
+    /// @notice Raise the settings version (on every settings change).
+    function bumpVersion(LibVaipakam.Borrowing storage br) internal returns (uint64) {
+        return ++br.settingsVersion;
+    }
+
+    // ─── The walk lock ───────────────────────────────────────────────
+
+    /// @notice Take the walk lock; reverts when a walk is already running.
+    function enterWalk() internal {
+        bytes32 slot = WALK_LOCK;
+        uint256 held;
+        assembly {
+            held := tload(slot)
+        }
+        if (held != 0) revert BorrowingWalkActive();
+        assembly {
+            tstore(slot, 1)
+        }
+    }
+
+    /// @notice Release the walk lock.
+    function exitWalk() internal {
+        bytes32 slot = WALK_LOCK;
+        assembly {
+            tstore(slot, 0)
+        }
+    }
+}

@@ -70,17 +70,17 @@ library LibEncumbrance {
     error LendingBalanceInsufficient(address owner, address lendingAsset, uint256 requested, uint256 available);
 
     /// @notice #2814 / #3681 — raised when a withdrawal or a draw exceeds what
-    ///         `holder` has in its loan reserve of `kind` for `loanId`
-    ///         (0 payment, 1 collateral).
+    ///         `holder` has in its reserve of `kind` for borrowing
+    ///         `borrowingId` (0 payment, 1 collateral).
     error LoanReserveInsufficient(
-        uint256 loanId,
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         uint256 requested,
         uint256 available
     );
 
-    /// @notice #3681 — a loan reserve kind other than payment (0) or
+    /// @notice #3681 — a reserve kind other than payment (0) or
     ///         collateral (1).
     error LoanReserveKindUnknown(uint8 kind);
 
@@ -424,51 +424,53 @@ library LibEncumbrance {
         _decrementAggregate(creator, asset, tokenId, amount);
     }
 
-    // ─── #2814 / #3681 — the loan reserve, in the depositor's own vault ───
+    // ─── #2814 / #3681 / Borrowing A — the borrowing reserve ───────────
 
     /// @notice Reserve `amount` of `asset` that `holder` just placed in their
-    ///         own vault for `loanId`: kind 0 the PAYMENT reserve (the lending
-    ///         asset, drawn by an automatic extension's charge and by the
-    ///         interest and due-date standing instructions), kind 1 the
-    ///         COLLATERAL reserve (the collateral asset, moved into the
+    ///         own vault for borrowing `borrowingId`: kind 0 the PAYMENT
+    ///         reserve (the lending asset, drawn by an automatic extension's
+    ///         charge and by the interest and due-date standing instructions
+    ///         of any loan that counts in the borrowing), kind 1 the
+    ///         COLLATERAL reserve (the collateral asset, moved into a loan's
     ///         collateral lien by the top-up instruction). Not free balance:
     ///         no other withdrawal reaches it, and it leaves only through those
-    ///         draws or {unlienLoanReserve} for the depositor's own withdrawal.
-    ///         The tokens are the depositor's own, so this is no fee-tier
-    ///         exclusion, and the collateral reserve is NOT pledged: it counts
-    ///         in no lien and no pledged total until the top-up moves it.
+    ///         draws or {unlienBorrowingReserve} for the depositor's own
+    ///         withdrawal. The tokens are the depositor's own, so this is no
+    ///         fee-tier exclusion, and the collateral reserve is NOT pledged:
+    ///         it counts in no lien and no pledged total until a top-up moves
+    ///         it. One reserve per borrowing (BorrowingDesign §5).
     /// @return reserved What the holder has in that reserve after it.
-    function lienLoanReserve(
-        uint256 loanId,
+    function lienBorrowingReserve(
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         address asset,
         uint256 amount
     ) internal returns (uint256 reserved) {
-        mapping(address => uint256) storage row = _reserveRow(loanId, kind);
+        mapping(address => uint256) storage row = _reserveRow(borrowingId, kind);
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
         LibVaipakam.storageSlot().encumbered[holder][asset][0] += amount;
     }
 
-    /// @notice Release `amount` of `holder`'s reserve of `kind` for `loanId`
-    ///         back to free balance, for a draw or the depositor's withdrawal,
-    ///         which run straight after (a collateral top-up re-encumbers it
-    ///         at once as collateral). Reverts {LoanReserveInsufficient} past
-    ///         what is reserved.
+    /// @notice Release `amount` of `holder`'s reserve of `kind` for
+    ///         `borrowingId` back to free balance, for a draw or the
+    ///         depositor's withdrawal, which run straight after (a collateral
+    ///         top-up re-encumbers it at once as collateral). Reverts
+    ///         {LoanReserveInsufficient} past what is reserved.
     /// @return left What is left in that reserve.
-    function unlienLoanReserve(
-        uint256 loanId,
+    function unlienBorrowingReserve(
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         address asset,
         uint256 amount
     ) internal returns (uint256 left) {
-        mapping(address => uint256) storage row = _reserveRow(loanId, kind);
+        mapping(address => uint256) storage row = _reserveRow(borrowingId, kind);
         uint256 reserved = row[holder];
         if (amount > reserved) {
-            revert LoanReserveInsufficient(loanId, holder, kind, amount, reserved);
+            revert LoanReserveInsufficient(borrowingId, holder, kind, amount, reserved);
         }
         if (amount == 0) return reserved;
         unchecked {
@@ -478,14 +480,14 @@ library LibEncumbrance {
         _decrementAggregate(holder, asset, 0, amount);
     }
 
-    function _reserveRow(uint256 loanId, uint8 kind)
+    function _reserveRow(uint256 borrowingId, uint8 kind)
         private
         view
         returns (mapping(address => uint256) storage)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (kind == 0) return s.paymentReserve[loanId];
-        if (kind == 1) return s.collateralReserve[loanId];
+        if (kind == 0) return s.borrowingPaymentReserve[borrowingId];
+        if (kind == 1) return s.borrowingCollateralReserve[borrowingId];
         revert LoanReserveKindUnknown(kind);
     }
 

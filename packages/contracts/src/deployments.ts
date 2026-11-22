@@ -283,6 +283,12 @@ export interface DeploymentFacets {
   /** #3752 — sell and repay before liquidation (the exit instruction). */
   exitInstructionFacet?: HexAddress;
   lendingBalanceFacet?: HexAddress;
+  /** Borrowing A — a borrower's loans on one pair as one record. */
+  borrowingFacet?: HexAddress;
+  /** Borrowing A — the walks' sizing (split off standingInstructionFacet). */
+  standingInstructionPlanFacet?: HexAddress;
+  /** Borrowing A — the exit instruction's settings (split off exitInstructionFacet). */
+  exitInstructionSettingsFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */

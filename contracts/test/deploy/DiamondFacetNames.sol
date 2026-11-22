@@ -164,7 +164,10 @@ abstract contract DiamondFacetNames {
     ///      140 → 141 with `ExitInstructionFacet` (#3752).
     ///      141 → 142 with `LendingBalanceFacet` (#3811, a lender's one
     ///      lending balance per lending asset).
-    function cutFacetNames() internal pure returns (string[142] memory) {
+    ///      142 → 143 with `BorrowingFacet` (Borrowing A).
+    ///      143 → 145 with `StandingInstructionPlanFacet` and
+    ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
+    function cutFacetNames() internal pure returns (string[145] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -367,6 +370,11 @@ abstract contract DiamondFacetNames {
             "ExitInstructionFacet",
             // A lender's one lending balance per lending asset (#3811).
             "LendingBalanceFacet",
+            // A borrower's loans on one pair as one record (Borrowing A).
+            "BorrowingFacet",
+            // The walks' sizing and the exit settings (Borrowing A splits).
+            "StandingInstructionPlanFacet",
+            "ExitInstructionSettingsFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

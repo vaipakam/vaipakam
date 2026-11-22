@@ -386,7 +386,7 @@ contract TermsGateTest is SetupTest {
         cfg.payInterest = true;
         _expectTerms(borrower, 2);
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).setStandingInstructions(loanId, cfg);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(0, loanId, cfg);
     }
 
     function test_Extension_RefusesAStaleParty() public {
@@ -395,14 +395,14 @@ contract TermsGateTest is SetupTest {
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            loanId, true, 0, 1000, farExpiry, type(uint256).max
+            0, loanId, true, 0, 1000, farExpiry, type(uint256).max
         );
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
         vm.stopPrank();
         // A new version comes into force inside the extension window: the
         // lender accepts it, the borrower does not.
@@ -436,14 +436,14 @@ contract TermsGateTest is SetupTest {
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            loanId, true, 0, 1000, farExpiry, type(uint256).max
+            0, loanId, true, 0, 1000, farExpiry, type(uint256).max
         );
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
         vm.stopPrank();
         (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);

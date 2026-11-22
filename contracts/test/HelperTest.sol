@@ -145,6 +145,9 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -1055,7 +1058,7 @@ contract HelperTest {
     /// @dev #3410 — the loan clock's disclosure, split off LoanFacet.
     ///      Mirrors `DeployDiamond._getLoanClockSelectors`.
     function getMarketLedgerFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](10);
+        selectors = new bytes4[](11);
         selectors[0] = MarketLedgerFacet.getMarketLedger.selector;
         selectors[1] = MarketLedgerFacet.getPairLedger.selector;
         selectors[2] = MarketLedgerFacet.getSlotLedger.selector;
@@ -1064,8 +1067,46 @@ contract HelperTest {
         selectors[5] = MarketLedgerFacet.onSlotFilled.selector;
         selectors[6] = MarketLedgerFacet.onSlotReleased.selector;
         selectors[7] = MarketLedgerFacet.onSlotLoanPrincipal.selector;
-        selectors[8] = MarketLedgerFacet.syncBalance.selector; // #3811
-        selectors[9] = MarketLedgerFacet.getLenderLedger.selector; // #3811
+        selectors[8] = MarketLedgerFacet.syncBalance.selector;
+        selectors[9] = MarketLedgerFacet.getLenderLedger.selector;
+        selectors[10] = MarketLedgerFacet.getLoanLentRecord.selector;
+    }
+
+    /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
+    function getStandingInstructionPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](6);
+        selectors[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
+        selectors[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
+        selectors[2] = StandingInstructionPlanFacet.previewPayments.selector;
+        selectors[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
+        selectors[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
+        selectors[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+    }
+
+    function getExitInstructionSettingsFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](5);
+        selectors[0] = ExitInstructionSettingsFacet.setExitInstruction.selector;
+        selectors[1] = ExitInstructionSettingsFacet.clearExitInstruction.selector;
+        selectors[2] = ExitInstructionSettingsFacet.getExitInstruction.selector;
+        selectors[3] = ExitInstructionSettingsFacet.getExitInstructionConfig.selector;
+        selectors[4] = ExitInstructionSettingsFacet.setExitInstructionConfig.selector;
+    }
+
+    function getBorrowingFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](13);
+        selectors[0] = BorrowingFacet.openBorrowing.selector;
+        selectors[1] = BorrowingFacet.gather.selector;
+        selectors[2] = BorrowingFacet.completeGather.selector;
+        selectors[3] = BorrowingFacet.cancelGather.selector;
+        selectors[4] = BorrowingFacet.separate.selector;
+        selectors[5] = BorrowingFacet.prune.selector;
+        selectors[6] = BorrowingFacet.setBorrowingConfig.selector;
+        selectors[7] = BorrowingFacet.getBorrowingConfig.selector;
+        selectors[8] = BorrowingFacet.getBorrowing.selector;
+        selectors[9] = BorrowingFacet.getBorrowingLoans.selector;
+        selectors[10] = BorrowingFacet.borrowingOf.selector;
+        selectors[11] = BorrowingFacet.borrowingDropReason.selector;
+        selectors[12] = BorrowingFacet.getPendingGather.selector;
     }
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
@@ -1079,17 +1120,16 @@ contract HelperTest {
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
     function getInstantMarketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](10);
+        selectors = new bytes4[](9);
         selectors[0] = InstantMarketFacet.setInstantMarketEnabled.selector;
         selectors[1] = InstantMarketFacet.setInstantMaxFills.selector;
         selectors[2] = InstantMarketFacet.getInstantMarketConfig.selector;
         selectors[3] = InstantMarketFacet.setInstantSlot.selector;
         selectors[4] = InstantMarketFacet.getInstantSlot.selector;
         selectors[5] = InstantMarketFacet.borrowInstant.selector;
-        selectors[6] = InstantMarketFacet.getInstantGroup.selector;
-        selectors[7] = InstantMarketFacet.instantPairEligible.selector;
-        selectors[8] = InstantMarketFacet.previewBorrowInstant.selector;
-        selectors[9] = InstantMarketFacet.getInstantFillLimit.selector;
+        selectors[6] = InstantMarketFacet.instantPairEligible.selector;
+        selectors[7] = InstantMarketFacet.previewBorrowInstant.selector;
+        selectors[8] = InstantMarketFacet.getInstantFillLimit.selector;
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantFillSelectors`.
@@ -1157,15 +1197,12 @@ contract HelperTest {
 
     /// @notice #3752 — the exit instruction (sell and repay before liquidation).
     function getExitInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](8);
-        selectors[0] = ExitInstructionFacet.setExitInstruction.selector;
-        selectors[1] = ExitInstructionFacet.clearExitInstruction.selector;
+        selectors = new bytes4[](5);
+        selectors[0] = ExitInstructionFacet.requireExitCarriable.selector;
+        selectors[1] = ExitInstructionFacet.requireExitSettingsCarriable.selector;
         selectors[2] = ExitInstructionFacet.runExit.selector;
         selectors[3] = ExitInstructionFacet.runReduce.selector;
         selectors[4] = ExitInstructionFacet.previewExit.selector;
-        selectors[5] = ExitInstructionFacet.getExitInstruction.selector;
-        selectors[6] = ExitInstructionFacet.getExitInstructionConfig.selector;
-        selectors[7] = ExitInstructionFacet.setExitInstructionConfig.selector;
     }
 
     function getReferralFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1210,20 +1247,19 @@ contract HelperTest {
 
     /// @dev #3681 — the loan reserve and the standing instructions.
     function getStandingInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](13);
-        selectors[0] = StandingInstructionFacet.fundLoanReserve.selector;
-        selectors[1] = StandingInstructionFacet.withdrawLoanReserve.selector;
+        selectors = new bytes4[](12);
+        selectors[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
+        selectors[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         selectors[2] = StandingInstructionFacet.setStandingInstructions.selector;
         selectors[3] = StandingInstructionFacet.clearStandingInstructions.selector;
-        selectors[4] = StandingInstructionFacet.runCollateralTopUp.selector;
-        selectors[5] = StandingInstructionFacet.runInterestPayment.selector;
-        selectors[6] = StandingInstructionFacet.runDueRepayment.selector;
-        selectors[7] = StandingInstructionFacet.getLoanReserve.selector;
-        selectors[8] = StandingInstructionFacet.getStandingInstructionConfig.selector;
-        selectors[9] = StandingInstructionFacet.setStandingInstructionConfig.selector;
-        selectors[10] = StandingInstructionFacet.payRepaymentFromReserve.selector;
-        selectors[11] = StandingInstructionFacet.previewInterestPayment.selector;
-        selectors[12] = StandingInstructionFacet.payInterestFromReserve.selector;
+        selectors[4] = StandingInstructionFacet.requireInstructionsCarriable.selector;
+        selectors[5] = StandingInstructionFacet.runCollateralTopUp.selector;
+        selectors[6] = StandingInstructionFacet.topUpLoan.selector;
+        selectors[7] = StandingInstructionFacet.runPayments.selector;
+        selectors[8] = StandingInstructionFacet.payInterestFromReserve.selector;
+        selectors[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
+        selectors[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
+        selectors[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
     }
 
     /// @dev #3685 — the collateral-lien entries, split off
@@ -1341,16 +1377,10 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
-        // T-092 Phase 3 (#503) — extendLoanInPlace executor.
+        selectors = new bytes4[](3);
         selectors[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
-        // #2738 — when a loan may be extended (the keeper reads it).
         selectors[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
-        // #2814 — what an extension has ready (funded and withdrawn on
-        // StandingInstructionFacet since #3681).
-        selectors[2] = AutoLifecycleFacet.getExtendFunding.selector;
-        // #3618 follow-up — the intent lend-until bound on an extension.
-        selectors[3] = AutoLifecycleFacet.getAutoExtendLendUntil.selector;
+        selectors[2] = AutoLifecycleFacet.getAutoExtendLendUntil.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface,
@@ -1360,7 +1390,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](13);
         selectors[0] = AutoLifecycleSettingsFacet.setAutoLendConsent.selector;
         selectors[1] = AutoLifecycleSettingsFacet.getAutoLendConsent.selector;
         selectors[2] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
@@ -1373,6 +1403,7 @@ contract HelperTest {
         selectors[9] = AutoLifecycleSettingsFacet.getAutoExtendBorrowerCaps.selector;
         selectors[10] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
         selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
+        selectors[12] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
