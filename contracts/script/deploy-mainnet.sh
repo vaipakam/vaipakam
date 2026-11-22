@@ -524,6 +524,14 @@ for _ccip_var in CCIP_ROUTER CCIP_RMN_PROXY \
   # If neither is set, $_ccip_var stays unset — the env preflight / the
   # phase's own checks report it as a plain missing var.
 done
+# Deploy step 4: a chain without the platform token declares no CCIP router,
+# registry or lane, whatever the shared .env holds. The launch check reads an
+# unset registry and an empty lane list as "nothing declared" (met as not
+# applicable); a value left over from a token chain would instead declare a
+# pool this chain does not have.
+if [ "$SKIP_VPFI" = "1" ]; then
+  unset CCIP_ROUTER CCIP_RMN_PROXY CCIP_TOKEN_ADMIN_REGISTRY CCIP_REGISTRY_MODULE_OWNER_CUSTOM CCIP_LANE_CHAIN_IDS
+fi
 
 # ── Phase markers + history sidecar ───────────────────────────────────
 # Mainnet runs each phase as a deliberate operator action — no auto-
@@ -1836,8 +1844,11 @@ EOF
   echo "═══════════════════════════════════════════════════════════════"
 
   # The launch declares the lane set the VPFI pool must carry EXACTLY
-  # (Codex #2686 r7): the same per-chain list the ccip-wire phase wired.
-  resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  # (Codex #2686 r7): the same per-chain list the ccip-wire phase wired. A
+  # chain without the platform token declares none (deploy step 4).
+  if [ "$SKIP_VPFI" = "0" ]; then
+    resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  fi
 
   # What the handover gate proved (the role epoch and the Timelock's call
   # count): the Timelock call is bound to both, and Launch.s.sol refuses a
@@ -2215,41 +2226,52 @@ phase_verify() {
   # one CCIP lane must be configured (per-lane limits cannot exist
   # without a lane). A missing or wrong wiring means `--phase ccip-wire`
   # has not run — fail-hard and refuse to mark verify done.
-  POOL=$(jq -r '.vpfiTokenPool // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
-  GOVERNOR=$(jq -r '.vpfiPoolRateGovernor // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
-  echo
-  echo "[4] CCIP TokenPool rate-limit wiring"
-  # The contracts phase deploys the TokenPool + governor on EVERY chain,
-  # so a missing key is not "n/a" — it means the phase did not land (or a
-  # stale pre-CCIP artifact is in place). Fail hard rather than skip the
-  # checks and still print a green verify.
-  if [ -z "$POOL" ] || [ -z "$GOVERNOR" ]; then
-    echo "  ✗ FAIL: vpfiTokenPool / vpfiPoolRateGovernor missing from"
-    echo "          deployments/$CHAIN_SLUG/addresses.json — the contracts phase"
-    echo "          did not land. Re-run --phase contracts before verify."
-    exit 1
+  if [ "$SKIP_VPFI" = "1" ]; then
+    echo
+    echo "[4] CCIP TokenPool rate-limit wiring: not applicable ($TOKEN_NOTE)."
+    # Deploy step 4: a pool or governor recorded here would contradict the
+    # launch list, which the contracts phase's record step already refuses.
+    if [ -n "$(jq -r '.vpfiTokenPool // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null)" ]; then
+      echo "  ✗ FAIL: the artifact records a vpfiTokenPool, but the launch list says the token is not installed." >&2
+      exit 1
+    fi
+  else
+    POOL=$(jq -r '.vpfiTokenPool // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
+    GOVERNOR=$(jq -r '.vpfiPoolRateGovernor // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
+    echo
+    echo "[4] CCIP TokenPool rate-limit wiring"
+    # The contracts phase deploys the TokenPool + governor on EVERY chain,
+    # so a missing key is not "n/a" — it means the phase did not land (or a
+    # stale pre-CCIP artifact is in place). Fail hard rather than skip the
+    # checks and still print a green verify.
+    if [ -z "$POOL" ] || [ -z "$GOVERNOR" ]; then
+      echo "  ✗ FAIL: vpfiTokenPool / vpfiPoolRateGovernor missing from"
+      echo "          deployments/$CHAIN_SLUG/addresses.json — the contracts phase"
+      echo "          did not land. Re-run --phase contracts before verify."
+      exit 1
+    fi
+    RL_ADMIN=$(cast call "$POOL" 'getRateLimitAdmin()(address)' --rpc-url "$RPC" 2>/dev/null || echo "")
+    SUPPORTED=$(cast call "$POOL" 'getSupportedChains()(uint64[])' --rpc-url "$RPC" 2>/dev/null || echo "")
+    echo "  rateLimitAdmin   = $RL_ADMIN"
+    echo "  supported lanes  = $SUPPORTED"
+    if [ -z "$RL_ADMIN" ]; then
+      echo "  ✗ getRateLimitAdmin() call failed — pool may not be deployed at $POOL."
+      exit 1
+    fi
+    # cast returns checksummed addresses — lowercase both sides to compare.
+    if [ "$(echo "$RL_ADMIN" | tr 'A-F' 'a-f')" != "$(echo "$GOVERNOR" | tr 'A-F' 'a-f')" ]; then
+      echo "  ✗ FAIL: the pool's rateLimitAdmin is not the VpfiPoolRateGovernor."
+      echo "          The bounded rate-limit path is not wired — run --phase"
+      echo "          ccip-wire before declaring the deploy ready."
+      exit 1
+    fi
+    if [ -z "$SUPPORTED" ] || [ "$SUPPORTED" = "[]" ]; then
+      echo "  ✗ FAIL: the pool has no CCIP lanes configured. Per-lane rate"
+      echo "          limits cannot exist without a lane — run --phase ccip-wire."
+      exit 1
+    fi
+    echo "  ✓ governor is rateLimitAdmin + lanes present — rate limits enforced."
   fi
-  RL_ADMIN=$(cast call "$POOL" 'getRateLimitAdmin()(address)' --rpc-url "$RPC" 2>/dev/null || echo "")
-  SUPPORTED=$(cast call "$POOL" 'getSupportedChains()(uint64[])' --rpc-url "$RPC" 2>/dev/null || echo "")
-  echo "  rateLimitAdmin   = $RL_ADMIN"
-  echo "  supported lanes  = $SUPPORTED"
-  if [ -z "$RL_ADMIN" ]; then
-    echo "  ✗ getRateLimitAdmin() call failed — pool may not be deployed at $POOL."
-    exit 1
-  fi
-  # cast returns checksummed addresses — lowercase both sides to compare.
-  if [ "$(echo "$RL_ADMIN" | tr 'A-F' 'a-f')" != "$(echo "$GOVERNOR" | tr 'A-F' 'a-f')" ]; then
-    echo "  ✗ FAIL: the pool's rateLimitAdmin is not the VpfiPoolRateGovernor."
-    echo "          The bounded rate-limit path is not wired — run --phase"
-    echo "          ccip-wire before declaring the deploy ready."
-    exit 1
-  fi
-  if [ -z "$SUPPORTED" ] || [ "$SUPPORTED" = "[]" ]; then
-    echo "  ✗ FAIL: the pool has no CCIP lanes configured. Per-lane rate"
-    echo "          limits cannot exist without a lane — run --phase ccip-wire."
-    exit 1
-  fi
-  echo "  ✓ governor is rateLimitAdmin + lanes present — rate limits enforced."
 
   echo
   echo
@@ -2273,7 +2295,9 @@ phase_verify() {
     echo "  ✓ paused, as it must be until --phase launch"
   fi
   # The lane set the launch declares, resolved as --phase launch does.
-  resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  if [ "$SKIP_VPFI" = "0" ]; then
+    resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  fi
   # And the handover proof it binds, loaded as --phase launch does (Codex
   # #2686 r14): without it the report and the verdict below judge a launch
   # the launch phase would never propose. Absent before the handover gate
