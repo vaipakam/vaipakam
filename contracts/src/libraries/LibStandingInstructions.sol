@@ -37,7 +37,8 @@ library LibStandingInstructions {
     uint8 internal constant SKIP_LOAN_BUSY = 4;
     /// @notice The price or health factor could not be read.
     uint8 internal constant SKIP_PRICE_UNAVAILABLE = 5;
-    /// @notice The platform or the asset is paused.
+    /// @notice The platform is paused (#3887: a per-asset pause is not a
+    ///         skip for any standing instruction).
     uint8 internal constant SKIP_PAUSED = 6;
     /// @notice The owner's protected account is locked or was replaced.
     uint8 internal constant SKIP_ACCOUNT_LOCKED = 7;
