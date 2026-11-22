@@ -528,6 +528,19 @@ library Deployments {
         return _tryReadAddr(string.concat(".testnetMocks.", key));
     }
 
+    /// #3337 — record one more key under `.testnetMocks` (the rate
+    /// reference's mock sources, `ConfigureRateReference`). The rig object
+    /// must already exist: `DeployTestnetMocks` writes it.
+    function writeTestnetMock(string memory key, address a) internal {
+        _writeAddr(string.concat(".testnetMocks.", key), a);
+    }
+
+    /// #3337 part 1 — the rate reference `DeployDiamond` seeds into the
+    /// protocol registry's RATE_REFERENCE pointer.
+    function readRateReference() internal view returns (address) {
+        return _readAddr(".rateReference", "RATE_REFERENCE_ADDRESS");
+    }
+
     // Track-C mock infra (Base Sepolia testnet only). Falls back to env on chains
     // where these aren't deployed; readers pre-check for `address(0)` and skip.
     function readMockChainlinkAggregator() internal view returns (address) { return _tryReadAddr(".mockChainlinkAggregator"); }

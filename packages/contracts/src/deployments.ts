@@ -653,6 +653,13 @@ export interface TestnetMocks {
    *  (Tier 2). Pays proceeds from its own balance, so it must be funded
    *  with the loan's principal token before a liquidation. */
   mockSwapAdapter?: HexAddress;
+  /** The rate reference's four mock sources (#3337,
+   *  `ConfigureRateReference.s.sol`): test contracts whose rate the test
+   *  admin sets per asset, read by every testnet series. Refused on mainnet. */
+  rateSource1?: HexAddress;
+  rateSource2?: HexAddress;
+  rateSource3?: HexAddress;
+  rateSource4?: HexAddress;
 }
 
 /**
