@@ -321,7 +321,7 @@ describe('the book and the wallet read', () => {
   });
 
   it('the wallet read answers 503 unknown while the record cannot be read', async () => {
-    const h = createSqliteD1(migrations(MIGRATION_0100));
+    const h = createSqliteD1(migrations(MIGRATION_0122));
     const res = await handleTermsWallet(new Request(`https://x/terms/${ALICE}?chainId=${CHAIN}`), envOf(h), ALICE);
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ chainId: CHAIN, wallet: ALICE, standing: { state: 'unknown' }, accepted: null });
