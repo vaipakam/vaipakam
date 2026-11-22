@@ -306,6 +306,10 @@ interface BaseEnv {
    *  forced-sale floor's calm test reads. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
+  /** #3865 — arms the fallback-end pass's reads and holder notices. */
+  FALLBACK_END_ENABLED?: string;
+  /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
+  FALLBACK_FINISH_ENABLED?: string;
 
   // Asset rankings pass (#3446). `secret_text` like the flags above.
   /** 'true' arms the asset rankings pass (in addition to KEEPER_ENABLED):
@@ -620,6 +624,8 @@ export const PLAIN_VAR_KEYS = [
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
   'PRICE_CHECKPOINT_ENABLED',
+  'FALLBACK_END_ENABLED',
+  'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
@@ -827,6 +833,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
+    FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
+    FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,

@@ -21,10 +21,19 @@
  */
 import { formatAlert, pushTitle } from './hfCopy';
 import { protectedCopy, shortAddress } from './protectedCopy';
+import { DOMAIN_DOT, PLAIN } from './plainText';
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
 export type LockOutcomeKind = (typeof LOCK_OUTCOMES)[number];
+
+/** Which position the holder of a loan left in the fallback state holds. */
+export const FALLBACK_ROLES = ['lender', 'borrower'] as const;
+export type FallbackRole = (typeof FALLBACK_ROLES)[number];
+/** The three notices before a fallback loan's dated end (#3865): when the
+ *  keeper first sees the date, a week before it and a day before it. */
+export const FALLBACK_STAGES = ['entered', 'week', 'day'] as const;
+export type FallbackStage = (typeof FALLBACK_STAGES)[number];
 
 /** One message, as the keeper posts it. `wallet` names the vault the message
  *  is about; the agent sends to the chat linked to `wallet` on `chainId`
@@ -33,6 +42,7 @@ export type LockOutcomeKind = (typeof LOCK_OUTCOMES)[number];
 export type TelegramAlert =
   | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
+  | { kind: 'fallbackEnd'; loanId: number; role: FallbackRole; stage: FallbackStage; endAt: number }
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
@@ -48,13 +58,6 @@ export interface AddressedAlert {
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-/** Free text filled into a message: letters, digits, spaces and the few marks
- *  an amount or token label needs. No `/` or `:`, so no link can be formed. */
-const PLAIN = /^[\p{L}\p{N} .,#×()_\-…?]{1,96}$/u;
-/** A dot before a letter, as in a bare domain (`evil.example`). Telegram makes
- *  a bare domain a link, so such a dot is shown as a one-dot leader (`․`),
- *  which keeps a token label such as `USDC.e` readable and never links. */
-const DOMAIN_DOT = /\.(?=\p{L})/gu;
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 
 /** `s` reduced to what a free field of a message accepts (`PLAIN`): every
@@ -95,6 +98,11 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     case 'preGrace':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.hoursToEnd, 0, 24 * 365)) return null;
       return { kind: 'preGrace', loanId: a.loanId, hoursToEnd: a.hoursToEnd };
+    case 'fallbackEnd':
+      if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.endAt, 1, 2 ** 40)) return null;
+      if (!(FALLBACK_ROLES as readonly unknown[]).includes(a.role)) return null;
+      if (!(FALLBACK_STAGES as readonly unknown[]).includes(a.stage)) return null;
+      return { kind: 'fallbackEnd', loanId: a.loanId, role: a.role as FallbackRole, stage: a.stage as FallbackStage, endAt: a.endAt };
     case 'lock':
       if (!(LOCK_OUTCOMES as readonly unknown[]).includes(a.outcome)) return null;
       if (a.outcome === 'refused') {
@@ -144,6 +152,11 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'preGrace':
       return { text: formatPreGraceWarning(ctx.chainName, a.loanId, a.hoursToEnd, ctx.appOrigin), title: 'Auto-refinance: no match found yet' };
+    case 'fallbackEnd':
+      return {
+        text: formatFallbackEndNotice(ctx.chainName, a.loanId, a.role, a.stage, a.endAt, ctx.appOrigin),
+        title: fallbackEndTitle(a.stage),
+      };
     case 'lock': {
       const text =
         a.outcome === 'locked'
@@ -188,5 +201,58 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `• Open ${frontendOrigin}/loans/${loanId} to review terms`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
+  ].join('\n');
+}
+
+/** The title of a fallback-end notice (#3865), also the Push title. */
+export function fallbackEndTitle(stage: FallbackStage): string {
+  return stage === 'entered'
+    ? 'Loan in fallback: an end date is set'
+    : stage === 'week'
+      ? 'Fallback loan ends in about a week'
+      : 'Fallback loan ends in about a day';
+}
+
+/**
+ * A notice to one holder of a loan left in the fallback state (#3865): the
+ * collateral could not be sold through any route, so it waits in the
+ * borrower's vault under the loan's lien, split three ways, until the date.
+ * After the date anyone may finish the loan in kind. The notice names the
+ * date as it stands when sent and says it can still move later (paused time
+ * does not count, and a sequencer outage moves it), and it names no amount:
+ * the split is the contract's record, not the keeper's. English only for now,
+ * as the pre-grace warning is.
+ */
+export function formatFallbackEndNotice(
+  chainName: string,
+  loanId: number,
+  role: FallbackRole,
+  stage: FallbackStage,
+  endAt: number,
+  frontendOrigin: string,
+): string {
+  const when = `${new Date(endAt * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const lead =
+    stage === 'entered'
+      ? `Loan #${loanId} on ${chainName} could not be sold through any route, so it is in the fallback state. Its collateral waits in the borrower's vault, split between the lender, the treasury and the borrower as the contract recorded it.`
+      : `Loan #${loanId} on ${chainName} is still in the fallback state, and its end date is about ${stage === 'week' ? 'a week' : 'a day'} away.`;
+  const before =
+    role === 'lender'
+      ? 'Until then you can claim your part yourself.'
+      : 'Until then you can still cure the loan by repaying it or adding collateral.';
+  const after =
+    role === 'lender'
+      ? 'After it, anyone may finish the loan in kind: the recorded split is applied as it stands, your part moves into your vault for your claim, and the loan becomes Defaulted. Nothing is sold.'
+      : 'After it, anyone may finish the loan in kind: the recorded split is applied as it stands, your part stays in your vault as your claim, and the loan becomes Defaulted. Nothing is sold.';
+  return [
+    `\u23F3 ${fallbackEndTitle(stage)}`,
+    ``,
+    lead,
+    ``,
+    `End date: ${when}, as it stands now. Time the protocol is paused does not count, and a sequencer outage can move it later.`,
+    before,
+    after,
+    ``,
+    `Open ${frontendOrigin}/loans/${loanId} to review the loan.`,
   ].join('\n');
 }
