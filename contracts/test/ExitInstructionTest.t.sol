@@ -878,21 +878,53 @@ contract ExitInstructionTest is SetupTest {
         assertEq(v.inForce.levelHf, LEVEL, "the old instruction still governs");
     }
 
-    function test_11b_lockAfterDue_theChangeStaysInForce() public {
+    function test_11b_lockAfterDue_unappliedChangeIsCancelledToo() public {
         uint256 b = _liveThenLoosen();
+        // The wait ends, but nothing writes the change before the lock.
         vm.warp(vm.getBlockTimestamp() + 1 days);
         _lockState(true, 1);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeCancelled(b, borrowerEoa, address(diamond), 0);
+        _apply();
+        ExitInstructionSettingsFacet.ExitInstructionView memory v = _view();
+        assertEq(v.pendingAt, 0, "nothing waits");
+        assertEq(v.live.levelHf, LEVEL, "a lock ends a change that waited but did not apply");
+        _lockState(false, 1);
+        _apply();
+        assertEq(_view().inForce.levelHf, LEVEL, "and the unlock revives nothing");
+    }
+
+    function test_11b_changeAppliedBeforeTheLock_staysLive() public {
+        uint256 b = _liveThenLoosen();
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A tightening of another field writes the matured change first.
         vm.expectEmit(true, true, false, false, address(diamond));
         emit LibStandingInstructions.ExitInstructionChangeApplied(
             b, borrowerEoa, LibVaipakam.ExitSettings(CLOSE, false, 100, 1.25e18, 0), 0
         );
+        _set(CLOSE, 1.25e18, 0, 80, false);
+        _lockState(true, 1);
         _apply();
-        ExitInstructionSettingsFacet.ExitInstructionView memory v = _view();
-        assertEq(v.pendingAt, 0, "nothing waits");
-        assertEq(v.live.levelHf, 1.25e18, "the change that was due is live");
-        _lockState(false, 1);
+        assertEq(_view().live.levelHf, 1.25e18, "an applied change is the live setting, which a lock keeps");
+    }
+
+    /// @dev A replacement of the protected account (the owner record moves
+    ///      to a new manager) settles the same index: the borrowing's owner
+    ///      address is the account, which a replacement never changes.
+    function test_11b_replacement_cancelsByTheSameOwnerKey() public {
+        uint256 b = _liveThenLoosen();
+        address newManager = address(0xBEEF2);
+        vm.mockCall(
+            borrowerVault,
+            abi.encodeWithSignature("protectionCore()"),
+            abi.encode(true, false, uint32(1 days), newManager, true)
+        );
+        vm.mockCall(borrowerVault, abi.encodeWithSignature("protectionLockCount()"), abi.encode(uint64(0)));
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeCancelled(b, borrowerEoa, address(diamond), 0);
         _apply();
-        assertEq(_view().inForce.levelHf, 1.25e18, "and stays live after the unlock");
+        assertEq(_view().owner, borrowerEoa, "the owner address is unchanged");
+        assertEq(_view().pendingAt, 0, "the outgoing manager's waiting change is gone");
     }
 
     function test_11b_lockedVault_neverPromotesOnRead() public {
@@ -908,6 +940,9 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         _set(CLOSE, LEVEL, 0, 100, false);
         vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A later tightening writes the matured setting live (a lock
+        // cancels one that only waited).
+        _set(CLOSE, LEVEL, 0, 90, false);
         _lockState(true, 1);
         _apply();
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
@@ -983,6 +1018,9 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         _set(CLOSE, LEVEL, 0, 100, false);
         vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A later tightening writes the matured setting live (a lock
+        // cancels one that only waited).
+        _set(CLOSE, LEVEL, 0, 90, false);
         _scaffoldSecond();
         uint256 b = _b();
         _lockState(true, 1);
