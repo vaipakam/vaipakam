@@ -11,7 +11,6 @@ import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -198,7 +197,9 @@ contract FallbackCustodyFacet is
     ///         is NOT a claim by either holder.
     /// @param loanId       The loan finished.
     /// @param lenderPart   Collateral held for the lender side.
-    /// @param treasuryPart Collateral that reached the treasury.
+    /// @param treasuryPart Collateral that reached the treasury (0 when the
+    ///                     token refused it and the slice parked for the
+    ///                     treasury; `TreasuryShareParked` then names it).
     /// @param borrowerPart The retained borrower slice of the split.
     /// @param caller       Who ran the step.
     /// @custom:event-category state-change/loan-mutation
@@ -229,6 +230,9 @@ contract FallbackCustodyFacet is
     /// @notice #3865 — the loan's dated end has not passed yet.
     /// @param endAt The date as it stands now (it moves later while paused).
     error FallbackEndNotReached(uint256 loanId, uint256 endAt);
+    /// @notice #3865 — the dated finish found a lender leg already parked on
+    ///         the loan, so the lender slice would have no place to park.
+    error FallbackLenderLegParked(uint256 loanId);
 
     /// @notice The fallback split and the custody row disagree.
     /// @dev    The row is the custody; the snapshot is the split of it. Both
@@ -563,7 +567,9 @@ contract FallbackCustodyFacet is
     /// @param loanId           The FallbackPending loan whose snapshot is distributed.
     /// @param lenderSliceOwner Vault owner that receives the lender slice.
     /// @param lenderMove       `ToLender` or `ToBackstop`, the label of that move.
-    /// @return toTreasury          Collateral moved to the treasury.
+    /// @return toTreasury          Collateral that reached the treasury now (0 when the
+    ///                             token refused it and the slice parked in the
+    ///                             borrower's vault for the treasury).
     /// @return toLenderSlice       Collateral moved into `lenderSliceOwner`'s vault.
     /// @return retainedForBorrower Collateral left in the borrower's vault under the lien.
     function disposeFallbackCustody(
@@ -589,9 +595,14 @@ contract FallbackCustodyFacet is
     ///      vault-to-vault deposit (a refusing token reverts, and the claim
     ///      can be retried); true = the dated finish, which no one may be
     ///      held up on, so a slice the token refuses parks in the borrower's
-    ///      vault for the lender side ({_lenderSliceOrPark}). Everything else
-    ///      (the legacy refusal, the row check, the treasury slice, the
-    ///      retained borrower slice) is the same code on both routes.
+    ///      vault for the lender side ({_lenderSliceOrPark}). The treasury
+    ///      slice parks on BOTH routes when the token refuses the treasury
+    ///      ({_treasurySliceOrPark}, the #3669 rule every other forced
+    ///      close-out uses), so neither the claim nor the finish is held up by
+    ///      a fault on the treasury's side. Everything else (the legacy
+    ///      refusal, the row check, the retained borrower slice) is the same
+    ///      code on both routes. `toTreasury` is what reached the treasury
+    ///      now: 0 when the slice parked (`TreasuryShareParked` names it).
     function _dispose(
         uint256 loanId,
         address lenderSliceOwner,
@@ -621,10 +632,7 @@ contract FallbackCustodyFacet is
         // #2440 — each return is what actually arrived, so the treasury
         // accrual and the lender slice the caller books never name tokens
         // that a fee-charging collateral kept back.
-        toTreasury =
-            _moveOut(
-                s, loanId, borrower, c, toTreasury, LibFallbackCustody.Move.ToTreasury, LibTreasury.ofUserVault(borrower)
-            );
+        toTreasury = _treasurySliceOrPark(s, loanId, borrower, c, toTreasury);
         toLenderSlice = parkLender
             ? _lenderSliceOrPark(loanId, toLenderSlice)
             : _moveOut(s, loanId, borrower, c, toLenderSlice, lenderMove, lenderSliceOwner);
@@ -685,6 +693,10 @@ contract FallbackCustodyFacet is
         (,, uint256 endAt) = LibFallbackEnd.dateOf(s, loanId);
         if (endAt == 0) revert FallbackNotFinishable(loanId);
         if (block.timestamp < endAt) revert FallbackEndNotReached(loanId, endAt);
+        // A loan has at most one parked lender leg, and the lender slice may
+        // need that place. No path parks a leg on a loan still in fallback
+        // today; this refuses by name rather than relying on it.
+        if (s.parkedLenderLeg[loanId].payer != address(0)) revert FallbackLenderLegParked(loanId);
 
         // 1. Both holders under the sanctions hold, as a claim registers them.
         LibFacet.crossFacetCall(
@@ -750,16 +762,20 @@ contract FallbackCustodyFacet is
     /// @return waitSeconds The wait recorded at that entry (0 = none).
     /// @return endAt       The date after which the loan may be finished (0 = none).
     /// @return finishable  True iff {finishFallbackInKind} would pass its
-    ///                     date, pause and custody checks now. It does not
-    ///                     foresee a revert inside a hook it calls.
+    ///                     date, pause, custody and parked-leg checks now.
+    ///                     A slice the token refuses does not stop the step
+    ///                     (each parks, for the lender side or the
+    ///                     treasury); it does not foresee any other revert
+    ///                     inside a hook it calls.
     function getFallbackEnd(uint256 loanId)
         external
         view
         returns (uint256 enteredAt, uint256 waitSeconds, uint256 endAt, bool finishable)
     {
         (enteredAt, waitSeconds, endAt) = LibFallbackEnd.dateOf(LibVaipakam.storageSlot(), loanId);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         finishable = endAt != 0 && block.timestamp >= endAt && !LibPausable.paused()
-            && !LibFallbackCustody.isLegacy(loanId);
+            && !LibFallbackCustody.isLegacy(loanId) && s.parkedLenderLeg[loanId].payer == address(0);
     }
 
     /// @notice Sets the wait, in days, after which a loan left in the fallback
@@ -902,9 +918,6 @@ contract FallbackCustodyFacet is
     ///      borrower's vault (see the contract header for why the order is
     ///      fixed): row debit, lien decrement by the same amount, then the
     ///      transfer. The transfer depends on the move:
-    ///      - `ToTreasury`: vault -> `to` (the treasury) under the from-side
-    ///        exemption, then the treasury accrual record (credits
-    ///        `treasuryBalances` when the Diamond is the treasury).
     ///      - `RetryPulled`: vault -> the Diamond under the from-side
     ///        exemption.
     ///      - `ToLender` / `ToBackstop`: vault -> `to`'s vault through the
@@ -926,12 +939,7 @@ contract FallbackCustodyFacet is
         if (amount == 0) return 0;
         LibFallbackCustody.debit(loanId, amount, move, to);
         LibEncumbrance.decrementCollateralLien(loanId, amount);
-        if (move == LibFallbackCustody.Move.ToTreasury) {
-            LibSanctionedLock.beginMoveOut(s, borrower);
-            (arrived,) = LibVaultOutflow.toTreasury(borrower, asset, amount, loanId, OutflowReason.FEE);
-            LibSanctionedLock.endMoveOut(s);
-            LibFacet.recordTreasuryAccrual(asset, arrived, to);
-        } else if (move == LibFallbackCustody.Move.RetryPulled) {
+        if (move == LibFallbackCustody.Move.RetryPulled) {
             arrived = LibSanctionedLock.pullToDiamond(s, borrower, asset, amount, loanId, OutflowReason.SWAP);
         } else {
             arrived = LibSanctionedLock.depositLockedFromVault(s, borrower, to, loanId, asset, amount);
@@ -961,6 +969,30 @@ contract FallbackCustodyFacet is
             ),
             (uint256, bool)
         );
+    }
+
+    /// @dev #3865 — the in-kind split's treasury slice, on the claim and the
+    ///      dated finish alike. The same first two
+    ///      steps as {_moveOut} (row debit labelled `ToTreasury`, lien
+    ///      decrement by the slice), then the #3669 forced close-out rule
+    ///      (`LibFacet.treasuryShareOrPark`, from the borrower's vault, under
+    ///      the move-out exemption): moved to the treasury and accrued as it
+    ///      arrived, or, when the token refuses the treasury, left in the
+    ///      borrower's vault under a lien for the treasury. Returns what
+    ///      reached the treasury now (0 when parked).
+    function _treasurySliceOrPark(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        address borrower,
+        address asset,
+        uint256 amount
+    ) private returns (uint256 accrued) {
+        if (amount == 0) return 0;
+        LibFallbackCustody.debit(loanId, amount, LibFallbackCustody.Move.ToTreasury, LibTreasury.ofUserVault(borrower));
+        LibEncumbrance.decrementCollateralLien(loanId, amount);
+        LibSanctionedLock.beginMoveOut(s, borrower);
+        accrued = LibFacet.treasuryShareOrPark(1, borrower, asset, amount);
+        LibSanctionedLock.endMoveOut(s);
     }
 
     /// @dev Marks one position token Loan Defaulted.

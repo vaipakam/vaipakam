@@ -571,6 +571,15 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
     }
 
+    /// @dev Writes the loan's ONE parked lender-leg row. Invariant: a lender
+    ///      leg is parked only by a step that ends the loan (a repayment, the
+    ///      forced sale's terminal booking, the in-kind default) or by the
+    ///      dated fallback finish (#3865), so a loan that stays open never
+    ///      carries a row and each such step's park is the first. A later
+    ///      change that parks on a loan that stays open must first make this
+    ///      ledger hold a row per asset: otherwise the dated finish (which
+    ///      refuses by name, `FallbackLenderLegParked`) and the lender's claim
+    ///      are stopped by it.
     function _park(
         LibVaipakam.Storage storage s,
         uint256 loanId,
