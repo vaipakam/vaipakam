@@ -62,3 +62,17 @@ test('every declaration in the bundle names rows the list carries, once each', (
     for (const id of d.notInstalled) assert.ok(ids.has(id), `chain ${chainId} declares unknown row '${id}'`);
   }
 });
+
+test('every recorded network state is open or closed (#3858)', () => {
+  const src = fs.readFileSync(path.resolve(here, '../src/deployments.ts'), 'utf8');
+  const m = src.match(/export const NETWORK_STATES = \[([^\]]*)\] as const;/);
+  assert.ok(m, 'NETWORK_STATES not found in src/deployments.ts');
+  const states = [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
+  // The same closed set the launch check accepts (NetworkWindDown.recorded).
+  assert.deepEqual(states, ['open', 'closed']);
+  const deployments = JSON.parse(fs.readFileSync(path.resolve(here, '../src/deployments.json'), 'utf8'));
+  for (const [chainId, dep] of Object.entries(deployments)) {
+    if (dep.networkState === undefined) continue;
+    assert.ok(states.includes(dep.networkState), `chain ${chainId}: networkState '${dep.networkState}' is neither open nor closed`);
+  }
+});

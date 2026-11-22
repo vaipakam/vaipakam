@@ -16,7 +16,9 @@
 # A main network that has opened to users is never removed from this
 # list: the daily check keeps comparing it with the launch list for as
 # long as anyone may hold a position there. Winding a network down is a
-# separate procedure, not an edit of this file.
+# separate procedure, not an edit of this file: its state goes in the
+# network's addresses.json (#3858; steps in docs/ops/GovernanceRunbook.md,
+# "Winding down a network").
 #
 # Retiring a test network: remove its line, run
 # `bash contracts/script/exportFrontendDeployments.sh` and commit both.

@@ -1057,6 +1057,11 @@ folder records a Diamond. Its RPC URLs come from the
 `LAUNCH_CHECK_RPC_URLS` secret in the `main-only` environment, a JSON object
 of chain folder name to URL. An unknown read is never a pass.
 
+Every run also prints the network's wind-down state (#3858): `open`,
+`closing` with the open loans and offers and the earliest day it can be
+closed, or `closed`, where a record the chain contradicts fails by name. The
+steps are in "Winding down a network" in the governance runbook.
+
 ### 6. Mainnet readiness checklist
 
 Once the testnet rehearsal is green, declare readiness only after

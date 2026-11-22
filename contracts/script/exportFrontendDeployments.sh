@@ -257,6 +257,13 @@ for chain_dir in sorted(deployments_dir.iterdir()):
                 f"  ✗ {chain_dir.name}/addresses.json: notInstalled {declared!r} is not a list of "
                 f"distinct launch list row ids ({sorted(launch_ids)}); refusing to export"
             )
+    # #3858 — the recorded wind-down state is the closed set the launch
+    # check accepts (NetworkWindDown.recorded); any other value is refused.
+    if "networkState" in data and data["networkState"] not in ("open", "closed"):
+        sys.exit(
+            f"  ✗ {chain_dir.name}/addresses.json: networkState {data['networkState']!r} is neither "
+            f"'open' nor 'closed'; refusing to export"
+        )
     if "vpfiToken" not in data and "vpfiMirror" in data:
         data["vpfiToken"] = data["vpfiMirror"]
     merged[key] = data

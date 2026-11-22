@@ -9,6 +9,7 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
+import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
 
 /**
  * @title LaunchCheck
@@ -33,11 +34,13 @@ import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
  *        LAUNCH_CHECK_TOPOLOGY=pass|differences|unknown|not recorded
  *        LAUNCH_CHECK_PAUSES=read|unknown
  *        LAUNCH_CHECK_PAUSED=<asset address>   (one per paused asset)
+ *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
  *      The paused assets are listed for the workflow to compare with the
  *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
  *      script cannot read (forge reads only `deployments/`, `script/` and
- *      `out/`); the verdict line here covers the rows and the topology,
+ *      `out/`); the verdict line here covers the rows, the topology and
+ *      the network's wind-down state (#3858),
  *      and the workflow adds the pause comparison to it.
  *      The row lines carry the row id and two states only. What was read is
  *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
@@ -63,11 +66,15 @@ contract LaunchCheck is HandoverGate {
 
         (bool rowsDiffer, bool rowsUnknown) = _rows(LaunchList.load(), json, diamond, production);
         string memory topology = _topology(path);
+        (string memory network, string memory networkStatus) = _network(json, diamond, topology);
 
-        Verdict v = rowsDiffer || _eq(topology, "differences")
+        Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
             ? Verdict.Differences
-            : rowsUnknown || _eq(topology, "unknown") ? Verdict.Unknown : Verdict.Pass;
+            : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
+                ? Verdict.Unknown
+                : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
+        console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
         _pauses(json, diamond);
         console.log(
             string.concat(
@@ -101,6 +108,63 @@ contract LaunchCheck is HandoverGate {
             console.log("LAUNCH_CHECK_ROW=declaration: expected listed rows, observed other ids|differs");
             differ = true;
         }
+    }
+
+    /// @dev The network's wind-down state (#3858 part 2), compared with the
+    ///      record. An open record agrees with a chain whose switch is off or
+    ///      not built, and with a closing chain, whose facts it reports. A
+    ///      closed record agrees only with a chain whose switch is on, that
+    ///      has no open loan, routes every exit and whose ownership the gate
+    ///      proved. Unknown is never a pass.
+    function _network(string memory json, address diamond, string memory topology)
+        internal
+        view
+        returns (string memory line, string memory status)
+    {
+        NetworkWindDown.Recorded rec = NetworkWindDown.recorded(json);
+        (NetworkWindDown.Switch sw, string memory why) = NetworkWindDown.closingSwitch(diamond);
+        if (_detail() && (sw == NetworkWindDown.Switch.NotBuilt || sw == NetworkWindDown.Switch.Unknown)) {
+            console.log(string.concat("network: ", why));
+        }
+        if (rec == NetworkWindDown.Recorded.Open) {
+            if (sw == NetworkWindDown.Switch.Unknown) return ("open: closing switch unknown", "unknown");
+            if (sw == NetworkWindDown.Switch.NotBuilt) return ("open: closing switch not built", "ok");
+            if (sw == NetworkWindDown.Switch.Off) return ("open", "ok");
+            return (string.concat("closing: ", _factsText(NetworkWindDown.facts(diamond))), "ok");
+        }
+        if (sw == NetworkWindDown.Switch.Unknown) return ("closed: closing switch unknown", "unknown");
+        if (sw == NetworkWindDown.Switch.NotBuilt) return ("closed: closing switch not built", "differs");
+        if (sw == NetworkWindDown.Switch.Off) return ("closed: closing switch off", "differs");
+        NetworkWindDown.Facts memory f = NetworkWindDown.facts(diamond);
+        if (!f.loansRead) return ("closed: open loans unknown", "unknown");
+        if (f.loans != 0) return (string.concat("closed: open loans ", vm.toString(f.loans)), "differs");
+        string[] memory missing = NetworkWindDown.unroutedExits(diamond);
+        if (missing.length != 0) {
+            if (_detail()) {
+                for (uint256 i; i < missing.length; ++i) {
+                    console.log(string.concat("network: exit not routed: ", missing[i]));
+                }
+            }
+            return ("closed: an exit is not routed", "differs");
+        }
+        if (_eq(topology, "unknown")) return ("closed: ownership unknown", "unknown");
+        if (!_eq(topology, "pass")) return ("closed: ownership not proved", "differs");
+        return ("closed: switch on, no open loans, exits routed", "ok");
+    }
+
+    /// @dev The closing network's public facts: counts and a day only.
+    function _factsText(NetworkWindDown.Facts memory f) internal pure returns (string memory) {
+        string memory day = !f.loansRead || f.undated != 0
+            ? "unknown"
+            : f.loans == 0 ? "now" : NetworkWindDown.isoDay(f.earliestClosed);
+        return string.concat(
+            "open loans ",
+            f.loansRead ? vm.toString(f.loans) : "unknown",
+            ", open offers ",
+            f.offersRead ? vm.toString(f.offers) : "unknown",
+            ", earliest closed ",
+            day
+        );
     }
 
     /// @dev The handover topology, only where the gate recorded a pass.
