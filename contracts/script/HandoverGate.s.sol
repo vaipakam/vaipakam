@@ -133,15 +133,7 @@ contract HandoverGate is Script {
         uint256 head = _rpcBlockNumber();
         require(fromBlock <= head, "HandoverGate: deployBlock is ahead of the RPC head (wrong chain or wrong artifact)");
 
-        address[] memory emitters = new address[](2 + inp.targets.length);
-        emitters[0] = inp.diamond;
-        emitters[1] = inp.timelock;
-        uint256 n = 2;
-        for (uint256 i; i < inp.targets.length; ++i) {
-            if (inp.targets[i].kind == HandoverPlan.OwnableKind.Chainlink && inp.targets[i].addr != address(0)) {
-                emitters[n++] = inp.targets[i].addr;
-            }
-        }
+        (address[] memory emitters, uint256 n) = _emitters(inp);
         LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, head);
         console.log("HandoverGate: read %s role/ownership events, blocks %s..%s", logs.length, fromBlock, head);
 
@@ -152,6 +144,22 @@ contract HandoverGate is Script {
         }
         (uint64 epoch, uint64 calls) = _printHandoverProof(inp.diamond, inp.timelock);
         console.log(string.concat("HANDOVER_RECORD_JSON=", handoverRecord(inp, epoch, calls, head)));
+    }
+
+    /// @dev The contracts whose role and ownership logs the gate reads: the
+    ///      Diamond, the timelock and every Chainlink-owned target. One list
+    ///      for this gate and the daily launch check's replay, in its own
+    ///      frame so neither caller runs past the stack budget.
+    function _emitters(Inputs memory inp) internal pure returns (address[] memory emitters, uint256 n) {
+        emitters = new address[](2 + inp.targets.length);
+        emitters[0] = inp.diamond;
+        emitters[1] = inp.timelock;
+        n = 2;
+        for (uint256 i; i < inp.targets.length; ++i) {
+            if (inp.targets[i].kind == HandoverPlan.OwnableKind.Chainlink && inp.targets[i].addr != address(0)) {
+                emitters[n++] = inp.targets[i].addr;
+            }
+        }
     }
 
     /// @notice #3824 — what this passing run proved, as the one-line JSON the

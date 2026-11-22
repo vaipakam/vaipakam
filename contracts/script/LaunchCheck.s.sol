@@ -125,6 +125,17 @@ contract LaunchCheck is HandoverGate {
     ///      because `_rows` already compared it.
     function topologyFindings(string memory record) external returns (uint256 failures) {
         require(msg.sender == address(this), "LaunchCheck: internal");
+        _replayRecord(record);
+        (Inputs memory inp, uint256 fromBlock) = _loadInputs();
+        require(
+            inp.diamond == vm.parseJsonAddress(record, ".diamond"), "LaunchCheck: handover.json names another Diamond"
+        );
+        inp.listJson = "";
+        return _topologyFailures(inp, fromBlock);
+    }
+
+    /// @dev Sets the record's principals as the gate's env inputs.
+    function _replayRecord(string memory record) internal {
         require(vm.parseJsonUint(record, ".schema") == 1, "LaunchCheck: handover.json schema is not 1");
         require(vm.parseJsonUint(record, ".chainId") == block.chainid, "LaunchCheck: handover.json is for another chain");
         string[5] memory keys =
@@ -136,22 +147,12 @@ contract LaunchCheck is HandoverGate {
         for (uint256 i; i < bots.length; ++i) {
             vm.setEnv(bots[i], vm.toString(vm.parseJsonAddress(record, string.concat(".", bots[i]))));
         }
-        (Inputs memory inp, uint256 fromBlock) = _loadInputs();
-        require(
-            inp.diamond == vm.parseJsonAddress(record, ".diamond"), "LaunchCheck: handover.json names another Diamond"
-        );
-        inp.listJson = "";
-        uint256 head = _rpcBlockNumber();
-        address[] memory emitters = new address[](2 + inp.targets.length);
-        emitters[0] = inp.diamond;
-        emitters[1] = inp.timelock;
-        uint256 n = 2;
-        for (uint256 i; i < inp.targets.length; ++i) {
-            if (inp.targets[i].kind == HandoverPlan.OwnableKind.Chainlink && inp.targets[i].addr != address(0)) {
-                emitters[n++] = inp.targets[i].addr;
-            }
-        }
-        LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, head);
+    }
+
+    /// @dev The gate's own comparison over the role history since `fromBlock`.
+    function _topologyFailures(Inputs memory inp, uint256 fromBlock) internal returns (uint256) {
+        (address[] memory emitters, uint256 n) = _emitters(inp);
+        LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, _rpcBlockNumber());
         (string[] memory f, string[] memory notChecked) = evaluate(inp, logs);
         if (_detail()) {
             for (uint256 i; i < f.length; ++i) {
