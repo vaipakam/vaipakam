@@ -428,7 +428,7 @@ contract BackstopDailyLimitTest is SetupTest {
         executors[0] = address(0);
         address[] memory cancellers = new address[](1);
         cancellers[0] = owner;
-        VaipakamTimelock tl = new VaipakamTimelock(2 days, proposers, executors, cancellers);
+        VaipakamTimelock tl = new VaipakamTimelock(2 days, 2 days, address(0), proposers, executors, cancellers, new address[](0));
         vm.startPrank(owner);
         AccessControlFacet(address(diamond)).grantRole(LibAccessControl.VAULT_ADMIN_ROLE, address(tl));
         AccessControlFacet(address(diamond)).revokeRole(LibAccessControl.VAULT_ADMIN_ROLE, owner);
