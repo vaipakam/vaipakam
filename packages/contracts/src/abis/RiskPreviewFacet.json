@@ -580,6 +580,11 @@
   },
   {
     "type": "error",
+    "name": "PositionNFTNotSet",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PriceGuardNumeraireMismatch",
     "inputs": [
       {
