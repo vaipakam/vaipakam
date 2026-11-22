@@ -92,6 +92,8 @@ import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
@@ -675,6 +677,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
             StandingInstructionPlanFacet(ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name));
         ExitInstructionSettingsFacet exitInstructionSettingsFacet =
             ExitInstructionSettingsFacet(ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name));
+        // #3902 — split off near-full facets: the listed sale's settlement
+        // and the reward staging reads.
+        EarlyWithdrawalSettleFacet earlyWithdrawalSettleFacet =
+            EarlyWithdrawalSettleFacet(ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name));
+        RewardStagingViewFacet rewardStagingViewFacet =
+            RewardStagingViewFacet(ArtifactDeploy.deploy(type(RewardStagingViewFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -721,7 +729,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](145);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](147);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -880,6 +888,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // and the exit instruction's settings (split off ExitInstructionFacet).
         cuts[143] = _buildCut(address(standingInstructionPlanFacet), _getStandingInstructionPlanSelectors());
         cuts[144] = _buildCut(address(exitInstructionSettingsFacet), _getExitInstructionSettingsSelectors());
+        // #3902 — the two split-off facets.
+        cuts[145] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
+        cuts[146] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1693,6 +1704,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("borrowingFacet", address(borrowingFacet));
         Deployments.writeFacet("standingInstructionPlanFacet", address(standingInstructionPlanFacet));
         Deployments.writeFacet("exitInstructionSettingsFacet", address(exitInstructionSettingsFacet));
+        Deployments.writeFacet("earlyWithdrawalSettleFacet", address(earlyWithdrawalSettleFacet));
+        Deployments.writeFacet("rewardStagingViewFacet", address(rewardStagingViewFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -3492,15 +3505,22 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getEarlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](1);
         // #1810 / #3412 — the one listing entry: quote-bound (adverse-drift
         // check against the reviewed quote) and deadline-bound. The unbound
-        // variant was retired with #3412.
+        // variant was retired with #3412. The settlement moved to
+        // EarlyWithdrawalSettleFacet in #3902.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        s[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
+    }
+
+    /// @dev #3902 — the listed sale's settlement, split off
+    ///      {EarlyWithdrawalFacet} (EIP-170 room). Selectors unchanged.
+    function _getEarlyWithdrawalSettleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = EarlyWithdrawalSettleFacet.completeLoanSale.selector;
         // #951 (Codex #959) — cross-facet completion entry for the
         // accept-then-complete auto-link (skips the outer nonReentrant guard).
-        s[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
+        s[1] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
     }
 
     /// @dev #1780 — the direct lender-exit route's own facet. It carries the
@@ -4624,26 +4644,32 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev 3b-ii-A2-ii (#2305) — the multi-chunk claim domain's lifecycle entries.
     function _getRewardStagingDomainSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](17);
+        s = new bytes4[](8);
         s[0] = RewardStagingDomainFacet.reserveDomainPage.selector;
         s[1] = RewardStagingDomainFacet.resolveDomainPage.selector;
         s[2] = RewardStagingDomainFacet.unwindDomainPage.selector;
         s[3] = RewardStagingDomainFacet.setDomainVenue.selector;
-        s[4] = RewardStagingDomainFacet.getStagingDomain.selector;
-        s[5] = RewardStagingDomainFacet.stepLegacySlice.selector; // A2-ii (c)
-        s[6] = RewardStagingDomainFacet.getLegacySliceDomain.selector; // A2-ii (c)
-        s[7] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
-        s[8] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
-        // 3b-ii-A2 (#2305) — the staging records' reads; hosted here since the
-        // #1566 sanctions slice (moved from RewardEpochViewFacet, same selectors).
-        s[9] = RewardStagingDomainFacet.getStagingRecord.selector;
-        s[10] = RewardStagingDomainFacet.getStagingRecordBatches.selector;
-        s[11] = RewardStagingDomainFacet.getStagingRecordEntries.selector;
-        s[12] = RewardStagingDomainFacet.getStagingRecordPending.selector;
-        s[13] = RewardStagingDomainFacet.getTransportBatchWindow.selector; // A2-ii: replaces getStagingCooldown (#2313: the in-place refresh removes the old route)
-        s[14] = RewardStagingDomainFacet.isTransportBatchPriorityUsed.selector; // A2-ii
-        s[15] = RewardStagingDomainFacet.getStagingEncumberedCount.selector;
-        s[16] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+        s[4] = RewardStagingDomainFacet.stepLegacySlice.selector; // A2-ii (c)
+        s[5] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
+        s[6] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
+        s[7] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+    }
+
+    /// @dev #3902 — the staging reads, split off {RewardStagingDomainFacet}
+    ///      (EIP-170 room). Selectors unchanged; the records' reads came to
+    ///      the domain facet from RewardEpochViewFacet in the #1566 sanctions
+    ///      slice and move on here.
+    function _getRewardStagingViewSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](9);
+        s[0] = RewardStagingViewFacet.getStagingDomain.selector;
+        s[1] = RewardStagingViewFacet.getLegacySliceDomain.selector; // A2-ii (c)
+        s[2] = RewardStagingViewFacet.getStagingRecord.selector;
+        s[3] = RewardStagingViewFacet.getStagingRecordBatches.selector;
+        s[4] = RewardStagingViewFacet.getStagingRecordEntries.selector;
+        s[5] = RewardStagingViewFacet.getStagingRecordPending.selector;
+        s[6] = RewardStagingViewFacet.getTransportBatchWindow.selector; // A2-ii: replaces getStagingCooldown (#2313: the in-place refresh removes the old route)
+        s[7] = RewardStagingViewFacet.isTransportBatchPriorityUsed.selector; // A2-ii
+        s[8] = RewardStagingViewFacet.getStagingEncumberedCount.selector;
     }
 
     function _getRewardStagingSettleSelectors()

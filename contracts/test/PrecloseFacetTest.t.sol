@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
@@ -401,6 +402,7 @@ contract PrecloseFacetTest is Test {
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.

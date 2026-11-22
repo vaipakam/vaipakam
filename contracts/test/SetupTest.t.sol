@@ -200,6 +200,8 @@ import {RewardStagingFacet} from "../src/facets/RewardStagingFacet.sol";
 import {RewardClaimWalkFacet} from "../src/facets/RewardClaimWalkFacet.sol";
 import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
@@ -708,7 +710,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](146);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](148);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1377,6 +1379,18 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getExitInstructionSettingsFacetSelectors()
+        });
+        // #3902 — the listed sale's settlement and the reward staging reads,
+        // split off near-full facets.
+        cuts[146] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getEarlyWithdrawalSettleFacetSelectors()
+        });
+        cuts[147] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRewardStagingViewFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

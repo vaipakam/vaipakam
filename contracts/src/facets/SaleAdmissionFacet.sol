@@ -83,7 +83,7 @@ contract SaleAdmissionFacet {
      *         instead of leaving the seller to find out from a refused fill.
      * @dev    A read of what {LibSaleListing.recordSellerBounds} stored, plus
      *         the live held balance the ceiling is compared with. Settlement
-     *         (`EarlyWithdrawalFacet.completeLoanSaleInternal`) refuses a fill
+     *         (`EarlyWithdrawalSettleFacet.completeLoanSaleInternal`) refuses a fill
      *         while `recorded` and the time is at or before `expiry` if the
      *         seller would net less than `minSellerNet` (`SaleBelowSellerFloor`)
      *         or `heldNow` exceeds `maxHeld` (`SaleAboveHeldCeiling`). The

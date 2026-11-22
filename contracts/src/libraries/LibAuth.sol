@@ -28,7 +28,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *      accepted at these two entry points:
  *
  *        EarlyWithdrawalFacet.createLoanSaleOffer    → INIT_EARLY_WITHDRAW
- *        EarlyWithdrawalFacet.completeLoanSale       → COMPLETE_LOAN_SALE
+ *        EarlyWithdrawalSettleFacet.completeLoanSale       → COMPLETE_LOAN_SALE
  *
  *      (K1, KeeperApprovalsReviewDesign section 4, took the early close
  *      out of automation: `precloseDirect`, `transferObligationViaOffer`

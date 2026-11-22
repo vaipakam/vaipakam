@@ -356,6 +356,9 @@ FACETS=(
   # Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
   "StandingInstructionPlanFacet"
   "ExitInstructionSettingsFacet"
+  # #3902 — split off EarlyWithdrawal and RewardStagingDomain.
+  "EarlyWithdrawalSettleFacet"
+  "RewardStagingViewFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

@@ -167,7 +167,9 @@ abstract contract DiamondFacetNames {
     ///      142 → 143 with `BorrowingFacet` (Borrowing A).
     ///      143 → 145 with `StandingInstructionPlanFacet` and
     ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
-    function cutFacetNames() internal pure returns (string[145] memory) {
+    ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
+    ///      `RewardStagingViewFacet` (EIP-170).
+    function cutFacetNames() internal pure returns (string[147] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -375,6 +377,9 @@ abstract contract DiamondFacetNames {
             // The walks' sizing and the exit settings (Borrowing A splits).
             "StandingInstructionPlanFacet",
             "ExitInstructionSettingsFacet",
+            // #3902 — split off near-full facets (EIP-170).
+            "EarlyWithdrawalSettleFacet",
+            "RewardStagingViewFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

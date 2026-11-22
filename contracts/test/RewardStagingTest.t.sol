@@ -8,6 +8,7 @@ import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {RewardEpochFacet} from "../src/facets/RewardEpochFacet.sol";
 import {RewardEpochViewFacet} from "../src/facets/RewardEpochViewFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {RewardIngressFacet} from "../src/facets/RewardIngressFacet.sol";
 import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {LibVpfiRecycle} from "../src/libraries/LibVpfiRecycle.sol";
@@ -98,8 +99,8 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
 
     /// @dev The staging records' reads — hosted on RewardStagingDomainFacet
     ///      since the #1566 sanctions slice (moved from RewardEpochViewFacet).
-    function _view() internal view returns (RewardStagingDomainFacet) {
-        return RewardStagingDomainFacet(address(diamond));
+    function _view() internal view returns (RewardStagingViewFacet) {
+        return RewardStagingViewFacet(address(diamond));
     }
 
     function _staging() internal view returns (RewardStagingFacet) {
@@ -231,7 +232,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         return keccak256(abi.encode(alice, LibVaipakam.RewardSide.Lender, uint256(1)));
     }
 
-    function _rec() internal view returns (RewardStagingDomainFacet.StagingRecordView memory) {
+    function _rec() internal view returns (RewardStagingViewFacet.StagingRecordView memory) {
         return _view().getStagingRecord(_key());
     }
 
@@ -329,7 +330,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
             assertLt(++pages, 8, "the last page is reached");
         }
         uint256 t0 = vm.getBlockTimestamp();
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Resolving), "held, not closed");
         assertEq(r.resolveCursor, r.batchCount, "every batch resolved: only the payout waits");
         uint256 t = t0;
@@ -353,7 +354,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
 
     function test_ACapHitDeferral_StagesTheWindow_AndPaysNothing() public {
         (bytes32[] memory hs, ) = _stagedScene();
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging), "a record stands, staging");
         assertEq(r.user, alice);
         assertEq(r.day, 1);
@@ -426,7 +427,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         (sf, sr) = _staging().prepareStagedDay(_key());
         assertEq(sf, TINY, "the one epoch past the window, and no rescan of the staged prefix");
         assertEq(sr, 0);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.batchCount, WIDE);
         assertEq(r.stagedFresh, WIDE * TINY);
         (uint256 sf65, , uint256 refs65) = _staged(hs[64]);
@@ -535,7 +536,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _mut().setInteractionPoolPaidOut(LibVaipakam.VPFI_INTERACTION_POOL_CAP - 0.2e18); // the pool shrank
         _liveFresh(1e18);
         _staging().reserveStagedDay(_key());
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.epochUserFresh, 0.2e18, "the reprice assigns what the pool still allows");
         assertEq(r.cappedOffFresh, 0.2e18, "and records what the cap trimmed");
         uint256 aliceBefore = vpfi.balanceOf(alice);
@@ -585,7 +586,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _liveFresh(1e18);
         _staging().reserveStagedDay(_key());
         _settle().resolveStagedDayPage(_key());
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Resolving), "fixture: one page in");
         MockSanctionsList m = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
@@ -764,7 +765,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _scene();
         _wideDayTyped(2); // the window: 2 typed staged, 62 untyped passed over
         assertEq(_claim(), 0);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.batchCount, 2);
         assertEq(r.skippedCount, 0, "the walk notes nothing: the record's own scan does");
         _staging().prepareStagedDay(_key()); // the window: 62 untyped remembered
@@ -826,7 +827,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewards();
         assertEq(paid, 0);
         bytes32 bobKey = keccak256(abi.encode(bob, LibVaipakam.RewardSide.Lender, uint256(1)));
-        RewardStagingDomainFacet.StagingRecordView memory r = _view().getStagingRecord(bobKey);
+        RewardStagingViewFacet.StagingRecordView memory r = _view().getStagingRecord(bobKey);
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging));
         // 65 members left past the cursor → two pages → two cadences plus grace.
         assertEq(r.deadline, r.openedAt + 2 days + 3 days, "sized from the 65 left, not the 130 the day has seen");
@@ -859,7 +860,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _liveFresh(1e18);
         uint256 poolBefore = _mut().poolAvailableRaw();
         _staging().reserveStagedDay(_key());
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Reserved));
         assertEq(_mut().rewardBudgetArmedFreshReservedRaw(), NEED - WIDE * TINY, "the delivered ledger holds the live fresh");
         assertEq(r.needUserFresh, NEED, "the day's need, priced");
@@ -882,7 +883,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         uint256 unclassifiedBefore = _row(LibVaipakam.RewardCustodyRow.Unclassified);
 
         assertFalse(_settle().resolveStagedDayPage(_key()), "page one: 64 of 65");
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Resolving), "irrevocable from the first page");
         assertEq(r.resolveCursor, 64, "sixty-four of the sixty-five consumed");
         assertEq(r.batchCount, WIDE, "the lifetime count stands; the cursor is the progress, and each batch was released as it was processed");
@@ -1166,7 +1167,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         }
         vm.warp(arrivedAt[64] + 100);
         assertEq(_claim(), 0);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.lateWorkBase, 62, "the chain's count at opening");
         // 127 members past the cursor, no late work: two pages.
         assertEq(r.deadline, r.openedAt + 2 days + 3 days);
@@ -1206,7 +1207,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
     ///      cadence took that call.
     function test_AForcedRestart_IsALeasePageOfItsOwn_HoweverSmall() public {
         _stagedAndScanned();
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertTrue(r.scanComplete, "fixture: nothing left to scan");
         assertEq(r.forcedPages, 0, "fixture: no forced page yet");
         uint64 leaseBefore = r.deadline;
@@ -1271,7 +1272,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         vm.stopPrank();
         _liveFresh(1e18);
         // The blocker is readable (Codex #2308 r16): 65 restorations unread.
-        RewardStagingDomainFacet.StagingRecordView memory bv = _view().getStagingRecord(bobKey);
+        RewardStagingViewFacet.StagingRecordView memory bv = _view().getStagingRecord(bobKey);
         assertEq(bv.restoredLogLength - bv.restoredSeen, 65, "the view names the unread restorations");
         // A2-ii: each restored batch carries a priority window; the record's
         // re-check stops at the first windowed restoration and leaves it
@@ -1317,7 +1318,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _stagedAndScanned();
         _liveFresh(1e18);
         _staging().reserveStagedDay(_key());
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         uint256 share = r.reservedLiveUserFresh + r.epochUserFresh + r.reservedLiveUserRecycled + r.epochUserRecycled;
         assertGt(share, 0, "fixture: a share to decide on");
         MockSanctionsList m = new MockSanctionsList();
@@ -1388,7 +1389,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         assertEq(decision, 2, "the settlement runs for the confirmed owner");
         assertEq(heldApart, 0, "and only stages the wide day");
         bytes32 key = keccak256(abi.encode(alice, LibVaipakam.RewardSide.Lender, day));
-        RewardStagingDomainFacet.StagingRecordView memory r = _view().getStagingRecord(key);
+        RewardStagingViewFacet.StagingRecordView memory r = _view().getStagingRecord(key);
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging), "fixture: the settlement opened a record");
         assertEq(r.venue, uint8(LibVaipakam.RewardDelivery.SanctionsHeld), "under the held-apart venue");
         _staging().prepareStagedDay(key);
@@ -1463,7 +1464,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
             (uint256 swept_, ) = InteractionRewardsFacet(address(diamond)).sweepForfeitedInteractionRewards(LOAN);
             assertEq(swept_, 0, "deferred: the wide day is staged, not swept short");
         }
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging), "a record stands");
         assertEq(r.op, uint8(LibVaipakam.StagingOp.Forfeit), "under the forfeit's own commitment");
         _staging().prepareStagedDay(_key());
@@ -1494,7 +1495,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _mut().setLoanActiveLenderEntryId(LOAN, id);
         _wideDay(true);
         InteractionRewardsFacet(address(diamond)).sweepForfeitedInteractionRewards(LOAN);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.op, uint8(LibVaipakam.StagingOp.Forfeit), "fixture-live: the forfeit's record");
         assertEq(r.user, alice, "fixture-live: keyed to the forfeited party");
         vm.prank(alice);
@@ -1532,7 +1533,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _wideDayOn(2, 300);
         sweep.sweepExpiredInteractionRewards(ids);
         bytes32 key2 = keccak256(abi.encode(alice, LibVaipakam.RewardSide.Lender, uint256(2)));
-        RewardStagingDomainFacet.StagingRecordView memory r = _view().getStagingRecord(key2);
+        RewardStagingViewFacet.StagingRecordView memory r = _view().getStagingRecord(key2);
         assertEq(r.op, uint8(LibVaipakam.StagingOp.Expiry), "fixture-live: the expiry's record");
         assertEq(r.user, alice, "fixture-live: keyed to the claimant");
         vm.prank(alice);
@@ -1574,7 +1575,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         uint256 bucketBefore = _bucket();
         assertEq(sweep.sweepExpiredInteractionRewards(ids), 0, "day 2 is wide: staged, not swept short");
         bytes32 key2 = keccak256(abi.encode(alice, LibVaipakam.RewardSide.Lender, uint256(2)));
-        RewardStagingDomainFacet.StagingRecordView memory r = _view().getStagingRecord(key2);
+        RewardStagingViewFacet.StagingRecordView memory r = _view().getStagingRecord(key2);
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging), "a record stands on day 2");
         assertEq(r.op, uint8(LibVaipakam.StagingOp.Expiry), "under the expiry's own commitment");
         _staging().prepareStagedDay(key2);
@@ -1645,7 +1646,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
             (uint256 swept_, ) = InteractionRewardsFacet(address(diamond)).sweepForfeitedInteractionRewards(LOAN);
             assertEq(swept_, 0, "deferred on the claim's record");
         }
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.op, uint8(LibVaipakam.StagingOp.Claim), "the claim's record stands, unchanged");
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging));
     }
@@ -1681,7 +1682,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
 
     function test_TheView_PagesTheRecordsEntriesAndPending() public {
         (, uint256 id) = _scene2Typed();
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.entryCount, 1);
         (uint256[] memory eids, uint256[] memory amounts, bool[] memory chargeable) = _view().getStagingRecordEntries(_key(), 0, 10);
         assertEq(eids.length, 1); assertEq(eids[0], id);
@@ -1706,7 +1707,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
         assertEq(paid, 0);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertTrue(r.venueSet, "the explicit venue is bound at opening");
         assertEq(r.venue, uint8(LibVaipakam.RewardDelivery.Wallet));
         _staging().prepareStagedDay(_key());
@@ -1975,7 +1976,7 @@ contract RewardStagingTest is SetupTest, IVaipakamErrors {
         _staging().prepareStagedDay(bobKey); // bob's one reservation on hs[0]
         assertTrue(_view().isTransportBatchPriorityUsed(hs[0], bobKey));
         // Bob unwinds: the batch returns, a new window opens, bob is out.
-        RewardStagingDomainFacet.StagingRecordView memory br = _view().getStagingRecord(bobKey);
+        RewardStagingViewFacet.StagingRecordView memory br = _view().getStagingRecord(bobKey);
         vm.warp(uint256(br.deadline) + 1);
         while (!_settle().unwindStagedDayPage(bobKey)) {}
         (uint64 closesAt2, bytes32 oldest, , bool open) = _window(hs[0]);
