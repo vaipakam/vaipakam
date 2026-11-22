@@ -76,6 +76,8 @@ import {
 import { handleApiIndex } from './apiIndex';
 import { handleIngestHealth } from './healthRoutes';
 import { handleAssetRankings } from './assetRankings';
+import { handleAssetIssuerPowers } from './issuerPowers';
+import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
   resolveEnv,
@@ -574,6 +576,16 @@ export default {
       return new Response('Not found', { status: 404 });
     }
 
+    // ─── /assets/issuer-powers ──────────────────────────────────
+    // #3433 — what the keeper's issuer-power checker found per token or
+    // collection (what was checked, when, and the evidence). D1 only, like
+    // /assets/rankings beside it.
+    if (url.pathname === '/assets/issuer-powers') {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleAssetIssuerPowers(req, earlyRouteEnv(env).DB);
+      return new Response('Not found', { status: 404 });
+    }
+
     // T-078 — resolve the Secrets Store RPC bindings once, at the
     // boundary; every route handler receives the plain resolved env.
     const resolved = await resolveEnv(env);
@@ -714,6 +726,15 @@ export default {
         const byId = url.pathname.match(/^\/loans\/(\d+)$/);
         if (byId) return handleLoanById(req, resolved, byId[1]);
       }
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /public/v1* ────────────────────────────────────────────
+    // #3774 — the public data feed: a versioned, documented subset of the
+    // reads above, each wrapped with its block and its sources (publicFeed.ts).
+    if (isPublicFeedPath(url.pathname)) {
+      if (req.method === 'OPTIONS') return handlePublicFeedPreflight();
+      if (req.method === 'GET') return handlePublicFeed(req, resolved);
       return new Response('Not found', { status: 404 });
     }
 
