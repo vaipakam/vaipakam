@@ -1492,8 +1492,9 @@ caller — and no admin or migration path stamps an existing loan. Existing
 unstamped loans are resolved by **waiting for close**, or a voluntary close and
 re-open. A true backfill needs a migration card that does not yet exist.
 
-**Risk access wait (#3717).** The launch check "risk access wait set" refuses
-a mainnet whose `getRiskAccessUnlockCooldown()` is zero. `DeployDiamond` sets
+**Risk access wait (#3717, #3266).** The launch check "risk access wait set"
+refuses a mainnet whose `getRiskAccessUnlockCooldown()` is under 48 hours
+(`LibLaunchReadiness.MIN_LAUNCH_RISK_ACCESS_WAIT`), not only zero. `DeployDiamond` sets
 48 hours on a mainnet (`RISK_ACCESS_UNLOCK_COOLDOWN_SEC` may only raise it),
 ten minutes on a public testnet and none on a local chain; the setter refuses
 a mainnet value under one hour.

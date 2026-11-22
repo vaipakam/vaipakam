@@ -85,8 +85,10 @@ A "residual" below is a stated limit, not a bug report.
   illiquid deal needs a standing pair consent that has cleared the same
   cooldown (#3231), so a stolen key cannot open a risky position on the spot.
   The cooldown is a stored setting that defaults to **zero**, and with zero
-  this protection does not exist. It is set to 48h on every testnet. Making
-  the deploy set it and the mainnet gate refuse zero is planned (#3266).
+  this protection does not exist, so on a mainnet the deploy sets it to 48h,
+  the launch check refuses less than 48h, and the setter refuses less than
+  one hour, so it can never be set back to zero (#3717, #3266). A public
+  testnet runs ten minutes, so testers see the real flow.
 - **Protected mode** (opt-in). Second keys, a delay on settings and
   outflows, a lock, and an alert channel whose removal is itself delayed
   (#3246 part 1).
@@ -118,7 +120,6 @@ A "residual" below is a stated limit, not a bug report.
 | Defence | Card |
 | --- | --- |
 | Outdated vaults never trap a counterparty: close-outs land, and only the owner's own outflows wait for the upgrade. Until it merges, a loan party's vault below the mandatory version can block a close-out | #3178 (PR #3220) |
-| The deploy sets the risk-access cooldown, and the mainnet gate refuses zero | #3266 |
 | One timelocked pointer for every vault's code; the guardian can revoke a version while paused, but only to code already registered | #3204 ([design](VaultCentralImplementationDesign.md)) |
 | One vault outflow policy: typed destinations, a lien the vault itself recorded, payouts to the owner's own wallet when not protected, just-in-time approvals, signed orders that follow the pause; position NFTs in their own non-upgradeable contract, so counterparty payouts follow the real holder | #3205 ([design](VaultOutflowPolicyDesign.md)) |
 | Outflow circuit breaker: per-asset caps over a rolling window held in each vault's own storage, a delay on large wallet withdrawals for every account, and an automatic pause on an outflow spike | #3206 |
