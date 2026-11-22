@@ -344,6 +344,11 @@ FACETS=(
   "LendingBalanceFacet"
   # Sell and repay before liquidation (#3752).
   "ExitInstructionFacet"
+  # Borrowing A — a borrower's loans on one pair as one record.
+  "BorrowingFacet"
+  # Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
+  "StandingInstructionPlanFacet"
+  "ExitInstructionSettingsFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

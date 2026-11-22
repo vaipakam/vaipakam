@@ -14,6 +14,10 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {InstantFillFacet} from "./InstantFillFacet.sol";
+import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
+import {ExitInstructionFacet} from "./ExitInstructionFacet.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
 
 /**
  * @title  InstantMarketFacet
@@ -29,9 +33,10 @@ import {InstantFillFacet} from "./InstantFillFacet.sol";
  *         shared match core at that source's own price
  *         (`InstantFillFacet.fillInstant`). A source that refuses is skipped
  *         and reported with its refusal; the call reverts only when what was
- *         received is below the stated least. The loans share a group id, a
- *         label stated in one summary event: each loan keeps its own
- *         collateral, health factor and liquidation, and nothing cross-defaults.
+ *         received is below the stated least. The loans join one borrowing
+ *         (the one the call names, or one it opens), a record over the
+ *         borrower's loans on the pair: each loan keeps its own collateral,
+ *         health factor and liquidation, and nothing cross-defaults.
  *
  *         Fixed-rate loans only for now: floating loans arrive with the
  *         reference rate (#3337), and the request's kind is refused until then.
@@ -115,6 +120,11 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         uint64 validUntil;
         bool riskAndTermsConsent;
         bool rateFarFromAverageAcknowledged;
+        /// @dev The borrower's borrowing on this pair the loans join; 0 opens
+        ///      a new one (Borrowing A ruling 7). A named borrowing's
+        ///      settings bind the new loans at once, and a loan they could
+        ///      not bind fails the borrow.
+        uint256 borrowingId;
     }
 
     /// @notice One loan an instant borrow opened.
@@ -137,7 +147,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         each carries its own loan id (the activity feed files it by
     ///         that id). Emitted before the {InstantBorrowed} that sums them.
     event InstantLoanOpened(
-        uint256 indexed groupId,
+        uint256 indexed borrowingId,
         uint256 indexed loanId,
         uint256 sourceIndex,
         uint256 amount,
@@ -146,12 +156,12 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     );
 
     /// @notice One instant borrow, stated whole: what it borrowed (its loans
-    ///         are the group's {InstantLoanOpened} events), the sources it
+    ///         are the {InstantLoanOpened} events naming the borrowing), the sources it
     ///         skipped and why, and where the collateral came from
     ///         (`fromWallet` was deposited from the wallet; the rest of
     ///         `collateralLocked` was already free in the borrower's vault).
     event InstantBorrowed(
-        uint256 indexed groupId,
+        uint256 indexed borrowingId,
         address indexed borrower,
         address lendingAsset,
         address collateralAsset,
@@ -328,20 +338,21 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         in the vault; what is not used is not taken.
     /// @param req     The request.
     /// @param sources The sources, cheapest first. At most 16.
-    /// @return groupId The group the loans share.
+    /// @return borrowingId The borrowing the loans joined (the one named,
+    ///                     or one opened by this call).
     /// @return fills   The loans opened.
     function borrowInstant(InstantBorrowRequest calldata req, InstantFillFacet.InstantSource[] calldata sources)
         external
         nonReentrant
         whenNotPaused
-        returns (uint256 groupId, InstantFill[] memory fills)
+        returns (uint256 borrowingId, InstantFill[] memory fills)
     {
         LibTiming.requireDeadline(req.validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);
 
-        groupId = ++s.lastInstantGroupId;
-        uint256 maxFills = _maxFills(s.instantCfg);
+        uint256 maxFills;
+        (borrowingId, maxFills) = _borrowingFor(s, req, msg.sender);
         fills = new InstantFill[](sources.length);
         InstantSkip[] memory skipped = new InstantSkip[](sources.length);
         uint256 nFills;
@@ -358,7 +369,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
                 continue;
             }
             InstantFillFacet.FillResult memory res = abi.decode(ret, (InstantFillFacet.FillResult));
-            s.instantGroupOf[res.loanId] = groupId;
+            _join(s, borrowingId, res.loanId, req.borrowingId != 0);
             fills[nFills++] = InstantFill({
                 sourceIndex: i,
                 loanId: res.loanId,
@@ -366,7 +377,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
                 rateBps: res.rateBps,
                 collateral: res.collateral
             });
-            emit InstantLoanOpened(groupId, res.loanId, i, res.amount, res.rateBps, res.collateral);
+            emit InstantLoanOpened(borrowingId, res.loanId, i, res.amount, res.rateBps, res.collateral);
             fr.remaining -= res.amount;
             fr.collRemaining -= res.collateral;
             fromWallet += res.fromWallet;
@@ -378,7 +389,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             mstore(skipped, nSkips)
         }
         emit InstantBorrowed(
-            groupId,
+            borrowingId,
             msg.sender,
             req.lendingAsset,
             req.collateralAsset,
@@ -388,11 +399,6 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             nFills,
             skipped
         );
-    }
-
-    /// @notice The instant-borrow group that opened `loanId` (0 = none).
-    function getInstantGroup(uint256 loanId) external view returns (uint256) {
-        return LibVaipakam.storageSlot().instantGroupOf[loanId];
     }
 
     /// @notice #3761 — what {borrowInstant} would take from `sources` for
@@ -569,6 +575,45 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     /// @dev The bound in force: governance's setting, never above this
     ///      network's limit (a setting made before a refresh that raised the
     ///      measured cost is read down to the new limit).
+    /// @dev The borrowing an instant borrow's loans join and the most fills
+    ///      it may make: the named borrowing (the borrower's own, on this
+    ///      pair, pruned first so only counted loans take room), or one opened
+    ///      now; never more fills than its list has room for.
+    function _borrowingFor(LibVaipakam.Storage storage s, InstantBorrowRequest calldata req, address borrower)
+        private
+        returns (uint256 b, uint256 maxFills)
+    {
+        maxFills = _maxFills(s.instantCfg);
+        uint256 room = LibBorrowing.cap(s);
+        b = req.borrowingId;
+        if (b == 0) {
+            b = LibBorrowing.open(s, borrower, req.lendingAsset, req.collateralAsset);
+        } else {
+            LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(s, b);
+            if (br.owner != borrower) revert LibBorrowing.BorrowingNotOwner(b, borrower);
+            if (br.lendingAsset != req.lendingAsset || br.collateralAsset != req.collateralAsset) {
+                revert LibBorrowing.BorrowingPairMismatch(b, 0);
+            }
+            LibBorrowing.prune(s, b);
+            uint256 n = br.loans.length;
+            if (n >= room) revert LibBorrowing.BorrowingFull(b, room);
+            room -= n;
+        }
+        if (room < maxFills) maxFills = room;
+    }
+
+    /// @dev Records a filled loan in the borrowing. A named borrowing's
+    ///      settings must be able to run on it (the gather rule's own
+    ///      checks), or the borrow fails with the refusal.
+    function _join(LibVaipakam.Storage storage s, uint256 b, uint256 loanId, bool named) private {
+        LibBorrowing.add(s, b, loanId);
+        if (!named) return;
+        LibFacet.crossFacetStaticCall(
+            abi.encodeCall(StandingInstructionFacet.requireInstructionsCarriable, (b, loanId)), bytes4(0)
+        );
+        LibFacet.crossFacetStaticCall(abi.encodeCall(ExitInstructionFacet.requireExitCarriable, (b, loanId)), bytes4(0));
+    }
+
     function _maxFills(LibVaipakam.InstantMarketConfig storage c) private view returns (uint8) {
         uint256 limit = _fillLimit();
         // forge-lint: disable-next-line(unsafe-typecast)

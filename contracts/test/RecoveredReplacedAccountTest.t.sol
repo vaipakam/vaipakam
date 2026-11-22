@@ -303,19 +303,19 @@ contract RecoveredReplacedAccountTest is SetupTest {
         deal(mockERC20, borrower, ERC20(mockERC20).balanceOf(borrower) + 3 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 3 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 3 ether);
+        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 3 ether);
         vm.stopPrank();
         _protect(borrower);
 
         vm.prank(anyone);
         vm.expectRevert();
-        StandingInstructionFacet(address(diamond)).withdrawLoanReserve(borrower, loanId, 0, 3 ether);
+        StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 3 ether);
 
         _clawback(borrower, borrower);
         uint256 recBefore = _bal(mockERC20, rec);
         uint256 walletBefore = _bal(mockERC20, borrower);
         vm.prank(anyone);
-        StandingInstructionFacet(address(diamond)).withdrawLoanReserve(borrower, loanId, 0, 3 ether);
+        StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 3 ether);
         assertEq(_bal(mockERC20, anyone), 0, "nothing to the caller");
         _sweep(borrower);
         assertEq(_bal(mockERC20, rec) - recBefore, 3 ether, "the reserve reaches the recovery address");

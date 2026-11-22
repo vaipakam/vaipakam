@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
@@ -14,6 +15,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
@@ -83,6 +85,10 @@ contract ExitInstructionTest is SetupTest {
 
     // ─── Helpers ──────────────────────────────────────────────────────
 
+    function _xs() internal view returns (ExitInstructionSettingsFacet) {
+        return ExitInstructionSettingsFacet(address(diamond));
+    }
+
     function _x() internal view returns (ExitInstructionFacet) {
         return ExitInstructionFacet(address(diamond));
     }
@@ -124,7 +130,16 @@ contract ExitInstructionTest is SetupTest {
 
     function _set(uint8 form, uint64 level, uint64 target, uint16 tol, bool fast) internal {
         vm.prank(borrowerEoa);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(form, fast, tol, level, target));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(form, fast, tol, level, target));
+    }
+
+    /// @dev The borrowing the loan counts in (0 when none).
+    function _b() internal view returns (uint256) {
+        return BorrowingFacet(address(diamond)).borrowingOf(LOAN);
+    }
+
+    function _view() internal view returns (ExitInstructionSettingsFacet.ExitInstructionView memory) {
+        return _xs().getExitInstruction(_b());
     }
 
     /// @dev Drop the collateral to 0.68 and write two calm checkpoints there.
@@ -285,16 +300,16 @@ contract ExitInstructionTest is SetupTest {
         _scaffold(false);
         vm.startPrank(borrowerEoa);
         vm.expectPartialRevert(ExitInstructionFacet.ExitToleranceOutOfBounds.selector);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(CLOSE, false, 40, LEVEL, 0));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 40, LEVEL, 0));
         vm.expectPartialRevert(ExitInstructionFacet.ExitToleranceOutOfBounds.selector);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(CLOSE, false, 301, LEVEL, 0));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 301, LEVEL, 0));
         vm.expectPartialRevert(ExitInstructionFacet.ExitLevelOutOfBounds.selector);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(CLOSE, false, 0, 1.02e18, 0));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 0, 1.02e18, 0));
         vm.expectPartialRevert(ExitInstructionFacet.ExitLevelOutOfBounds.selector);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(CLOSE, false, 0, 1.41e18, 0));
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(CLOSE, false, 0, LEVEL, 0));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 0, 1.41e18, 0));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 0, LEVEL, 0));
         vm.stopPrank();
-        assertEq(_x().getExitInstruction(LOAN).inForce.toleranceBps, 100, "default 1%");
+        assertEq(_view().inForce.toleranceBps, 100, "default 1%");
     }
 
     // ─── 5, 17 — the calm wait ───────────────────────────────────────
@@ -617,7 +632,7 @@ contract ExitInstructionTest is SetupTest {
         _price(address(collateralAsset), 0.2e8);
         vm.prank(borrowerEoa);
         vm.expectPartialRevert(ExitInstructionFacet.ExitReductionTooFine.selector);
-        _x().setExitInstruction(LOAN, ExitInstructionFacet.ExitInput(REDUCE, false, 1000, 1.06e18, 1.07e18));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(REDUCE, false, 1000, 1.06e18, 1.07e18));
         // The close form, a lower tolerance or a higher target is accepted.
         _set(CLOSE, 1.06e18, 0, 1000, false);
         _set(REDUCE, 1.06e18, 1.07e18, 300, false);
@@ -685,7 +700,7 @@ contract ExitInstructionTest is SetupTest {
         _scaffold(false);
         vm.prank(borrowerEoa);
         StandingInstructionFacet(address(diamond)).setStandingInstructions(
-            LOAN, StandingInstructionFacet.InstructionInput(1.22e18, 1.5e18, false, false, 0)
+            0, LOAN, StandingInstructionFacet.InstructionInput(1.22e18, 1.5e18, false, false, 0)
         );
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.ExitLevelNotBelowTopUp.selector, LEVEL, uint64(1.22e18))
@@ -698,7 +713,7 @@ contract ExitInstructionTest is SetupTest {
         );
         vm.prank(borrowerEoa);
         StandingInstructionFacet(address(diamond)).setStandingInstructions(
-            LOAN, StandingInstructionFacet.InstructionInput(1.18e18, 1.5e18, false, false, 0)
+            0, LOAN, StandingInstructionFacet.InstructionInput(1.18e18, 1.5e18, false, false, 0)
         );
     }
 
@@ -717,14 +732,14 @@ contract ExitInstructionTest is SetupTest {
         _scaffold(false);
         _set(CLOSE, LEVEL, 0, 0, false);
         _fall();
+        uint256 b = _b();
+        assertGt(b, 0, "the setting opened a borrowing");
         LibTestPositionNFT.move(address(diamond), LOAN * 2, address(0xD00D));
-        vm.expectEmit(address(diamond));
-        emit ExitInstructionFacet.StandingInstructionSkipped(
-            LOAN, 4, LibStandingInstructions.SKIP_HOLDER_CHANGED, 0, runner
-        );
+        assertEq(_b(), 0, "the moved loan no longer counts in it");
+        vm.expectRevert(abi.encodeWithSelector(ExitInstructionFacet.ExitInstructionNotSet.selector, LOAN, CLOSE));
         vm.prank(runner);
         _x().runExit(LOAN, _routes(1), type(uint64).max);
-        assertFalse(_x().getExitInstruction(LOAN).ownerHoldsPosition);
+        assertEq(_xs().getExitInstruction(b).owner, borrowerEoa, "the setting stays the old owner's borrowing's");
     }
 
     // ─── 11 — protected accounts: loosening waits, tightening does not ─
@@ -745,25 +760,25 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         // Setting from nothing waits.
         _set(CLOSE, LEVEL, 0, 100, false);
-        ExitInstructionFacet.ExitInstructionView memory v = _x().getExitInstruction(LOAN);
+        ExitInstructionSettingsFacet.ExitInstructionView memory v = _view();
         assertEq(v.inForce.form, 0, "nothing in force yet");
-        assertEq(v.record.pendingAt, uint64(vm.getBlockTimestamp() + 1 days), "waits the delay");
+        assertEq(v.pendingAt, uint64(vm.getBlockTimestamp() + 1 days), "waits the delay");
         vm.warp(vm.getBlockTimestamp() + 1 days);
-        assertEq(_x().getExitInstruction(LOAN).inForce.levelHf, LEVEL, "in force once the wait ends");
+        assertEq(_view().inForce.levelHf, LEVEL, "in force once the wait ends");
 
         // Each loosening waits, and the old settings stay in force meanwhile.
-        ExitInstructionFacet.ExitInput[5] memory loosen = [
-            ExitInstructionFacet.ExitInput(CLOSE, false, 100, 1.25e18, 0), // higher level
-            ExitInstructionFacet.ExitInput(CLOSE, false, 200, LEVEL, 0), // looser tolerance
-            ExitInstructionFacet.ExitInput(CLOSE, true, 100, LEVEL, 0), // fast market on
-            ExitInstructionFacet.ExitInput(REDUCE, false, 100, LEVEL, 1.3e18), // another form
-            ExitInstructionFacet.ExitInput(CLOSE, false, 100, LEVEL, 0) // placeholder, replaced below
+        ExitInstructionSettingsFacet.ExitInput[5] memory loosen = [
+            ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 100, 1.25e18, 0), // higher level
+            ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 200, LEVEL, 0), // looser tolerance
+            ExitInstructionSettingsFacet.ExitInput(CLOSE, true, 100, LEVEL, 0), // fast market on
+            ExitInstructionSettingsFacet.ExitInput(REDUCE, false, 100, LEVEL, 1.3e18), // another form
+            ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 100, LEVEL, 0) // placeholder, replaced below
         ];
         for (uint256 i; i < 4; ++i) {
             vm.prank(borrowerEoa);
-            _x().setExitInstruction(LOAN, loosen[i]);
-            v = _x().getExitInstruction(LOAN);
-            assertGt(v.record.pendingAt, 0, "loosening waits");
+            _xs().setExitInstruction(0, LOAN, loosen[i]);
+            v = _view();
+            assertGt(v.pendingAt, 0, "loosening waits");
             assertEq(v.inForce.levelHf, LEVEL, "old level in force");
             assertEq(v.inForce.toleranceBps, 100, "old tolerance in force");
             assertFalse(v.inForce.actInFastMarket, "calm wait still in force");
@@ -772,8 +787,8 @@ contract ExitInstructionTest is SetupTest {
 
         // A tightening is immediate and drops the waiting change.
         _set(CLOSE, 1.15e18, 0, 80, false);
-        v = _x().getExitInstruction(LOAN);
-        assertEq(v.record.pendingAt, 0, "nothing waits");
+        v = _view();
+        assertEq(v.pendingAt, 0, "nothing waits");
         assertEq(v.inForce.levelHf, 1.15e18, "lower level now");
         assertEq(v.inForce.toleranceBps, 80, "tighter tolerance now");
 
@@ -782,14 +797,15 @@ contract ExitInstructionTest is SetupTest {
         _set(REDUCE, 1.15e18, 1.3e18, 80, false);
         vm.warp(vm.getBlockTimestamp() + 1 days);
         _set(REDUCE, 1.15e18, 1.4e18, 80, false);
-        assertGt(_x().getExitInstruction(LOAN).record.pendingAt, 0, "higher target waits");
+        assertGt(_view().pendingAt, 0, "higher target waits");
         _set(REDUCE, 1.15e18, 1.25e18, 80, false);
-        assertEq(_x().getExitInstruction(LOAN).record.pendingAt, 0, "lower target is immediate");
+        assertEq(_view().pendingAt, 0, "lower target is immediate");
 
         // Clearing is immediate.
+        uint256 b = _b();
         vm.prank(borrowerEoa);
-        _x().clearExitInstruction(LOAN);
-        assertEq(_x().getExitInstruction(LOAN).inForce.form, 0);
+        _xs().clearExitInstruction(b);
+        assertEq(_view().inForce.form, 0);
     }
 
     function test_11_lockedAccountFreezesIt() public {
@@ -874,8 +890,9 @@ contract ExitInstructionTest is SetupTest {
     function test_clearIsImmediate() public {
         _scaffold(false);
         _set(CLOSE, LEVEL, 0, 0, false);
+        uint256 b = _b();
         vm.prank(borrowerEoa);
-        _x().clearExitInstruction(LOAN);
+        _xs().clearExitInstruction(b);
         _fall();
         vm.expectRevert(abi.encodeWithSelector(ExitInstructionFacet.ExitInstructionNotSet.selector, LOAN, CLOSE));
         vm.prank(runner);

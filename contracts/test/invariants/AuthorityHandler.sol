@@ -281,7 +281,7 @@ contract AuthorityHandler is Test {
                 ok = true;
             } catch {}
         } else {
-            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(loanId, enabled, 0, rate, expiry, 0) {
+            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0) {
                 ok = true;
             } catch {}
         }
@@ -319,7 +319,7 @@ contract AuthorityHandler is Test {
         if (targetSide == 0) {
             try AutoLifecycleSettingsFacet(diamond).setAutoExtendLenderCaps(loanId, enabled, 0, rate, expiry) {} catch {}
         } else {
-            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(loanId, enabled, 0, rate, expiry, 0) {}
+            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0) {}
                 catch {}
             try AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(loanId, enabled, rate, expiry) {} catch {}
         }

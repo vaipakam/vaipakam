@@ -614,14 +614,14 @@ contract LenderIntentLendUntilTest is SetupTest {
 
         uint64 farExpiry = uint64(vm.getBlockTimestamp() + 400 days);
         vm.prank(b);
-        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
 
         ERC20Mock(mockERC20).mint(b, 50 ether);
         vm.startPrank(b);
         ERC20(mockERC20).approve(address(diamond), 50 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 50 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 50 ether);
         vm.stopPrank();
     }
 

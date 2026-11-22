@@ -103,6 +103,9 @@ import ReferralFacetABI from './ReferralFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
 import LendingBalanceFacetABI from './LendingBalanceFacet.json';
 import ExitInstructionFacetABI from './ExitInstructionFacet.json';
+import BorrowingFacetABI from './BorrowingFacet.json';
+import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json';
+import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -321,6 +324,9 @@ export {
   RateLinkFacetABI,
   LendingBalanceFacetABI,
   ExitInstructionFacetABI,
+  BorrowingFacetABI,
+  StandingInstructionPlanFacetABI,
+  ExitInstructionSettingsFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,
