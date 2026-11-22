@@ -31,8 +31,9 @@ import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
  *        LAUNCH_CHECK_ROW=<row>: expected <state>, observed <state>|ok|differs
  *        LAUNCH_CHECK_TOPOLOGY=pass|differences|unknown|not recorded
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
- *      The row lines carry the row id and two states only; what was read
- *      goes to the console for the run log, never to the issue. Unknown is
+ *      The row lines carry the row id and two states only. What was read is
+ *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
+ *      the workflow's public log or the issue. Unknown is
  *      never a pass: an unreadable row or a topology that could not be read
  *      makes the verdict `unknown`.
  */
@@ -76,7 +77,7 @@ contract LaunchCheck is HandoverGate {
         LaunchListCheck.Row[] memory rows = LaunchListCheck.compare(listJson, json, diamond, production);
         for (uint256 i; i < rows.length; ++i) {
             LaunchListCheck.Row memory r = rows[i];
-            console.log(string.concat("launch list: ", r.id, " - ", r.detail));
+            if (_detail()) console.log(string.concat("launch list: ", r.id, " - ", r.detail));
             if (!r.compared) continue;
             console.log(string.concat("LAUNCH_CHECK_ROW=", LaunchListCheck.publicLine(r), r.agrees ? "|ok" : "|differs"));
             if (r.agrees) continue;
@@ -85,7 +86,7 @@ contract LaunchCheck is HandoverGate {
         }
         string[] memory extra = LaunchListCheck.findings(listJson, json, production);
         for (uint256 i; i < extra.length; ++i) {
-            console.log(string.concat("launch list: ", extra[i]));
+            if (_detail()) console.log(string.concat("launch list: ", extra[i]));
         }
         if (extra.length != 0) {
             console.log("LAUNCH_CHECK_ROW=declaration: expected listed rows, observed other ids|differs");
@@ -102,7 +103,7 @@ contract LaunchCheck is HandoverGate {
         try this.topologyFindings(record) returns (uint256 failures) {
             return failures == 0 ? "pass" : "differences";
         } catch {
-            console.log("launch check: the topology could not be read (log fetch or a read reverted)");
+            if (_detail()) console.log("launch check: the topology could not be read (log fetch or a read reverted)");
             return "unknown";
         }
     }
@@ -143,13 +144,22 @@ contract LaunchCheck is HandoverGate {
         }
         LogEntry[] memory logs = _fetchLogs(emitters, n, fromBlock, head);
         (string[] memory f, string[] memory notChecked) = evaluate(inp, logs);
-        for (uint256 i; i < f.length; ++i) {
-            console.log(string.concat("topology: FAIL ", f[i]));
-        }
-        for (uint256 i; i < notChecked.length; ++i) {
-            console.log(string.concat("topology: UNCHECKED ", notChecked[i]));
+        if (_detail()) {
+            for (uint256 i; i < f.length; ++i) {
+                console.log(string.concat("topology: FAIL ", f[i]));
+            }
+            for (uint256 i; i < notChecked.length; ++i) {
+                console.log(string.concat("topology: UNCHECKED ", notChecked[i]));
+            }
         }
         return f.length;
+    }
+
+    /// @dev What was read is printed only with `LAUNCH_CHECK_DETAIL=true`
+    ///      (an operator's own run). The workflow leaves it off, because its
+    ///      log is public and the design keeps finding detail out of it.
+    function _detail() internal view returns (bool) {
+        return vm.envOr("LAUNCH_CHECK_DETAIL", false);
     }
 
     function _dirOf(string memory p) internal pure returns (string memory) {
