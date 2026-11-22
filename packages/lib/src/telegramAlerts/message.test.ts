@@ -22,6 +22,8 @@ describe('parseAddressedAlert', () => {
     const shapes = [
       { kind: 'hf', band: 'critical', loanId: 3, hf: 1.02 },
       { kind: 'preGrace', loanId: 3, hoursToEnd: 12 },
+      { kind: 'fallbackEnd', loanId: 3, role: 'lender', stage: 'entered', endAt: 1_800_000_000 },
+      { kind: 'fallbackEnd', loanId: 3, role: 'borrower', stage: 'day', endAt: 1_800_000_000 },
       ...LOCK_OUTCOMES.map((outcome) => (outcome === 'refused' ? { kind: 'lock', outcome, reason: 'NotOwner' } : { kind: 'lock', outcome })),
       { kind: 'locked', by: null },
       { kind: 'locked', by: OTHER },
@@ -108,5 +110,42 @@ describe('plainField', () => {
     expect(plainField('  many   spaces\n here ')).toBe('many spaces here');
     expect(plainField('///')).toBeNull();
     expect(plainField('')).toBeNull();
+  });
+});
+
+describe('the fallback-end notice (#3865)', () => {
+  const fb = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'fallbackEnd', loanId: 12, role: 'lender', stage: 'entered', endAt: 1_800_000_000, ...over },
+  });
+
+  it('refuses an unknown role or stage and an out-of-range date', () => {
+    expect(parseAddressedAlert(fb({ role: 'treasury' }))).toBeNull();
+    expect(parseAddressedAlert(fb({ stage: 'hour' }))).toBeNull();
+    expect(parseAddressedAlert(fb({ endAt: 0 }))).toBeNull();
+    expect(parseAddressedAlert(fb({ endAt: 2 ** 41 }))).toBeNull();
+    expect(parseAddressedAlert(fb({ endAt: 1.5 }))).toBeNull();
+  });
+
+  it('names the date in UTC, says it can move, and names no amount', () => {
+    const m = parseAddressedAlert(fb()) as AddressedAlert;
+    const { text, title } = renderTelegramAlert(m, ctx);
+    expect(title).toBe('Loan in fallback: an end date is set');
+    expect(text).toContain(`End date: ${new Date(1_800_000_000 * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    expect(text).toContain('paused does not count');
+    expect(text).toContain('https://app.example/loans/12');
+    expect(text).not.toMatch(/\d+(\.\d+)? (USDC|ETH|WETH)/);
+  });
+
+  it('tells each role what it can still do and what the finish does to it', () => {
+    const lender = renderTelegramAlert(parseAddressedAlert(fb({ stage: 'week' })) as AddressedAlert, ctx);
+    expect(lender.title).toBe('Fallback loan ends in about a week');
+    expect(lender.text).toContain('claim your part yourself');
+    expect(lender.text).toContain('moves into your vault');
+    const borrower = renderTelegramAlert(parseAddressedAlert(fb({ role: 'borrower', stage: 'day' })) as AddressedAlert, ctx);
+    expect(borrower.title).toBe('Fallback loan ends in about a day');
+    expect(borrower.text).toContain('cure the loan by repaying it or adding collateral');
+    expect(borrower.text).toContain('stays in your vault');
   });
 });

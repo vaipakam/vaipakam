@@ -474,6 +474,14 @@
   //     two hours' checkpoints; without them every forced sale uses the full
   //     slippage cap. Simulated first. Permissionless; moves no value and
   //     pays only gas. Ships unset.
+  //   - FALLBACK_END_ENABLED — 'true' arms the #3865 fallback-end pass, hourly
+  //     at :36 after positionUpkeep: for each loan left in the fallback state (getFallbackEnd), a
+  //     notice to both position holders when the end date is set, a week
+  //     before it and a day before it (held while the protocol is paused).
+  //     FALLBACK_FINISH_ENABLED — 'true' also lets it send the permissionless
+  //     finishFallbackInKind for loans past their end, simulated first: the
+  //     recorded split lands as vault claims and the loan becomes Defaulted;
+  //     pays only gas. Both ship unset.
   //   - ASSET_RANKINGS_ENABLED — 'true' arms the #3446 asset rankings pass,
   //     hourly at :56: once a UTC day per source and mainnet chain, the top
   //     500 tokens by market-cap rank from two public market-data sources,

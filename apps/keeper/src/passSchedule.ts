@@ -54,6 +54,7 @@ import { PASS_CADENCE_SEC as PREPAY_AUTO_LIST_CADENCE_SEC, runPrepayAutoList } f
 import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount } from './protectedAccount';
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
+import { runFallbackEnd } from './fallbackEnd';
 import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStagingUpkeep } from './rewardStagingUpkeep';
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
@@ -362,8 +363,19 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :04, :05, :09 and :10 modulo 15, the other hourly ones on :06, :14, :21,
     // :29, :44, :51 and :59).
     offsetMinutes: 36,
-    why: 'deducts each NFT rental\'s elapsed day and fills opted-in offers the backstop owes; a rental day is due once a day and a backstop deadline is days after opt-in, so an hour is not material (#3097)',
-    run: runPositionUpkeep,
+    why: 'deducts each NFT rental\'s elapsed day, fills opted-in offers the backstop owes, and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day, a backstop deadline is days after opt-in and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
+    // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
+    // after the position steps. Every minute of the hour already carries one
+    // staggered pass, so it cannot have a minute of its own, and its finish
+    // is the same kind of step this pass exists for (a permissionless step on
+    // one loan that nothing else calls on a schedule). It stays its own
+    // module with its own flags (FALLBACK_END_ENABLED, FALLBACK_FINISH_ENABLED),
+    // so arming one does not arm the other. Sequential, never side by side:
+    // both sign from the one keeper key on each chain's nonce lane.
+    run: async (env, tick) => {
+      await runPositionUpkeep(env, tick);
+      await runFallbackEnd(env, tick);
+    },
   },
   {
     name: 'expiredTeardown',
