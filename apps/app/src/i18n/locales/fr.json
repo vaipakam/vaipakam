@@ -469,7 +469,10 @@
         "generic": "Il y a une mise à jour sur votre prêt.",
         "reward_final_notice": "L’une de vos récompenses d’interaction est entrée dans sa période de dernier avis : réclamez-la dans le Centre de réclamation avant qu’elle ne retourne au programme de récompenses.",
         "reward_expired": "L’une de vos récompenses d’interaction non réclamées a atteint la fin de sa période de réclamation ; son retour au programme de récompenses a commencé et elle ne peut plus être réclamée.",
-        "grace_ended": "Le délai de grâce d’un prêt a pris fin — ouvrez-le pour voir où il en est."
+        "grace_ended": "Le délai de grâce d’un prêt a pris fin — ouvrez-le pour voir où il en est.",
+        "offer_terms": "Le relevé de la plateforme pour une de vos offres. Vérifiez ces conditions.",
+        "slot_terms": "Le relevé de la plateforme des conditions de taux sur un de vos créneaux de prêt.",
+        "protection_lowered": "Une étape sur votre compte a réduit sa protection."
       },
       "loanRef": "Prêt n°{{loanId}} · toucher pour voir",
       "unreadBadgeTitle_zero": "{{count}} notifications non lues",
@@ -478,7 +481,49 @@
       "unreadBadgeTitle_few": "{{count}} notifications non lues",
       "unreadBadgeTitle_many": "{{count}} notifications non lues",
       "unreadBadgeTitle_other": "{{count}} notifications non lues",
-      "rewardRef": "Récompense n° {{entryId}} · touchez pour ouvrir le Centre de réclamation"
+      "rewardRef": "Récompense n° {{entryId}} · touchez pour ouvrir le Centre de réclamation",
+      "terms": {
+        "amount": "Montant : {{value}}",
+        "amountRange": "Montant : de {{min}} à {{max}}",
+        "collateral": "Garantie : {{value}}",
+        "collateralRange": "Garantie : de {{min}} à {{max}}",
+        "rate": "Taux : {{pct}} % par an",
+        "rateRange": "Taux : de {{min}} % à {{max}} % par an",
+        "rateFromLink": "Taux : {{pct}} % par an, fixé par un lien de taux",
+        "linkReference": "Lien de taux : la référence de taux variable, {{margin}}",
+        "linkTermAverage": "Lien de taux : la moyenne à terme du taux variable, {{margin}}",
+        "linkUnknown": "Lien de taux : un type que cette app ne reconnaît pas ({{kind}})",
+        "term": "Durée : {{days}} jours",
+        "due": "Échéance : {{date}}",
+        "slot": "Créneau de prêt {{slot}} : {{lend}} contre {{coll}}",
+        "offerRef": "Offre n° {{offerId}}",
+        "integrator": "Via l’intégrateur {{id}}",
+        "noIntegrator": "Aucun intégrateur indiqué.",
+        "warnFarAbove": "Avertissement accepté : le taux fixe était bien au-dessus de la moyenne à terme.",
+        "warnFarBelow": "Avertissement accepté : le taux fixe était bien en dessous de la moyenne à terme.",
+        "warnOther": "Un avertissement que cette app ne reconnaît pas a été enregistré (code {{bit}}).",
+        "editNotStated": "Cette modification n’indique ni les actifs ni la durée, ses montants ne sont donc pas affichés ici.",
+        "nft": "NFT {{addr}}",
+        "notYou": "Ce n’était pas vous ? Vérifiez votre compte dans Paramètres maintenant."
+      },
+      "protection": {
+        "illiquid_pair_consent": "Vous avez consenti à la paire illiquide {{lend}} contre {{coll}}, utilisable à partir du {{when}}.",
+        "asset_access_raised": "Votre accès aux actifs est passé du niveau {{from}} au niveau {{to}}, en vigueur à partir du {{when}}.",
+        "nft_protection_off": "La protection des NFT a été désactivée.",
+        "protected_mode_off": "Le mode protégé est désactivé sur votre compte.",
+        "keeper_access_on": "L’accès des keepers a été activé.",
+        "keeper_actions_added": "Le keeper {{keeper}} a reçu plus d’actions.",
+        "loan_keeper_on": "Le keeper {{keeper}} a été activé sur le prêt n° {{loanId}}.",
+        "offer_keeper_on": "Le keeper {{keeper}} a été activé sur l’offre n° {{offerId}}.",
+        "position_approval": "{{who}} a été autorisé à déplacer le jeton de position n° {{tokenId}}.",
+        "position_approval_all": "{{who}} a été autorisé à déplacer tous vos jetons de position.",
+        "unknown": "Une étape de protection que cette app ne reconnaît pas."
+      },
+      "linkPrompt": {
+        "body": "Ces notes peuvent aussi vous parvenir sur Telegram quand ce site est fermé. Cet appareil n’indique aucun canal lié.",
+        "cta": "Lier un canal dans Paramètres",
+        "dismiss": "Pas maintenant"
+      }
     },
     "errorBoundary": {
       "detailAria": "Détail de l’erreur",

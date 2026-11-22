@@ -469,7 +469,10 @@
         "generic": "您的贷款有更新。",
         "reward_final_notice": "你的一项互动奖励已进入最终通知期——请在它返回奖励计划之前，到领取中心领取。",
         "reward_expired": "您的一笔未领取的交互奖励已到达领取期限的终点；它向奖励计划的返还已经开始，且无法再领取。",
-        "grace_ended": "一笔贷款的宽限期已结束 — 打开查看当前状态。"
+        "grace_ended": "一笔贷款的宽限期已结束 — 打开查看当前状态。",
+        "offer_terms": "平台对你的一笔报价的记录。请核对这些条款。",
+        "slot_terms": "平台对你某个出借槽位利率条款的记录。",
+        "protection_lowered": "你的账户上有一步操作降低了保护。"
       },
       "loanRef": "贷款 #{{loanId}} · 点击查看",
       "unreadBadgeTitle_zero": "{{count}} 条未读通知",
@@ -478,7 +481,49 @@
       "unreadBadgeTitle_few": "{{count}} 条未读通知",
       "unreadBadgeTitle_many": "{{count}} 条未读通知",
       "unreadBadgeTitle_other": "{{count}} 条未读通知",
-      "rewardRef": "奖励 #{{entryId}} · 点按以打开领取中心"
+      "rewardRef": "奖励 #{{entryId}} · 点按以打开领取中心",
+      "terms": {
+        "amount": "金额：{{value}}",
+        "amountRange": "金额：{{min}} 至 {{max}}",
+        "collateral": "抵押品：{{value}}",
+        "collateralRange": "抵押品：{{min}} 至 {{max}}",
+        "rate": "利率：年 {{pct}}%",
+        "rateRange": "利率：年 {{min}}% 至 {{max}}%",
+        "rateFromLink": "利率：年 {{pct}}%，由利率挂钩设定",
+        "linkReference": "利率挂钩：浮动利率参考，{{margin}}",
+        "linkTermAverage": "利率挂钩：浮动利率的期限平均，{{margin}}",
+        "linkUnknown": "利率挂钩：本应用无法识别的类型（{{kind}}）",
+        "term": "期限：{{days}} 天",
+        "due": "到期：{{date}}",
+        "slot": "出借槽位 {{slot}}：{{lend}}，抵押 {{coll}}",
+        "offerRef": "报价 #{{offerId}}",
+        "integrator": "通过集成方 {{id}}",
+        "noIntegrator": "未注明集成方。",
+        "warnFarAbove": "已接受的警告：固定利率远高于期限平均。",
+        "warnFarBelow": "已接受的警告：固定利率远低于期限平均。",
+        "warnOther": "记录了一条本应用无法识别的警告（代码 {{bit}}）。",
+        "editNotStated": "此次修改未注明资产和期限，因此此处不显示其金额。",
+        "nft": "NFT {{addr}}",
+        "notYou": "不是你本人？请立即在设置中检查你的账户。"
+      },
+      "protection": {
+        "illiquid_pair_consent": "你同意了非流动交易对 {{lend}}，抵押 {{coll}}，自 {{when}} 起可用。",
+        "asset_access_raised": "你的资产访问级别已从 {{from}} 提高到 {{to}}，自 {{when}} 起生效。",
+        "nft_protection_off": "NFT 保护已关闭。",
+        "protected_mode_off": "你账户的保护模式已关闭。",
+        "keeper_access_on": "已开启 keeper 访问。",
+        "keeper_actions_added": "keeper {{keeper}} 获得了更多操作权限。",
+        "loan_keeper_on": "已在贷款 #{{loanId}} 上启用 keeper {{keeper}}。",
+        "offer_keeper_on": "已在报价 #{{offerId}} 上启用 keeper {{keeper}}。",
+        "position_approval": "{{who}} 已获准转移头寸代币 #{{tokenId}}。",
+        "position_approval_all": "{{who}} 已获准转移你的所有头寸代币。",
+        "unknown": "一项本应用无法识别的保护操作。"
+      },
+      "linkPrompt": {
+        "body": "在本站关闭时，这些通知也可以通过 Telegram 发送给你。此设备未显示已关联的渠道。",
+        "cta": "在设置中关联渠道",
+        "dismiss": "暂不"
+      }
     },
     "errorBoundary": {
       "detailAria": "错误详情",

@@ -130,6 +130,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./termsAlertNotifications": {
+      "types": "./src/termsAlertNotifications.d.mts",
+      "default": "./src/termsAlertNotifications.mjs"
+    },
     "./contractRevert": {
       "types": "./src/contractRevert.ts",
       "default": "./src/contractRevert.ts"

@@ -1077,9 +1077,72 @@ const copySource = {
       // return has BEGUN, never that it completed (Codex #2489 r14).
       reward_expired:
         'An unclaimed interaction reward of yours reached the end of its claim window; its return to the rewards programme has begun and it can no longer be claimed.',
+      // #3719 — the platform's own record of a step the user took, built
+      // from the chain event, so the true terms reach the user whichever
+      // website was used. The detail lines under the headline state each
+      // figure the event carries and say plainly what it does not.
+      offer_terms: 'The platform’s record of an offer of yours. Check these terms.',
+      slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
+      protection_lowered: 'A step on your account lowered its protection.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
+    // #3719 — the facts a terms row states, one line each. Amounts and
+    // assets are the event's own; a fact the event does not carry is said
+    // to be not stated, never filled in from elsewhere.
+    terms: {
+      amount: tmpl('Amount: {{value}}', ['value']),
+      amountRange: tmpl('Amount: {{min}} to {{max}}', ['min', 'max']),
+      collateral: tmpl('Collateral: {{value}}', ['value']),
+      collateralRange: tmpl('Collateral: {{min}} to {{max}}', ['min', 'max']),
+      rate: tmpl('Rate: {{pct}}% a year', ['pct']),
+      rateRange: tmpl('Rate: {{min}}% to {{max}}% a year', ['min', 'max']),
+      rateFromLink: tmpl('Rate: {{pct}}% a year, set by a rate link', ['pct']),
+      linkReference: tmpl('Rate link: the floating rate reference, {{margin}}', ['margin']),
+      linkTermAverage: tmpl('Rate link: the term average of the floating rate, {{margin}}', ['margin']),
+      linkUnknown: tmpl('Rate link: a kind this app does not recognise ({{kind}})', ['kind']),
+      term: tmpl('Term: {{days}} days', ['days']),
+      due: tmpl('Due: {{date}}', ['date']),
+      slot: tmpl('Lending slot {{slot}}: {{lend}} against {{coll}}', ['slot', 'lend', 'coll']),
+      offerRef: tmpl('Offer #{{offerId}}', ['offerId']),
+      integrator: tmpl('Through integrator {{id}}', ['id']),
+      noIntegrator: 'No integrator named.',
+      warnFarAbove: 'Warning accepted: the fixed rate was far above the term average.',
+      warnFarBelow: 'Warning accepted: the fixed rate was far below the term average.',
+      warnOther: tmpl('A warning this app does not recognise was recorded (code {{bit}}).', ['bit']),
+      editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      nft: tmpl('NFT {{addr}}', ['addr']),
+      notYou: 'Not you? Review your account in Settings now.',
+    },
+    // #3719 — each protection-lowering step, as the row's detail line.
+    protection: {
+      illiquid_pair_consent: tmpl('You consented to the illiquid pair {{lend}} against {{coll}}, usable from {{when}}.', [
+        'lend',
+        'coll',
+        'when',
+      ]),
+      asset_access_raised: tmpl('Your asset access was raised from level {{from}} to level {{to}}, in effect from {{when}}.', [
+        'from',
+        'to',
+        'when',
+      ]),
+      nft_protection_off: 'NFT protection was switched off.',
+      protected_mode_off: 'Protected mode is off on your account.',
+      keeper_access_on: 'Keeper access was switched on.',
+      keeper_actions_added: tmpl('Keeper {{keeper}} was given more actions.', ['keeper']),
+      loan_keeper_on: tmpl('Keeper {{keeper}} was enabled on loan #{{loanId}}.', ['keeper', 'loanId']),
+      offer_keeper_on: tmpl('Keeper {{keeper}} was enabled on offer #{{offerId}}.', ['keeper', 'offerId']),
+      position_approval: tmpl('{{who}} was approved to move position token #{{tokenId}}.', ['who', 'tokenId']),
+      position_approval_all: tmpl('{{who}} was approved to move all your position tokens.', ['who']),
+      unknown: 'A protection step this app does not recognise.',
+    },
+    // #3719 — asked once per wallet when the inbox holds a step above a
+    // small value and this device shows no linked channel. Never blocks.
+    linkPrompt: {
+      body: 'These notes can also reach you on Telegram while this site is closed. This device shows no linked channel.',
+      cta: 'Link a channel in Settings',
+      dismiss: 'Not now',
+    },
     // Secondary line — shown only for a loan-linked (tappable) row.
     loanRef: tmpl(`Loan #{{loanId}} · tap to view`, ['loanId']),
     // Secondary line for a reward-entry row (RL-3) — it opens the Claim Center.

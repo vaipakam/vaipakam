@@ -332,6 +332,29 @@ a.notif-row-unread:hover {
   font-size: 0.78rem;
   color: var(--text-muted);
 }
+/* #3719 — the true terms under a terms or protection row, one fact a line. */
+.notif-row-terms {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* #3719 — the one-line ask to link an alert channel, atop the list. */
+.notif-link-prompt {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.notif-link-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.82rem;
+}
 
 .notif-row-dot {
   flex-shrink: 0;

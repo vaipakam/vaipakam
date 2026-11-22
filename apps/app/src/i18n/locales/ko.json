@@ -469,7 +469,10 @@
         "generic": "대출에 업데이트가 있습니다.",
         "reward_final_notice": "상호작용 보상 중 하나가 최종 안내 기간에 들어갔습니다. 보상 프로그램으로 돌아가기 전에 청구 센터에서 청구하세요.",
         "reward_expired": "청구하지 않은 상호작용 보상 하나가 청구 기간 종료에 도달했습니다. 보상 프로그램으로의 반환이 시작되었으며 더 이상 청구할 수 없습니다.",
-        "grace_ended": "대출의 유예 기간이 끝났습니다 — 열어서 상태를 확인하세요."
+        "grace_ended": "대출의 유예 기간이 끝났습니다 — 열어서 상태를 확인하세요.",
+        "offer_terms": "회원님의 오퍼에 대한 플랫폼 기록입니다. 조건을 확인하세요.",
+        "slot_terms": "회원님의 대출 슬롯 금리 조건에 대한 플랫폼 기록입니다.",
+        "protection_lowered": "계정에서 보호를 낮추는 단계가 실행되었습니다."
       },
       "loanRef": "Loan #{{loanId}} · 탭하여 보기",
       "unreadBadgeTitle_zero": "{{count}}개의 unread notifications",
@@ -478,7 +481,49 @@
       "unreadBadgeTitle_few": "{{count}}개의 unread notifications",
       "unreadBadgeTitle_many": "{{count}}개의 unread notifications",
       "unreadBadgeTitle_other": "{{count}}개의 unread notifications",
-      "rewardRef": "보상 #{{entryId}} · 탭하여 청구 센터 열기"
+      "rewardRef": "보상 #{{entryId}} · 탭하여 청구 센터 열기",
+      "terms": {
+        "amount": "금액: {{value}}",
+        "amountRange": "금액: {{min}}~{{max}}",
+        "collateral": "담보: {{value}}",
+        "collateralRange": "담보: {{min}}~{{max}}",
+        "rate": "금리: 연 {{pct}}%",
+        "rateRange": "금리: 연 {{min}}%~{{max}}%",
+        "rateFromLink": "금리: 연 {{pct}}%, 금리 연동으로 정해짐",
+        "linkReference": "금리 연동: 변동 금리 기준, {{margin}}",
+        "linkTermAverage": "금리 연동: 변동 금리의 기간 평균, {{margin}}",
+        "linkUnknown": "금리 연동: 이 앱이 인식하지 못하는 종류({{kind}})",
+        "term": "기간: {{days}}일",
+        "due": "만기: {{date}}",
+        "slot": "대출 슬롯 {{slot}}: {{lend}}, 담보 {{coll}}",
+        "offerRef": "오퍼 #{{offerId}}",
+        "integrator": "통합 사업자 {{id}} 경유",
+        "noIntegrator": "명시된 통합 사업자가 없습니다.",
+        "warnFarAbove": "수락한 경고: 고정 금리가 기간 평균보다 훨씬 높았습니다.",
+        "warnFarBelow": "수락한 경고: 고정 금리가 기간 평균보다 훨씬 낮았습니다.",
+        "warnOther": "이 앱이 인식하지 못하는 경고가 기록되었습니다(코드 {{bit}}).",
+        "editNotStated": "이 수정에는 자산과 기간이 명시되지 않아 금액을 여기에 표시하지 않습니다.",
+        "nft": "NFT {{addr}}",
+        "notYou": "본인이 아니라면 지금 설정에서 계정을 확인하세요."
+      },
+      "protection": {
+        "illiquid_pair_consent": "비유동 페어 {{lend}}, 담보 {{coll}}에 동의했습니다. {{when}}부터 사용할 수 있습니다.",
+        "asset_access_raised": "자산 접근 수준이 {{from}}에서 {{to}}(으)로 높아졌습니다. {{when}}부터 적용됩니다.",
+        "nft_protection_off": "NFT 보호가 꺼졌습니다.",
+        "protected_mode_off": "계정의 보호 모드가 꺼져 있습니다.",
+        "keeper_access_on": "키퍼 접근이 켜졌습니다.",
+        "keeper_actions_added": "키퍼 {{keeper}}에게 더 많은 작업이 허용되었습니다.",
+        "loan_keeper_on": "대출 #{{loanId}}에서 키퍼 {{keeper}}이(가) 활성화되었습니다.",
+        "offer_keeper_on": "오퍼 #{{offerId}}에서 키퍼 {{keeper}}이(가) 활성화되었습니다.",
+        "position_approval": "{{who}}이(가) 포지션 토큰 #{{tokenId}} 이동을 승인받았습니다.",
+        "position_approval_all": "{{who}}이(가) 모든 포지션 토큰 이동을 승인받았습니다.",
+        "unknown": "이 앱이 인식하지 못하는 보호 단계입니다."
+      },
+      "linkPrompt": {
+        "body": "이 사이트가 닫혀 있을 때도 Telegram으로 이 알림을 받을 수 있습니다. 이 기기에는 연결된 채널이 없습니다.",
+        "cta": "설정에서 채널 연결",
+        "dismiss": "나중에"
+      }
     },
     "errorBoundary": {
       "detailAria": "오류 세부 정보",
