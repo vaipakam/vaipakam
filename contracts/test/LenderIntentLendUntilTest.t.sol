@@ -669,7 +669,7 @@ contract LenderIntentLendUntilTest is SetupTest {
     function test_extend_noLendUntilUnbound() public {
         (uint256 loanId, address b) = _extendableIntentLoan(0);
         assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no bound");
-        (uint64 opensAt,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         vm.warp(opensAt);
         _extend(b, loanId, 60);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 60, "a long extension is taken");

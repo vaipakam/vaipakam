@@ -254,10 +254,7 @@ library LibLoan {
     ///      grace sales, internal matching, refinance and the offset CLOSE
     ///      positions rather than hand them over, so none needs an exemption.
     function _requirePositionMayLeave(uint256 tokenId) private view {
-        address holder = LibPositionNFT.ownerOf(tokenId);
-        if (LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held) {
-            revert LibProtectedAccount.PositionNftsLocked(holder);
-        }
+        LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(tokenId));
     }
 
     /// @dev Replaces the borrower on an existing loan. Symmetric to

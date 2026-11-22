@@ -43,6 +43,26 @@ library LibFacet {
         return asset != address(0) && LibVaipakam.storageSlot().assetPaused[asset];
     }
 
+    /// @dev #3887 — the per-asset pause on an OPEN loan: reverts
+    ///      AssetPaused(asset) when either of the loan's two assets (its
+    ///      principal asset or its collateral asset) is paused. The rule it
+    ///      serves: while an asset is paused, a step that lets backing leave
+    ///      an open loan, or that opens debt or a new term on it, is refused,
+    ///      because a paused asset's reading may be wrong (a price read high
+    ///      on the collateral side and a price read low on the debt side both
+    ///      overstate the backing). A step that adds backing or pays debt
+    ///      down stays open, and so does every close-out (repay, default,
+    ///      liquidation, claim), which never call this.
+    function requireLoanAssetsNotPaused(LibVaipakam.Loan storage loan) internal view {
+        requireAssetNotPaused(loan.principalAsset);
+        requireAssetNotPaused(loan.collateralAsset);
+    }
+
+    /// @dev The predicate {requireLoanAssetsNotPaused} enforces, for views.
+    function isLoanAssetPaused(LibVaipakam.Loan storage loan) internal view returns (bool) {
+        return isAssetPaused(loan.principalAsset) || isAssetPaused(loan.collateralAsset);
+    }
+
     /// @dev Moves `amount` of `asset` the Diamond holds (a treasury share of
     ///      proceeds) to the configured treasury and records the accrual of
     ///      what ARRIVED. Uses {recordTreasuryAccrual} so `treasuryBalances`

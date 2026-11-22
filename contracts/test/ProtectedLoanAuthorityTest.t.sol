@@ -132,7 +132,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
 
         address nominee = makeAddr("borrowerController");
         _retire(borrower, nominee);
-        (uint64 opensAt, ) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(opensAt);
 
         // The retired wallet's consent no longer counts.

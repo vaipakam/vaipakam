@@ -74,7 +74,9 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
      * @dev Checks liquidity (must be liquid), simulates post-HF >= min and post-LTV <= max, releases the
      *      amount into the borrower token holder's vault as free balance (#3710), updates loan.collateralAmount.
      *      Moving it to a wallet is the holder's own vault withdrawal.
-     *      Reverts if illiquid, low HF, or high LTV post-withdrawal.
+     *      Reverts if illiquid, low HF, or high LTV post-withdrawal, and
+     *      AssetPaused while the loan's principal or collateral asset is
+     *      paused (#3887).
      *      Emits PartialCollateralWithdrawn.
      * @param loanId The active loan ID.
      * @param amount The collateral amount to withdraw (must <= max withdrawable).
@@ -131,6 +133,10 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
         if (amount == 0 || amount > loan.collateralAmount)
             revert AmountTooHigh();
+        // #3887 — the amount that may leave is sized from the loan's two
+        // readings, so it is refused while either asset is paused (a paused
+        // asset's reading may be the very thing that is wrong).
+        LibFacet.requireLoanAssetsNotPaused(loan);
 
         // Check liquidity: Must be liquid
         (bool liqSuccess, bytes memory liqResult) = LibPriceRead.trySelfRead(
@@ -220,7 +226,8 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
      * @notice View function to calculate the maximum withdrawable collateral amount.
      * @dev Simulates withdrawals to find max amount where HF >= min and LTV <= loanInitMaxLtvBps.
      *      Binary search for efficiency (gas-optimized).
-     *      Returns 0 for illiquid assets.
+     *      Returns 0 for illiquid assets, and while the loan's principal or
+     *      collateral asset is paused (#3887).
      * @param loanId The loan ID.
      * @return maxAmount The maximum withdrawable collateral amount.
      */
@@ -235,6 +242,8 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
             loan.status != LibVaipakam.LoanStatus.Active ||
             loan.collateralAmount == 0
         ) return 0;
+        // #3887 — nothing may be withdrawn while either asset is paused.
+        if (LibFacet.isLoanAssetPaused(loan)) return 0;
 
         // Illiquid: 0
         (bool success, bytes memory result) = LibPriceRead.trySelfRead(

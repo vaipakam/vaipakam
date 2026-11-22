@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
@@ -1231,5 +1233,62 @@ contract SwapToRepayFacetTest is SetupTest {
             held,
             "current lender-NFT holder receives the payout"
         );
+    }
+
+    // ── #3887 — no priced collateral close while the holder is Held ──
+
+    /// @dev A holder lock without protected mode reads Held: nothing would
+    ///      hold the sale's proceeds behind a delay, so the full close is
+    ///      refused by name.
+    function test_swapToRepayFull_RevertWhen_HolderHeld() public {
+        _scaffoldLoan(1, false, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+    }
+
+    /// @dev The partial close holds the same rule.
+    function test_swapToRepayPartial_RevertWhen_HolderHeld() public {
+        _scaffoldLoan(1, true, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(1, 250 ether, _adapterTryList(1), type(uint64).max);
+    }
+
+    /// @dev UnderDelay is unchanged: a protected holder under the holder lock
+    ///      may still close, because what comes back lands in its vault under
+    ///      the payout delay.
+    function test_swapToRepayFull_UnderDelay_StillCloses() public {
+        _scaffoldLoan(1, false, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibTestProtection.enableWithNfts(address(diamond), borrowerEoa, 2 days);
+        assertEq(
+            uint256(LibProtectedAccount.PositionExit.UnderDelay),
+            uint256(_positionExit(borrowerEoa)),
+            "fixture: the borrower is UnderDelay"
+        );
+
+        vm.prank(borrowerEoa);
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+        assertEq(
+            uint256(LoanFacet(address(diamond)).getLoanDetails(1).status),
+            uint256(LibVaipakam.LoanStatus.Repaid),
+            "the close still runs UnderDelay"
+        );
+    }
+
+    function _positionExit(address account) internal view returns (LibProtectedAccount.PositionExit) {
+        (bool ok, bytes memory ret) =
+            address(diamond).staticcall(abi.encodeWithSignature("positionExitOf(address)", account));
+        require(ok, "positionExitOf");
+        return LibProtectedAccount.PositionExit(abi.decode(ret, (uint8)));
     }
 }
