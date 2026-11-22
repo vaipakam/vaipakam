@@ -161,7 +161,8 @@ abstract contract DiamondFacetNames {
     ///      governance, split off BackstopFacet), #3843, both for EIP-170.
     ///      139 → 140 with `IntentPreviewFacet` (the standing-intent fill
     ///      preview, split off RiskPreviewFacet in #3843 for EIP-170).
-    function cutFacetNames() internal pure returns (string[140] memory) {
+    ///      140 → 141 with `ExitInstructionFacet` (#3752).
+    function cutFacetNames() internal pure returns (string[141] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -360,6 +361,8 @@ abstract contract DiamondFacetNames {
             "StandingOfferCheckFacet",
             // The referral share: binding, settings, quote, payment (#3722).
             "ReferralFacet",
+            // Sell and repay before liquidation (#3752).
+            "ExitInstructionFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

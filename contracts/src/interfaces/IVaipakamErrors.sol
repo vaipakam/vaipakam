@@ -1872,4 +1872,9 @@ interface IVaipakamErrors {
     ///         recorded origin), so every such message is refused there.
     ///         Raised only by `LibVaipakam.requireRewardBaseSource`.
     error WrongSourceChain(uint256 got, uint32 expected);
+    /// @notice #3752 — a loan carrying both the collateral top-up and the
+    ///         exit instruction for one holder needs the exit's level below
+    ///         the top-up's trigger by the governed margin, so the top-up
+    ///         acts first.
+    error ExitLevelNotBelowTopUp(uint64 exitLevelHf, uint64 topUpTriggerHf);
 }

@@ -111,6 +111,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -388,7 +389,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // hosts, so the Replace cut repoints them.
     // 139 -> 140: IntentPreviewFacet (the standing-intent fill preview, split
     // off RiskPreviewFacet in #3843 for EIP-170). Its selector moves hosts.
-    uint256 public constant EXPECTED_FACETS = 140;
+    // 140 -> 141: ExitInstructionFacet (#3752) - sell and repay before
+    // liquidation. Its selectors are new (Adds), and it self-calls the two
+    // swap-to-repay facets' new instruction entries, so it is refreshed with
+    // them (both are in this set).
+    uint256 public constant EXPECTED_FACETS = 141;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1546,6 +1551,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         // #3843 — previewIntent, split off RiskPreviewFacet (items[63]).
         items[139] = Item(
             "intentPreviewFacet", ArtifactDeploy.deploy(type(IntentPreviewFacet).name), _getIntentPreviewSelectors()
+        );
+        items[140] = Item(
+            "exitInstructionFacet", ArtifactDeploy.deploy(type(ExitInstructionFacet).name), _getExitInstructionSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
