@@ -35,11 +35,11 @@ import { copy } from '../content/copy';
 import { loadAlertPrefs } from '../data/alerts';
 import type { IndexedNotification } from '../data/indexer';
 import { hasProtectionRow, newestStatedAmount } from '../lib/termsNotification';
+import { SMALL_VALUE_NUMERAIRE } from '@vaipakam/lib/termsAlertNotifications';
 
-/** The small value, in 1e18-scaled numeraire units ($100 on the USD
- *  numeraire). The default the design ruling confirmed; the owner can change
- *  it. */
-export const SMALL_VALUE_NUMERAIRE = 100n * 10n ** 18n;
+/** The small value: the shared library's one figure, an owner-changeable
+ *  Default; re-exported for this component's readers. */
+export { SMALL_VALUE_NUMERAIRE };
 
 const dismissKey = (chainId: number, wallet: string) => `app.notif.linkPrompt.${chainId}.${wallet.toLowerCase()}`;
 

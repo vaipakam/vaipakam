@@ -45,6 +45,18 @@
  * on the stock `node` binary, can import it.
  */
 
+/**
+ * The small value, in 1e18-scaled numeraire units (100 units, $100 on the USD
+ * numeraire): an app asks a wallet with no linked alert channel to link one
+ * when its inbox holds a step whose own amount the Diamond values at this or
+ * more (an amount with no price counts as above it), or any protection step.
+ *
+ * OWNER-CHANGEABLE DEFAULT (owner settings list, entry 59; design ruling
+ * 2026-11-22). It lives here, once, so every app reads the same figure and
+ * changing it is one reviewed commit. No app holds its own literal.
+ */
+export const SMALL_VALUE_NUMERAIRE = 100n * 10n ** 18n;
+
 /** The kinds this module writes. */
 export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'protection_lowered', 'protection_changed']);
 
