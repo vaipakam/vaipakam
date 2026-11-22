@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibBorrowing} from "./LibBorrowing.sol";
 import {LibPausable} from "./LibPausable.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
@@ -21,6 +22,14 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         refinance limits already apply on read.
  */
 library LibStandingInstructions {
+    // ─── The instruction numbers ─────────────────────────────────────
+    // As `StandingInstructionSkipped` reports them (the exit instruction,
+    // `ExitInstructionFacet`, is 4).
+
+    uint8 internal constant INSTRUCTION_TOP_UP = 1;
+    uint8 internal constant INSTRUCTION_PAY_INTEREST = 2;
+    uint8 internal constant INSTRUCTION_REPAY_AT_DUE = 3;
+
     // ─── The skip reasons every standing instruction reports ─────────
     // One list for the four instructions (#3681, #3752), so a reader of
     // `StandingInstructionSkipped` decodes `reason` the same whichever
@@ -37,7 +46,8 @@ library LibStandingInstructions {
     uint8 internal constant SKIP_LOAN_BUSY = 4;
     /// @notice The price or health factor could not be read.
     uint8 internal constant SKIP_PRICE_UNAVAILABLE = 5;
-    /// @notice The platform or the asset is paused.
+    /// @notice The platform is paused (#3887: a per-asset pause is not a
+    ///         skip for any standing instruction).
     uint8 internal constant SKIP_PAUSED = 6;
     /// @notice The owner's protected account is locked or was replaced.
     uint8 internal constant SKIP_ACCOUNT_LOCKED = 7;
@@ -97,17 +107,11 @@ library LibStandingInstructions {
         if (uint256(level) + margin > trigger) revert IVaipakamErrors.ExitLevelNotBelowTopUp(level, trigger);
     }
 
-    /// @notice The highest exit level `owner` has on `loanId`, live or
+    /// @notice The highest exit level the borrowing carries, live or
     ///         waiting (0 when none), for {requireExitBelowTopUp}.
-    function exitLevelOf(LibVaipakam.Storage storage s, uint256 loanId, address owner)
-        internal
-        view
-        returns (uint64 level)
-    {
-        LibVaipakam.ExitInstruction storage ex = s.exitInstructions[loanId];
-        if (ex.owner != owner) return 0;
-        if (ex.live.form != LibVaipakam.EXIT_FORM_NONE) level = ex.live.levelHf;
-        if (ex.pendingAt != 0 && ex.pending.levelHf > level) level = ex.pending.levelHf;
+    function exitLevelOf(LibVaipakam.Borrowing storage br) internal view returns (uint64 level) {
+        if (br.exitLive.form != LibVaipakam.EXIT_FORM_NONE) level = br.exitLive.levelHf;
+        if (br.exitPendingAt != 0 && br.exitPending.levelHf > level) level = br.exitPending.levelHf;
     }
 
     /// @notice The skip reasons every instruction shares (StandingInstructions
@@ -172,28 +176,56 @@ library LibStandingInstructions {
         }
     }
 
-    /// @notice True when the holder's "repay at the due date" instruction
-    ///         stands on `loan`.
+    /// @notice True when the "repay at the due date" instruction of the
+    ///         borrowing `loan` counts in stands.
     function repayAtDueLive(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan)
         internal
         view
         returns (bool)
     {
-        LibVaipakam.StandingInstructions storage si = s.standingInstructions[loan.id];
-        return si.repayAtDue && si.owner == LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        uint256 b = LibBorrowing.current(s, loan.id);
+        return b != 0 && s.borrowings[b].instructions.repayAtDue;
     }
 
-    /// @notice True when the holder's automatic-extension or
-    ///         automatic-refinance limits stand on `loan`.
+    /// @notice True when the holder's automatic-refinance limits stand on
+    ///         `loan` (refinance caps stay per loan, Borrowing A ruling 2).
+    function refinancePlanLive(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan)
+        internal
+        view
+        returns (bool)
+    {
+        LibVaipakam.AutoRefinanceCaps storage ref = s.autoRefinanceCaps[loan.id];
+        return ref.enabled && ref.setter == LibPositionNFT.ownerOf(loan.borrowerTokenId);
+    }
+
+    /// @notice True when an automatic-extension limit (the borrowing's) or
+    ///         an automatic-refinance limit (the loan's) stands on `loan`.
     function autoDueDatePlanLive(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan)
         internal
         view
         returns (bool)
     {
-        address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibVaipakam.AutoExtendCaps storage ext = s.autoExtendBorrowerCaps[loan.id];
-        if (ext.enabled && ext.setter == holder) return true;
-        LibVaipakam.AutoRefinanceCaps storage ref = s.autoRefinanceCaps[loan.id];
-        return ref.enabled && ref.setter == holder;
+        uint256 b = LibBorrowing.current(s, loan.id);
+        if (b != 0 && s.borrowings[b].extendCaps.enabled) return true;
+        return refinancePlanLive(s, loan);
+    }
+
+    // ─── The exit instruction's waiting change ───────────────────────
+
+    /// @notice Applies a waiting exit change whose time has come (the
+    ///         protected delay ended): it becomes the live settings.
+    function promoteExit(LibVaipakam.Borrowing storage br) internal {
+        if (br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt) {
+            br.exitLive = br.exitPending;
+            delete br.exitPending;
+            br.exitPendingAt = 0;
+        }
+    }
+
+    /// @notice The exit settings in force now: a waiting change whose time
+    ///         has come counts.
+    function exitInForce(LibVaipakam.Borrowing storage br) internal view returns (LibVaipakam.ExitSettings memory) {
+        if (br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt) return br.exitPending;
+        return br.exitLive;
     }
 }

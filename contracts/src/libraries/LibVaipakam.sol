@@ -206,6 +206,14 @@ library LibVaipakam {
     ///      date (the holder's own setting, 0 = at the due date).
     uint32 constant STANDING_REPAY_LEAD_MAX = 1 days;
 
+    // ─── Borrowing A — the list cap (BorrowingDesign §4) ─────────────
+    /// @dev The default cap on a borrowing's stored list of loans, and its
+    ///      governed bounds (design ruling 2026-11-20). Lowering the cap
+    ///      refuses new entries only; it never cuts a list.
+    uint8 constant BORROWING_MAX_LOANS_DEFAULT = 8;
+    uint8 constant BORROWING_MAX_LOANS_MIN = 1;
+    uint8 constant BORROWING_MAX_LOANS_MAX = 16;
+
     // ─── #3752 — exit before liquidation ─────────────────────────────
     // Defaults and outer bounds for the governed settings of the fourth
     // standing instruction (health factors 1e18-scaled). A field of
@@ -5238,7 +5246,11 @@ library LibVaipakam {
         ///         for `extendLoanInPlace` to succeed. The keeper
         ///         picks new terms within the intersection of both
         ///         caps.
-        mapping(uint256 => AutoExtendCaps) autoExtendBorrowerCaps;
+        ///      Borrowing A: the BORROWER side moved to the borrowing record
+        ///      (`Borrowing.extendCaps`); this slot now holds each loan's
+        ///      membership entry (the borrower token's transfer count when it
+        ///      was added, and a gather waiting out a protected delay).
+        mapping(uint256 => BorrowingEntry) borrowingEntry;
         mapping(uint256 => AutoExtendCaps) autoExtendLenderCaps;
 
         // ── #407 (2026-06-12) — Vault encumbrance sub-ledger ─────────
@@ -8466,7 +8478,9 @@ library LibVaipakam {
         ///      extension draws it first, and the depositor may withdraw what is
         ///      left at any time. Written only by `LibEncumbrance`. Appended —
         ///      append-only.
-        mapping(uint256 => mapping(address => uint256)) paymentReserve;
+        ///      Borrowing A: keyed by BORROWING id and depositor (was per
+        ///      loan), so one reserve serves every loan of a borrowing.
+        mapping(uint256 => mapping(address => uint256)) borrowingPaymentReserve;
         /// @dev #1558 — per refinance request (a borrower offer, by id): the
         ///      borrower's single-use Permit2 authorisation to pay off the loan
         ///      that request refinances. Whoever completes the refinance uses
@@ -8836,12 +8850,16 @@ library LibVaipakam {
         mapping(address => mapping(address => mapping(address => mapping(uint8 => InstantSlot)))) instantSlot;
         /// @dev Instant market (#3656) — the master switch and fill bound.
         InstantMarketConfig instantCfg;
-        /// @dev The last instant-borrow group id issued (ids start at 1).
-        uint256 lastInstantGroupId;
-        /// @dev Per loan, the instant-borrow group that opened it (0 = none).
-        ///      A label only: each loan keeps its own collateral, health
-        ///      factor and liquidation.
-        mapping(uint256 => uint256) instantGroupOf;
+        /// @dev Borrowing A (BorrowingDesign §4) — the last borrowing id
+        ///      issued (ids start at 1). Replaced the instant-borrow group
+        ///      label's counter in place (prelive, fresh deploy).
+        uint256 lastBorrowingId;
+        /// @dev Per loan, the borrowing it was last added to (0 = none). The
+        ///      loan counts in that borrowing only while `LibBorrowing.counts`
+        ///      says so (its borrower token has not moved since the add, it
+        ///      is open). A record only: each loan keeps its own collateral,
+        ///      health factor and liquidation. Written only by `LibBorrowing`.
+        mapping(uint256 => uint256) borrowingOf;
         /// @dev #3328 — per parent offer id, its collection-offer record
         ///      (`set.kind == None` for every other offer). Written only by
         ///      `CollectionOfferFacet`; it stays after the offer closes, as
@@ -8910,11 +8928,16 @@ library LibVaipakam {
         ///      no liquidation, default or health factor reads it. Encumbered
         ///      like the payment reserve; written only by `LibEncumbrance`.
         ///      Appended — append-only.
-        mapping(uint256 => mapping(address => uint256)) collateralReserve;
+        ///      Borrowing A: keyed by BORROWING id and depositor (was per
+        ///      loan).
+        mapping(uint256 => mapping(address => uint256)) borrowingCollateralReserve;
         /// @dev #3681 — per loan, the borrower-position holder's standing
         ///      instructions. Written only by `StandingInstructionFacet`.
         ///      Appended — append-only.
-        mapping(uint256 => StandingInstructions) standingInstructions;
+        ///      Borrowing A: the settings moved to the borrowing record; what
+        ///      stays per loan is its own run state (the last top-up and the
+        ///      last reduction).
+        mapping(uint256 => LoanRunState) loanRunState;
         /// @dev #3681 — the platform's bounds for the instructions. Zero
         ///      fields read as their defaults; written only by
         ///      `StandingInstructionFacet.setStandingInstructionConfig`.
@@ -9112,13 +9135,15 @@ library LibVaipakam {
         ///      a new entry (that overwrites it) can bring back. Appended —
         ///      append-only.
         mapping(uint256 => FallbackEndRecord) fallbackEnd;
-        /// @dev #3752 — per loan, the borrower holder's "sell and repay
-        ///      before liquidation" instruction, with a change waiting out a
-        ///      protected account's delay. Written only by
-        ///      `ExitInstructionFacet`. Appended — append-only.
-        mapping(uint256 => ExitInstruction) exitInstructions;
+        /// @dev Borrowing A (BorrowingDesign §4, §6) — each borrowing: its
+        ///      owner, pair, settings (the standing instructions, the exit
+        ///      before liquidation with a change waiting out a protected
+        ///      delay, the borrower's renewal limits) and its stored list of
+        ///      loans. Written only by `LibBorrowing` and the facets that set
+        ///      the settings. Replaced #3752's per-loan exit record, in its slot.
+        mapping(uint256 => Borrowing) borrowings;
         /// @dev #3752 — the governed bounds for that instruction. Written
-        ///      only by `ExitInstructionFacet.setExitInstructionConfig`.
+        ///      only by `ExitInstructionSettingsFacet.setExitInstructionConfig`.
         ExitInstructionConfig exitInstructionCfg;
         /// @dev #3811 — a slot's 1-based place in its owner's
         ///      `assetSlotKeys` list (0 = not listed). Appended — append-only.
@@ -9134,6 +9159,9 @@ library LibVaipakam {
         ///      closing days (2 to 4). Zero ⇒ the default (16, 4).
         uint8 cfgMaxSlotsPerAsset;
         uint8 cfgMaxClosingDays;
+        /// @dev Borrowing A — the governed bounds for borrowings (the list
+        ///      cap). Zero reads as the default.
+        BorrowingConfig borrowingCfg;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9205,21 +9233,90 @@ library LibVaipakam {
     }
 
 
-    /// @notice #3681 — one loan's standing instructions, set by the
-    ///         borrower-position holder `owner`. An instruction runs only
-    ///         while `owner` still holds the position and spends only
-    ///         `owner`'s reserves for the loan.
+    /// @notice #3681, Borrowing A — a borrowing's standing instructions,
+    ///         set by its owner (or the owner's protected-account manager).
+    ///         They apply to every loan that counts in the borrowing and
+    ///         spend only the borrowing's reserve.
     /// @dev    Health factors are 1e18-scaled. `topUpTriggerHf == 0` means
-    ///         the top-up is off. `lastTopUpAt` spaces two top-ups by the
-    ///         configured interval.
-    struct StandingInstructions {
-        address owner;
+    ///         the top-up is off.
+    struct BorrowerInstructions {
         uint64 topUpTriggerHf;
         uint64 topUpTargetHf;
-        uint64 lastTopUpAt;
         bool payInterest;
         bool repayAtDue;
         uint32 repayLeadSeconds;
+    }
+
+    /// @notice Borrowing A — what stays per loan of the instructions: its own
+    ///         run state. `lastTopUpAt` spaces two top-ups of the loan by the
+    ///         configured interval; `lastReduceAt` does the same for two exit
+    ///         reductions.
+    struct LoanRunState {
+        uint64 lastTopUpAt;
+        uint64 lastReduceAt;
+    }
+
+    /// @notice Borrowing A (BorrowingDesign §4) — one loan's membership.
+    /// @param transferCount The borrower token's transfer count when the loan
+    ///                      was added; the loan counts only while it is
+    ///                      unchanged, so a moved token leaves for good.
+    /// @param pendingTo     A gather into this borrowing waiting out the
+    ///                      owner's protected delay (0 = none). Until
+    ///                      `pendingAt` the loan keeps its current borrowing.
+    /// @param pendingAt     When the waiting gather may complete.
+    struct BorrowingEntry {
+        uint64 transferCount;
+        uint64 pendingAt;
+        uint64 pendingTransferCount;
+        uint256 pendingTo;
+    }
+
+    /// @notice Borrowing A — the borrower's renewal limits for a borrowing's
+    ///         loans (BorrowingDesign §6): the highest rate an extension may
+    ///         carry, the latest end, and the most added fee. `minRateBps` is
+    ///         kept for the shared extension-limits shape and is not read on
+    ///         the borrower side.
+    struct BorrowerExtendLimits {
+        bool enabled;
+        uint16 minRateBps;
+        uint16 maxRateBps;
+        uint64 maxNewExpiry;
+        uint256 maxExtensionFee;
+        /// @dev The wallet that wrote these limits: the owner's manager at
+        ///      the time. Limits written by a manager the account no longer
+        ///      has (a protected replacement since) do not count.
+        address setter;
+    }
+
+    /// @notice Borrowing A (BorrowingDesign §4) — one borrowing: a record
+    ///         over a borrower's loans on one pair. It holds no debt,
+    ///         collateral, lien or health factor; those stay on each loan.
+    /// @param owner           The wallet whose loans these are.
+    /// @param settingsVersion Rises by one on every settings change.
+    /// @param instructions    The standing instructions (§6).
+    /// @param exitLive        The exit before liquidation in force.
+    /// @param exitPending     An exit change waiting out the owner's delay.
+    /// @param exitPendingAt   When `exitPending` takes effect (0 = none).
+    /// @param extendCaps      The borrower's renewal limits (§6).
+    /// @param loans           The stored list, pruned lazily; never longer
+    ///                        than the governed cap.
+    struct Borrowing {
+        address owner;
+        uint64 settingsVersion;
+        uint64 exitPendingAt;
+        address lendingAsset;
+        address collateralAsset;
+        BorrowerInstructions instructions;
+        ExitSettings exitLive;
+        ExitSettings exitPending;
+        BorrowerExtendLimits extendCaps;
+        uint256[] loans;
+    }
+
+    /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
+    ///         is the cap on a borrowing's stored list (0 = the default).
+    struct BorrowingConfig {
+        uint8 maxLoans;
     }
 
     /// @notice #3752 — the settings of a "sell and repay before liquidation"
@@ -9240,23 +9337,6 @@ library LibVaipakam {
         uint16 toleranceBps;
         uint64 levelHf;
         uint64 targetHf;
-    }
-
-    /// @notice #3752 — one loan's exit instruction.
-    /// @param owner        The borrower-position holder it was set for; it
-    ///                     runs only while that wallet holds the position.
-    /// @param lastReduceAt When a reduction last ran (spaces two of them by
-    ///                     the top-up interval).
-    /// @param live         The settings in force.
-    /// @param pending      A change that waits out the owner's protected
-    ///                     delay; it replaces `live` from `pendingAt`.
-    /// @param pendingAt    When `pending` takes effect; 0 = none waiting.
-    struct ExitInstruction {
-        address owner;
-        uint64 lastReduceAt;
-        uint64 pendingAt;
-        ExitSettings live;
-        ExitSettings pending;
     }
 
     /// @notice #3752 — the governed bounds for the exit instruction. Every

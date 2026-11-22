@@ -108,6 +108,9 @@ import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
 import ExitInstructionFacetABI from './ExitInstructionFacet.json';
 import LendingBalanceFacetABI from './LendingBalanceFacet.json';
+import BorrowingFacetABI from './BorrowingFacet.json';
+import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json';
+import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -330,6 +333,9 @@ export {
   IntentPreviewFacetABI,
   ExitInstructionFacetABI,
   LendingBalanceFacetABI,
+  BorrowingFacetABI,
+  StandingInstructionPlanFacetABI,
+  ExitInstructionSettingsFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
+import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
+import {ExitInstructionFacet} from "./ExitInstructionFacet.sol";
+
+/**
+ * @title BorrowingFacet — a borrower's loans on one pair, as one record (Borrowing A).
+ * @notice A borrowing is a record over one owner's loans on one lending and
+ *         collateral pair (`BorrowingDesign.md` §3–§4). It holds no debt,
+ *         collateral, lien or health factor: each loan stays whole, keeps its
+ *         own collateral and liquidation, and nothing cross-defaults. What the
+ *         borrowing carries is the owner's settings (the standing
+ *         instructions, the exit instruction, the extension limits) and the
+ *         two reserves those settings spend, so one setting covers every loan
+ *         that counts in it.
+ *
+ *         A borrowing opens at first use, never on an ordinary accept or
+ *         match: the instant borrow, a holder's first funding or setting
+ *         call, or {openBorrowing}. Here the owner also:
+ *         - gathers another loan of theirs on the pair into it ({gather}).
+ *           The borrowing's settings must be able to run on the loan. On a
+ *           protected account a gather into a borrowing with an exit
+ *           instruction waits the account's delay, since the instruction may
+ *           sell that loan's collateral ({completeGather}, {cancelGather});
+ *         - separates a loan out of it ({separate}), immediately.
+ *
+ *         A loan stops counting by itself when it closes or its borrower token
+ *         moves; the stored list drops it at the next {prune}, which anyone
+ *         may run.
+ * @dev    Membership is written only through `LibBorrowing`, the one rule.
+ */
+contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
+    // ─── Types ───────────────────────────────────────────────────────
+
+    /// @notice One borrowing as stored, with the loans that count in it now.
+    struct BorrowingView {
+        address owner;
+        address lendingAsset;
+        address collateralAsset;
+        uint64 settingsVersion;
+        LibVaipakam.BorrowerInstructions instructions;
+        LibVaipakam.ExitSettings exitLive;
+        LibVaipakam.ExitSettings exitPending;
+        uint64 exitPendingAt;
+        LibVaipakam.BorrowerExtendLimits extendCaps;
+        uint256[] storedLoans;
+        uint256[] countedLoans;
+    }
+
+    /// @notice A gather of one loan that waits out a protected delay.
+    struct PendingGather {
+        uint256 borrowingId;
+        uint64 effectiveAt;
+        bool tokenUnmoved;
+    }
+
+    // ─── Events ──────────────────────────────────────────────────────
+
+    /// @notice `loanId` will join `borrowingId` from `effectiveAt`, when its
+    ///         owner completes the gather (the owner's protected delay).
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingGatherQueued(
+        uint256 indexed borrowingId, uint256 indexed loanId, address setBy, uint64 effectiveAt
+    );
+
+    /// @notice A waiting gather of `loanId` into `borrowingId` was cancelled.
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingGatherCancelled(uint256 indexed borrowingId, uint256 indexed loanId, address by);
+
+    /// @notice The owner took `loanId` out of `borrowingId`.
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingLoanSeparated(uint256 indexed borrowingId, uint256 indexed loanId, address by);
+
+    /// @notice The governed cap on a borrowing's list changed (0 = default).
+    /// @custom:event-category informational/config
+    event BorrowingConfigSet(uint8 maxLoans);
+
+    // ─── Errors ──────────────────────────────────────────────────────
+
+    error BorrowingConfigInvalid(uint8 maxLoans);
+    error GatherNotPending(uint256 loanId);
+    error GatherNotDue(uint256 loanId, uint64 effectiveAt);
+    error GatherTokenMoved(uint256 loanId);
+    error LoanNotInBorrowing(uint256 loanId);
+
+    // ─── The owner's calls ───────────────────────────────────────────
+
+    /// @notice Open a borrowing for `loanId`, which must count in none, owned
+    ///         by its borrower-position holder. The caller manages that
+    ///         holder.
+    /// @return b The borrowing opened.
+    function openBorrowing(uint256 loanId) external nonReentrant returns (uint256 b) {
+        LibPausable.requireNotPaused();
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        b = LibBorrowing.openFor(s, loanId);
+        LibBorrowing.requireOwnerManager(s, b);
+    }
+
+    /// @notice Gather `loanId` (the owner's, on the borrowing's pair) into
+    ///         `borrowingId`. The borrowing's settings must be able to run on
+    ///         it. Immediate, unless the owner is a protected account and the
+    ///         borrowing carries an exit instruction: then it waits the
+    ///         account's delay and joins on {completeGather}.
+    /// @dev    A loan counting in another borrowing leaves it on joining
+    ///         (that borrowing's reserves stay where they are).
+    function gather(uint256 borrowingId, uint256 loanId) external nonReentrant {
+        LibPausable.requireNotPaused();
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
+        LibBorrowing.requireEligible(s, borrowingId, loanId);
+        _requireCarriable(borrowingId, loanId);
+        uint32 delay = _delayOf(br.owner);
+        bool exitSet = br.exitLive.form != LibVaipakam.EXIT_FORM_NONE || br.exitPendingAt != 0;
+        if (delay != 0 && exitSet) {
+            uint64 at = uint64(block.timestamp + delay);
+            LibBorrowing.queueGather(s, borrowingId, loanId, at);
+            emit BorrowingGatherQueued(borrowingId, loanId, msg.sender, at);
+            return;
+        }
+        LibBorrowing.add(s, borrowingId, loanId);
+    }
+
+    /// @notice Complete a waiting gather once its delay has passed. The
+    ///         loan's borrower token must not have moved since, and the
+    ///         borrowing's settings must still be able to run on it.
+    function completeGather(uint256 loanId) external nonReentrant {
+        LibPausable.requireNotPaused();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        uint256 b = e.pendingTo;
+        if (b == 0) revert GatherNotPending(loanId);
+        LibBorrowing.requireOwnerManager(s, b);
+        if (block.timestamp < e.pendingAt) revert GatherNotDue(loanId, e.pendingAt);
+        if (uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId)) != e.pendingTransferCount) {
+            revert GatherTokenMoved(loanId);
+        }
+        LibBorrowing.requireEligible(s, b, loanId);
+        _requireCarriable(b, loanId);
+        LibBorrowing.add(s, b, loanId);
+    }
+
+    /// @notice Cancel a waiting gather of `loanId`. The caller manages the
+    ///         target borrowing's owner.
+    function cancelGather(uint256 loanId) external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 b = s.borrowingEntry[loanId].pendingTo;
+        if (b == 0) revert GatherNotPending(loanId);
+        LibBorrowing.requireOwnerManager(s, b);
+        LibBorrowing.clearGather(s, loanId);
+        emit BorrowingGatherCancelled(b, loanId, msg.sender);
+    }
+
+    /// @notice Take `loanId` out of the borrowing it counts in. Immediate:
+    ///         from then on none of the borrowing's settings act on it. The
+    ///         caller manages the borrowing's owner.
+    function separate(uint256 loanId) external nonReentrant {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 b = LibBorrowing.current(s, loanId);
+        if (b == 0) revert LoanNotInBorrowing(loanId);
+        LibBorrowing.requireOwnerManager(s, b);
+        LibBorrowing.separate(s, b, loanId);
+        emit BorrowingLoanSeparated(b, loanId, msg.sender);
+    }
+
+    // ─── Permissionless upkeep ───────────────────────────────────────
+
+    /// @notice Drop from `borrowingId`'s stored list every loan that no
+    ///         longer counts in it (closed, its token moved, or added
+    ///         elsewhere). Changes no loan and no setting; anyone may run it.
+    function prune(uint256 borrowingId) external nonReentrant {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibBorrowing.requireExists(s, borrowingId);
+        LibBorrowing.prune(s, borrowingId);
+    }
+
+    // ─── Governance ──────────────────────────────────────────────────
+
+    /// @notice Set the cap on a borrowing's stored list (0 = the default, 8;
+    ///         else 1 to 16). Lowering it refuses new entries and never cuts
+    ///         a list.
+    function setBorrowingConfig(uint8 maxLoans) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        if (
+            maxLoans != 0
+                && (maxLoans < LibVaipakam.BORROWING_MAX_LOANS_MIN || maxLoans > LibVaipakam.BORROWING_MAX_LOANS_MAX)
+        ) revert BorrowingConfigInvalid(maxLoans);
+        LibVaipakam.storageSlot().borrowingCfg.maxLoans = maxLoans;
+        emit BorrowingConfigSet(maxLoans);
+    }
+
+    // ─── Views ───────────────────────────────────────────────────────
+
+    /// @notice The cap on a borrowing's list in force, and its bounds.
+    function getBorrowingConfig() external view returns (uint256 maxLoans, uint256 minBound, uint256 maxBound) {
+        maxLoans = LibBorrowing.cap(LibVaipakam.storageSlot());
+        minBound = LibVaipakam.BORROWING_MAX_LOANS_MIN;
+        maxBound = LibVaipakam.BORROWING_MAX_LOANS_MAX;
+    }
+
+    /// @notice One borrowing as stored, with the loans that count in it now.
+    function getBorrowing(uint256 borrowingId) external view returns (BorrowingView memory v) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
+        v.owner = br.owner;
+        v.lendingAsset = br.lendingAsset;
+        v.collateralAsset = br.collateralAsset;
+        v.settingsVersion = br.settingsVersion;
+        v.instructions = br.instructions;
+        v.exitLive = br.exitLive;
+        v.exitPending = br.exitPending;
+        v.exitPendingAt = br.exitPendingAt;
+        v.extendCaps = br.extendCaps;
+        v.storedLoans = br.loans;
+        v.countedLoans = LibBorrowing.countedLoans(s, borrowingId);
+    }
+
+    /// @notice The loans that count in `borrowingId` now.
+    function getBorrowingLoans(uint256 borrowingId) external view returns (uint256[] memory) {
+        return LibBorrowing.countedLoans(LibVaipakam.storageSlot(), borrowingId);
+    }
+
+    /// @notice The borrowing `loanId` counts in now (0 = none).
+    function borrowingOf(uint256 loanId) external view returns (uint256) {
+        return LibBorrowing.current(LibVaipakam.storageSlot(), loanId);
+    }
+
+    /// @notice Why `loanId` does not count in `borrowingId` (0 = it counts;
+    ///         else `LibBorrowing.DROP_*`: 1 closed, 2 its token moved,
+    ///         3 it was added elsewhere or never here).
+    function borrowingDropReason(uint256 borrowingId, uint256 loanId) external view returns (uint8) {
+        return LibBorrowing.dropReason(LibVaipakam.storageSlot(), borrowingId, loanId);
+    }
+
+    /// @notice A waiting gather of `loanId` (borrowingId 0 = none).
+    function getPendingGather(uint256 loanId) external view returns (PendingGather memory g) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        g.borrowingId = e.pendingTo;
+        g.effectiveAt = e.pendingAt;
+        g.tokenUnmoved = e.pendingTo != 0
+            && uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId)) == e.pendingTransferCount;
+    }
+
+    // ─── Internals ───────────────────────────────────────────────────
+
+    /// @dev The gather rule: every setting the borrowing carries must be
+    ///      able to run on the loan (each setting's own check).
+    function _requireCarriable(uint256 b, uint256 loanId) private view {
+        LibFacet.crossFacetStaticCall(
+            abi.encodeCall(StandingInstructionFacet.requireInstructionsCarriable, (b, loanId)), bytes4(0)
+        );
+        LibFacet.crossFacetStaticCall(abi.encodeCall(ExitInstructionFacet.requireExitCarriable, (b, loanId)), bytes4(0));
+    }
+
+    /// @dev The owner's protected delay, 0 when protected mode does not
+    ///      govern the account.
+    function _delayOf(address owner) private view returns (uint32) {
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(owner);
+        return LibProtectedAccount.governs(c) ? c.delay : 0;
+    }
+}

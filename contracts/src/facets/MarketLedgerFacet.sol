@@ -302,6 +302,15 @@ contract MarketLedgerFacet {
         available = LibMarketLedger.contribution(balance, openRoom, floor);
     }
 
+    /// @notice What one loan last added to Lent, whether an Auto-lend slot
+    ///         holds it now, and whether the instant market opened it (fixed
+    ///         when the loan opened). `instant` is the one answer to "is this
+    ///         an instant-market loan"; a loan's borrowing says nothing about
+    ///         that (any loan may join one).
+    function getLoanLentRecord(uint256 loanId) external view returns (LibVaipakam.LentRecord memory) {
+        return LibVaipakam.storageSlot().loanLentRecord[loanId];
+    }
+
     // ─── Internals ────────────────────────────────────────────────────────
 
     function _onlyDiamond() private view {

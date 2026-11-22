@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
@@ -22,8 +23,10 @@ import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentratio
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
+import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -36,9 +39,11 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 
 /// @title StandingInstructionTest
-/// @notice #3681 — the loan reserve and the three standing instructions:
-///         keep my loan healthy, pay my interest, repay at the due date.
-///         Design: docs/DesignsAndPlans/StandingInstructionsDesign.md §8.
+/// @notice #3681 — the borrowing reserve and the three standing
+///         instructions (keep my loan healthy, pay my interest, repay at the
+///         due date), set on the borrowing the loan counts in (Borrowing A).
+///         Designs: docs/DesignsAndPlans/StandingInstructionsDesign.md §8 and
+///         BorrowingDesign.md.
 contract StandingInstructionTest is SetupTest {
     uint256 internal constant LOAN = 1;
     uint256 internal constant ADAPTER_IDX = 1;
@@ -49,6 +54,8 @@ contract StandingInstructionTest is SetupTest {
     MockSwapAdapter internal adapter;
     address internal runner = makeAddr("anyone");
     uint256 internal startTs;
+    /// @dev The borrowing the loan counts in, opened in setUp.
+    uint256 internal B;
 
     function setUp() public {
         setupHelper();
@@ -63,9 +70,15 @@ contract StandingInstructionTest is SetupTest {
         AdminFacet(address(diamond)).addSwapAdapter(address(adapter));
         _createMonthlyLoan();
         startTs = uint256(_loan().startTime);
+        vm.prank(borrower);
+        B = BorrowingFacet(address(diamond)).openBorrowing(LOAN);
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────
+
+    function _plan() internal view returns (StandingInstructionPlanFacet) {
+        return StandingInstructionPlanFacet(address(diamond));
+    }
 
     function _si() internal view returns (StandingInstructionFacet) {
         return StandingInstructionFacet(address(diamond));
@@ -121,19 +134,39 @@ contract StandingInstructionTest is SetupTest {
         ERC20Mock(asset).mint(who, amount);
         vm.startPrank(who);
         IERC20(asset).approve(address(diamond), amount);
-        _si().fundLoanReserve(LOAN, kind, amount);
+        _si().fundBorrowingReserve(B, 0, kind, amount);
         vm.stopPrank();
     }
 
     function _set(uint64 trigger, uint64 target, bool payInterest, bool repayAtDue, uint32 lead) internal {
         vm.prank(borrower);
         _si().setStandingInstructions(
-            LOAN, StandingInstructionFacet.InstructionInput(trigger, target, payInterest, repayAtDue, lead)
+            B, 0, StandingInstructionFacet.InstructionInput(trigger, target, payInterest, repayAtDue, lead)
         );
     }
 
-    function _view() internal view returns (StandingInstructionFacet.ReserveView memory) {
-        return _si().getLoanReserve(LOAN, borrower);
+    function _view() internal view returns (StandingInstructionPlanFacet.ReserveView memory) {
+        return _plan().getBorrowingReserve(B, borrower);
+    }
+
+    /// @dev What a full repayment of the loan charges now, read from the
+    ///      payment step's own sizing with a reserve large enough to cover it
+    ///      (funded and rolled back inside the probe).
+    function _repayDue() internal returns (uint256 due) {
+        uint256 snap = vm.snapshotState();
+        _fund(borrower, PAYMENT, 1e30);
+        (StandingInstructionPlanFacet.PaymentItem[] memory items,) = _plan().previewPayments(B);
+        for (uint256 i; i < items.length; ++i) {
+            if (items[i].loanId == LOAN && items[i].kind == 3) due = items[i].amount;
+        }
+        vm.revertToState(snap);
+        require(due != 0, "no repayment is due now");
+    }
+
+    /// @dev Run the one payment step over the borrowing.
+    function _pay() internal {
+        vm.prank(runner);
+        _si().runPayments(B);
     }
 
     /// @dev The shared setup pins every health-factor read at 2.0 by a
@@ -153,45 +186,49 @@ contract StandingInstructionTest is SetupTest {
     // ─── 1. The reserve ───────────────────────────────────────────────
 
     function test_reserve_fundAndWithdrawBothKinds() public {
-        (, , uint256 free0, , ) = AutoLifecycleFacet(address(diamond)).getExtendFunding(LOAN, borrower);
+        (, , uint256 free0, , ) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
         _fund(borrower, PAYMENT, 30 ether);
         _fund(borrower, COLLATERAL, 400 ether);
-        StandingInstructionFacet.ReserveView memory v = _view();
+        StandingInstructionPlanFacet.ReserveView memory v = _view();
         assertEq(v.paymentReserve, 30 ether);
         assertEq(v.collateralReserve, 400 ether);
-        (, uint256 reserved, uint256 otherFree, , ) = AutoLifecycleFacet(address(diamond)).getExtendFunding(LOAN, borrower);
-        assertEq(reserved, 30 ether, "the extension reads the same payment reserve");
+        (, , uint256 otherFree, , ) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
         assertEq(otherFree, free0, "the funded amount is reserved, not added to the free balance");
 
         uint256 wallet0 = IERC20(mockCollateralERC20).balanceOf(borrower);
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit StandingInstructionFacet.LoanReserveWithdrawn(LOAN, borrower, COLLATERAL, mockCollateralERC20, 150 ether, 250 ether);
+        emit StandingInstructionFacet.BorrowingReserveWithdrawn(B, borrower, COLLATERAL, mockCollateralERC20, 150 ether, 250 ether);
         vm.prank(borrower);
-        _si().withdrawLoanReserve(borrower, LOAN, COLLATERAL, 150 ether);
+        _si().withdrawBorrowingReserve(borrower, B, COLLATERAL, 150 ether);
         assertEq(IERC20(mockCollateralERC20).balanceOf(borrower) - wallet0, 150 ether);
 
         vm.prank(borrower);
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibEncumbrance.LoanReserveInsufficient.selector, LOAN, borrower, PAYMENT, 31 ether, 30 ether
+                LibEncumbrance.LoanReserveInsufficient.selector, B, borrower, PAYMENT, 31 ether, 30 ether
             )
         );
-        _si().withdrawLoanReserve(borrower, LOAN, PAYMENT, 31 ether);
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, 31 ether);
     }
 
     function test_reserve_fundRefusals() public {
         ERC20Mock(mockERC20).mint(lender, 1 ether);
         vm.startPrank(lender);
         IERC20(mockERC20).approve(address(diamond), 1 ether);
-        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
-        _si().fundLoanReserve(LOAN, PAYMENT, 1 ether);
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, B, lender));
+        _si().fundBorrowingReserve(B, 0, PAYMENT, 1 ether);
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, B, lender));
+        _si().fundBorrowingReserve(0, LOAN, PAYMENT, 1 ether);
         vm.stopPrank();
         vm.prank(borrower);
         vm.expectRevert(StandingInstructionFacet.LoanReserveZeroAmount.selector);
-        _si().fundLoanReserve(LOAN, PAYMENT, 0);
+        _si().fundBorrowingReserve(B, 0, PAYMENT, 0);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.LoanReserveKindUnknown.selector, uint8(7)));
-        _si().fundLoanReserve(LOAN, 7, 1 ether);
+        _si().fundBorrowingReserve(B, 0, 7, 1 ether);
+        vm.prank(borrower);
+        vm.expectRevert(LibBorrowing.BorrowingOrLoanRequired.selector);
+        _si().fundBorrowingReserve(B, LOAN, PAYMENT, 1 ether);
     }
 
     function test_reserve_isNotCollateral_andSurvivesRepayment() public {
@@ -208,7 +245,7 @@ contract StandingInstructionTest is SetupTest {
         vm.stopPrank();
         assertEq(_view().collateralReserve, 500 ether, "the repayment took none of it");
         vm.prank(borrower);
-        _si().withdrawLoanReserve(borrower, LOAN, COLLATERAL, 500 ether);
+        _si().withdrawBorrowingReserve(borrower, B, COLLATERAL, 500 ether);
     }
 
     // ─── 2. Keep my loan healthy ──────────────────────────────────────
@@ -218,17 +255,17 @@ contract StandingInstructionTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(StandingInstructionFacet.TopUpBoundsInvalid.selector, uint64(1.0e18), uint64(1.5e18))
         );
-        _si().setStandingInstructions(LOAN, StandingInstructionFacet.InstructionInput(1.0e18, 1.5e18, false, false, 0));
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(1.0e18, 1.5e18, false, false, 0));
         vm.prank(borrower);
         vm.expectRevert(
             abi.encodeWithSelector(StandingInstructionFacet.TopUpBoundsInvalid.selector, uint64(1.3e18), uint64(1.32e18))
         );
-        _si().setStandingInstructions(LOAN, StandingInstructionFacet.InstructionInput(1.3e18, 1.32e18, false, false, 0));
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(1.3e18, 1.32e18, false, false, 0));
         vm.prank(borrower);
         vm.expectRevert(
             abi.encodeWithSelector(StandingInstructionFacet.TopUpBoundsInvalid.selector, uint64(1.3e18), uint64(2.1e18))
         );
-        _si().setStandingInstructions(LOAN, StandingInstructionFacet.InstructionInput(1.3e18, 2.1e18, false, false, 0));
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(1.3e18, 2.1e18, false, false, 0));
     }
 
     function test_topUp_movesTheLeastToTarget_thenWaitsTheInterval() public {
@@ -239,7 +276,7 @@ contract StandingInstructionTest is SetupTest {
         uint256 want = (5000 ether * (1.6e18 - hf0) + hf0 - 1) / hf0;
 
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertEq(_loan().collateralAmount, 5000 ether + want, "moved the least to the target");
         assertEq(_view().collateralReserve, 3000 ether - want);
         assertGe(((5000 ether + want) * hf0) / 5000 ether, 1.6e18, "back at the target");
@@ -251,11 +288,11 @@ contract StandingInstructionTest is SetupTest {
         );
 
         vm.prank(runner);
-        vm.expectPartialRevert(StandingInstructionFacet.TopUpTooSoon.selector);
-        _si().runCollateralTopUp(LOAN);
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(1)));
+        _si().runCollateralTopUp(B);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertEq(_view().collateralReserve, 0, "clamped by the reserve");
     }
 
@@ -270,34 +307,38 @@ contract StandingInstructionTest is SetupTest {
         assertEq(_view().paymentReserve, 10 ether, "the payment reserve was funded under the pause");
         _set(1.3e18, 1.6e18, false, false, 0);
         _mockHf(1.2e18);
-        assertEq(_view().topUpSkipNow, 0, "the view states no skip under the asset pause");
+        StandingInstructionPlanFacet.ReserveView memory v = _view();
+        assertEq(v.topUpSkipsNow.length, 0, "the view states no skip under the asset pause");
+        assertEq(v.topUpsNow.length, 1, "the top-up is due");
 
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertGt(_loan().collateralAmount, 5000 ether, "the top-up ran under the asset pause");
 
         uint256 coll = _loan().collateralAmount;
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         AdminFacet(address(diamond)).pause();
-        assertEq(_view().topUpSkipNow, 6, "the protocol pause still skips");
+        v = _view();
+        assertEq(v.topUpSkipsNow.length, 1, "the view states the skip");
+        assertEq(v.topUpSkipsNow[0].reason, 6, "the protocol pause still skips");
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 1, 6, 0, runner);
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertEq(_loan().collateralAmount, coll, "nothing moved while the protocol is paused");
     }
 
     function test_topUp_refusedAboveTrigger_andOffWhenUnset() public {
         vm.prank(runner);
         vm.expectRevert(
-            abi.encodeWithSelector(StandingInstructionFacet.StandingInstructionNotSet.selector, LOAN, uint8(1))
+            abi.encodeWithSelector(StandingInstructionFacet.StandingInstructionNotSet.selector, B, uint8(1))
         );
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         _fund(borrower, COLLATERAL, 10 ether);
         _set(1.3e18, 1.6e18, false, false, 0);
         vm.prank(runner);
-        vm.expectPartialRevert(StandingInstructionFacet.LoanHealthAboveTrigger.selector);
-        _si().runCollateralTopUp(LOAN);
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(1)));
+        _si().runCollateralTopUp(B);
     }
 
     /// @dev The top-up stands in for adding collateral, which a flagged
@@ -310,17 +351,20 @@ contract StandingInstructionTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(borrower, true);
 
-        assertEq(_view().topUpSkipNow, 10, "the view states the skip");
+        StandingInstructionPlanFacet.ReserveView memory v = _view();
+        assertEq(v.topUpsNow.length, 0, "no top-up while flagged");
+        assertEq(v.topUpSkipsNow.length, 1, "the view states the skip");
+        assertEq(v.topUpSkipsNow[0].reason, 10, "by name");
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 1, 10, 0, runner);
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertEq(_loan().collateralAmount, 5000 ether, "nothing moved");
         assertEq(_view().collateralReserve, 3000 ether, "the reserve is intact");
 
         m.setFlagged(borrower, false);
         vm.prank(runner);
-        _si().runCollateralTopUp(LOAN);
+        _si().runCollateralTopUp(B);
         assertGt(_loan().collateralAmount, 5000 ether, "runs once cleared");
     }
 
@@ -330,8 +374,8 @@ contract StandingInstructionTest is SetupTest {
         _fund(borrower, PAYMENT, 50 ether);
         _set(0, 0, true, false, 0);
         vm.prank(runner);
-        vm.expectPartialRevert(StandingInstructionFacet.StandingInstructionNotDue.selector);
-        _si().runInterestPayment(LOAN);
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(2)));
+        _si().runPayments(B);
     }
 
     function test_interest_fullPayment_closesPeriodOnce_andBooksLikeAnyInterest() public {
@@ -353,8 +397,7 @@ contract StandingInstructionTest is SetupTest {
         emit LibInterestPayment.InterestPaymentBooked(
             LOAN, LibInterestPayment.SOURCE_PAYMENT_RESERVE, mockERC20, shortfall, shortfall, shortfall - cut, cut, shortfall
         );
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
 
         LibVaipakam.Loan memory l = _loan();
         assertEq(l.lastPeriodicInterestSettledAt, checkpoint0 + 30 days, "the period closed, once");
@@ -389,8 +432,7 @@ contract StandingInstructionTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(borrower, true);
         uint64 checkpoint0 = _loan().lastPeriodicInterestSettledAt;
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
         assertEq(_loan().lastPeriodicInterestSettledAt, checkpoint0 + 30 days, "the period closed");
     }
 
@@ -399,8 +441,7 @@ contract StandingInstructionTest is SetupTest {
         _set(0, 0, true, false, 0);
         vm.warp(startTs + 30 days);
         (, , , , , uint256 shortfall, ) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
         assertEq(_view().paymentReserve, 0);
         uint64 checkpoint0 = _loan().lastPeriodicInterestSettledAt;
         assertEq(checkpoint0, uint64(startTs), "a part payment leaves the period open");
@@ -430,8 +471,7 @@ contract StandingInstructionTest is SetupTest {
         vm.warp(startTs + 30 days);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 2, 2, 0, runner);
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
         assertEq(_loan().interestSettled, 0, "nothing changed");
     }
 
@@ -442,21 +482,20 @@ contract StandingInstructionTest is SetupTest {
         uint256 maturity = startTs + 90 days;
         vm.warp(maturity - 2 hours);
         vm.prank(runner);
-        vm.expectPartialRevert(StandingInstructionFacet.StandingInstructionNotDue.selector);
-        _si().runDueRepayment(LOAN);
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(2)));
+        _si().runPayments(B);
 
         vm.warp(maturity - 1 hours);
+        uint256 due = _repayDue();
         _fund(borrower, PAYMENT, 100 ether);
-        vm.recordLogs();
-        vm.prank(runner);
-        _si().runDueRepayment(LOAN);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 3, 3, due - 100 ether, runner);
+        _pay();
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "short: nothing changed");
         assertEq(_view().paymentReserve, 100 ether);
 
-        uint256 due = _view().repayDue;
         _fund(borrower, PAYMENT, due - 100 ether);
-        vm.prank(runner);
-        _si().runDueRepayment(LOAN);
+        _pay();
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "repaid in full");
         assertEq(_view().paymentReserve, 0, "drew exactly what it charged");
     }
@@ -465,31 +504,30 @@ contract StandingInstructionTest is SetupTest {
     function test_repay_paidWhileTheOwnerIsSanctioned() public {
         _set(0, 0, false, true, 1 hours);
         vm.warp(startTs + 90 days - 1 hours);
-        _fund(borrower, PAYMENT, _view().repayDue);
+        _fund(borrower, PAYMENT, _repayDue());
         MockSanctionsList m = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(borrower, true);
-        vm.prank(runner);
-        _si().runDueRepayment(LOAN);
+        _pay();
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "repaid in full");
     }
 
     function test_repay_onePlanForTheDueDate() public {
         _set(0, 0, false, true, 0);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(AutoLifecycleSettingsFacet.DueDatePlanExists.selector, LOAN));
+        vm.expectRevert(abi.encodeWithSelector(AutoLifecycleSettingsFacet.DueDatePlanExists.selector, 0));
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            LOAN, true, 0, 1000, uint64(startTs + 400 days), type(uint256).max
+            B, 0, true, 0, 1000, uint64(startTs + 400 days), type(uint256).max
         );
         vm.prank(borrower);
-        _si().clearStandingInstructions(LOAN);
+        _si().clearStandingInstructions(B);
         vm.prank(borrower);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            LOAN, true, 0, 1000, uint64(startTs + 400 days), type(uint256).max
+            B, 0, true, 0, 1000, uint64(startTs + 400 days), type(uint256).max
         );
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.DueDatePlanExists.selector, LOAN));
-        _si().setStandingInstructions(LOAN, StandingInstructionFacet.InstructionInput(0, 0, false, true, 0));
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.DueDatePlanExists.selector, 0));
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(0, 0, false, true, 0));
     }
 
     // ─── 4b. A refused leg (#3669) ────────────────────────────────────
@@ -520,7 +558,7 @@ contract StandingInstructionTest is SetupTest {
     function _reserveVsHand(bool lenderFrozen) internal returns (RepayEnd memory viaReserve, RepayEnd memory byHand) {
         _set(0, 0, false, true, 1 hours);
         vm.warp(startTs + 90 days - 1 hours);
-        uint256 due = _view().repayDue;
+        uint256 due = _repayDue();
         uint256 snap = vm.snapshotState();
 
         _fund(borrower, PAYMENT, due);
@@ -537,8 +575,7 @@ contract StandingInstructionTest is SetupTest {
                 "frozen treasury"
             );
         }
-        vm.prank(runner);
-        _si().runDueRepayment(LOAN);
+        _pay();
         vm.clearMockedCalls();
         viaReserve = _end();
         assertEq(_view().paymentReserve, 0, "the reserve is reduced by the full amount");
@@ -595,15 +632,14 @@ contract StandingInstructionTest is SetupTest {
     function test_repay_parkedLeg_isNotReserve_andTheLenderClaimPaysIt() public {
         _set(0, 0, false, true, 1 hours);
         vm.warp(startTs + 90 days - 1 hours);
-        uint256 due = _view().repayDue;
+        uint256 due = _repayDue();
         _fund(borrower, PAYMENT, due);
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(SettlementLegFacet.vaultLegToStoredLender.selector),
             "frozen lender vault"
         );
-        vm.prank(runner);
-        _si().runDueRepayment(LOAN);
+        _pay();
         vm.clearMockedCalls();
         uint256 parked = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount;
         assertGt(parked, 0);
@@ -611,7 +647,7 @@ contract StandingInstructionTest is SetupTest {
         // The depositor's reserve withdrawal cannot reach the parked amount.
         vm.prank(borrower);
         vm.expectRevert();
-        _si().withdrawLoanReserve(borrower, LOAN, PAYMENT, 1);
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, 1);
 
         // The lender's later claim pays it, into the lender's vault (#3629).
         address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
@@ -622,16 +658,21 @@ contract StandingInstructionTest is SetupTest {
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).payer, address(0), "released");
     }
 
-    function test_interest_refusedLeg_skipsByName_andThePreviewSaysSo() public {
+    function test_interest_refusedLeg_skipsByName_andThePreviewSizesIt() public {
         _fund(borrower, PAYMENT, 50 ether);
         _set(0, 0, true, false, 0);
         vm.warp(startTs + 30 days);
         (, , , , , uint256 shortfall, ) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
 
-        // Unrefused: the preview says it would pay, and changes nothing.
-        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.InterestPaymentPreview.selector, 0, shortfall, bytes4(0)));
-        _si().previewInterestPayment(LOAN);
-        assertEq(_view().paymentReserve, 50 ether, "the preview moved nothing");
+        // The payment step's sizing read names the payment it would make.
+        (StandingInstructionPlanFacet.PaymentItem[] memory items, StandingInstructionPlanFacet.WalkSkip[] memory skips) =
+            _plan().previewPayments(B);
+        assertEq(items.length, 1, "one payment");
+        assertEq(skips.length, 0, "no skip");
+        assertEq(items[0].loanId, LOAN);
+        assertEq(items[0].kind, 2, "interest");
+        assertEq(items[0].amount, shortfall, "the period's shortfall");
+        assertEq(_plan().paymentSetAside(B), shortfall, "set aside from an extension's charge");
 
         vm.mockCallRevert(
             address(diamond),
@@ -640,23 +681,19 @@ contract StandingInstructionTest is SetupTest {
         );
         // A mocked revert returns the bytes as given, so the first four are the inner selector.
         bytes4 inner = bytes4(bytes("frozen treasury"));
-        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.InterestPaymentPreview.selector, 9, 0, inner));
-        _si().previewInterestPayment(LOAN);
-
         vm.expectEmit(true, false, false, true, address(diamond));
-        emit StandingInstructionFacet.InterestPaymentAttemptFailed(LOAN, inner);
+        emit StandingInstructionFacet.StandingInstructionAttemptFailed(LOAN, 2, inner);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 2, 9, 0, runner);
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
         vm.clearMockedCalls();
         assertEq(_loan().interestSettled, 0, "nothing settled");
         assertEq(_view().paymentReserve, 50 ether, "nothing drawn");
 
         // Unfrozen, it pays.
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        _pay();
         assertEq(_loan().interestSettled, shortfall, "paid once the leg is accepted");
+        assertEq(_plan().paymentSetAside(B), 0, "nothing left to set aside");
     }
 
     /// A booking that settles less than the payment (a lender delivery that
@@ -675,72 +712,37 @@ contract StandingInstructionTest is SetupTest {
             abi.encode(uint256(0), shortfall - 1)
         );
         vm.expectEmit(true, false, false, true, address(diamond));
-        emit StandingInstructionFacet.InterestPaymentAttemptFailed(LOAN, IVaipakamErrors.TokenDeliveryShort.selector);
-        vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        emit StandingInstructionFacet.StandingInstructionAttemptFailed(
+            LOAN, 2, IVaipakamErrors.TokenDeliveryShort.selector
+        );
+        _pay();
         vm.clearMockedCalls();
 
         assertEq(_loan().lastPeriodicInterestSettledAt, checkpoint0, "the period is not credited");
         assertEq(_view().paymentReserve, 50 ether, "nothing drawn");
     }
 
-    /// The preview leaves nothing behind, also when a caller catches its
-    /// revert inside a larger call.
-    function test_interest_previewLeavesNoState_evenWhenCaught() public {
-        _fund(borrower, PAYMENT, 50 ether);
-        _set(0, 0, true, false, 0);
-        vm.warp(startTs + 30 days);
-        LibVaipakam.Loan memory before = _loan();
-        uint256 reserve0 = _view().paymentReserve;
-        uint256 diamond0 = IERC20(mockERC20).balanceOf(address(diamond));
-        PreviewCatcher c = new PreviewCatcher();
-        bool caught = c.catchPreview(address(diamond), LOAN);
-        assertTrue(caught, "the preview reverted, and the outer call went on");
-        LibVaipakam.Loan memory after_ = _loan();
-        assertEq(after_.interestSettled, before.interestSettled, "nothing settled");
-        assertEq(after_.lastPeriodicInterestSettledAt, before.lastPeriodicInterestSettledAt, "period unchanged");
-        assertEq(_view().paymentReserve, reserve0, "reserve unchanged");
-        assertEq(IERC20(mockERC20).balanceOf(address(diamond)), diamond0, "no treasury accrual");
-        assertEq(_lenderHeld(), 0, "nothing held for the lender");
-    }
-
     // ─── 5. Position transfer ─────────────────────────────────────────
 
-    function test_transfer_oldHoldersInstructionIsSkipped() public {
+    /// @dev A transferred loan stops counting in its borrowing, so the old
+    ///      owner's instructions stop applying to it; the reserve stays the
+    ///      depositor's to withdraw.
+    function test_transfer_loanLeavesTheBorrowing_andTheReserveStaysTheDepositors() public {
         _fund(borrower, PAYMENT, 50 ether);
         _set(0, 0, true, false, 0);
-        StandingInstructionFacet.ReserveView memory v0 = _view();
-        assertEq(v0.paymentSkipNow, 0, "nothing stands in the way yet");
-        assertEq(v0.topUpSkipNow, 0);
-        assertFalse(v0.consolidationPending);
         address newHolder = makeAddr("newHolder");
         uint256 tokenId = _loan().borrowerTokenId;
         LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).transferFrom(borrower, newHolder, tokenId);
         vm.warp(startTs + 30 days);
-        // The view names the skip before anyone pays for a run.
-        StandingInstructionFacet.ReserveView memory v1 = _view();
-        assertEq(v1.paymentSkipNow, 1, "holder changed, seen from the view");
-        assertEq(v1.topUpSkipNow, 1);
-        assertTrue(v1.consolidationPending);
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 2, 1, 0, runner);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN), 0, "the loan no longer counts");
+        StandingInstructionPlanFacet.ReserveView memory v = _view();
+        assertEq(v.paymentsNow.length, 0, "nothing to pay, seen from the view");
         vm.prank(runner);
-        _si().runInterestPayment(LOAN);
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(2)));
+        _si().runPayments(B);
         vm.prank(borrower);
-        _si().withdrawLoanReserve(borrower, LOAN, PAYMENT, 50 ether);
-    }
-}
-
-/// @dev Calls the preview inside its own call and catches the revert, the way
-///      another contract could, then returns normally.
-contract PreviewCatcher {
-    function catchPreview(address diamond, uint256 loanId) external returns (bool caught) {
-        try StandingInstructionFacet(diamond).previewInterestPayment(loanId) {
-            caught = false;
-        } catch {
-            caught = true;
-        }
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, 50 ether);
     }
 }

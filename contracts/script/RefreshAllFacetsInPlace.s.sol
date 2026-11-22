@@ -113,6 +113,9 @@ import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -396,7 +399,14 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // them (both are in this set).
     // 141 -> 142: LendingBalanceFacet (#3811), a lender's one lending
     // balance per lending asset. Its selectors are new (Adds).
-    uint256 public constant EXPECTED_FACETS = 142;
+    // 142 -> 143: BorrowingFacet (Borrowing A) - a borrower's loans on one
+    // pair as one record. Its selectors are new (Adds).
+    // 143 -> 145: StandingInstructionPlanFacet and ExitInstructionSettingsFacet
+    // (Borrowing A) - split off StandingInstructionFacet and
+    // ExitInstructionFacet along their plan and settings seams. Their
+    // selectors move from those facets (Replaces onto the new hosts) plus
+    // the new `extensionReserveRoom` and `requireExitSettingsCarriable`.
+    uint256 public constant EXPECTED_FACETS = 145;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1563,6 +1573,17 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "lendingBalanceFacet",
             ArtifactDeploy.deploy(type(LendingBalanceFacet).name),
             _getLendingBalanceSelectors()
+        );
+        items[142] = Item("borrowingFacet", ArtifactDeploy.deploy(type(BorrowingFacet).name), _getBorrowingSelectors());
+        items[143] = Item(
+            "standingInstructionPlanFacet",
+            ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
+            _getStandingInstructionPlanSelectors()
+        );
+        items[144] = Item(
+            "exitInstructionSettingsFacet",
+            ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
+            _getExitInstructionSettingsSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

@@ -19,6 +19,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 
 /**
  * @title  InstantMarketBase
@@ -123,7 +124,8 @@ abstract contract InstantMarketBase is SetupTest {
             minTotal: least,
             validUntil: uint64(vm.getBlockTimestamp() + 1 hours),
             riskAndTermsConsent: true,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            borrowingId: 0
         });
     }
 
@@ -179,8 +181,9 @@ contract InstantMarketTest is InstantMarketBase {
         assertFalse(l0.useFullTermInterest, "interest by time");
         assertEq(l0.matcher, address(0), "no matcher");
 
-        assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[0].loanId), groupId);
-        assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[1].loanId), groupId);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(fills[0].loanId), groupId, "first fill joins the borrowing");
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(fills[1].loanId), groupId, "second fill joins it too");
+        assertEq(BorrowingFacet(address(diamond)).getBorrowing(groupId).owner, taker, "the borrower owns it");
 
         (uint256 lent, uint256 fromSlots, uint256 instant) =
             MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);

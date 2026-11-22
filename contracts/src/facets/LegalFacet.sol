@@ -70,9 +70,9 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
  *      through {requireMayOpen} / {mayOpen}. The previews ask
  *      {openingBlocker}, which reports the closing state first.
  *      Two named exceptions ask one part alone:
- *      - setting standing instructions on a loan asks the Terms part alone
+ *      - setting standing instructions on a loan or a borrowing asks the Terms part alone
  *        ({requireCurrentTerms}), from `StandingInstructionFacet` and
- *        `ExitInstructionFacet`: a top-up, an interest payment, a repayment
+ *        `ExitInstructionSettingsFacet`: a top-up, an interest payment, a repayment
  *        at the due date and the sale that repays before liquidation all help
  *        a loan end, so a closing network leaves them open;
  *      - the standing-intent slot's re-commit of held payments
@@ -330,8 +330,8 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     /// @notice The Terms part alone: revert {LibTerms.TermsNotAccepted}
     ///         unless `wallet` is current, whatever the closing state. For the
     ///         one opening-adjacent step a closing network leaves open
-    ///         (setting standing instructions on a loan, from
-    ///         `StandingInstructionFacet` and `ExitInstructionFacet`); every
+    ///         (setting standing instructions on a loan or a borrowing, from
+    ///         `StandingInstructionFacet` and `ExitInstructionSettingsFacet`); every
     ///         other opening step asks {requireMayOpen}.
     function requireCurrentTerms(address wallet) external view {
         _requireTerms(LibVaipakam.storageSlot(), wallet);
