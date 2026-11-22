@@ -5,9 +5,21 @@
 // The forge script prints only `LAUNCH_CHECK_*` lines for the workflow:
 //   LAUNCH_CHECK_ROW=<row>: expected <state>, observed <state>|ok|differs
 //   LAUNCH_CHECK_TOPOLOGY=pass|differences|unknown|not recorded
+//   LAUNCH_CHECK_PAUSES=read|unknown
+//   LAUNCH_CHECK_PAUSED=<asset address>   (one per asset paused now)
 //   LAUNCH_CHECK_VERDICT=pass|differences|unknown
 // This file reads them and nothing else, so the issue names only rows and
 // states (design ruling: no finding detail in the issue).
+//
+// It also compares the paused assets with the open entries of the public
+// pause log, docs/ops/AssetPauseLog.md (#3880): an entry opens with a
+// `<!-- pause network=<folder> asset=<address> -->` marker and closes with a
+// matching `<!-- lift ... -->` marker below it. An asset paused on the chain
+// with no open entry, or an open entry for an asset the chain does not
+// pause, is a difference that names only the network and the asset. The
+// forge script cannot read the log (forge reads only deployments/, script/
+// and out/), so its own verdict covers the rows and the topology and this
+// comparison is added here.
 //
 // Exit 0 with no outputs: the chain agrees with the list. Exit 1 with
 // `problems` and `keys` outputs: it differs, or a part could not be read
@@ -15,24 +27,47 @@
 // verdict at all, so the run itself broke; the alert path then reports the
 // check as not running, state unknown.
 //
-// Usage: node launch-check-verdict.mjs <log> <chain slug>
+// Usage: node launch-check-verdict.mjs <log> <chain slug> [<pause log>]
 //        node launch-check-verdict.mjs --selftest
+// The pause log defaults to docs/ops/AssetPauseLog.md beside this checkout;
+// a missing file has no open entries.
 
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 
-export function judge(log) {
+/** The assets with an open pause log entry for network `slug`, lower case.
+ *  Markers are read in file order; a lift closes the entry above it. */
+export function openPauses(logText, slug) {
+  const open = new Set();
+  const marker = /<!--\s*(pause|lift)\s+network=([a-z0-9-]+)\s+asset=(0x[0-9a-fA-F]{40})\s*-->/g;
+  for (const m of logText.matchAll(marker)) {
+    if (m[2] !== slug) continue;
+    const asset = m[3].toLowerCase();
+    if (m[1] === 'pause') open.add(asset);
+    else open.delete(asset);
+  }
+  return open;
+}
+
+export function judge(log, pauseLogText = '', slug = '') {
   const rows = [];
   let topology = null;
   let verdict = null;
+  let pauses = null;
+  const paused = new Set();
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim();
     let m;
     if ((m = /^LAUNCH_CHECK_ROW=(.*)\|(ok|differs)$/.exec(line))) rows.push({ text: m[1], ok: m[2] === 'ok' });
     else if ((m = /^LAUNCH_CHECK_TOPOLOGY=(.*)$/.exec(line))) topology = m[1];
     else if ((m = /^LAUNCH_CHECK_VERDICT=(pass|differences|unknown)$/.exec(line))) verdict = m[1];
+    else if ((m = /^LAUNCH_CHECK_PAUSES=(read|unknown)$/.exec(line))) pauses = m[1];
+    else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
   }
-  if (verdict === null || topology === null) return { broken: true, problems: [] };
+  if (verdict === null || topology === null || pauses === null) return { broken: true, problems: [] };
+  if (pauses === 'unknown' && paused.size !== 0) return { broken: true, problems: [] };
   const problems = [];
   for (const r of rows) {
     if (r.ok) continue;
@@ -46,7 +81,24 @@ export function judge(log) {
   // The script's own verdict and the lines must agree: a pass with a
   // difference listed (or the reverse) is a broken run, not a pass.
   if ((verdict === 'pass') !== (problems.length === 0)) return { broken: true, problems: [] };
-  return { broken: false, verdict, problems };
+  let combined = verdict;
+  if (pauses === 'unknown') {
+    problems.push({ text: 'paused assets — unknown', key: 'pauses:unknown' });
+    if (combined === 'pass') combined = 'unknown';
+  } else {
+    const open = openPauses(pauseLogText, slug);
+    for (const a of [...paused].sort()) {
+      if (open.has(a)) continue;
+      problems.push({ text: `paused assets — ${a} is paused on ${slug} with no open entry in the pause log`, key: `pause:${a}:unlogged` });
+      combined = 'differences';
+    }
+    for (const a of [...open].sort()) {
+      if (paused.has(a)) continue;
+      problems.push({ text: `paused assets — the pause log has an open entry for ${a} on ${slug}, but the asset is not paused`, key: `pause:${a}:not-paused` });
+      combined = 'differences';
+    }
+  }
+  return { broken: false, verdict: combined, problems };
 }
 
 function selftest() {
@@ -55,6 +107,7 @@ function selftest() {
   const pass = [
     'LAUNCH_CHECK_ROW=platform-token-and-transport: expected not-installed, observed not-installed|ok',
     'LAUNCH_CHECK_TOPOLOGY=not recorded',
+    'LAUNCH_CHECK_PAUSES=read',
     'LAUNCH_CHECK_VERDICT=pass',
   ].join('\n');
   ok(judge(pass).problems.length === 0 && !judge(pass).broken, 'an agreeing chain passes');
@@ -62,15 +115,30 @@ function selftest() {
     'LAUNCH_CHECK_ROW=backstop: expected off, observed unknown|differs',
     '  detail: never read',
     'LAUNCH_CHECK_TOPOLOGY=pass',
+    'LAUNCH_CHECK_PAUSES=read',
     'LAUNCH_CHECK_VERDICT=unknown',
   ].join('\n');
   const d = judge(diff);
   ok(d.problems.length === 1 && d.problems[0].key === 'row:backstop:unknown', 'an unknown row is a problem');
   ok(!d.problems[0].text.includes('never read'), 'a detail line never reaches the issue');
   ok(judge('LAUNCH_CHECK_ROW=a: expected on, observed on|ok').broken, 'no verdict is a broken run');
-  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
-  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_VERDICT=differences');
+  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
+  ok(judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_VERDICT=pass').broken, 'no pause read is a broken run');
+  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_VERDICT=differences');
   ok(t.problems[0].key === 'topology:differences', 'a topology difference is a problem');
+  const A = '0x' + 'ab'.repeat(20);
+  const B = '0x' + 'cd'.repeat(20);
+  const clean = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_VERDICT=pass';
+  const logged = `<!-- pause network=base-sepolia asset=${A} -->\n<!-- pause network=base-sepolia asset=${B} -->\n<!-- lift network=base-sepolia asset=${B} -->`;
+  const p1 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'base-sepolia');
+  ok(p1.problems.length === 0 && p1.verdict === 'pass', 'a logged pause passes');
+  const p2 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${B}`, logged, 'base-sepolia');
+  ok(p2.verdict === 'differences' && p2.problems.map((p) => p.key).join() === `pause:${B}:unlogged,pause:${A}:not-paused`, 'an unlogged pause and a stale entry both differ');
+  const p3 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'arb-sepolia');
+  ok(p3.problems[0].key === `pause:${A}:unlogged`, 'an entry for another network does not cover this one');
+  const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
+  ok(p4.verdict === 'unknown' && p4.problems[0].key === 'pauses:unknown', 'an unread pause list is unknown');
+  ok(openPauses('<!-- pause network=x asset=0x<address> -->', 'x').size === 0, 'a template marker opens nothing');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }
@@ -78,8 +146,11 @@ function selftest() {
 if (process.argv[2] === '--selftest') {
   selftest();
 } else if (import.meta.url === `file://${process.argv[1]}`) {
-  const [log, slug] = process.argv.slice(2);
-  const r = judge(readFileSync(log, 'utf8'));
+  const [log, slug, pauseLogArg] = process.argv.slice(2);
+  const pauseLog = pauseLogArg
+    ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/ops/AssetPauseLog.md');
+  const pauseText = existsSync(pauseLog) ? readFileSync(pauseLog, 'utf8') : '';
+  const r = judge(readFileSync(log, 'utf8'), pauseText, slug);
   if (r.broken) {
     console.log(`::error title=Launch check::${slug}: the check printed no usable verdict; state unknown`);
     process.exit(2);

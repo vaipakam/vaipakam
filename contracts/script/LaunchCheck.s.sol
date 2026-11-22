@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {HandoverGate} from "./HandoverGate.s.sol";
 import {Deployments} from "./lib/Deployments.sol";
@@ -30,7 +31,14 @@ import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
  *      `.github/scripts/launch-check-verdict.mjs` reads:
  *        LAUNCH_CHECK_ROW=<row>: expected <state>, observed <state>|ok|differs
  *        LAUNCH_CHECK_TOPOLOGY=pass|differences|unknown|not recorded
+ *        LAUNCH_CHECK_PAUSES=read|unknown
+ *        LAUNCH_CHECK_PAUSED=<asset address>   (one per paused asset)
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
+ *      The paused assets are listed for the workflow to compare with the
+ *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
+ *      script cannot read (forge reads only `deployments/`, `script/` and
+ *      `out/`); the verdict line here covers the rows and the topology,
+ *      and the workflow adds the pause comparison to it.
  *      The row lines carry the row id and two states only. What was read is
  *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
  *      the workflow's public log or the issue. Unknown is
@@ -60,6 +68,7 @@ contract LaunchCheck is HandoverGate {
             ? Verdict.Differences
             : rowsUnknown || _eq(topology, "unknown") ? Verdict.Unknown : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
+        _pauses(json, diamond);
         console.log(
             string.concat(
                 "LAUNCH_CHECK_VERDICT=",
@@ -153,6 +162,70 @@ contract LaunchCheck is HandoverGate {
             }
         }
         return f.length;
+    }
+
+    /// @dev The assets the Diamond pauses now: every asset an
+    ///      `AssetPauseEnabled` event has named since the deploy block whose
+    ///      `isAssetPaused` reads true. Unknown when the history or a read
+    ///      fails, never an empty list.
+    function _pauses(string memory json, address diamond) internal {
+        try this.pausedAssets(json, diamond) returns (address[] memory paused) {
+            console.log("LAUNCH_CHECK_PAUSES=read");
+            for (uint256 i; i < paused.length; ++i) {
+                console.log(string.concat("LAUNCH_CHECK_PAUSED=", vm.toString(paused[i])));
+            }
+        } catch {
+            if (_detail()) console.log("launch check: the paused assets could not be read");
+            console.log("LAUNCH_CHECK_PAUSES=unknown");
+        }
+    }
+
+    /// @notice The assets the Diamond pauses now (see {_pauses}).
+    /// @dev External only so `_pauses` can catch a failed log fetch or read.
+    function pausedAssets(string memory json, address diamond) external returns (address[] memory out) {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        uint256 fromBlock = vm.parseJsonUint(json, ".deployBlock");
+        uint256 head = _rpcBlockNumber();
+        uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
+        require(chunk > 0 && fromBlock <= head, "LaunchCheck: no block range to read");
+        bytes32[] memory topics = new bytes32[](1);
+        topics[0] = ASSET_PAUSE_ENABLED;
+        address[] memory seen = new address[](0);
+        for (uint256 b = fromBlock; b <= head; b += chunk) {
+            uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
+            Vm.EthGetLogs[] memory got = vm.eth_getLogs(b, to, diamond, topics);
+            for (uint256 i; i < got.length; ++i) {
+                require(got[i].topics.length == 2, "LaunchCheck: malformed AssetPauseEnabled");
+                seen = _addOnce(seen, address(uint160(uint256(got[i].topics[1]))));
+            }
+        }
+        address[] memory buf = new address[](seen.length);
+        uint256 n;
+        for (uint256 i; i < seen.length; ++i) {
+            (bool ok, bytes memory ret) =
+                diamond.staticcall(abi.encodeWithSignature("isAssetPaused(address)", seen[i]));
+            require(ok && ret.length == 32, "LaunchCheck: isAssetPaused is unreadable");
+            uint256 w = abi.decode(ret, (uint256));
+            require(w <= 1, "LaunchCheck: isAssetPaused returned a malformed answer");
+            if (w == 1) buf[n++] = seen[i];
+        }
+        out = new address[](n);
+        for (uint256 i; i < n; ++i) {
+            out[i] = buf[i];
+        }
+    }
+
+    bytes32 internal constant ASSET_PAUSE_ENABLED = keccak256("AssetPauseEnabled(address)");
+
+    function _addOnce(address[] memory set, address a) internal pure returns (address[] memory out) {
+        for (uint256 i; i < set.length; ++i) {
+            if (set[i] == a) return set;
+        }
+        out = new address[](set.length + 1);
+        for (uint256 i; i < set.length; ++i) {
+            out[i] = set[i];
+        }
+        out[set.length] = a;
     }
 
     /// @dev What was read is printed only with `LAUNCH_CHECK_DETAIL=true`
