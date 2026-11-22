@@ -101,6 +101,11 @@ import IntegratorFacetABI from './IntegratorFacet.json';
 import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
+// #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
+import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
+// #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
+import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
+import IntentPreviewFacetABI from './IntentPreviewFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -241,6 +246,7 @@ import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
+import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
@@ -317,6 +323,9 @@ export {
   StandingOfferCheckFacetABI,
   ReferralFacetABI,
   RateLinkFacetABI,
+  SaleAdmissionFacetABI,
+  BackstopAbsorbFacetABI,
+  IntentPreviewFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,
@@ -407,6 +416,7 @@ export {
   ProtocolRegistryABI,
   PriceGuardABI,
   RateReferenceABI,
+  RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
   VaultRecoveryABI,
