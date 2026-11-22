@@ -84,6 +84,21 @@ interface WalletState {
   offers?: number;
   autoLend?: boolean;
   fail?: boolean;
+  /** Position tokens held: [loanId, tokenId]. */
+  positions?: [number, number][];
+  /** The balance the position read reports (defaults to the count). */
+  held?: number;
+}
+
+/** A loan's token ids and which due-date caps are switched on. */
+interface LoanState {
+  status: number;
+  lenderTokenId: number;
+  borrowerTokenId: number;
+  extendB?: boolean;
+  refinance?: boolean;
+  extendL?: boolean;
+  failCaps?: boolean;
 }
 
 /** A fake chain: the announcement, each wallet's reads, the versions in force
@@ -93,6 +108,7 @@ function fakeClient(opts: {
   wallets: Record<string, WalletState>;
   inForce?: Record<number, bigint>;
   loanStatus?: Record<string, number>;
+  loans?: Record<string, LoanState>;
 }) {
   return {
     async readContract({ functionName, args }: { functionName: string; args?: readonly unknown[] }) {
@@ -106,14 +122,26 @@ function fakeClient(opts: {
     async multicall({ contracts }: { contracts: { functionName: string; args: readonly unknown[] }[] }) {
       return contracts.map((c) => {
         if (c.functionName === 'getLoanDetails') {
+          const l = opts.loans?.[String(c.args[0])];
+          if (l) return { status: 'success', result: { status: l.status, lenderTokenId: BigInt(l.lenderTokenId), borrowerTokenId: BigInt(l.borrowerTokenId) } };
           const s = opts.loanStatus?.[String(c.args[0])];
           return s === undefined ? { status: 'failure' } : { status: 'success', result: { status: s } };
+        }
+        const caps = { getAutoExtendBorrowerCaps: 'extendB', getAutoRefinanceCaps: 'refinance', getAutoExtendLenderCaps: 'extendL' } as const;
+        if (c.functionName in caps) {
+          const l = opts.loans?.[String(c.args[0])];
+          if (!l || l.failCaps) return { status: 'failure' };
+          return { status: 'success', result: { enabled: l[caps[c.functionName as keyof typeof caps]] ?? false } };
         }
         const w = opts.wallets[String(c.args[0]).toLowerCase()];
         if (!w || w.fail) return { status: 'failure' };
         if (c.functionName === 'getUserAcceptedTosVersions') return { status: 'success', result: w.accepted };
         if (c.functionName === 'getUserActiveOffers') return { status: 'success', result: Array.from({ length: w.offers ?? 0 }, (_, i) => BigInt(i + 1)) };
         if (c.functionName === 'getLenderIntentsByOwner') return { status: 'success', result: [[{ active: w.autoLend ?? false }], 1n] };
+        if (c.functionName === 'getUserPositionLoansPaginated') {
+          const p = w.positions ?? [];
+          return { status: 'success', result: [p.map(([l]) => BigInt(l)), p.map(([, tk]) => BigInt(tk)), BigInt(w.held ?? p.length)] };
+        }
         throw new Error(`unexpected ${c.functionName}`);
       });
     },
@@ -180,7 +208,7 @@ describe('alertChain', () => {
     expect(records).toEqual([{ wallet: A, delivered: true }, { wallet: D, delivered: true }]);
     const toA = sent[0];
     expect(toA.pushSubscriber).toBe(A);
-    expect(toA.telegram?.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false });
+    expect(toA.telegram?.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false, plans: false });
     expect(sent[1].pushSubscriber).toBeNull();
     expect(describeReport(r)).toContain('sent=2');
   });
@@ -250,6 +278,41 @@ describe('alertChain', () => {
     // Both spellings of the address are asked for.
     expect(asked[0]).toHaveLength(2);
     expect((sent[0].telegram?.message.alert as { instructions: boolean }).instructions).toBe(true);
+  });
+
+  it('tells a wallet whose only commitment is a due-date plan on its own side of a loan', async () => {
+    const sent: Alert[] = [];
+    const client = fakeClient({
+      wallets: {
+        [A]: { accepted: [], positions: [[7, 70]] }, // borrower of loan 7, auto-refinance on
+        [B]: { accepted: [], positions: [[8, 81]] }, // lender of loan 8, extend on
+        [C]: { accepted: [], positions: [[9, 91], [10, 100]] }, // lender of 9 with only the borrower's caps on; 10 repaid
+      },
+      loans: {
+        '7': { status: 0, lenderTokenId: 71, borrowerTokenId: 70, refinance: true },
+        '8': { status: 0, lenderTokenId: 81, borrowerTokenId: 80, extendL: true },
+        '9': { status: 0, lenderTokenId: 91, borrowerTokenId: 90, extendB: true, refinance: true },
+        '10': { status: 1, lenderTokenId: 100, borrowerTokenId: 101, extendL: true },
+      },
+    });
+    const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A), sub(B), sub(C)] }, sent));
+    expect(r.sent).toBe(2);
+    expect(r.noCommitments).toBe(1);
+    expect(sent.map((s) => (s.telegram?.message.alert as { plans: boolean }).plans)).toEqual([true, true]);
+    expect(sent[0].text).toContain('runs to its agreed end');
+  });
+
+  it('does not count a plan it could not read, and says when positions went unread', async () => {
+    const sent: Alert[] = [];
+    const client = fakeClient({
+      wallets: { [A]: { accepted: [], offers: 1, positions: [[7, 70]] }, [B]: { accepted: [], offers: 1, positions: [], held: 65 } },
+      loans: { '7': { status: 0, lenderTokenId: 71, borrowerTokenId: 70, failCaps: true } },
+    });
+    const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A), sub(B)] }, sent));
+    expect(r.sent).toBe(1);
+    expect(r.unread.join(' ')).toContain(`${A} (its loans' due-date plans`);
+    expect(r.unread.join(' ')).toContain(`${B} (positions beyond the first 64`);
+    expect(sent[0].text).not.toContain('agreed end');
   });
 
   it('says when the ledger or a wallet could not be read, and alerts only on what it read', async () => {

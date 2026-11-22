@@ -9,11 +9,12 @@ A new keeper pass, the Terms announcement alert, looks at each network every
 hour (and again the next minute while wallets are still waiting) while an
 announcement is in its notice period. It looks at the wallets subscribed to
 alerts on each network, and tells those that hold something the change
-affects (an open offer, an active Auto-lend slot, or standing instructions
-on an active loan) and have not yet accepted a version that will count. The
+affects (an open offer, an active Auto-lend slot, standing instructions on
+an active loan, or a loan whose position it holds that is set to extend or
+to refinance at its due date on its side) and have not yet accepted a version that will count. The
 message names the version, the date it comes into force (UTC), what stops
-until the wallet accepts, and what does not: a loan set to extend or roll
-runs to its agreed end, and a standing instruction keeps running as set,
+until the wallet accepts, and what does not, each only for what the wallet
+holds: a loan set to extend or roll runs to its agreed end, and a standing instruction keeps running as set,
 though setting or changing one waits until the wallet accepts and switching
 one off is always open. Accepting is the wallet's own
 small transaction; the keeper accepts nothing for anyone and writes nothing

@@ -27,7 +27,10 @@
 //      (`getUserActiveOffers`), active Auto-lend slots
 //      (`getLenderIntentsByOwner`), and standing instructions on an active loan
 //      (nominated by the indexer's `StandingInstructionsSet` /
-//      `StandingInstructionsCleared` rows, the loan's status read on-chain). A
+//      `StandingInstructionsCleared` rows, the loan's status read on-chain),
+//      and due-date plans on the loans whose positions it holds
+//      (`getUserPositionLoansPaginated`, then each loan's auto-extend and
+//      auto-refinance caps on the wallet's side, `holdsDueDatePlan`). A
 //      wallet with none of them is not alerted: the announcement changes
 //      nothing it has standing.
 //   5. The alert goes to the wallet's linked Telegram chat through the agent,
@@ -48,7 +51,7 @@
 // KEEPER_ENABLED + TERMS_ALERT_ENABLED. Ships disarmed.
 
 import { createPublicClient, getAddress, http, type Abi, type Address, type PublicClient } from 'viem';
-import { LegalFacetABI, LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
+import { AutoLifecycleSettingsFacetABI, LegalFacetABI, LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { formatTermsAnnounced } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env, KeeperD1 } from './env';
@@ -63,18 +66,24 @@ import { rotate } from './rotate';
 import { runIndex } from './runWindow';
 import { shortErr } from './callErrors';
 
-/** Wallets looked at per chain per run. Each costs three reads in one batch. */
+/** Wallets looked at per chain per run. Each costs four reads in one batch,
+ *  and a wallet that is not current one more batch for its loans' plans. */
 export const WALLETS_PER_RUN = 60;
 /** Delivered alerts per network per UTC day by default. */
 export const DEFAULT_DAILY_BUDGET = 500;
 /** Auto-lend slots read per wallet (an owner has at most eight per pair). */
 const INTENT_PAGE = 64;
+/** Position tokens read per wallet when looking for a due-date plan. */
+export const POSITION_PAGE = 64;
 const LOAN_ACTIVE = 0;
 const DAY_SEC = 86_400;
 
 const ABI = [
   ...(LegalFacetABI as Abi).filter((x) => x.type === 'function' && ['getAnnouncedTos', 'getUserAcceptedTosVersions', 'getTosVersionInForceAt'].includes(x.name)),
-  ...(MetricsFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getUserActiveOffers'),
+  ...(MetricsFacetABI as Abi).filter((x) => x.type === 'function' && ['getUserActiveOffers', 'getUserPositionLoansPaginated'].includes(x.name)),
+  ...(AutoLifecycleSettingsFacetABI as Abi).filter(
+    (x) => x.type === 'function' && ['getAutoExtendBorrowerCaps', 'getAutoExtendLenderCaps', 'getAutoRefinanceCaps'].includes(x.name),
+  ),
   ...(LenderIntentViewFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLenderIntentsByOwner'),
   ...(LoanFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLoanDetails'),
 ] as Abi;
@@ -91,9 +100,45 @@ export interface Commitments {
   offers: boolean;
   autoLend: boolean;
   instructions: boolean;
+  /** A loan whose position the wallet holds is set to extend in place or to
+   *  refinance at its due date, on the wallet's side. */
+  plans: boolean;
 }
 
-export const holdsAny = (c: Commitments): boolean => c.offers || c.autoLend || c.instructions;
+export const holdsAny = (c: Commitments): boolean => c.offers || c.autoLend || c.instructions || c.plans;
+
+/**
+ * Whether any of the wallet's positions carries a due-date plan on its side:
+ * as the borrower, auto-extend or auto-refinance caps switched on; as the
+ * lender, auto-extend caps switched on. Each of those starts a new term,
+ * which the opening rule refuses a wallet that is not current. The getters
+ * already treat caps set by an earlier holder of the position as off. Null
+ * when a read failed (never read as "no plan").
+ */
+export async function holdsDueDatePlan(
+  client: Pick<PublicClient, 'multicall'>,
+  diamond: Address,
+  loanIds: readonly bigint[],
+  tokenIds: readonly bigint[],
+): Promise<boolean | null> {
+  if (loanIds.length === 0) return false;
+  const calls = loanIds.flatMap((id) => [
+    { address: diamond, abi: ABI, functionName: 'getLoanDetails', args: [id] },
+    { address: diamond, abi: ABI, functionName: 'getAutoExtendBorrowerCaps', args: [id] },
+    { address: diamond, abi: ABI, functionName: 'getAutoRefinanceCaps', args: [id] },
+    { address: diamond, abi: ABI, functionName: 'getAutoExtendLenderCaps', args: [id] },
+  ]);
+  const r = (await client.multicall({ contracts: calls as never, allowFailure: true })) as { status: string; result?: unknown }[];
+  if (r.some((x) => x.status !== 'success' || x.result === undefined)) return null;
+  for (let i = 0; i < loanIds.length; i++) {
+    const loan = r[4 * i].result as { status: number | bigint; lenderTokenId: bigint; borrowerTokenId: bigint };
+    if (Number(loan.status) !== LOAN_ACTIVE) continue;
+    const on = (k: number) => (r[4 * i + k].result as { enabled: boolean }).enabled;
+    if (BigInt(loan.borrowerTokenId) === BigInt(tokenIds[i]) && (on(1) || on(2))) return true;
+    if (BigInt(loan.lenderTokenId) === BigInt(tokenIds[i]) && on(3)) return true;
+  }
+  return false;
+}
 
 /** The keeper-private record of alerts sent (`terms_alert_sent`). */
 export interface TermsAlertStore {
@@ -220,13 +265,14 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
   rep.waiting = pending.length - batch.length;
   rep.looked = batch.length;
 
-  // The three reads per wallet, in one batch.
+  // The four reads per wallet, in one batch.
   const calls = batch.flatMap((s) => {
     const w = s.wallet as Address;
     return [
       { address: diamond, abi: ABI, functionName: 'getUserAcceptedTosVersions', args: [w] },
       { address: diamond, abi: ABI, functionName: 'getUserActiveOffers', args: [w] },
       { address: diamond, abi: ABI, functionName: 'getLenderIntentsByOwner', args: [w, 0n, BigInt(INTENT_PAGE)] },
+      { address: diamond, abi: ABI, functionName: 'getUserPositionLoansPaginated', args: [w, 0n, BigInt(POSITION_PAGE)] },
     ];
   });
   const res = await deps.client.multicall({ contracts: calls as never, allowFailure: true });
@@ -258,8 +304,8 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
   for (let i = 0; i < batch.length; i++) {
     const sub = batch[i];
     const wallet = sub.wallet.toLowerCase();
-    const [acc, off, intents] = [res[3 * i], res[3 * i + 1], res[3 * i + 2]] as { status: string; result?: unknown }[];
-    if (acc.status !== 'success' || off.status !== 'success' || intents.status !== 'success') {
+    const [acc, off, intents, pos] = [res[4 * i], res[4 * i + 1], res[4 * i + 2], res[4 * i + 3]] as { status: string; result?: unknown }[];
+    if (acc.status !== 'success' || off.status !== 'success' || intents.status !== 'success' || pos.status !== 'success') {
       rep.unread.push(`${wallet} (its acceptances or commitments; tried next run)`);
       continue;
     }
@@ -282,10 +328,26 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
       continue;
     }
     const [rows2] = intents.result as readonly [readonly { active: boolean }[], bigint];
+    const [loanIds, tokenIds, held] = pos.result as readonly [readonly bigint[], readonly bigint[], bigint];
+    let plans: boolean | null;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      plans = await holdsDueDatePlan(deps.client, diamond, loanIds, tokenIds);
+    } catch {
+      plans = null;
+    }
+    if (plans === null) {
+      rep.unread.push(`${wallet} (its loans' due-date plans; tried next run)`);
+      continue;
+    }
+    if (!plans && BigInt(held) > BigInt(POSITION_PAGE)) {
+      rep.unread.push(`${wallet} (positions beyond the first ${POSITION_PAGE} not checked for a due-date plan)`);
+    }
     const c: Commitments = {
       offers: (off.result as readonly bigint[]).length > 0,
       autoLend: rows2.some((r) => r.active),
       instructions: holders?.has(wallet) ?? false,
+      plans,
     };
     if (!holdsAny(c)) {
       rep.noCommitments += 1;

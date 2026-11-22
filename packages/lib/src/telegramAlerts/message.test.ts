@@ -103,12 +103,13 @@ describe('the Terms announcement', () => {
   const terms = (over: Record<string, unknown> = {}) => ({
     chainId: 84532,
     wallet: WALLET,
-    alert: { kind: 'termsAnnounced', version: 5, effectiveAt: 1_800_000_000, offers: true, autoLend: false, instructions: true, ...over },
+    alert: { kind: 'termsAnnounced', version: 5, effectiveAt: 1_800_000_000, offers: true, autoLend: false, instructions: true, plans: true, ...over },
   });
 
   it('accepts the shape and refuses one that affects nothing or carries a malformed field', () => {
     expect(parseAddressedAlert(terms())).not.toBeNull();
-    expect(parseAddressedAlert(terms({ offers: false, instructions: false }))).toBeNull();
+    expect(parseAddressedAlert(terms({ offers: false, instructions: false, plans: false }))).toBeNull();
+    expect(parseAddressedAlert(terms({ plans: undefined }))).toBeNull();
     expect(parseAddressedAlert(terms({ version: 0 }))).toBeNull();
     expect(parseAddressedAlert(terms({ effectiveAt: 1.5 }))).toBeNull();
     expect(parseAddressedAlert(terms({ autoLend: 'yes' }))).toBeNull();
@@ -126,10 +127,18 @@ describe('the Terms announcement', () => {
     expect(text).toContain('https://app.example');
   });
 
-  it('still tells a wallet whose only commitment is a standing instruction, with the instruction line', () => {
-    const { text } = renderTelegramAlert(parseAddressedAlert(terms({ offers: false }))! as AddressedAlert, ctx);
+  it('still tells a wallet whose only commitment is a standing instruction, with the instruction line alone', () => {
+    const { text } = renderTelegramAlert(parseAddressedAlert(terms({ offers: false, plans: false }))! as AddressedAlert, ctx);
     expect(text).not.toContain('stop filling');
+    expect(text).not.toContain('extend or roll');
     expect(text).toContain('switching one off is always open');
+  });
+
+  it('tells a wallet whose only commitment is a due-date plan, with the plan line alone', () => {
+    const { text } = renderTelegramAlert(parseAddressedAlert(terms({ offers: false, instructions: false }))! as AddressedAlert, ctx);
+    expect(text).toContain('runs to its agreed end');
+    expect(text).not.toContain('standing instructions');
+    expect(text).not.toContain('stop filling');
   });
 });
 
