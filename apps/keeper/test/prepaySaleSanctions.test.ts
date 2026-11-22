@@ -204,7 +204,7 @@ describe('the prepay-sale sanctions sync', () => {
         describe: (s) => String(s),
         spends: 'the gas',
       },
-      { context: () => d.ctx(), sendDeadline },
+      { chainId: 1, context: () => d.ctx(), sendDeadline },
     );
     return syncSaleListings(CHAIN, DIAMOND, sender, {
       readClient: d.client(),

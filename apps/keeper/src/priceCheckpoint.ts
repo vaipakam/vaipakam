@@ -315,7 +315,7 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
       describe: (s) => `asset batch ${s}`,
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: CheckpointReport = {
     chainId,

@@ -169,7 +169,7 @@ export async function dayCloseOnce(env: Env, chainId: number, diamond: Address, 
   const canonical = role === ROLE_CANONICAL;
   const store = new DayStore(env, chainId, diamond, canonical ? 'canonical' : mirrorTenure(baseChainId, deps.peer(baseChainId)?.diamond ?? null));
   const window = await store.openWindow(today);
-  const sender = new Sender(deps);
+  const sender = new Sender({ ...deps, chainId });
 
   // Reported here, per window day: as read, then as closed this run.
   const sentAt = await readDays<bigint>(c, window, 'getChainReportSentAt');
