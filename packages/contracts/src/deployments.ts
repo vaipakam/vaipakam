@@ -283,6 +283,25 @@ export interface DeploymentFacets {
 }
 
 /**
+ * The launch list's row ids (#3824), in file order. The list itself is
+ * `contracts/script/launch/launch-list.json`; `scripts/launch-list.test.mjs`
+ * fails when this array and the file disagree.
+ */
+export const LAUNCH_LIST_ROW_IDS = [
+  'platform-token-and-transport',
+  'backstop',
+  'rate-reference',
+  'floating-rate-loans',
+] as const;
+
+/** One launch list row id. */
+export type LaunchListRowId = (typeof LAUNCH_LIST_ROW_IDS)[number];
+
+/** The row covering the platform token and everything that carries it or
+ *  rewards between networks (#3824). */
+export const PLATFORM_TOKEN_AND_TRANSPORT: LaunchListRowId = 'platform-token-and-transport';
+
+/**
  * Per-chain deployment record. Required fields are present on every
  * chain Vaipakam ships to. Optional fields are scoped — narrow on the
  * boolean discriminators (`isCanonicalVPFI`, `isCanonicalReward`)
@@ -355,6 +374,19 @@ export interface Deployment {
    *  unset, the admin dashboard's pending-change indicator soft-
    *  skips. Written by `DeployTimelock.s.sol`. */
   timelock?: HexAddress;
+
+  // ── Launch list declaration (#3824) ─────────────────────────────
+  /** The launch list rows this chain declares NOT installed, written by
+   *  `RecordLaunchList.s.sol` from `contracts/script/launch/launch-list.json`
+   *  and proved on the chain when written (the daily launch check compares
+   *  it again). A row named here has no contracts on this chain at all.
+   *  Read it through {@link isNotInstalled}, and narrow on it BEFORE the
+   *  canonical flags below: a chain that declares
+   *  {@link PLATFORM_TOKEN_AND_TRANSPORT} carries no platform token, no
+   *  cross-network transport and no reward messenger, whatever
+   *  `isCanonicalVPFI` / `isCanonicalReward` say. Absent on a chain whose
+   *  artifact predates the declaration. */
+  notInstalled?: readonly LaunchListRowId[];
 
   // ── Discriminators ──────────────────────────────────────────────
   /** True on the chain that hosts the canonical VPFIToken + OFT Adapter
@@ -624,4 +656,15 @@ export function getDeployment(
 ): Deployment | undefined {
   if (chainId == null) return undefined;
   return DEPLOYMENTS[chainId];
+}
+
+/** Whether `deployment` declares the launch list row `row` not installed
+ *  (#3824). False for a missing deployment or a chain whose artifact
+ *  carries no declaration: only a positive declaration says "not
+ *  installed". */
+export function isNotInstalled(
+  deployment: Deployment | undefined,
+  row: LaunchListRowId,
+): boolean {
+  return deployment?.notInstalled?.includes(row) ?? false;
 }
