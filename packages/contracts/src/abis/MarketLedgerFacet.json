@@ -40,6 +40,42 @@
   },
   {
     "type": "function",
+    "name": "getLoanLentRecord",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.LentRecord",
+        "components": [
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "fromSlot",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "instant",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getMarketLedger",
     "inputs": [
       {
@@ -344,22 +380,6 @@
   },
   {
     "type": "error",
-    "name": "LedgerClosingDaysFull",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "BackstopDailyLimitExceeded",
     "inputs": [
       {
@@ -386,6 +406,22 @@
         "name": "dayEnd",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "LedgerClosingDaysFull",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
