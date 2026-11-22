@@ -362,6 +362,64 @@
   },
   {
     "type": "event",
+    "name": "ExitInstructionChangeApplied",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "settings",
+        "type": "tuple",
+        "indexed": false,
+        "internalType": "struct LibVaipakam.ExitSettings",
+        "components": [
+          {
+            "name": "form",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "actInFastMarket",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "toleranceBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "levelHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "targetHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "settingsVersion",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "ExitInstructionChangeQueued",
     "inputs": [
       {
@@ -780,6 +838,17 @@
   },
   {
     "type": "error",
+    "name": "ProtectedVaultLocked",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
   },
@@ -791,6 +860,22 @@
         "name": "who",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "TooManyPendingChanges",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "cap",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   }

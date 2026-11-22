@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
  * @title LibBorrowing — the one membership rule for a borrowing (Borrowing A).
@@ -24,7 +25,16 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
  *         loan is dropped from the stored list lazily, by the next prune.
  */
 library LibBorrowing {
+    using EnumerableSet for EnumerableSet.UintSet;
+
     // ─── Events ──────────────────────────────────────────────────────
+
+    /// @notice A waiting gather of `loanId` into `borrowingId` was cancelled:
+    ///         by its owner, or (`by` = the Diamond) by a lock or a
+    ///         replacement of the owner's protected vault, which cancels
+    ///         every gather waiting then.
+    /// @custom:event-category state-change/loan-mutation
+    event BorrowingGatherCancelled(uint256 indexed borrowingId, uint256 indexed loanId, address by);
 
     /// @notice A borrowing was opened for `owner` on the pair.
     /// @custom:event-category state-change/loan-mutation
@@ -49,6 +59,12 @@ library LibBorrowing {
     uint8 internal constant DROP_TOKEN_MOVED = 2;
     uint8 internal constant DROP_ELSEWHERE = 3;
 
+    /// @notice The most waiting changes one owner may hold of each kind (a
+    ///         gather, an exit-instruction change). A vault lock settles
+    ///         them all in its own transaction, so the walk must stay
+    ///         bounded: the same bound as a protected account's queued rows.
+    uint256 internal constant MAX_PENDING_PER_OWNER = 16;
+
     // ─── Errors ──────────────────────────────────────────────────────
 
     error BorrowingUnknown(uint256 borrowingId);
@@ -57,6 +73,8 @@ library LibBorrowing {
     error BorrowingLoanNotEligible(uint256 loanId);
     error BorrowingNotOwner(uint256 borrowingId, address caller);
     error BorrowingWalkActive();
+    /// @notice `owner` already holds `cap` waiting changes of this kind.
+    error TooManyPendingChanges(address owner, uint256 cap);
     /// @notice Exactly one of a borrowing id and a loan id must be named.
     error BorrowingOrLoanRequired();
     /// @notice The loan already counts in borrowing `borrowingId`; name it.
@@ -205,9 +223,7 @@ library LibBorrowing {
         s.borrowingOf[loanId] = b;
         LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
         e.transferCount = uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId));
-        e.pendingTo = 0;
-        e.pendingAt = 0;
-        e.pendingTransferCount = 0;
+        clearGather(s, loanId);
         emit BorrowingLoanAdded(b, loanId);
     }
 
@@ -238,9 +254,16 @@ library LibBorrowing {
 
     /// @notice Record a gather of `loanId` into `b` that waits until `at`
     ///         (a protected account's delay). It completes only while the
-    ///         loan's borrower token has not moved since.
+    ///         loan's borrower token has not moved since, and is cancelled
+    ///         by any lock of the owner's vault taken before it completes.
     function queueGather(LibVaipakam.Storage storage s, uint256 b, uint256 loanId, uint64 at) internal {
         LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        _unindexGather(s, e, loanId);
+        EnumerableSet.UintSet storage set = s.pendingGathersOf[s.borrowings[b].owner];
+        if (set.length() >= MAX_PENDING_PER_OWNER) {
+            revert TooManyPendingChanges(s.borrowings[b].owner, MAX_PENDING_PER_OWNER);
+        }
+        set.add(loanId);
         e.pendingTo = b;
         e.pendingAt = at;
         e.pendingTransferCount = uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId));
@@ -249,9 +272,32 @@ library LibBorrowing {
     /// @notice Drop a waiting gather of `loanId`.
     function clearGather(LibVaipakam.Storage storage s, uint256 loanId) internal {
         LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];
+        _unindexGather(s, e, loanId);
         e.pendingTo = 0;
         e.pendingAt = 0;
         e.pendingTransferCount = 0;
+    }
+
+    /// @notice Cancel every gather waiting into `account`'s borrowings (a
+    ///         lock or a replacement of its protected vault), one
+    ///         {BorrowingGatherCancelled} each. Bounded by
+    ///         `MAX_PENDING_PER_OWNER`.
+    function cancelPendingGathers(LibVaipakam.Storage storage s, address account, address by) internal {
+        EnumerableSet.UintSet storage set = s.pendingGathersOf[account];
+        while (set.length() != 0) {
+            uint256 loanId = set.at(set.length() - 1);
+            uint256 b = s.borrowingEntry[loanId].pendingTo;
+            clearGather(s, loanId);
+            emit BorrowingGatherCancelled(b, loanId, by);
+        }
+    }
+
+    /// @dev Take `loanId` out of the waiting-gather index of the owner it
+    ///      is queued under, if any.
+    function _unindexGather(LibVaipakam.Storage storage s, LibVaipakam.BorrowingEntry storage e, uint256 loanId)
+        private
+    {
+        if (e.pendingTo != 0) s.pendingGathersOf[s.borrowings[e.pendingTo].owner].remove(loanId);
     }
 
     /// @notice The loans that count in `b` now, in stored order, without
