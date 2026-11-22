@@ -56,6 +56,10 @@ The read API stays open (T-041). What a caller can make this Worker DO is bounde
 - **`GET /ws/chain/:chainId`** admits only an `Origin` listed in `FRONTEND_ORIGIN` (403 otherwise; a WebSocket upgrade is not subject to CORS, so this is the only thing stopping another site's page from holding sockets through its visitors), then takes a per-IP slot from `WS_SUBSCRIBE_RATELIMIT` (30 a minute). The chain's ingest DO then holds at most `MAX_SUBSCRIBERS_PER_CHAIN` (1,000) sockets, and `MAX_SUBSCRIBERS_PER_IP` (8) per client IP, counted from hibernation tags so hibernated sockets count too. A refused subscribe is an ordinary HTTP answer and the app keeps polling. A script can forge `Origin`; the per-IP budget and the DO caps are what bound it.
 - `FRONTEND_ORIGIN` must list the same hosts as the agent's; `test/wsSubscribe.test.ts` fails if the two `wrangler.jsonc` values differ. A local `wrangler dev` session needs its own origin in `.dev.vars` to subscribe.
 
+### The public data feed (#3774)
+
+`GET /public/v1` is a versioned, documented subset of the read API for callers outside the platform: [`docs/PublicDataFeed.md`](../../docs/PublicDataFeed.md). [`src/publicFeed.ts`](src/publicFeed.ts) holds the fixed route list and each route's parameters; any other parameter is refused with a 400 naming it. `test/publicFeed.test.ts` pins the routes, and `test/publicFeedContract.test.ts` pins each route's parameters, its field names (`test/fixtures/publicFeedFields.json`: additions pass, removals and renames fail) and the tables it reads, none keyed to a wallet. Each route is answered by the app's own handler and wrapped with the version, the block the indexer had reached (read before the data), the figures' source and exclusions, and a notice. Per-wallet reads are not in it. It takes a per-IP slot from `PUBLIC_FEED_RATELIMIT` (120 a minute, one budget across the feed, counted per Cloudflare location, fails closed) before any read; a 429 states the limit and period with Retry-After. Adding a route is additive; reshaping or removing one is a v2.
+
 ### The loan-status check (#2337)
 
 The platform lets a loan's status move only along the diagram in [`ProjectDetailsREADME.md` §6](../../docs/FunctionalSpecs/ProjectDetailsREADME.md), and the contracts announce every move with `LoanStatusChanged(loanId, from, to)`. [`src/loanLifecycleGuard.ts`](src/loanLifecycleGuard.ts) reads those announcements (and each `LoanInitiated`) during the scan and records any that disagree with the diagram: a move the diagram does not allow, a move that does not start from the status last announced, or an initiation of a loan already being tracked. A recorded violation means a contract defect or an indexer that has drifted from the contracts.
@@ -63,6 +67,22 @@ The platform lets a loan's status move only along the diagram in [`ProjectDetail
 - It keeps its own two tables (migration 0080) and never corrects the `loans` projection, because healing is what would hide the drift it reports.
 - A loan first seen part-way through its life (initiated before this indexer's records begin) has its first announcement checked against the diagram only; every later one is checked fully. `GET /health/ingest` reports, per chain, how many loans are tracked, how many from initiation, every violation counted and the oldest 50 by name.
 - `.github/workflows/ingest-health.yml` pages on any violation not listed in its `LIFECYCLE_ACKNOWLEDGED` (`chainId:txHash:logIndex`, added in a reviewed commit once investigated). This replaced the reference subgraph's drift counter, which nothing paged on.
+
+### The public rate curve (#3751)
+
+`GET /rates/curve?chainId=&asset=0x…` returns one lending asset's curve at
+7, 30, 90, 180 and 365 days, and `GET /rates/curve/history?chainId=&asset=0x…&days=30&range=30d|90d|365d`
+one point's daily rows. Both carry two halves, never blended:
+`reference` (the outside-source term average, `not-published` until the
+rate reference's `termAverage` view is deployed) and `ownLoans` (the
+platform's repaid loans under TermAverageAndLinkGuardsDesign.md §8, with
+every setting in `ownLoans.rule`, and the #3879 counting rule of
+`src/figureRules.ts`: each point's `leftOut` counts the one-address and
+unknown-party loans it leaves out). The figures are written once an hour by
+the cron's rate-curve pass into `rate_curve_daily` (0120), so a read costs
+one D1 query; the reads sit behind `RATE_CURVE_RATELIMIT` (per IP, fails
+closed). The rule lives in `src/rateCurve.ts`, the pass and reads in
+`src/rateCurveRoutes.ts`.
 
 ## Configuration
 
