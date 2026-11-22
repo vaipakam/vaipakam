@@ -2,6 +2,10 @@
 
 export type TermsAlertKind = 'offer_terms' | 'slot_terms' | 'protection_lowered' | 'protection_changed';
 
+/** The small value for the link-a-channel ask, 1e18-scaled numeraire units.
+ *  An owner-changeable Default (owner settings list, entry 59). */
+export declare const SMALL_VALUE_NUMERAIRE: bigint;
+
 export declare const TERMS_ALERT_KINDS: readonly TermsAlertKind[];
 export declare const TERMS_ALERT_EVENTS: readonly string[];
 

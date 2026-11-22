@@ -1,3 +1,4 @@
+import { SMALL_VALUE_NUMERAIRE } from '@vaipakam/lib/termsAlertNotifications';
 import { describe, expect, it } from 'vitest';
 import {
   hasProtectionRow,
@@ -67,5 +68,9 @@ describe('#3719 — reading a terms bag', () => {
     expect(hasProtectionRow(rows)).toBe(true);
     expect(hasProtectionRow(rows.slice(1))).toBe(false);
     expect(hasProtectionRow([row('protection_changed', { step: 'protection_role', role: 1 })])).toBe(true);
+  });
+
+  it('reads the small value from the shared library: 100 numeraire units, 1e18-scaled', () => {
+    expect(SMALL_VALUE_NUMERAIRE).toBe(100n * 10n ** 18n);
   });
 });
