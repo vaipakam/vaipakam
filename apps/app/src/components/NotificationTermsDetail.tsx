@@ -1,8 +1,9 @@
 /**
  * #3719 — the true terms under an inbox row, from the chain event's own
  * figures (`lib/termsNotification`). Shown on a loan opening, an offer
- * created or edited, a lending slot's rate terms, and each step that
- * lowered the account's protection, whichever website took the step.
+ * created or edited, a lending slot's rate terms, each step that lowered the
+ * account's protection, and each change to who controls a protected account
+ * (the vault's own record), whichever website took the step.
  *
  * Amounts are exact (every digit the token carries), assets are named by
  * the token's own symbol, and a fact the event does not carry is said to be
@@ -15,6 +16,7 @@ import {
   ASSET_ERC20,
   marginOfBps,
   pctOfBps,
+  PROTECTION_ROLE_NAMES,
   shortAddr,
   statesIntegrator,
   termsBagOf,
@@ -71,8 +73,10 @@ function marksLines(bag: TermsBag): string[] {
   else if (statesIntegrator(bag)) out.push(t.noIntegrator);
   if (bag.warnings !== undefined) {
     const w = warningsOf(bag.warnings);
+    if (w.pairConsent) out.push(t.warnPairConsent);
     if (w.farAbove) out.push(t.warnFarAbove);
     if (w.farBelow) out.push(t.warnFarBelow);
+    if (w.concentration) out.push(t.warnConcentration);
     for (const bit of w.other) out.push(t.warnOther(bit));
   }
   return out;
@@ -108,6 +112,23 @@ function protectionLine(bag: TermsBag, lend: string | null, coll: string | null)
   }
 }
 
+/** A protected account's role change: added, replaced or removed. A missing
+ *  address is the zero the event uses for "none"; with neither present the
+ *  event said nothing usable and the line says the step is not recognised. */
+function roleLine(bag: TermsBag): string {
+  const p = copy.notifications.protection;
+  const name =
+    bag.role !== undefined && bag.role >= 0 && bag.role < PROTECTION_ROLE_NAMES.length
+      ? p.roleNames[PROTECTION_ROLE_NAMES[bag.role]]
+      : p.roleNames.unknown(bag.role ?? '?');
+  if (bag.oldAddr !== undefined && bag.newAddr !== undefined) {
+    return p.roleReplaced(name, shortAddr(bag.oldAddr), shortAddr(bag.newAddr));
+  }
+  if (bag.newAddr !== undefined) return p.roleAdded(name, shortAddr(bag.newAddr));
+  if (bag.oldAddr !== undefined) return p.roleRemoved(name, shortAddr(bag.oldAddr));
+  return p.unknown;
+}
+
 export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
   const bag = termsBagOf(row);
   const t = copy.notifications.terms;
@@ -123,6 +144,9 @@ export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
   const lines: string[] = [];
   if (row.kind === 'protection_lowered') {
     lines.push(protectionLine(bag, lendName, collName));
+    lines.push(t.notYou);
+  } else if (row.kind === 'protection_changed') {
+    lines.push(roleLine(bag));
     lines.push(t.notYou);
   } else if (row.kind === 'slot_terms') {
     lines.push(t.slot(bag.slot ?? '?', lendName ?? '?', collName ?? '?'));

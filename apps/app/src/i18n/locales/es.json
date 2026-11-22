@@ -472,7 +472,8 @@
         "grace_ended": "El periodo de gracia de un préstamo terminó — ábrelo para ver cómo está.",
         "offer_terms": "El registro de la plataforma de una oferta tuya. Revisa estas condiciones.",
         "slot_terms": "El registro de la plataforma de las condiciones de tipo en uno de tus espacios de préstamo.",
-        "protection_lowered": "Un paso en tu cuenta redujo su protección."
+        "protection_lowered": "Un paso en tu cuenta redujo su protección.",
+        "protection_changed": "Cambió quién controla tu cuenta protegida."
       },
       "loanRef": "Préstamo #{{loanId}} · toca para ver",
       "unreadBadgeTitle_zero": "{{count}} notificaciones sin leer",
@@ -499,9 +500,11 @@
         "offerRef": "Oferta n.º {{offerId}}",
         "integrator": "A través del integrador {{id}}",
         "noIntegrator": "No se indica ningún integrador.",
+        "warnPairConsent": "Advertencia aceptada: se usó un consentimiento para un par ilíquido o inusual.",
         "warnFarAbove": "Aviso aceptado: el tipo fijo estaba muy por encima de la media a plazo.",
         "warnFarBelow": "Aviso aceptado: el tipo fijo estaba muy por debajo de la media a plazo.",
-        "warnOther": "Se registró un aviso que esta app no reconoce (código {{bit}}).",
+        "warnConcentration": "Advertencia aceptada: la garantía estaba en el nivel de precaución de concentración o por encima.",
+        "warnOther": "Se registró una advertencia que esta versión no conoce (indicador {{bit}}).",
         "editNotStated": "Esta edición no indica los activos ni el plazo, así que sus importes no se muestran aquí.",
         "nft": "NFT {{addr}}",
         "notYou": "¿No fuiste tú? Revisa tu cuenta en Ajustes ahora."
@@ -517,7 +520,17 @@
         "offer_keeper_on": "Se habilitó el keeper {{keeper}} en la oferta n.º {{offerId}}.",
         "position_approval": "Se aprobó a {{who}} para mover el token de posición n.º {{tokenId}}.",
         "position_approval_all": "Se aprobó a {{who}} para mover todos tus tokens de posición.",
-        "unknown": "Un paso de protección que esta app no reconoce."
+        "unknown": "Un paso de protección que esta app no reconoce.",
+        "roleAdded": "{{role}} añadido: {{added}}.",
+        "roleReplaced": "{{role}} cambió de {{from}} a {{to}}.",
+        "roleRemoved": "{{role}} eliminado: {{removed}}.",
+        "roleNames": {
+          "owner": "Propietario",
+          "signer": "Firmante",
+          "recovery_nominee": "Candidato de recuperación",
+          "recovery_address": "Dirección de recuperación",
+          "unknown": "Un rol que esta app no reconoce ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "Estas notas también pueden llegarte por Telegram mientras este sitio está cerrado. Este dispositivo no muestra ningún canal vinculado.",

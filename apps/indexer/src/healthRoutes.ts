@@ -46,6 +46,7 @@ import { RESET_REBUILD } from './deploymentEpoch';
 import { schemaGate, type SchemaCheck } from './schemaGate';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readLifecycleHealth, type LifecycleHealth } from './loanLifecycleGuard';
+import { PROTECTION_SCAN_CUT_KIND, PROTECTION_SCAN_REFUSED_KIND, PROTECTION_VERIFY_READ_CAP } from './protectionRoleScan';
 
 /** The narrow D1 surface this route reads. */
 interface D1Like {
@@ -108,6 +109,53 @@ export interface IngestHealth {
   configured: ConfiguredScanSet;
   /** The loan-status check (#2337); null before migration 0080. */
   lifecycle: LifecycleHealth | null;
+  /** #3719 — the vault's manager and recovery changes, read by topic with the
+   *  emitter checked (`protectionRoleScan.ts`); null when it could not be read. */
+  protectionRoles: ProtectionRoleScanHealth | null;
+}
+
+/** Where the address-less `ProtectionRoleChanged` read was cut or refused. */
+export interface ProtectionRoleScanHealth {
+  /** Vault reads one range may make to check emitters; logs past it are not kept. */
+  verifyReadCap: number;
+  /** What the fields mean, stated so a reader does not take more from them. */
+  basis: string;
+  chains: {
+    chainId: number;
+    /** The last range whose rows were cut at the cap (its last block, and when). */
+    lastCut: { block: number; at: number } | null;
+    /** The last range the node refused to read by topic alone. While this is
+     *  recent the network has no manager or recovery rows in the inbox. */
+    lastRefused: { block: number; at: number } | null;
+  }[];
+}
+
+export const PROTECTION_SCAN_BASIS =
+  'a chain is listed only once a range was cut or refused; an unlisted chain has had neither since its cursor was last reset';
+
+/** Read the protection-role scan's recorded cuts and refusals; null on a failed read. */
+export async function readProtectionScanHealth(db: D1Like): Promise<ProtectionRoleScanHealth | null> {
+  try {
+    const rows =
+      (
+        await db
+          .prepare(`SELECT chain_id, kind, last_block, updated_at FROM indexer_cursor WHERE kind IN (?, ?) ORDER BY chain_id`)
+          .bind(PROTECTION_SCAN_CUT_KIND, PROTECTION_SCAN_REFUSED_KIND)
+          .all<{ chain_id: number; kind: string; last_block: number; updated_at: number }>()
+      ).results ?? [];
+    const byChain = new Map<number, ProtectionRoleScanHealth['chains'][number]>();
+    for (const r of rows) {
+      const c = byChain.get(r.chain_id) ?? { chainId: r.chain_id, lastCut: null, lastRefused: null };
+      const at = { block: r.last_block, at: r.updated_at };
+      if (r.kind === PROTECTION_SCAN_CUT_KIND) c.lastCut = at;
+      else c.lastRefused = at;
+      byChain.set(r.chain_id, c);
+    }
+    return { verifyReadCap: PROTECTION_VERIFY_READ_CAP, basis: PROTECTION_SCAN_BASIS, chains: [...byChain.values()] };
+  } catch (err) {
+    console.warn('[indexer] /health/ingest: protection-role scan state not read', redactedError(err));
+    return null;
+  }
 }
 
 /**
@@ -196,6 +244,7 @@ export async function readIngestHealth(
     chains,
     configured: { chains: configuredChains, basis: CONFIGURED_SCAN_BASIS },
     lifecycle: await readLifecycleHealth(db),
+    protectionRoles: await readProtectionScanHealth(db),
   };
 }
 

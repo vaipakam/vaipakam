@@ -78,6 +78,7 @@ export const NOTIF_KINDS = [
   'offer_terms',
   'slot_terms',
   'protection_lowered',
+  'protection_changed',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 

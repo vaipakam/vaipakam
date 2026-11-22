@@ -472,7 +472,8 @@
         "grace_ended": "대출의 유예 기간이 끝났습니다 — 열어서 상태를 확인하세요.",
         "offer_terms": "회원님의 오퍼에 대한 플랫폼 기록입니다. 조건을 확인하세요.",
         "slot_terms": "회원님의 대출 슬롯 금리 조건에 대한 플랫폼 기록입니다.",
-        "protection_lowered": "계정에서 보호를 낮추는 단계가 실행되었습니다."
+        "protection_lowered": "계정에서 보호를 낮추는 단계가 실행되었습니다.",
+        "protection_changed": "보호된 계정을 관리하는 사람이 바뀌었습니다."
       },
       "loanRef": "Loan #{{loanId}} · 탭하여 보기",
       "unreadBadgeTitle_zero": "{{count}}개의 unread notifications",
@@ -499,9 +500,11 @@
         "offerRef": "오퍼 #{{offerId}}",
         "integrator": "통합 사업자 {{id}} 경유",
         "noIntegrator": "명시된 통합 사업자가 없습니다.",
+        "warnPairConsent": "경고 수락됨: 유동성이 낮거나 일반적이지 않은 쌍에 대한 동의가 사용되었습니다.",
         "warnFarAbove": "수락한 경고: 고정 금리가 기간 평균보다 훨씬 높았습니다.",
         "warnFarBelow": "수락한 경고: 고정 금리가 기간 평균보다 훨씬 낮았습니다.",
-        "warnOther": "이 앱이 인식하지 못하는 경고가 기록되었습니다(코드 {{bit}}).",
+        "warnConcentration": "경고 수락됨: 담보가 집중 주의 수준 이상이었습니다.",
+        "warnOther": "이 버전이 알지 못하는 경고가 기록되었습니다 (플래그 {{bit}}).",
         "editNotStated": "이 수정에는 자산과 기간이 명시되지 않아 금액을 여기에 표시하지 않습니다.",
         "nft": "NFT {{addr}}",
         "notYou": "본인이 아니라면 지금 설정에서 계정을 확인하세요."
@@ -517,7 +520,17 @@
         "offer_keeper_on": "오퍼 #{{offerId}}에서 키퍼 {{keeper}}이(가) 활성화되었습니다.",
         "position_approval": "{{who}}이(가) 포지션 토큰 #{{tokenId}} 이동을 승인받았습니다.",
         "position_approval_all": "{{who}}이(가) 모든 포지션 토큰 이동을 승인받았습니다.",
-        "unknown": "이 앱이 인식하지 못하는 보호 단계입니다."
+        "unknown": "이 앱이 인식하지 못하는 보호 단계입니다.",
+        "roleAdded": "{{role}} 추가됨: {{added}}.",
+        "roleReplaced": "{{role}} 변경됨: {{from}}에서 {{to}}(으)로.",
+        "roleRemoved": "{{role}} 제거됨: {{removed}}.",
+        "roleNames": {
+          "owner": "소유자",
+          "signer": "서명자",
+          "recovery_nominee": "복구 지명자",
+          "recovery_address": "복구 주소",
+          "unknown": "이 앱이 인식하지 못하는 역할 ({{role}})"
+        }
       },
       "linkPrompt": {
         "body": "이 사이트가 닫혀 있을 때도 Telegram으로 이 알림을 받을 수 있습니다. 이 기기에는 연결된 채널이 없습니다.",

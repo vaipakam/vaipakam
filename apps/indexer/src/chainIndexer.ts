@@ -171,6 +171,12 @@ import {
 } from './walletActivity';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
+import {
+  recordProtectionScanState,
+  scanProtectionRoleLogs,
+  withProtectionBlockTimes,
+  type ProtectionRoleLog,
+} from './protectionRoleScan';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
  *  JSON — the indexer's first-run fallback when no cursor exists. */
@@ -2674,6 +2680,8 @@ async function runChainPass(
   // (Alchemy free tier, publicnode) reject ranges > 10k blocks, so we
   // page through MAX_RANGE_PER_CALL at a time.
   const allLogs: DecodedLog[] = [];
+  const protectionLogs: ProtectionRoleLog[] = [];
+  const protectionState = { unverified: 0, refused: false };
   let cursor = scanFrom;
   while (cursor <= windowTo) {
     const chunkEnd =
@@ -2723,6 +2731,12 @@ async function runChainPass(
         skipped: 'rpc-error',
       };
     }
+    // #3719 — the vault's manager and recovery changes, read by topic with
+    // the emitter checked (protectionRoleScan.ts). Never fails the pass.
+    const protection = await scanProtectionRoleLogs(client, chainId, diamond, cursor, chunkEnd);
+    protectionLogs.push(...protection.logs);
+    protectionState.unverified += protection.unverified;
+    protectionState.refused ||= protection.refused;
     cursor = chunkEnd + 1n;
   }
 
@@ -3034,8 +3048,20 @@ async function runChainPass(
   // `notified` watermark below this scan, and the archive replays the rows
   // before it moves (#2489 r3).
   let notifiedOk = true;
+  // #3719 — the vault's verified manager and recovery changes in the blocks
+  // this pass finished, each with its block's time.
+  const timed = await withProtectionBlockTimes(
+    client,
+    protectionLogs.filter((l) => l.blockNumber <= scanTo),
+    blockTimestamps,
+  );
+  const finishedProtectionLogs = timed.logs;
+  protectionState.unverified += timed.untimed;
+  if (protectionState.unverified > 0 || protectionState.refused) {
+    await recordProtectionScanState(env.DB, chainId, windowTo, protectionState, now);
+  }
   try {
-    await materializeNotifications(env.DB, chainId, scannedLogs, blockTimestamps, now);
+    await materializeNotifications(env.DB, chainId, [...scannedLogs, ...finishedProtectionLogs], blockTimestamps, now);
   } catch (err) {
     notifiedOk = false;
     console.error(`[notifications] insert failed on chain ${chainId} — the watermark holds, the archive replays`, redactedError(err));

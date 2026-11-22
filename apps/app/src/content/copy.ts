@@ -1084,6 +1084,7 @@ const copySource = {
       offer_terms: 'The platform’s record of an offer of yours. Check these terms.',
       slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
       protection_lowered: 'A step on your account lowered its protection.',
+      protection_changed: 'Who controls your protected account changed.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
@@ -1107,9 +1108,13 @@ const copySource = {
       offerRef: tmpl('Offer #{{offerId}}', ['offerId']),
       integrator: tmpl('Through integrator {{id}}', ['id']),
       noIntegrator: 'No integrator named.',
+      // The warnings flags, by the #3719 table: 0 pair consent, 1 far
+      // above, 2 far below, 3 concentration.
+      warnPairConsent: 'Warning accepted: an illiquid or unusual pair consent was used.',
       warnFarAbove: 'Warning accepted: the fixed rate was far above the term average.',
       warnFarBelow: 'Warning accepted: the fixed rate was far below the term average.',
-      warnOther: tmpl('A warning this app does not recognise was recorded (code {{bit}}).', ['bit']),
+      warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
+      warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
       nft: tmpl('NFT {{addr}}', ['addr']),
       notYou: 'Not you? Review your account in Settings now.',
@@ -1135,6 +1140,17 @@ const copySource = {
       position_approval: tmpl('{{who}} was approved to move position token #{{tokenId}}.', ['who', 'tokenId']),
       position_approval_all: tmpl('{{who}} was approved to move all your position tokens.', ['who']),
       unknown: 'A protection step this app does not recognise.',
+      // A protected account's role change (the vault's own record).
+      roleAdded: tmpl('{{role}} added: {{added}}.', ['role', 'added']),
+      roleReplaced: tmpl('{{role}} changed from {{from}} to {{to}}.', ['role', 'from', 'to']),
+      roleRemoved: tmpl('{{role}} removed: {{removed}}.', ['role', 'removed']),
+      roleNames: {
+        owner: 'Owner',
+        signer: 'Signer',
+        recovery_nominee: 'Recovery nominee',
+        recovery_address: 'Recovery address',
+        unknown: tmpl('A role this app does not recognise ({{role}})', ['role']),
+      },
     },
     // #3719 — asked once per wallet when the inbox holds a step above a
     // small value and this device shows no linked channel. Never blocks.
