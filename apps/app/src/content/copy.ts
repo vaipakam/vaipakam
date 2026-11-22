@@ -1132,6 +1132,13 @@ const copySource = {
       ),
       joined: tmpl('It joined the borrowing on {{when}}.', ['when']),
       cancelled: tmpl('It was cancelled on {{when}}.', ['when']),
+      cancelledBy: tmpl('Cancelled by {{addr}}.', ['addr']),
+      cancelledByLock: tmpl(
+        'It was cancelled on {{when}}, when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
+        ['when'],
+      ),
+      cancelledByLockUndated:
+        'It was cancelled when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
       replaced: 'A later change for this loan replaced it.',
       setBy: tmpl('Scheduled by {{addr}}.', ['addr']),
       switchesOn: 'When it joins, these settings of the borrowing act on this loan:',
@@ -7112,6 +7119,8 @@ const copySource = {
       ExitInstructionSet: 'Exit instruction set',
       ExitInstructionChangeQueued: 'Exit instruction change scheduled',
       ExitInstructionCleared: 'Exit instruction cleared',
+      ExitInstructionChangeApplied: 'Scheduled exit instruction change now in force',
+      ExitInstructionChangeCancelled: 'Scheduled exit instruction change cancelled',
       ExitInstructionRun: 'Loan closed by exit instruction',
       ExitReductionRun: 'Loan reduced by exit instruction',
       InterestPaymentBooked: 'Interest payment booked',

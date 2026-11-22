@@ -131,6 +131,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['ExitInstructionSet', ['owner', 'setBy']],
   ['ExitInstructionChangeQueued', ['owner', 'setBy']],
   ['ExitInstructionCleared', ['owner', 'by']],
+  // #3808 — a waiting exit change: recorded as live once due by the next run
+  // or setting, or cancelled by a lock or replacement of the owner's
+  // protected vault (by = the Diamond, so only the owner is a party).
+  ['ExitInstructionChangeApplied', ['owner']],
+  ['ExitInstructionChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],
   ['ExitReductionRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
@@ -338,6 +343,9 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['OfferModified', { integrator: 'the integrator the offer names' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
+  // #3808 — a waiting exit change cancelled at a lock is always cancelled by
+  // the Diamond itself, never a wallet acting in the row.
+  ['ExitInstructionChangeCancelled', { by: 'the Diamond, which cancels the change at a protected-vault lock' }],
   // Payout destinations are the owner's own wallet or
   // an address on the owner's allowlist: the owner's choice, not a party.
   ['VaultWithdrawRequested', { recipient: "the owner's wallet or an allowlisted address" }],

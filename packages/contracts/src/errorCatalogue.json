@@ -679,7 +679,7 @@
     "0x6c178ff4": {"signature":"BorrowingOrLoanRequired()","name":"BorrowingOrLoanRequired","inputs":[],"source":"platform","actor":"user","message":"Name either a borrowing or a loan, not both and not neither. Nothing was changed."},
     "0x6c1fd15b": {"signature":"PartialSwapAllFailed()","name":"PartialSwapAllFailed","inputs":[],"source":"platform"},
     "0x6c2d6007": {"signature":"CompQuoteDayLapsed(uint256)","name":"CompQuoteDayLapsed","inputs":[{"name":"dayId","type":"uint256"}],"source":"platform"},
-    "0x6ca0a140": {"signature":"TooManyPendingChanges(address,uint256)","name":"TooManyPendingChanges","inputs":[{"name":"owner","type":"address"},{"name":"cap","type":"uint256"}],"source":"platform","actor":"user","message":"You already have as many waiting changes of this kind as allowed. Let one complete or cancel it first. Nothing was changed."},
+    "0x6ca0a140": {"signature":"TooManyPendingChanges(address,uint256)","name":"TooManyPendingChanges","inputs":[{"name":"owner","type":"address"},{"name":"cap","type":"uint256"}],"source":"platform","actor":"user","message":"Your protected account already has the most changes of this kind waiting their delay. Wait for one to take effect, or cancel one, then try again."},
     "0x6caadbbc": {"signature":"NonMonotoneTierLtvBps(uint256,uint256,uint256)","name":"NonMonotoneTierLtvBps","inputs":[{"name":"t1","type":"uint256"},{"name":"t2","type":"uint256"},{"name":"t3","type":"uint256"}],"source":"platform"},
     "0x6cd60201": {"signature":"NotPaused()","name":"NotPaused","inputs":[],"source":"platform"},
     "0x6d3e6e84": {"signature":"ZeroOrderHash()","name":"ZeroOrderHash","inputs":[],"source":"platform"},

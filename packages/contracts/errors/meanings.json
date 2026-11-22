@@ -967,7 +967,7 @@
     },
     "TooManyPendingChanges": {
       "actor": "user",
-      "message": "You already have as many waiting changes of this kind as allowed. Let one complete or cancel it first. Nothing was changed."
+      "message": "Your protected account already has the most changes of this kind waiting their delay. Wait for one to take effect, or cancel one, then try again."
     },
     "UnknownLevel": {
       "actor": "user",
