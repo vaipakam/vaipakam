@@ -1651,6 +1651,8 @@ DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
+DELETE FROM keeper_fallback_alert; \
+DELETE FROM terms_alert_sent; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
 ```

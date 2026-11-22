@@ -356,6 +356,22 @@ export const CLASSIFICATION = {
       'within 10 minutes, a lease past its maximum term is taken, and §6 clears it while the ' +
       'keeper is stopped, so a forged lease cannot hold the restored keeper off',
   },
+  keeper_fallback_alert: {
+    class: 'replay-derived',
+    reason:
+      'fallback-end holder notices sent (#3865), keeper-PRIVATE (keeper migration 0010); an empty ' +
+      'table re-sends at most the current stage\'s notice once per holder of each loan still waiting ' +
+      'on its dated end, read again from getFallbackEnd, and a forged row only withholds a notice the ' +
+      'holder\'s own app still shows',
+  },
+  terms_alert_sent: {
+    class: 'replay-derived',
+    reason:
+      'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
+      'table re-sends at most one alert per committed wallet for each announced version still ' +
+      'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'Terms banner still shows',
+  },
   asset_ranking: {
     class: 'replay-derived',
     reason:
