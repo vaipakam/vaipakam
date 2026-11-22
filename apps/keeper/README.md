@@ -324,6 +324,10 @@ Note the second example: `KEEPER_ENABLED` accepts `True`, the two reward flags
 do not. Use lowercase `true` everywhere and the asymmetry never arises; if it
 already has, the log now says so instead of the pass simply staying dark.
 
+### A closed network is not served (#3858)
+
+A network whose `addresses.json` records `"networkState": "closed"` (a reviewed commit, made only after the Closed test passes: the closing switch on and no loan open, GovernanceRunbook step 7) is left out of the keeper's chain set, so every pass stops there. Each tick logs `[keeper] closed networks, not served: …` for a closed network that still has an RPC configured. A network that is only Closing stays in the set: that is the chain's own fact, and the passes that open positions read it themselves while the close-out passes keep running. Reopening is the reverse: the record goes back to open first, and the keeper serves the network again on the deploy that carries it.
+
 ### D1 — two bindings: shared `DB` and private `KEEPER_DB` (#2450)
 
 This Worker binds **two** D1 databases, split by who may read the data.
