@@ -24,9 +24,9 @@ import {
   DIAMOND_ABI_VIEM,
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
-  InstantMarketFacetABI,
   InstantTakeoverFacetABI,
   LoanFacetABI,
+  MarketLedgerFacetABI,
   SaleAdmissionFacetABI,
   SaleExitVerdictFacetABI,
 } from '@vaipakam/contracts/abis';
@@ -45,7 +45,7 @@ export const SALE_VERDICT = SaleExitVerdictFacetABI as Abi;
 export const TAKEOVER = InstantTakeoverFacetABI as Abi;
 export const DIRECT_SALE = EarlyWithdrawalDirectFacetABI as Abi;
 export const LISTING = EarlyWithdrawalFacetABI as Abi;
-const INSTANT = InstantMarketFacetABI as Abi;
+const LEDGER = MarketLedgerFacetABI as Abi;
 const PREVIEW = SaleAdmissionFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 
@@ -155,8 +155,10 @@ export function listingCall(loanId: bigint, rateBps: bigint, consent: boolean, l
 /** Whether the loan is in the handover's reach at all. */
 export async function readHandoverReach(c: PublicClient, diamond: Hex, loan: CashLoan): Promise<HandoverReach> {
   if (!(await takeoverRouted(c, diamond))) return 'unrouted';
-  const group = (await c.readContract({ address: diamond, abi: INSTANT, functionName: 'getInstantGroup', args: [loan.loanId] })) as bigint;
-  if (group === 0n) return 'not-instant';
+  // The takeover's own test: the loan's lent record says it was lent
+  // through the instant market.
+  const lent = (await c.readContract({ address: diamond, abi: LEDGER, functionName: 'getLoanLentRecord', args: [loan.loanId] })) as { instant: boolean };
+  if (!lent.instant) return 'not-instant';
   return loan.fullTermInterest ? 'full-term' : 'yes';
 }
 

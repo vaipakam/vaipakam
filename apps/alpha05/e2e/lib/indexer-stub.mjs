@@ -138,14 +138,15 @@ const DEPLOYMENT = JSON.parse(fs.readFileSync(path.resolve(HERE, '..', '.state',
 
 // The activity events the stand-in serves, from the combined Diamond ABI
 // (the seller's recorded event is a library's, so it is in no single
-// facet's file). Each carries the loan as topic 1 and its actor as topic 2.
+// facet's file). Each carries its loan (a reserve kind: its borrowing) as topic 1 and its actor as topic 2.
 const DIAMOND_ABI = JSON.parse(fs.readFileSync(path.resolve(HERE, '..', '..', '..', '..', 'packages', 'contracts', 'src', 'diamondAbi.json'), 'utf8'));
 const SELLER_KINDS = ['SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'SellerInterestWithdrawn'];
 // The same list the app's reserve discovery asks for (`RESERVE_KINDS` in
 // src/shared/claims/reserve.ts): the stand-in refuses a kind it does not
-// serve, so a kind the app adds must be added here too (#3681 added the
-// standing-instruction runs, each filed under the holder, topic 2).
-const RESERVE_KINDS = ['LoanReserveFunded', 'LoanReserveWithdrawn', 'ExtendChargeDrawn', 'InterestPaidFromReserve', 'DueRepaymentRun'];
+// serve, so a kind the app adds must be added here too. Both carry the
+// borrowing as topic 1 and the depositor as topic 2, and no loan: the row
+// names the borrowing in its args, as the index's does.
+const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveWithdrawn'];
 const ACTIVITY_KINDS = [...SELLER_KINDS, ...RESERVE_KINDS];
 const ACTIVITY_TOPICS = new Map(
   ACTIVITY_KINDS.map((name) => {
@@ -844,7 +845,9 @@ async function actorActivity(url) {
       chainId: CHAIN_ID,
       kind: ACTIVITY_TOPICS.get(l.topics[0]),
       actor,
-      loanId: Number(BigInt(l.topics[1])),
+      ...(RESERVE_KINDS.includes(ACTIVITY_TOPICS.get(l.topics[0]))
+        ? { loanId: null, args: { borrowingId: BigInt(l.topics[1]).toString() } }
+        : { loanId: Number(BigInt(l.topics[1])) }),
       blockNumber: Number(l.blockNumber),
       logIndex: Number(l.logIndex),
       txHash: l.transactionHash,
