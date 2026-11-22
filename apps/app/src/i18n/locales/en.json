@@ -499,6 +499,7 @@
         "slot_terms": "The platform’s record of rate terms on one of your lending slots.",
         "protection_lowered": "A step on your account lowered its protection.",
         "protection_changed": "Who controls your protected account changed.",
+        "borrowing_gather": "A loan of yours is scheduled to join a borrowing.",
         "generic": "There’s an update on your loan."
       },
       "terms": {
@@ -526,6 +527,30 @@
         "editNotStated": "This edit does not name the assets or the term, so its amounts are not shown here.",
         "nft": "NFT {{addr}}",
         "notYou": "Not you? Review your account in Settings now."
+      },
+      "gather": {
+        "gloss": "A borrowing is your loans on one pair, managed as one.",
+        "borrowing": "It joins borrowing #{{id}}.",
+        "effective": "It can take effect from {{when}}, once the change is completed. Until it joins, you can cancel it.",
+        "joined": "It joined the borrowing on {{when}}.",
+        "cancelled": "It was cancelled on {{when}}.",
+        "replaced": "A later change for this loan replaced it.",
+        "setBy": "Scheduled by {{addr}}.",
+        "switchesOn": "When it joins, these settings of the borrowing act on this loan:",
+        "exit": "its exit instruction, which sells collateral to repay before liquidation",
+        "topUp": "collateral top-ups from the reserve",
+        "payInterest": "interest paid from the reserve",
+        "repayAtDue": "repayment from the reserve when the loan falls due",
+        "extend": "automatic extension within the borrowing’s limits",
+        "noSettings": "The borrowing carries no settings now.",
+        "settingsLoading": "Reading the borrowing’s settings…",
+        "settingsUnread": "We couldn’t read the borrowing’s settings right now.",
+        "stillWaiting": "Still waiting on chain.",
+        "notWaiting": "It is no longer waiting on chain; this record updates once the indexer reads the change.",
+        "waitUnread": "We couldn’t check on chain whether it is still waiting.",
+        "cancel": "Cancel this change",
+        "cancelling": "Cancelling…",
+        "cancelledNow": "Cancelled. The loan will not join the borrowing."
       },
       "protection": {
         "illiquid_pair_consent": "You consented to the illiquid pair {{lend}} against {{coll}}, usable from {{when}}.",
@@ -2429,7 +2454,7 @@
         "balance": "Your reserve for this loan’s borrowing: {{amount}}",
         "reserved": "This loan’s next extension may draw from it now: {{amount}}",
         "shared": "The reserve is shared by the {{count}} loans in this borrowing. Payments your standing instructions owe now are kept back first, and only the loan due earliest draws on it for an extension.",
-        "noBorrowing": "This loan is not in a borrowing yet. Your first deposit opens one for it.",
+        "noBorrowing": "This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.",
         "otherFree": "Other free balance in your vault: {{amount}}",
         "chargeNow": "An extension now would charge: {{amount}}",
         "chargeAtEnd": "At the end of the window it would charge: {{amount}}",
@@ -2481,7 +2506,7 @@
       },
       "claims": {
         "title": "Borrowing reserves",
-        "lede": "Money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.",
+        "lede": "A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.",
         "rowTitle": "Borrowing #{{id}}",
         "payment": "Payment reserve",
         "collateral": "Collateral reserve",

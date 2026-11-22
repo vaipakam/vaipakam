@@ -473,7 +473,8 @@
         "offer_terms": "Le relevé de la plateforme pour une de vos offres. Vérifiez ces conditions.",
         "slot_terms": "Le relevé de la plateforme des conditions de taux sur un de vos créneaux de prêt.",
         "protection_lowered": "Une étape sur votre compte a réduit sa protection.",
-        "protection_changed": "Les personnes qui contrôlent votre compte protégé ont changé."
+        "protection_changed": "Les personnes qui contrôlent votre compte protégé ont changé.",
+        "borrowing_gather": "Un de vos prêts doit rejoindre un groupe d’emprunts."
       },
       "loanRef": "Prêt n°{{loanId}} · toucher pour voir",
       "unreadBadgeTitle_zero": "{{count}} notifications non lues",
@@ -536,6 +537,30 @@
         "body": "Ces notes peuvent aussi vous parvenir sur Telegram quand ce site est fermé. Cet appareil n’indique aucun canal lié.",
         "cta": "Lier un canal dans Paramètres",
         "dismiss": "Pas maintenant"
+      },
+      "gather": {
+        "gloss": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul.",
+        "borrowing": "Il rejoint le groupe d’emprunts n° {{id}}.",
+        "effective": "Il peut prendre effet à partir du {{when}}, une fois le changement finalisé. Tant qu’il n’a pas rejoint le groupe, vous pouvez l’annuler.",
+        "joined": "Il a rejoint le groupe d’emprunts le {{when}}.",
+        "cancelled": "Il a été annulé le {{when}}.",
+        "replaced": "Un changement ultérieur pour ce prêt l’a remplacé.",
+        "setBy": "Programmé par {{addr}}.",
+        "switchesOn": "Une fois qu’il aura rejoint le groupe, ces réglages du groupe d’emprunts s’appliqueront à ce prêt :",
+        "exit": "son instruction de sortie, qui vend la garantie pour rembourser avant la liquidation",
+        "topUp": "des compléments de garantie depuis la réserve",
+        "payInterest": "des intérêts payés depuis la réserve",
+        "repayAtDue": "le remboursement depuis la réserve à l’échéance du prêt",
+        "extend": "la prolongation automatique dans les limites du groupe d’emprunts",
+        "noSettings": "Le groupe d’emprunts n’a aucun réglage pour le moment.",
+        "settingsLoading": "Lecture des réglages du groupe d’emprunts…",
+        "settingsUnread": "Impossible de lire les réglages du groupe d’emprunts pour le moment.",
+        "stillWaiting": "Toujours en attente sur la chaîne.",
+        "notWaiting": "Il n’est plus en attente sur la chaîne ; cet enregistrement se met à jour dès que l’indexeur lit le changement.",
+        "waitUnread": "Impossible de vérifier sur la chaîne s’il est toujours en attente.",
+        "cancel": "Annuler ce changement",
+        "cancelling": "Annulation…",
+        "cancelledNow": "Annulé. Le prêt ne rejoindra pas le groupe d’emprunts."
       }
     },
     "errorBoundary": {
@@ -4238,7 +4263,7 @@
         "balance": "Votre réserve pour le groupe d’emprunts de ce prêt : {{amount}}",
         "reserved": "La prochaine prolongation de ce prêt peut y puiser maintenant : {{amount}}",
         "shared": "La réserve est partagée par les {{count}} prêts de ce groupe d’emprunts. Ce que vos instructions permanentes doivent payer maintenant est mis de côté en premier, et seul le prêt qui arrive à échéance le plus tôt y puise pour une prolongation.",
-        "noBorrowing": "Ce prêt n’est pas encore dans un groupe d’emprunts. Votre premier dépôt en ouvre un pour lui.",
+        "noBorrowing": "Ce prêt n’est pas encore dans un groupe d’emprunts. Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul ; votre premier dépôt en ouvre un pour ce prêt.",
         "otherFree": "Autre solde libre dans votre vault : {{amount}}",
         "chargeNow": "Une prolongation maintenant coûterait : {{amount}}",
         "chargeAtEnd": "À la fin de la fenêtre, elle coûterait : {{amount}}",
@@ -4290,7 +4315,7 @@
       },
       "claims": {
         "title": "Réserves de groupes d’emprunts",
-        "lede": "L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient et vous pouvez le retirer à tout moment.",
+        "lede": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul. L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient et vous pouvez le retirer à tout moment.",
         "rowTitle": "Groupe d’emprunts #{{id}}",
         "payment": "Réserve de paiement",
         "collateral": "Réserve de garantie",

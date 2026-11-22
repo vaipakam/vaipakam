@@ -27,6 +27,7 @@ import {
   Gift,
   Handshake,
   Hourglass,
+  Layers,
   Recycle,
   TimerOff,
   Repeat,
@@ -49,6 +50,7 @@ import {
 import { copy } from '../content/copy';
 import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
 import { NotificationTermsDetail } from './NotificationTermsDetail';
+import { NotificationGatherDetail } from './NotificationGatherDetail';
 import { LinkChannelPrompt } from './LinkChannelPrompt';
 import { TERMS_ROW_KINDS } from '../lib/termsNotification';
 
@@ -83,6 +85,8 @@ const KIND_ICON: Record<string, LucideIcon> = {
   slot_terms: FileText,
   protection_lowered: ShieldOff,
   protection_changed: ShieldAlert,
+  // #3808 — a loan queued to join a borrowing on a protected account.
+  borrowing_gather: Layers,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where
@@ -315,6 +319,10 @@ function NotificationRow({
   // #3719 — a row carrying the platform's own record of the terms.
   const hasTerms = row.data != null && (TERMS_ROW_KINDS.has(row.kind) || row.kind === 'loan_matched');
 
+  // #3808 — a queued gather carries its own Cancel button, so the row
+  // cannot itself be a link; the loan reference becomes the link instead.
+  const isGather = row.kind === 'borrowing_gather';
+
   const body = (
     <>
       <span className="notif-row-icon" aria-hidden>
@@ -322,7 +330,14 @@ function NotificationRow({
       </span>
       <span className="notif-row-text">
         <span className="notif-row-title">{title}</span>
-        {sub ? <span className="notif-row-sub">{sub}</span> : null}
+        {sub && isGather && row.loanId != null ? (
+          <Link to={`/positions/${row.loanId}`} className="notif-row-sub" onClick={onNavigate}>
+            {sub}
+          </Link>
+        ) : sub ? (
+          <span className="notif-row-sub">{sub}</span>
+        ) : null}
+        {isGather ? <NotificationGatherDetail row={row} /> : null}
         {hasTerms ? <NotificationTermsDetail row={row} /> : null}
         {correction ? (
           <span className="notif-row-sub">{copy.notifications.correctionNote}</span>
@@ -347,7 +362,7 @@ function NotificationRow({
       </Link>
     );
   }
-  if (row.loanId != null) {
+  if (row.loanId != null && !isGather) {
     return (
       <Link
         to={`/positions/${row.loanId}`}

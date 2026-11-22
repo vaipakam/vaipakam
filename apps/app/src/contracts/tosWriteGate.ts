@@ -91,6 +91,9 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'claimAsSeller',
   // #3808 — a borrowing's unused reserve: the depositor's own money.
   'withdrawBorrowingReserve',
+  // #3808 — cancelling a queued gather of the caller's own loan: it opens
+  // nothing and only stops a pending change from taking effect.
+  'cancelGather',
   'claimInteractionRewards',
   // The held-apart balance alone (#2489 r2) — the same settled funds as the
   // combined claim, taken on their own.
