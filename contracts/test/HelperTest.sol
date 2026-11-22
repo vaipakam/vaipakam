@@ -1554,11 +1554,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = FeeEntitlementFacet.chargeFullTariff.selector;
         selectors[1] = FeeEntitlementFacet.quoteCStar.selector;
         selectors[2] = FeeEntitlementFacet.getFeeEntitlement.selector;
         selectors[3] = FeeEntitlementFacet.repriceFeeEntitlementOnExtension.selector;
+        selectors[4] = FeeEntitlementFacet.getLoanRewardCapBasis.selector;
     }
 
     function getAggregatorAdapterFactoryFacetSelectors()
@@ -1585,7 +1586,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](18);
+        selectors = new bytes4[](20);
         selectors[0] = BackstopFacet.initializeBackstopVaultImplementation.selector;
         selectors[1] = BackstopFacet.provisionBackstopVault.selector;
         selectors[2] = BackstopFacet.upgradeBackstopVault.selector;
@@ -1605,6 +1606,9 @@ contract HelperTest {
         // #638 — backstop-only min-secondary-oracle-coverage knob.
         selectors[16] = BackstopFacet.setBackstopMinSecondaryOracleCoverage.selector;
         selectors[17] = BackstopFacet.getBackstopMinSecondaryOracleCoverage.selector;
+        // #3849 — the backstop's daily lending limit.
+        selectors[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
+        selectors[19] = BackstopFacet.getBackstopDailyLimit.selector;
     }
 
     /// @dev #3843 — #399 backstop v0 Role B (absorb) governance, split off
@@ -2634,7 +2638,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](21);
+        selectors = new bytes4[](22);
         selectors[0] = RewardReporterFacet.closeDay.selector;
         // #1434 P2-w1 — V3 (kind-10) ingress + the mirror-side clock reads
         // + the era ground truth (#1632 r1).
@@ -2665,6 +2669,8 @@ contract HelperTest {
         // #917 — the one-way retirement and its record.
         selectors[19] = RewardReporterFacet.retireRewardChain.selector;
         selectors[20] = RewardReporterFacet.getRewardChainRetirement.selector;
+        // #903 — the source chain the Base-to-mirror ingress enforces.
+        selectors[21] = RewardReporterFacet.getRewardBaseSourceChainId.selector;
         return selectors;
     }
 
@@ -3467,9 +3473,9 @@ contract HelperTest {
     }
 
     /// @dev Mirrors `_getLegalSelectors` at
-    ///      `contracts/script/DeployDiamond.s.sol` (12-entry list, #3734).
-    ///      ToS acceptance + admin-side current-ToS pointer
-    ///      management.
+    ///      `contracts/script/DeployDiamond.s.sol` (#3734, #3864): ToS
+    ///      acceptance, admin-side version management, the closing switch
+    ///      and the opening rule's host.
     function getLegalFacetSelectors()
         public
         pure

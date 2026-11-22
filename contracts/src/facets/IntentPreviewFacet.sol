@@ -228,6 +228,8 @@ contract IntentPreviewFacet {
                         ? LibOfferMatch.MatchError.TermsNotAccepted
                         : refusal == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged
                             ? LibOfferMatch.MatchError.OfferHolderFlagged
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
+                            ? LibOfferMatch.MatchError.NetworkClosing
                             : LibOfferMatch.MatchError.PriceGuardRefused;
                 res.ok = false;
                 return res;

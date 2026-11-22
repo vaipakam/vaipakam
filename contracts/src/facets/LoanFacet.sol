@@ -260,15 +260,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         if (!isLenderSaleVehicle && offer.assetType == LibVaipakam.AssetType.ERC20) {
             LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
         }
-        // #3734 — both parties of a new loan must have accepted the Terms in
-        // force, whichever route opens it. A lender-sale vehicle's creator is
+        // #3734 / #3864 — the opening rule, whichever route opens a new loan:
+        // the network is open, and both parties have accepted the Terms in
+        // force. A lender-sale vehicle's creator is
         // the exiting lender, who is leaving, so only its buyer is asked.
         if (!isLenderSaleVehicle) {
-            LibTerms.requireCurrent(offer.creator);
-            if (offerHolder != offer.creator) LibTerms.requireCurrent(offerHolder);
+            LibTerms.requireMayOpen(offer.creator);
+            if (offerHolder != offer.creator) LibTerms.requireMayOpen(offerHolder);
         }
-        LibTerms.requireCurrent(acceptor);
-        if (acceptorOwner != acceptor) LibTerms.requireCurrent(acceptorOwner);
+        LibTerms.requireMayOpen(acceptor);
+        if (acceptorOwner != acceptor) LibTerms.requireMayOpen(acceptorOwner);
 
         // If this is a lender-sale vehicle, the underlying live loan must still
         // be Active.  Otherwise the principal transfer in acceptOffer would send
@@ -370,10 +371,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // updated by EarlyWithdrawalFacet via {transferLenderEntry}.
         if (!isLenderSaleVehicle) {
             LibVaipakam.Loan storage loanRef = s.loans[loanId];
+            // #3744 — the entries belong to the wallets that hold the two
+            // position tokens as the loan opens (an offer's token holder, or
+            // the acceptor's side owner in a match), not to the vaults that
+            // fund it: `loan.lender` / `loan.borrower` stay the custody
+            // anchors only. An entry keyed to a funding creator who never held
+            // the position would earn on, or be frozen by, the wrong wallet.
             LibInteractionRewards.registerLoan(
                 loanId,
-                loanRef.lender,
-                loanRef.borrower,
+                LibPositionNFT.ownerOf(loanRef.lenderTokenId),
+                LibPositionNFT.ownerOf(loanRef.borrowerTokenId),
                 loanRef.principalAsset,
                 loanRef.principal,
                 loanRef.interestRateBps,

@@ -2038,7 +2038,7 @@ contract OfferAcceptFacet is
         // `CollectionOfferFacet` (`CollectionParentNotFillable`). APPENDED.
         CollectionParent,
         // #3734 — a party of the loan has not accepted the Terms in force
-        // (`LibTerms.TermsNotAccepted`); `LegalFacet.termsBlocker` names it.
+        // (`LibTerms.TermsNotAccepted`); `LegalFacet.openingBlocker` names it.
         // APPENDED.
         TermsNotAccepted,
         // #3635 A — the offer's rate is linked to the market reference and
@@ -2051,6 +2051,10 @@ contract OfferAcceptFacet is
         // bound, so no rate is acceptable now (`RateLinkFacet.RateRangeEmpty`).
         // APPENDED.
         RateRangeEmpty,
+        // #3864 — the network is closing (`LibTerms.NetworkClosing`): no new
+        // loan opens here, whatever the parties' Terms. Reported before
+        // `TermsNotAccepted`. APPENDED.
+        NetworkClosing,
         // #3744 — the holder of the offer's position token (the creator side
         // of the loan, once the token moved) is flagged by the sanctions
         // oracle. APPENDED.
