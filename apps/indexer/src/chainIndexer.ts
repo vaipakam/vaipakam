@@ -63,6 +63,7 @@ import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
+import { RENTAL_SEED_PASS_COST, recordRentalRights, seedRentalRights } from './rentalRights';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -87,6 +88,7 @@ import {
 } from './settledHead';
 import { DIAMOND_METRICS_ABI } from './diamondAbi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { recordTermsLogs } from './termsStanding';
 import {
   DIAMOND_OFFER_DETAILS_ABI,
   DIAMOND_LOAN_DETAILS_ABI,
@@ -142,6 +144,7 @@ import {
   reportSpend,
   spent,
   affords,
+  plus,
   holdBack,
   release,
   isRefusing,
@@ -170,6 +173,12 @@ import {
 } from './walletActivity';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
+import {
+  recordProtectionScanState,
+  scanProtectionRoleLogs,
+  withProtectionBlockTimes,
+  type ProtectionRoleLog,
+} from './protectionRoleScan';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
  *  JSON — the indexer's first-run fallback when no cursor exists. */
@@ -2348,6 +2357,20 @@ async function runChainPass(
       : null;
   const scanFrom = lastBlock + 1n;
 
+  // #3882 — seed the rental table from the rental events already recorded
+  // below the cursor (rentalRights.ts), one bounded step a pass, and only
+  // when the step and the scan's tail both fit this invocation's budget.
+  // Blocks above the cursor are the scan's. Until the last step writes the
+  // mark the rental reads answer 503; a failed step is retried from the
+  // progress the last good one recorded (Codex #3908 r2).
+  try {
+    if (affords(budget, plus(RENTAL_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+      await seedRentalRights(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000));
+    }
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: rental seed failed`, redactedError(err));
+  }
+
   // #2201 — no settled head: hold the scan (see above). Said every tick,
   // with the provider's own bounded reason, because a hold that repeats is a
   // chain that is not being indexed.
@@ -2673,6 +2696,8 @@ async function runChainPass(
   // (Alchemy free tier, publicnode) reject ranges > 10k blocks, so we
   // page through MAX_RANGE_PER_CALL at a time.
   const allLogs: DecodedLog[] = [];
+  const protectionLogs: ProtectionRoleLog[] = [];
+  const protectionState = { unverified: 0, refused: false };
   let cursor = scanFrom;
   while (cursor <= windowTo) {
     const chunkEnd =
@@ -2722,6 +2747,12 @@ async function runChainPass(
         skipped: 'rpc-error',
       };
     }
+    // #3719 — the vault's manager and recovery changes, read by topic with
+    // the emitter checked (protectionRoleScan.ts). Never fails the pass.
+    const protection = await scanProtectionRoleLogs(client, chainId, diamond, cursor, chunkEnd);
+    protectionLogs.push(...protection.logs);
+    protectionState.unverified += protection.unverified;
+    protectionState.refused ||= protection.refused;
     cursor = chunkEnd + 1n;
   }
 
@@ -2814,6 +2845,13 @@ async function runChainPass(
     // corrects the `loans` projection above, because healing is exactly what
     // would hide the drift it reports. See loanLifecycleGuard.ts.
     await recordLoanLifecycle(env.DB, chainId, logs, blockTimestamps);
+    // #3734 — the Terms record: publications, announcements, withdrawals,
+    // comings-into-force and each wallet's acceptances. Its own two tables
+    // only; the book's marks are folded from them at read time.
+    await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
+    // Its own table only; a later update replaces a row, an older one never.
+    await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
@@ -3029,8 +3067,20 @@ async function runChainPass(
   // `notified` watermark below this scan, and the archive replays the rows
   // before it moves (#2489 r3).
   let notifiedOk = true;
+  // #3719 — the vault's verified manager and recovery changes in the blocks
+  // this pass finished, each with its block's time.
+  const timed = await withProtectionBlockTimes(
+    client,
+    protectionLogs.filter((l) => l.blockNumber <= scanTo),
+    blockTimestamps,
+  );
+  const finishedProtectionLogs = timed.logs;
+  protectionState.unverified += timed.untimed;
+  if (protectionState.unverified > 0 || protectionState.refused) {
+    await recordProtectionScanState(env.DB, chainId, windowTo, protectionState, now);
+  }
   try {
-    await materializeNotifications(env.DB, chainId, scannedLogs, blockTimestamps, now);
+    await materializeNotifications(env.DB, chainId, [...scannedLogs, ...finishedProtectionLogs], blockTimestamps, now);
   } catch (err) {
     notifiedOk = false;
     console.error(`[notifications] insert failed on chain ${chainId} — the watermark holds, the archive replays`, redactedError(err));

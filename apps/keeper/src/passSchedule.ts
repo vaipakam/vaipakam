@@ -61,6 +61,7 @@ import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpke
 import { runKeeperFeeBalance } from './keeperFeeBalance';
 import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
+import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
 
 /** The UTC hour `dailyOracleSnapshot` acts in, and how long it stays
@@ -412,6 +413,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     offsetMinutes: 11,
     why: "writes each UTC hour's price checkpoint the #3359 forced-sale floor reads; the second run is the hour's retry, and a missed hour only returns sales to the full slippage cap (#3384)",
     run: runPriceCheckpoint,
+  },
+  {
+    name: 'rateReferenceUpdate',
+    cadenceMinutes: RATE_REFERENCE_UPDATE_CADENCE_SEC / 60,
+    why: 'writes each rate reference series within a minute of its interval; every staggered minute of the hour is already taken, and a run with nothing due only reads (#3337)',
+    run: runRateReferenceUpdate,
   },
   {
     name: 'rewardStagingUpkeep',

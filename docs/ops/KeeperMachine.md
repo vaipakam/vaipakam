@@ -516,6 +516,11 @@ journalctl -u vaipakam-keeper -f
    which the #3359 forced-sale floor reads, and of open offers carrying a
    #3358 price-move guard; while it is unarmed every forced sale uses the
    full slippage cap and a guarded offer cannot be filled),
+   `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
+   calls `RateReference.update` for each asset whose series would pass its
+   interval before the next run; while it is unarmed every series goes stale
+   three intervals after its last update and every rate link is refused,
+   #3337),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

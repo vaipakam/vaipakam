@@ -355,6 +355,8 @@ export interface Deployment {
    *  reads, over the guard's storage. Fixed in the guard's code: a new
    *  reader means a new guard. Recorded so the pair is visible together. */
   priceGuardReader?: HexAddress;
+  /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
+  aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read
    *  through the registry's `RATE_REFERENCE` pointer (read the pointer, not
    *  this key, to find the reference in force). Optional until each chain's
@@ -656,6 +658,13 @@ export interface TestnetMocks {
    *  (Tier 2). Pays proceeds from its own balance, so it must be funded
    *  with the loan's principal token before a liquidation. */
   mockSwapAdapter?: HexAddress;
+  /** The rate reference's four mock sources (#3337,
+   *  `ConfigureRateReference.s.sol`): test contracts whose rate the test
+   *  admin sets per asset, read by every testnet series. Refused on mainnet. */
+  rateSource1?: HexAddress;
+  rateSource2?: HexAddress;
+  rateSource3?: HexAddress;
+  rateSource4?: HexAddress;
 }
 
 /**

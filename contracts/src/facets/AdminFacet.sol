@@ -906,20 +906,26 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     // ─── Per-Asset Pause (governance-controlled reserve pause) ─────────────
     //
     // Pausing an asset blocks every CREATION path that would add new
-    // exposure through it (createOffer, acceptOffer, addCollateral,
-    // a refinance accept, offsetWithNewOffer), while leaving every EXIT path
-    // (repay, triggerLiquidation, triggerDefault, claim, withdraw,
-    // stake) fully callable. Use this when an asset must be quietly
-    // wound down without freezing users who already hold positions in
-    // it. Enforcement is centralised in {LibFacet.requireAssetNotPaused}.
+    // exposure through it (createOffer, acceptOffer, a refinance accept,
+    // offsetWithNewOffer, slots, takeover), and, on an open loan whose
+    // principal or collateral asset it is (#3887), every step that lets
+    // backing leave the loan (partial collateral withdrawal) or opens a new
+    // term (the in-place extension). Steps that add backing or pay the loan
+    // down (a collateral top-up, the loan reserves and the standing
+    // instructions that draw them) and every EXIT path (repay,
+    // triggerLiquidation, triggerDefault, claim, withdraw, stake) stay
+    // callable. Enforcement is centralised in {LibFacet.requireAssetNotPaused}
+    // and, for an open loan, {LibFacet.requireLoanAssetsNotPaused}.
 
     /// @notice Pauses a single asset. Idempotent (re-pausing is a no-op
     ///         emit).
     /// @dev ADMIN_ROLE *or* PAUSER_ROLE. Post-launch ADMIN_ROLE sits behind
     ///      a timelock, so PAUSER_ROLE (a fast-key multisig) is the
     ///      practical incident-response surface. Reverts with
-    ///      InvalidAddress on zero. Does NOT affect existing offers/loans
-    ///      that already reference the asset — exit paths remain callable.
+    ///      InvalidAddress on zero. On an open loan that references the
+    ///      asset it refuses only a partial collateral withdrawal and the
+    ///      in-place extension (#3887); a top-up, a pay-down and every exit
+    ///      path remain callable.
     ///      Emits AssetPauseEnabled.
     /// @param asset The asset to pause.
     function pauseAsset(address asset) external onlyAdminOrPauser {

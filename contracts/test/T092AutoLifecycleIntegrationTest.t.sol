@@ -146,6 +146,53 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45);
     }
 
+    /// @notice #3887 — the in-place extension opens a new term, so it is
+    ///         refused while the loan's collateral asset is paused, for the
+    ///         holder in person; the window read names the paused asset and
+    ///         moves neither bound; nothing ends (both sides' caps stay); and
+    ///         the same extension runs once the pause lifts inside the window.
+    function test_3887_Extend_RefusedWhileCollateralPaused_thenRunsAfterUnpause() public {
+        uint256 loanId = _setupExtendableLoan();
+        (uint64 o0, uint64 c0, address p0) = _f().getAutoExtendWindow(loanId);
+        assertEq(p0, address(0), "no pause, no blocker");
+
+        _admin().pauseAsset(mockCollateralERC20);
+        (uint64 o1, uint64 c1, address p1) = _f().getAutoExtendWindow(loanId);
+        assertEq(p1, mockCollateralERC20, "the window read names the paused asset");
+        assertEq(o1, o0, "the pause moves no bound (opens)");
+        assertEq(c1, c0, "the pause moves no bound (grace end)");
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
+        _f().extendLoanInPlace(loanId, 500, 45);
+        assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "the borrower's caps stay");
+        assertTrue(_s().getAutoExtendLenderCaps(loanId).enabled, "the lender's caps stay");
+
+        _admin().unpauseAsset(mockCollateralERC20);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId, 500, 45);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "runs after the unpause");
+    }
+
+    /// @notice #3887 — the debt side counts too, and a keeper acting for the
+    ///         borrower is refused the same way.
+    function test_3887_Extend_KeeperRefusedWhilePrincipalPaused() public {
+        uint256 loanId = _setupExtendableLoan();
+        address keeper = makeAddr("extendKeeper3887");
+        vm.startPrank(borrower);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
+        vm.stopPrank();
+
+        _admin().pauseAsset(mockERC20);
+        (,, address paused) = _f().getAutoExtendWindow(loanId);
+        assertEq(paused, mockERC20, "the window read names the paused principal asset");
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20));
+        _f().extendLoanInPlace(loanId, 500, 45);
+    }
+
     /// @notice #3175 — with the switch off, the borrower-position holder
     ///         still extends directly within both sides' caps.
     function test_3175_KillSwitch_AutoExtend_LeavesTheBorrowerFree() public {
@@ -572,7 +619,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
     /// @dev Warp to the moment the loan's extension window opens (#2738).
     function _warpToExtendWindow(uint256 loanId) internal {
-        (uint64 opensAt, ) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(opensAt);
     }
 
@@ -584,7 +631,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 loanId = _buildActiveLoan();
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
         uint256 maturity = uint256(l.startTime) + uint256(l.durationDays) * 1 days;
-        (uint64 opensAt, uint64 closesAt) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAt, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         assertEq(uint256(opensAt), maturity - 3 days, "opens 3 days before maturity");
         assertEq(uint256(closesAt), maturity + LibVaipakam.gracePeriod(l.durationDays), "closes at grace end");
     }
@@ -593,7 +640,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     ///         loan is never re-termed early in its term.
     function test_2738_Extend_RefusedBeforeTheWindowOpens() public {
         uint256 loanId = _setupExtendableLoan();
-        (uint64 opensAt, ) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(uint256(opensAt) - 1);
         vm.prank(borrower);
         vm.expectRevert(
@@ -611,7 +658,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     ///         after maturity but earns only a 1-hour grace.
     function test_2738_Extend_RefusedWhenItShortensGrace() public {
         uint256 loanId = _setupExtendableLoan();
-        (, uint64 closesAt) = _f().getAutoExtendWindow(loanId);
+        (, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         uint256 newGraceEnd = block.timestamp + 4 days + LibVaipakam.gracePeriod(4);
         assertLt(newGraceEnd, uint256(closesAt), "precondition: the short term ends grace sooner");
         vm.prank(borrower);
@@ -630,12 +677,12 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     ///         (LibLoanClock), so time spent paused never eats into it.
     function test_2738_ExtendWindow_MovesWithAPause() public {
         uint256 loanId = _buildActiveLoan();
-        (uint64 opensBefore, uint64 closesBefore) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensBefore, uint64 closesBefore, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(vm.getBlockTimestamp() + 1 days);
         AdminFacet(address(diamond)).pause();
         vm.warp(vm.getBlockTimestamp() + 2 days);
         AdminFacet(address(diamond)).unpause();
-        (uint64 opensAfter, uint64 closesAfter) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAfter, uint64 closesAfter, ) = _f().getAutoExtendWindow(loanId);
         assertEq(uint256(opensAfter), uint256(opensBefore) + 2 days, "opens two paused days later");
         assertEq(uint256(closesAfter), uint256(closesBefore) + 2 days, "closes two paused days later");
     }
@@ -1812,7 +1859,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         (, , , uint256 chargeNow, uint256 chargeAtEnd) = _f().getExtendFunding(loanId, borrower);
         assertGt(chargeAtEnd, chargeNow, "later costs more (interest and late fee)");
         uint256 bound = _extensionFeeBound(loanId);
-        (, uint64 closesAt) = _f().getAutoExtendWindow(loanId);
+        (, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(closesAt);
         (, , , uint256 chargeThen, ) = _f().getExtendFunding(loanId, borrower);
         assertEq(chargeThen, chargeAtEnd, "the view's ceiling is the charge at the grace end");

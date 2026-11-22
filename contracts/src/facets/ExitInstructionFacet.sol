@@ -653,8 +653,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, loan.collateralAsset);
+        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
         if (p.skip == 0 && LibFacet.isAssetPaused(loan.principalAsset)) p.skip = LibStandingInstructions.SKIP_PAUSED;
+        // #3887 — no priced collateral close while the holder is Held (a
+        // retired account, a locked protected vault, or a holder lock): the
+        // sale refuses it by name, so the plan skips here instead.
+        if (
+            p.skip == 0
+                && LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held
+        ) p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
         bool ok;
         (ok, p.hf) = _healthFactor(loanId);
         (bool okC, uint256 pC) = LibPairCalm.price1e18(loan.collateralAsset);

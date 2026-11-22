@@ -316,6 +316,12 @@ interface BaseEnv {
    *  forced-sale floor's calm test reads. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
+  /** #3337 — arms the rate reference update pass (with KEEPER_ENABLED): every
+   *  minute, per chain, `RateReference.update(asset)` for each asset with a
+   *  pending or live series that would otherwise pass its interval before the
+   *  next run. Permissionless; the reference forms the value from its own
+   *  sources, moves no value and the keeper pays only gas. */
+  RATE_REFERENCE_UPDATE_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's reads and holder notices. */
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
@@ -636,6 +642,7 @@ export const PLAIN_VAR_KEYS = [
   'TERMS_ALERT_ENABLED',
   'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
+  'RATE_REFERENCE_UPDATE_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
@@ -847,6 +854,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,
     TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
+    RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,

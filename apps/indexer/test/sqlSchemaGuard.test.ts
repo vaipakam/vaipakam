@@ -218,7 +218,12 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // `PAID_INTEREST_FIELDS`, so the list and the read cannot drift; every
     // value is bound. Executed against the REAL migrated schema by
     // `test/rateCurve.test.ts` (the pass, its upsert and both reads).
-    expect(skipped.length).toBeLessThanOrEqual(33);
+    // Raised 33 → 34 for #3734: the makers' Terms acceptances on one page of
+    // the book are read through one chunked `IN (?, ?, …)` SELECT, one
+    // placeholder per wallet, values bound. Executed against the REAL
+    // migrated schema by `test/termsStanding.test.ts` (per network, and a
+    // database before migration 0122).
+    expect(skipped.length).toBeLessThanOrEqual(34);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

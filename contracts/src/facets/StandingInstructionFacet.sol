@@ -359,7 +359,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         if (kind == RESERVE_COLLATERAL && !_collateralPriced(loan)) {
             revert LoanReserveNotOffered(loanId, kind);
         }
-        LibFacet.requireAssetNotPaused(asset);
+        // #3887 — not refused under the per-asset pause: posting to a
+        // loan's reserve only adds what pays the loan down or backs it.
         // Wallet -> the caller's own vault through the protocol chokepoint,
         // which records the tracked balance and refuses a short arrival.
         LibFacet.crossFacetCall(
@@ -507,7 +508,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         if (si.lastTopUpAt != 0 && block.timestamp < nextAt) revert TopUpTooSoon(loanId, nextAt);
 
         address holder = si.owner;
-        uint8 skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, loan.collateralAsset);
+        uint8 skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
         // The top-up follows the manual add-collateral's Tier-1 gate: a
         // flagged holder's loan is not strengthened from its reserve.
         if (skip == 0 && LibVaipakam.isSanctionedAddress(holder)) skip = SKIP_SANCTIONED;
@@ -634,7 +635,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         shortfall = LibPeriodicInterest.currentShortfall(loan);
         if (shortfall == 0) revert NothingOwed(loanId);
         holder = si.owner;
-        skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, loan.principalAsset);
+        skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
         uint256 reserve = s.paymentReserve[loanId][holder];
         if (skip == 0 && reserve == 0) skip = SKIP_RESERVE_EMPTY;
         amount = shortfall < reserve ? shortfall : reserve;
@@ -682,7 +683,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         }
 
         address holder = si.owner;
-        uint8 skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, loan.principalAsset);
+        uint8 skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
         uint256 reserve = s.paymentReserve[loanId][holder];
         uint256 due = _repaymentDue(loan, loanId);
         uint256 missing;
@@ -772,11 +773,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         v.ownerHoldsPosition = v.instructions.owner != address(0) && holderNow == v.instructions.owner;
         v.consolidationPending = loan.borrower != holderNow;
         if (v.instructions.owner != address(0)) {
-            v.topUpSkipNow = LibStandingInstructions.commonSkip(s, loanId, loan, v.instructions.owner, loan.collateralAsset);
+            v.topUpSkipNow = LibStandingInstructions.commonSkip(s, loanId, loan, v.instructions.owner);
             if (v.topUpSkipNow == 0 && LibVaipakam.isSanctionedAddress(v.instructions.owner)) {
                 v.topUpSkipNow = SKIP_SANCTIONED;
             }
-            v.paymentSkipNow = LibStandingInstructions.commonSkip(s, loanId, loan, v.instructions.owner, loan.principalAsset);
+            v.paymentSkipNow = LibStandingInstructions.commonSkip(s, loanId, loan, v.instructions.owner);
         }
         uint256 hf;
         (v.priceKnown, hf) = _healthFactor(loanId);

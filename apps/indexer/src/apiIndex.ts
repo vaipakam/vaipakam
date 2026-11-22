@@ -48,8 +48,10 @@ const API_INDEX = {
     { method: 'GET', path: '/offers/by-creator/{address}', description: 'Offers created by a wallet.' },
     { method: 'GET', path: '/offers/by-current-holder/{address}', description: 'Open offers whose position NFT a wallet currently holds.' },
     { method: 'GET', path: '/offers/{id}', description: 'One offer by id.' },
+    { method: 'GET', path: '/terms/{address}', description: "One wallet's Terms of Service acceptances on one network (version, fingerprint, time, transaction), the network's versions in force with the minimum and the latest, and whether the wallet is current now. 503 with `standing.state: 'unknown'` when the record cannot be read: treat it as not current." },
     { method: 'GET', path: '/signed-offers', description: "One (pair, tenor) market's active gasless signed-offer book. `awaitingReplay` counts the market's orders whose fills and cancels a reorg rebuild is re-reading from the chain: left out of the shared book until it has, and listed with `replayPending: true` in a signer-scoped read so the maker can still cancel them." },
     { method: 'GET', path: '/loans/stats', description: 'Loan counts by status.' },
+    { method: 'GET', path: '/loans/due-on', description: 'Open loans of a pair due on one UTC date (#3822): count and total outstanding, by the stated due date. Query: chainId, lendingAsset, collateralAsset, date=YYYY-MM-DD.' },
     { method: 'GET', path: '/loans/active', description: 'Active loans (paginated).' },
     { method: 'GET', path: '/loans/recent', description: 'Recently initiated loans.' },
     { method: 'GET', path: '/loans/timeseries', description: 'Historical loan-activity series.' },
@@ -64,6 +66,12 @@ const API_INDEX = {
     { method: 'GET', path: '/activity', description: 'Recent protocol activity feed. With pending=1, also the events above the chain\'s safe block, marked not final. With wallet=, one wallet\'s whole history: the events on its loans and the events that name it.' },
     { method: 'GET', path: '/claimables/{address}', description: 'Claimable payouts for a wallet.' },
     { method: 'GET', path: '/claim-candidates/{address}', description: 'Claim-candidate hints for a wallet.' },
+    {
+      method: 'GET',
+      path: '/repayment-record/{address}',
+      description:
+        "#3778 — a count of what one address did as a borrower or renter on this platform, from the platform's own events: loans held to the end and how each closed (repaid on time, after the due date, by a sale of collateral on the holder's own route, refinanced, liquidated, defaulted, or unclassified), loans open now, interest periods, interest paid per token, rentals, the first loan, and how many closed loans it opened versus took over. Not a score and not advice: no figure is combined, ranked or coloured. Each answer carries `version`, `asOf` (the block), `historyBegins`, the statements every view must show, and what it leaves out. `feesPaid.stated` is false until the events state each loan's fees.",
+    },
     { method: 'GET', path: '/notifications/{address}', description: "A wallet's loan-update notification feed." },
     {
       method: 'GET',

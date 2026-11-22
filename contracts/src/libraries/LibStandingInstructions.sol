@@ -116,11 +116,13 @@ library LibStandingInstructions {
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
-        address holder,
-        address asset
+        address holder
     ) internal view returns (uint8) {
         if (LibPositionNFT.ownerOf(loan.borrowerTokenId) != holder) return SKIP_HOLDER_CHANGED;
-        if (LibPausable.paused() || LibFacet.isAssetPaused(asset)) return SKIP_PAUSED;
+        // #3887 — only the protocol-wide pause skips: every instruction this
+        // rule serves tops up collateral or pays the loan down, which the
+        // per-asset pause leaves open.
+        if (LibPausable.paused()) return SKIP_PAUSED;
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(holder);
         if (c.locked || c.retired) return SKIP_ACCOUNT_LOCKED;
         if (

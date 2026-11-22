@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -258,6 +259,10 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // The caller's position authority is checked by the manual entry
         // before this body runs; on the instruction entry the executor has
         // checked that `actor` holds the borrower position.
+        // #3887 — no priced collateral close while the holder is Held. Checked
+        // against `actor`, so it binds both entries: the caller on the manual
+        // route, the instruction's holder on the instruction route.
+        LibProtectedAccount.requirePositionNotHeld(actor);
 
         // Codex round-2 PR #390 P2 #1 — block lender self-repay on
         // the partial path too. The full path had this guard from

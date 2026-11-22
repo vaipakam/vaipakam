@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -292,6 +293,10 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // The caller's position authority is checked by the manual entry
         // before this body runs; on the instruction entry the executor has
         // checked that `actor` holds the borrower position.
+        // #3887 — no priced collateral close while the holder is Held. Checked
+        // against `actor`, so it binds both entries: the caller on the manual
+        // route, the instruction's holder on the instruction route.
+        LibProtectedAccount.requirePositionNotHeld(actor);
 
         // Block lender-side self-repay (mirrors RepayFacet:273-278).
         LibAuth.requireNotLenderSide(loan, actor);

@@ -72,6 +72,7 @@ import {
   readDiscountedLiquidation,
 } from './discountedLiquidation';
 import { estimateTxFeeWei } from './txFee';
+import { noteSwitch } from './decisionRecord';
 import {
   BPS,
   MAX_PARTIAL_FRACTION_BPS,
@@ -884,6 +885,7 @@ export const PASS_ARMING_FLAGS = [
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
   'PRICE_CHECKPOINT_ENABLED',
+  'RATE_REFERENCE_UPDATE_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'TERMS_ALERT_ENABLED',
@@ -1098,9 +1100,11 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
+    noteSwitch(false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
+  noteSwitch(true);
   return true;
 }
 

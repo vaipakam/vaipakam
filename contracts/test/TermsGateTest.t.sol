@@ -406,7 +406,7 @@ contract TermsGateTest is SetupTest {
         vm.stopPrank();
         // A new version comes into force inside the extension window: the
         // lender accepts it, the borrower does not.
-        (uint64 opensAt, uint64 closesAt) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);
         if (at < opensAt) at = opensAt;
         assertLe(at, closesAt, "the version comes into force inside the window");
@@ -445,7 +445,7 @@ contract TermsGateTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), 10 ether);
         StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
         vm.stopPrank();
-        (uint64 opensAt, uint64 closesAt) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);
         if (at < opensAt) at = opensAt;
         assertLe(at, closesAt);

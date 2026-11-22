@@ -469,7 +469,11 @@
         "generic": "ローンに更新があります。",
         "reward_final_notice": "インタラクション報酬の1つが最終通知期間に入りました。報酬プログラムに戻る前に、請求センターで請求してください。",
         "reward_expired": "未請求のインタラクション報酬が請求期間の終わりに達しました。報酬プログラムへの返還が始まり、もう請求できません。",
-        "grace_ended": "ローンの猶予期間が終了しました — 開いて状況を確認してください。"
+        "grace_ended": "ローンの猶予期間が終了しました — 開いて状況を確認してください。",
+        "offer_terms": "あなたのオファーについてのプラットフォームの記録です。条件をご確認ください。",
+        "slot_terms": "あなたの貸出スロットの金利条件についてのプラットフォームの記録です。",
+        "protection_lowered": "あなたのアカウントで保護を弱める操作が行われました。",
+        "protection_changed": "保護されたアカウントを管理する人が変わりました。"
       },
       "loanRef": "ローン #{{loanId}} · タップして表示",
       "unreadBadgeTitle_zero": "未読通知 {{count}} 件",
@@ -478,7 +482,61 @@
       "unreadBadgeTitle_few": "未読通知 {{count}} 件",
       "unreadBadgeTitle_many": "未読通知 {{count}} 件",
       "unreadBadgeTitle_other": "未読通知 {{count}} 件",
-      "rewardRef": "報酬 #{{entryId}} · タップして請求センターを開く"
+      "rewardRef": "報酬 #{{entryId}} · タップして請求センターを開く",
+      "terms": {
+        "amount": "金額：{{value}}",
+        "amountRange": "金額：{{min}}〜{{max}}",
+        "collateral": "担保：{{value}}",
+        "collateralRange": "担保：{{min}}〜{{max}}",
+        "rate": "金利：年{{pct}}%",
+        "rateRange": "金利：年{{min}}%〜{{max}}%",
+        "rateFromLink": "金利：年{{pct}}%（金利リンクで決定）",
+        "linkReference": "金利リンク：変動金利リファレンス、{{margin}}",
+        "linkTermAverage": "金利リンク：変動金利の期間平均、{{margin}}",
+        "linkUnknown": "金利リンク：このアプリが認識しない種類（{{kind}}）",
+        "term": "期間：{{days}}日",
+        "due": "期日：{{date}}",
+        "slot": "貸出スロット{{slot}}：{{lend}}（担保 {{coll}}）",
+        "offerRef": "オファー #{{offerId}}",
+        "integrator": "インテグレーター {{id}} 経由",
+        "noIntegrator": "インテグレーターの記載はありません。",
+        "warnPairConsent": "警告を承認済み: 流動性の低い、または通常と異なるペアへの同意が使われました。",
+        "warnFarAbove": "承諾済みの警告：固定金利が期間平均を大きく上回っていました。",
+        "warnFarBelow": "承諾済みの警告：固定金利が期間平均を大きく下回っていました。",
+        "warnConcentration": "警告を承認済み: 担保が集中の注意水準以上でした。",
+        "warnOther": "このバージョンが知らない警告が記録されました (フラグ {{bit}})。",
+        "editNotStated": "この編集には資産と期間の記載がないため、金額はここに表示されません。",
+        "nft": "NFT {{addr}}",
+        "notYou": "心当たりがない場合は、今すぐ設定でアカウントを確認してください。"
+      },
+      "protection": {
+        "illiquid_pair_consent": "非流動ペア {{lend}}（担保 {{coll}}）に同意しました。{{when}} から利用可能です。",
+        "asset_access_raised": "資産アクセスがレベル {{from}} からレベル {{to}} に引き上げられました。{{when}} から有効です。",
+        "nft_protection_off": "NFT 保護がオフになりました。",
+        "protected_mode_off": "アカウントの保護モードがオフです。",
+        "keeper_access_on": "キーパーアクセスがオンになりました。",
+        "keeper_actions_added": "キーパー {{keeper}} に操作が追加されました。",
+        "loan_keeper_on": "ローン #{{loanId}} でキーパー {{keeper}} が有効になりました。",
+        "offer_keeper_on": "オファー #{{offerId}} でキーパー {{keeper}} が有効になりました。",
+        "position_approval": "{{who}} がポジショントークン #{{tokenId}} の移動を承認されました。",
+        "position_approval_all": "{{who}} があなたのすべてのポジショントークンの移動を承認されました。",
+        "unknown": "このアプリが認識しない保護の操作です。",
+        "roleAdded": "{{role}}を追加: {{added}}。",
+        "roleReplaced": "{{role}}を変更: {{from}} から {{to}}。",
+        "roleRemoved": "{{role}}を削除: {{removed}}。",
+        "roleNames": {
+          "owner": "所有者",
+          "signer": "署名者",
+          "recovery_nominee": "復旧候補者",
+          "recovery_address": "復旧アドレス",
+          "unknown": "このアプリが認識しない役割 ({{role}})"
+        }
+      },
+      "linkPrompt": {
+        "body": "このサイトを閉じている間も、これらの通知を Telegram で受け取れます。この端末にはリンク済みのチャンネルがありません。",
+        "cta": "設定でチャンネルをリンク",
+        "dismiss": "今はしない"
+      }
     },
     "errorBoundary": {
       "detailAria": "エラー詳細",

@@ -260,7 +260,7 @@ export async function zeroedDayOnce(chainId: number, diamond: Address, deps: Zer
       describe: (s) => `day ${s}`,
       spends: 'the gas and CCIP fee',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline, feeCeiling: deps.feeCeiling },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline, feeCeiling: deps.feeCeiling },
   );
   const report: ZeroedDayReport = {
     chainId,

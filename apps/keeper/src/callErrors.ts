@@ -29,6 +29,17 @@ export function revertArgs(err: unknown): readonly unknown[] {
   return r instanceof ContractFunctionRevertedError ? (r.data?.args ?? []) : [];
 }
 
+/** The 4-byte selector of the custom error a call reverted with, when the
+ *  revert carried one (#3920: the decision record keeps it beside the name). */
+export function revertSelector(err: unknown): string | undefined {
+  if (!(err instanceof BaseError)) return undefined;
+  const r = err.walk((e) => e instanceof ContractFunctionRevertedError);
+  if (!(r instanceof ContractFunctionRevertedError)) return undefined;
+  const raw = (r as { raw?: unknown }).raw;
+  if (typeof raw === 'string' && /^0x[0-9a-fA-F]{8}/.test(raw)) return raw.slice(0, 10).toLowerCase();
+  return typeof r.signature === 'string' ? r.signature : undefined;
+}
+
 /** viem's one-line summary when there is one; otherwise a bounded description
  *  that never carries the raw message (RPC URLs carry API keys). */
 export function shortErr(err: unknown): string {

@@ -1,0 +1,343 @@
+/**
+ * #3719 — the platform's own record of a user's terms and of every step that
+ * lowers their protection, as inbox rows.
+ *
+ * A user who opens a loan, posts an offer or sets a lending slot through
+ * another website sees only what that website shows. The platform therefore
+ * writes its own row for each such step into the user's in-app notification
+ * centre, built from the chain event alone, so the true terms reach the user
+ * whichever front end was used. Rows never pass through an integrator and
+ * never block an action: they are written after the chain has already
+ * recorded the step.
+ *
+ * Three kinds of row come from here:
+ *
+ *   - `offer_terms` — an offer created (`OfferCreatedDetails`) or edited
+ *     (`OfferModified`), to the offer's creator;
+ *   - `slot_terms` — a lending slot's rate terms set
+ *     (`LenderIntentRateTermsSet`), to the slot's owner;
+ *   - `protection_lowered` — a step that lowers the user's protection:
+ *     an illiquid pair consent given, the wallet's asset access raised, NFT
+ *     protection or protected mode switched off, keeper access switched on,
+ *     a keeper given more actions, a keeper enabled on one loan or offer, or
+ *     an approval over a position token. `data.step` names which;
+ *   - `protection_changed` — a protected account's owner, signer, recovery
+ *     nominee or recovery address added, replaced or removed
+ *     (`ProtectionRoleChanged`, emitted by the account's own VAULT, not the
+ *     Diamond; the indexer reads it by topic and keeps only a log its
+ *     account's vault emitted, `protectionRoleScan.ts`). It is not called a
+ *     lowering: adding a signer is not one. It names the role and both
+ *     addresses, and the reader asks "not you?" the same way.
+ *
+ * The loan-opened terms are not a fourth kind: the existing `loan_matched`
+ * row carries them (see {@link loanOpenedTermsData}), so a loan opening stays
+ * one row per party.
+ *
+ * Every figure is the event's own. Where an event does not carry a fact (an
+ * offer edit names neither the assets nor the term), the bag leaves the key
+ * out and the reader says the fact is not stated; nothing is rebuilt from
+ * other records, which would be wrong whenever the indexer is behind.
+ *
+ * ONE RULE, TWO CONSUMERS, like `rewardOwnerNotifications.mjs`: the indexer
+ * materializes these rows from its scan, and the connected app's e2e indexer
+ * stub can derive the same rows from a local chain's logs with this function.
+ * Plain JavaScript (typed by the `.d.mts` beside it) so the stub, which runs
+ * on the stock `node` binary, can import it.
+ */
+
+/**
+ * The small value, in 1e18-scaled numeraire units (100 units, $100 on the USD
+ * numeraire): an app asks a wallet with no linked alert channel to link one
+ * when its inbox holds a step whose own amount the Diamond values at this or
+ * more (an amount with no price counts as above it), or any protection step.
+ *
+ * OWNER-CHANGEABLE DEFAULT (owner settings list, entry 59; design ruling
+ * 2026-11-22). It lives here, once, so every app reads the same figure and
+ * changing it is one reviewed commit. No app holds its own literal.
+ */
+export const SMALL_VALUE_NUMERAIRE = 100n * 10n ** 18n;
+
+/** The kinds this module writes. */
+export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'protection_lowered', 'protection_changed']);
+
+/** The Diamond and position-token events this module reads. The indexer's
+ *  archive replay re-derives rows for these. `ProtectionRoleChanged` is read
+ *  too but is not here: it is a vault event, not in the archive, so the
+ *  replay cannot re-derive its rows. */
+export const TERMS_ALERT_EVENTS = Object.freeze([
+  'OfferCreatedDetails',
+  'OfferModified',
+  'LenderIntentRateTermsSet',
+  'IlliquidPairConsentSet',
+  'VaultRiskTierSet',
+  'ProtectNftsSet',
+  'ProtectionApplied',
+  'KeeperAccessUpdated',
+  'KeeperActionsUpdated',
+  'LoanKeeperEnabled',
+  'OfferKeeperEnabled',
+  'Approval',
+  'ApprovalForAll',
+]);
+
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+
+/** A usable, non-zero address, lowercased; null otherwise. */
+function addr(v) {
+  if (typeof v !== 'string' || !ADDR_RE.test(v)) return null;
+  const a = v.toLowerCase();
+  return a === ZERO_ADDR ? null : a;
+}
+
+/** A whole number as a decimal string (amounts can pass 2^53); null otherwise. */
+function dec(v) {
+  if (typeof v === 'bigint') return v >= 0n ? v.toString() : null;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return String(v);
+  if (typeof v === 'string' && /^[0-9]+$/.test(v)) return v;
+  return null;
+}
+
+/** A small integer (bps, enum, bitmask, seconds) as a number; null otherwise. */
+function num(v) {
+  if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
+  if (typeof v === 'bigint' && v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(Number.MIN_SAFE_INTEGER)) {
+    return Number(v);
+  }
+  if (typeof v === 'string' && /^-?[0-9]+$/.test(v)) {
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+/** Copies the keys whose value is not null. */
+function compact(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) if (v !== null && v !== undefined) out[k] = v;
+  return out;
+}
+
+/** The integrator, the rate link and the warnings mask, as the bag states them. */
+function termsMarks(src) {
+  return compact({
+    integrator: addr(src.integrator),
+    linkKind: num(src.linkKind),
+    linkMarginBps: num(src.linkMarginBps),
+    warnings: num(src.warnings),
+  });
+}
+
+/**
+ * The terms bag for a `loan_matched` row, from the loan's `LoanInitiated`
+ * (the amounts) and `LoanInitiatedDetails` (assets, rate, term, integrator,
+ * warnings) logs. Either may be missing; the bag then states what the other
+ * carries. Returns null when neither carries anything.
+ */
+export function loanOpenedTermsData(initiatedArgs, detailsArgs) {
+  const d = detailsArgs && typeof detailsArgs.details === 'object' && detailsArgs.details !== null
+    ? detailsArgs.details
+    : null;
+  const bag = compact({
+    principal: initiatedArgs ? dec(initiatedArgs.principal) : null,
+    collateralAmount: initiatedArgs ? dec(initiatedArgs.collateralAmount) : d ? dec(d.collateralAmount) : null,
+    principalAsset: d ? addr(d.principalAsset) : null,
+    collateralAsset: d ? addr(d.collateralAsset) : null,
+    assetType: d ? num(d.assetType) : null,
+    collateralAssetType: d ? num(d.collateralAssetType) : null,
+    rateBps: d ? num(d.interestRateBps) : null,
+    durationDays: d ? num(d.durationDays) : null,
+    dueAt: d ? num(d.dueTimestamp) : null,
+    rateFromLink: d && typeof d.rateFromLink === 'boolean' ? d.rateFromLink : null,
+    ...(d ? termsMarks(d) : {}),
+  });
+  return Object.keys(bag).length === 0 ? null : bag;
+}
+
+/**
+ * The recipient and data bag for one log, or null when the log is not a
+ * step this module reports (an offer edit with no creator, a protection
+ * RAISED, a keeper disabled, an approval revoked or to the platform itself).
+ */
+function planOne(log, ctx) {
+  const a = log.args ?? {};
+  switch (log.eventName) {
+    case 'OfferCreatedDetails': {
+      const f = typeof a.fields === 'object' && a.fields !== null ? a.fields : {};
+      return {
+        kind: 'offer_terms',
+        recipient: addr(a.creator),
+        data: compact({
+          step: 'created',
+          offerId: dec(a.offerId),
+          offerType: num(f.offerType),
+          lendingAsset: addr(a.lendingAsset),
+          collateralAsset: addr(f.collateralAsset),
+          assetType: num(f.assetType),
+          collateralAssetType: num(f.collateralAssetType),
+          amount: dec(f.amount),
+          amountMax: dec(f.amountMax),
+          rateBps: num(f.interestRateBps),
+          rateBpsMax: num(f.interestRateBpsMax),
+          collateralAmount: dec(f.collateralAmount),
+          collateralAmountMax: dec(f.collateralAmountMax),
+          durationDays: num(f.durationDays),
+          ...termsMarks(f),
+        }),
+      };
+    }
+    case 'OfferModified':
+      return {
+        kind: 'offer_terms',
+        recipient: addr(a.creator),
+        data: compact({
+          step: 'edited',
+          offerId: dec(a.offerId),
+          amount: dec(a.amount),
+          amountMax: dec(a.amountMax),
+          rateBps: num(a.interestRateBps),
+          rateBpsMax: num(a.interestRateBpsMax),
+          collateralAmount: dec(a.collateralAmount),
+          collateralAmountMax: dec(a.collateralAmountMax),
+          ...termsMarks(a),
+        }),
+      };
+    case 'LenderIntentRateTermsSet':
+      return {
+        kind: 'slot_terms',
+        recipient: addr(a.owner),
+        data: compact({
+          slot: num(a.slot),
+          lendingAsset: addr(a.lendingAsset),
+          collateralAsset: addr(a.collateralAsset),
+          ...termsMarks(a),
+        }),
+      };
+    case 'IlliquidPairConsentSet': {
+      // `vault` is the owner WALLET, the caller: risk access is keyed by
+      // the wallet, not by its vault contract (RiskAccessFacet).
+      if (a.consent !== true) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.vault),
+        data: compact({
+          step: 'illiquid_pair_consent',
+          lendingAsset: addr(a.lendAsset),
+          collateralAsset: addr(a.collAsset),
+          usableFrom: num(a.usableFrom),
+        }),
+      };
+    }
+    case 'VaultRiskTierSet': {
+      const level = num(a.level);
+      const previous = num(a.previousLevel);
+      if (level === null || previous === null || level <= previous) return null;
+      // `vault` is the owner wallet here too; `previousLevel` is the level in
+      // effect just before, so a raise is told apart from a lowering.
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.vault),
+        data: compact({ step: 'asset_access_raised', level, previousLevel: previous, usableFrom: num(a.usableFrom) }),
+      };
+    }
+    case 'ProtectNftsSet':
+      if (a.on !== false) return null;
+      return { kind: 'protection_lowered', recipient: addr(a.account), data: { step: 'nft_protection_off' } };
+    case 'ProtectionApplied':
+      if (a.enabled !== false) return null;
+      return { kind: 'protection_lowered', recipient: addr(a.account), data: { step: 'protected_mode_off' } };
+    case 'KeeperAccessUpdated':
+      if (a.enabled !== true) return null;
+      return { kind: 'protection_lowered', recipient: addr(a.user), data: { step: 'keeper_access_on' } };
+    case 'KeeperActionsUpdated': {
+      const actions = num(a.actions);
+      const previous = num(a.previousActions);
+      if (actions === null || previous === null || (actions & ~previous) === 0) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.user),
+        data: compact({ step: 'keeper_actions_added', keeper: addr(a.keeper), actions, previousActions: previous }),
+      };
+    }
+    case 'LoanKeeperEnabled':
+      if (a.enabled !== true) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.owner),
+        loanId: num(a.loanId),
+        data: compact({ step: 'loan_keeper_on', loanId: dec(a.loanId), keeper: addr(a.keeper) }),
+      };
+    case 'OfferKeeperEnabled':
+      if (a.enabled !== true) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.owner),
+        data: compact({ step: 'offer_keeper_on', offerId: dec(a.offerId), keeper: addr(a.keeper) }),
+      };
+    case 'ProtectionRoleChanged': {
+      const role = num(a.role);
+      return {
+        kind: 'protection_changed',
+        recipient: addr(a.account),
+        // A zero old address means the role was added, a zero new one that it
+        // was removed: those keys are left out rather than stated as zero.
+        data: compact({ step: 'protection_role', role, oldAddr: addr(a.oldAddr), newAddr: addr(a.newAddr) }),
+      };
+    }
+    case 'Approval': {
+      // ERC-721 Approval: a revocation (approved = 0) or an approval of the
+      // platform's own contracts does not lower the holder's protection.
+      const approved = addr(a.approved);
+      if (approved === null || ctx.platform.has(approved)) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.owner),
+        data: compact({ step: 'position_approval', tokenId: dec(a.tokenId), approved }),
+      };
+    }
+    case 'ApprovalForAll': {
+      const operator = addr(a.operator);
+      if (a.approved !== true || operator === null || ctx.platform.has(operator)) return null;
+      return {
+        kind: 'protection_lowered',
+        recipient: addr(a.owner),
+        data: { step: 'position_approval_all', operator },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * One row per reported step, to the wallet the step belongs to. A step with
+ * no usable wallet yields no row. `ctx.platform` holds the platform's own
+ * contract addresses (lowercased), whose approvals are not reported.
+ * The dedup key carries the event position, so a re-scan inserts nothing new
+ * and two steps in one block stay two rows.
+ */
+export function planTermsAlertNotifications(chainId, logs, ctx, blockTimestamps, nowSec) {
+  const rows = [];
+  const seen = new Set();
+  for (const log of logs) {
+    const planned = planOne(log, ctx);
+    if (!planned || !planned.recipient) continue;
+    const blockNumber = Number(log.blockNumber);
+    const dedupKey = `${chainId}:${planned.recipient}:${planned.kind}:${blockNumber}:${log.logIndex}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    rows.push({
+      chainId,
+      recipient: planned.recipient,
+      kind: planned.kind,
+      loanId: planned.loanId ?? null,
+      eventKind: log.eventName,
+      blockNumber,
+      logIndex: log.logIndex,
+      createdAt: blockTimestamps.get(log.blockNumber) ?? nowSec,
+      dedupKey,
+      dataJson: JSON.stringify(planned.data),
+    });
+  }
+  return rows;
+}

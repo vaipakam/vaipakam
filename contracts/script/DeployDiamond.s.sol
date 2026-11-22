@@ -1288,6 +1288,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         backstopVault = BackstopFacet(diamond).provisionBackstopVault();
         console.log("Backstop vault:", backstopVault);
 
+        // 5c-v. #3893 (design ruling 2026-11-22) — the aggregator adapter
+        // feature's shared implementation, once, while the deployer holds
+        // VAULT_ADMIN (5a). Until it is set no adapter can be created, so the
+        // feature would be off with nothing saying so. It is deployed here,
+        // not at configure, because the storage-layout anchor this run
+        // writes at the end of the run binds the adapter template: set later, it would
+        // leave the chain's record describing a different template.
+        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation();
+
         // 5d. #3204 — the vault code and the VaultBeacon every vault resolves
         // it through. The implementation's initializers must be disabled at
         // construction (#905): checked from its Initializable slot, read-only,
@@ -1509,6 +1518,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writePositionNFT(positionNFT);
         Deployments.writeProtocolRegistry(protocolRegistry);
         Deployments.writeBackstopVault(backstopVault);
+        Deployments.writeAggregatorAdapterTemplate(AggregatorAdapterFactoryFacet(diamond).aggregatorAdapterTemplate());
         Deployments.writeVaultProtection(vaultProtection);
         Deployments.writeVaultRecovery(vaultRecovery);
         Deployments.writePriceGuard(priceGuard);
