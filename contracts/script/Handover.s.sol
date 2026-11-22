@@ -196,6 +196,7 @@ contract Handover is Script {
         c.diamond = _readAddrOrRevert(addrJson, "diamond", addressesPath);
         c.timelock = _readAddrOrRevert(addrJson, "timelock", addressesPath);
         c.targets = HandoverPlan.targets(addrJson, c.diamond, c.timelock);
+        HandoverPlan.logTestnetAdminHeld(addrJson, c.diamond);
         c.vpfiToken = HandoverPlan.vpfiToken(addrJson);
         c.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
     }
