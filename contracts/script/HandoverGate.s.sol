@@ -312,6 +312,19 @@ contract HandoverGate is Script {
     }
 
     function _checkTimelock(Inputs memory inp, LogEntry[] memory logs) internal {
+        // The Pauser Safe is the independent canceller and must hold no
+        // proposer role (#3880): the Timelock refuses to let a canceller
+        // cancel the exact single-call removal of itself, which is what lets
+        // a compromised Pauser Safe be removed within one delay. A canceller
+        // that is also the proposer could cancel it as proposer. The holder
+        // set below already requires the proposer to be the governance Safe
+        // alone; this names the collapsed case outright, so the gate refuses
+        // it without relying on Handover's own preflight.
+        if (inp.pauserSafe == inp.governanceSafe) {
+            _fail(
+                "PAUSER_ADDRESS is the governance Safe: the Timelock canceller would also hold PROPOSER_ROLE, so a compromised Pauser Safe could cancel its own removal"
+            );
+        }
         bytes32[] memory roles = new bytes32[](4);
         address[][] memory expected = new address[][](4);
         roles[0] = HandoverPlan.DEFAULT_ADMIN_ROLE;

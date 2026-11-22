@@ -206,6 +206,20 @@ contract HandoverGateTest is Test {
         _assertMentions(failures, "PROPOSER_ROLE is held by", stranger);
     }
 
+    /// @notice #3880 — the Pauser Safe is the independent canceller and may
+    ///         hold no proposer role: a canceller that also proposes could
+    ///         cancel the single-call removal of itself.
+    function test_PauserSafeThatIsTheProposer_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        inp.pauserSafe = inp.governanceSafe;
+        (string[] memory failures,) = _evaluate(inp);
+        bool named;
+        for (uint256 i; i < failures.length; ++i) {
+            if (_has(failures[i], "PAUSER_ADDRESS is the governance Safe")) named = true;
+        }
+        assertTrue(named, "the collapsed canceller is not named");
+    }
+
     function test_UnacceptedOwnership_Fails() public {
         Twist memory t = _none();
         t.skipMessengerAccept = true;
