@@ -521,6 +521,10 @@ journalctl -u vaipakam-keeper -f
    interval before the next run; while it is unarmed every series goes stale
    three intervals after its last update and every rate link is refused,
    #3337),
+   `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
+   exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
+   due with no skip; while it is unarmed an instruction does nothing and the
+   loan drifts on to the liquidation it was set to avoid, #3752),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

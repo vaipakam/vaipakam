@@ -62,6 +62,7 @@ import { runKeeperFeeBalance } from './keeperFeeBalance';
 import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
+import { PASS_CADENCE_SEC as EXIT_RUNNER_CADENCE_SEC, runExitRunner } from './exitRunner';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
 
 /** The UTC hour `dailyOracleSnapshot` acts in, and how long it stays
@@ -419,6 +420,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     cadenceMinutes: RATE_REFERENCE_UPDATE_CADENCE_SEC / 60,
     why: 'writes each rate reference series within a minute of its interval; every staggered minute of the hour is already taken, and a run with nothing due only reads (#3337)',
     run: runRateReferenceUpdate,
+  },
+  {
+    name: 'exitRunner',
+    cadenceMinutes: EXIT_RUNNER_CADENCE_SEC / 60,
+    why: "runs a borrower's exit instruction as soon as it is due, ahead of the liquidation it exists to avoid; every staggered minute of the hour is already taken, and a run with nothing due only reads (#3752)",
+    run: runExitRunner,
   },
   {
     name: 'rewardStagingUpkeep',
