@@ -7,6 +7,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LibLaunchReadiness, ILaunchReadableDiamond, ILaunchPriceGuard} from "../src/governance/LibLaunchReadiness.sol";
 import {ILaunchGate} from "../src/interfaces/ILaunchGate.sol";
 import {LaunchGateDeployment} from "./lib/LaunchGateDeployment.sol";
@@ -674,11 +675,11 @@ contract Launch is Script {
     ///             other;
     ///           - the feed registry: the artifact's `feedRegistry` (#2880),
     ///             the only registry the Diamond may price through;
-    ///           - the reward role (#2920): none when the artifact records
-    ///             no reward messenger (a `--skip-vpfi` deployment runs no
-    ///             rewards), otherwise Canonical on the reward base chain and
-    ///             Mirror elsewhere, by the chain-id rule
-    ///             `ConfigureRewardReporter` configures from.
+    ///           - the reward role (#2920, #3824): none when the chain
+    ///             declares the platform token not installed, otherwise
+    ///             Canonical on the reward base chain and Mirror elsewhere,
+    ///             by the chain-id rule `ConfigureRewardReporter` configures
+    ///             from ({_rewardRoleIntent}).
     function declaredFromEnv(address diamond) public view returns (LibLaunchReadiness.Declared memory d) {
         d.tokenAdminRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         d.vpfiPool = Deployments.readVpfiTokenPoolOptional();
@@ -704,11 +705,32 @@ contract Launch is Script {
         } catch {}
         d.mirrorToken = !Deployments.isCanonicalVpfiChainId(block.chainid);
         d.feedRegistry = Deployments.readFeedRegistryOptional();
-        d.rewardRole = Deployments.tryReadRewardMessenger() == address(0)
-            ? LibLaunchReadiness.RewardRoleIntent.None
-            : Deployments.isCanonicalRewardChainId(block.chainid)
-                ? LibLaunchReadiness.RewardRoleIntent.Canonical
-                : LibLaunchReadiness.RewardRoleIntent.Mirror;
+        d.rewardRole = _rewardRoleIntent();
+    }
+
+    /// @dev #3824 — the reward role follows the chain's "not installed"
+    ///      declaration (`notInstalled` in addresses.json, written by
+    ///      RecordLaunchList from the launch list), never a missing key
+    ///      alone:
+    ///        - declared not installed and no reward messenger: none;
+    ///        - a reward messenger recorded and not declared: Canonical on
+    ///          the reward base chain, Mirror elsewhere;
+    ///        - anything else (no messenger and no declaration, or a
+    ///          messenger beside a declaration that says there is none) is
+    ///          undeclared, which the readiness check refuses.
+    function _rewardRoleIntent() internal view returns (LibLaunchReadiness.RewardRoleIntent) {
+        string memory artifact = Deployments.path();
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        bool declaredNot = vm.exists(artifact)
+            && LaunchRows.declares(vm.readFile(artifact), LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT);
+        bool hasMessenger = Deployments.tryReadRewardMessenger() != address(0);
+        if (declaredNot) {
+            return hasMessenger ? LibLaunchReadiness.RewardRoleIntent.Undeclared : LibLaunchReadiness.RewardRoleIntent.None;
+        }
+        if (!hasMessenger) return LibLaunchReadiness.RewardRoleIntent.Undeclared;
+        return Deployments.isCanonicalRewardChainId(block.chainid)
+            ? LibLaunchReadiness.RewardRoleIntent.Canonical
+            : LibLaunchReadiness.RewardRoleIntent.Mirror;
     }
 
     /// @dev How a launch record names its gate: nothing for a plain unpause,

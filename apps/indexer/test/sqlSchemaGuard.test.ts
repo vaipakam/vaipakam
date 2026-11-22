@@ -213,7 +213,17 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // `(?, ?, ?, ?)` group per row, so a page costs a few statements; every
     // value is bound. Executed against the REAL migrated schema by
     // `test/walletActivity.test.ts` (the backfill and its row budget).
-    expect(skipped.length).toBeLessThanOrEqual(32);
+    // Raised 32 → 33 for #3751: the rate-curve pass reads its interest
+    // events with `kind IN (…)`, one bound placeholder per event in
+    // `PAID_INTEREST_FIELDS`, so the list and the read cannot drift; every
+    // value is bound. Executed against the REAL migrated schema by
+    // `test/rateCurve.test.ts` (the pass, its upsert and both reads).
+    // Raised 33 → 34 for #3734: the makers' Terms acceptances on one page of
+    // the book are read through one chunked `IN (?, ?, …)` SELECT, one
+    // placeholder per wallet, values bound. Executed against the REAL
+    // migrated schema by `test/termsStanding.test.ts` (per network, and a
+    // database before migration 0122).
+    expect(skipped.length).toBeLessThanOrEqual(34);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

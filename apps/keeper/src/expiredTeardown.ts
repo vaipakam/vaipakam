@@ -318,7 +318,7 @@ export async function teardownOnce(chainId: number, diamond: Address, deps: Tear
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: TeardownReport = {
     chainId,

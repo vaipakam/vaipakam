@@ -220,6 +220,8 @@ source "$SCRIPT_DIR/lib/ccip-lanes.sh"
 source "$SCRIPT_DIR/lib/artifact-code-check.sh"
 # shellcheck source=lib/handover-proof.sh
 source "$SCRIPT_DIR/lib/handover-proof.sh"
+# shellcheck source=lib/launch-list.sh
+source "$SCRIPT_DIR/lib/launch-list.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
 
 # ── Provenance snapshot — MUST be taken BEFORE this script writes anything ──
@@ -578,10 +580,28 @@ EOF
   echo "  ✓ Mainnet hardware-signer attestation passed"
 }
 
+_assert_review_findings_closed() {
+  # The launch check `review findings closed` (#3937): every review-only pull
+  # request closed, every review thread closed by a closing line whose fix is
+  # in this checkout's HEAD, no open `review-finding` card in either
+  # repository, the coverage report at 100% or every exception accepted by
+  # the owner, and the committed findings report current. It reads the
+  # private review repository with REVIEW_REPO_TOKEN (read-only); no answer
+  # is a refusal. It prints the verdict and counts only.
+  if ! (cd "$REPO_ROOT" && LAUNCH_COMMIT="$(git rev-parse HEAD)" \
+        PUBLIC_REPO="${PUBLIC_REPO:-vaipakam/vaipakam}" \
+        node .github/scripts/review-findings-check.mjs); then
+    echo "FAIL: review findings are not all closed (#3937); no mainnet broadcast." >&2
+    exit 1
+  fi
+  echo "  ✓ Review findings closed"
+}
+
 # The critical gate every broadcasting phase runs first.
 _preflight_gate() {
   _assert_rpc_chain
   _assert_mainnet_hw_signer
+  _assert_review_findings_closed
 }
 
 # ── Phase: preflight ──────────────────────────────────────────────────
@@ -729,6 +749,13 @@ archive_chain_state() {
 
 phase_contracts() {
   _preflight_gate
+  # #3824 — this phase always deploys the platform token and its transport;
+  # the launch list must expect them on this chain.
+  if ! require_skip_vpfi_agrees "$CHAIN_ID" 1 0 "$DEPLOY_DIR/addresses.json"; then
+    echo "       deploy-mainnet.sh deploys the platform token and its transport on every run" >&2
+    echo "       and has no --skip-vpfi yet; that path is deploy step 4." >&2
+    exit 1
+  fi
   if [ "$CONFIRM_MULTISIG" != "1" ]; then
     cat >&2 <<EOF
 Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
@@ -1085,6 +1112,12 @@ EOF
   echo
   echo "[4] DeployCrosschain.s.sol  (CCIP cross-chain stack)"
   forge script script/DeployCrosschain.s.sol --rpc-url "$RPC" --ffi --broadcast --slow
+
+  # #3824 — the chain's "not installed" declaration, from the launch list
+  # and the live chain together (read-only; refuses a chain that disagrees).
+  echo
+  echo "[4z] RecordLaunchList.s.sol  (the chain's not-installed declaration)"
+  record_launch_list "$RPC" || exit 1
 
   echo
   echo "✓ contracts phase done."
@@ -1716,10 +1749,13 @@ phase_handover_gate() {
     --rpc-url "$RPC" 2>&1 | tee "$hg_log"
   record_handover_proof "$hg_log" "$MARKERS_DIR" || exit 1
   load_handover_proof "$MARKERS_DIR" || exit 1
+  # #3824 — the record the daily launch check re-runs this comparison from.
+  write_handover_record "$hg_log" "$DEPLOY_DIR" || exit 1
 
   mark_phase_done "handover-gate"
   echo
   echo "✓ handover-gate passed: the chain holds the governance topology (role epoch $HANDOVER_ROLE_EPOCH, after Timelock call $HANDOVER_TIMELOCK_CALLS)."
+  echo "  Commit $DEPLOY_DIR/handover.json: the daily launch check reads it."
 }
 
 # ── Phase: launch ─────────────────────────────────────────────────────

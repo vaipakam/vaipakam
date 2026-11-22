@@ -71,6 +71,14 @@ export const NOTIF_KINDS = [
   // at which an unclaimed one returned to the programme.
   'reward_final_notice',
   'reward_expired',
+  // #3719 — the platform's own record of a user's terms and of each step
+  // that lowers their protection, addressed to the wallet the step belongs
+  // to (`@vaipakam/lib/termsAlertNotifications`). The loan-opened terms ride
+  // on `loan_matched` above rather than adding a kind.
+  'offer_terms',
+  'slot_terms',
+  'protection_lowered',
+  'protection_changed',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 
@@ -208,7 +216,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanInterestPaid: '#3755 — companion statement of the interest inside a repayment, settlement or sale whose own event carries the row; the lending totals read it',
   LoanInterestUndelivered: '#3755 — companion statement of interest a payment left undelivered; the payment event carries the row and the lending totals read it',
   IntentCalmCheckSet: "a lender intent slot's own setting, changed by its owner; no inbox row",
-  LenderIntentRateTermsSet: "a lender intent slot's own market link and warnings, set by its owner (#3635 A); no inbox row",
+  LenderIntentRateTermsSet: "no LOAN-PARTY row: the owner's own terms row (`slot_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
@@ -237,14 +245,14 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the settlement it rides in — that event notifies; the parked leg is shown on both parties\' Activity page',
   SettlementLegReleased:
     'companion to the claim or release that moved the parked leg — shown on both parties\' Activity page',
-  LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row',
+  LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
-  OfferCreatedDetails: 'companion to OfferCreated — no row',
+  OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',
   CollectionOfferFilled:
@@ -253,7 +261,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the same transaction\'s LoanInitiated (mapped, both sides), which tells the signer and the borrower the loan opened (#3328)',
   HeldRecommittedToIntent:
     'own action — the intent owner (or its keeper) re-committed held capital to its own intent; the loan keeps running, nothing changes for the borrower',
-  OfferModified: 'own action — the creator repriced their own offer',
+  OfferModified: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`, edited) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   OfferCanceled: 'own action — the creator cancelled their own offer',
   OfferCanceledDetails: 'companion to OfferCanceled — no row',
   OfferClosed: 'bookkeeping status flip — no distinct user meaning',
@@ -454,9 +462,19 @@ export function planNotifications(
   nowSec: number,
 ): NotifRow[] {
   const rows: NotifRow[] = [];
+  const openedDetails = loanOpenedDetailsByLoan(logs);
   for (const log of logs) {
     const mapping = EVENT_NOTIF_MAP[log.eventName];
     if (!mapping) continue;
+    // #3719 — a loan opening carries its true terms, from the chain's own
+    // events, so the platform tells both parties what was opened whichever
+    // website opened it.
+    let dataJson: string | null = null;
+    if (mapping.kind === 'loan_matched' && log.eventName === 'LoanInitiated') {
+      const id = toLoanId(log.args.loanId);
+      const bag = loanOpenedTermsData(log.args, id === null ? null : openedDetails.get(id));
+      dataJson = bag === null ? null : JSON.stringify(bag);
+    }
     const sides: ('lender' | 'borrower')[] =
       mapping.recipients === 'both'
         ? ['lender', 'borrower']
@@ -510,11 +528,34 @@ export function planNotifications(
         logIndex: log.logIndex,
         createdAt,
         dedupKey,
+        dataJson,
       });
       }
     }
   }
   return rows;
+}
+
+/** #3719 — each loan's `LoanInitiatedDetails` args in a batch, by loan id.
+ *  The opening emits it beside `LoanInitiated` in the same transaction. */
+function loanOpenedDetailsByLoan(logs: NotifSourceLog[]): Map<number, Record<string, unknown>> {
+  const out = new Map<number, Record<string, unknown>>();
+  for (const log of logs) {
+    if (log.eventName !== 'LoanInitiatedDetails') continue;
+    const id = toLoanId(log.args.loanId);
+    if (id !== null && !out.has(id)) out.set(id, log.args);
+  }
+  return out;
+}
+
+/** #3719 — the platform's own contracts on a chain (lowercased): an approval
+ *  of one of them over a position token lowers nobody's protection. */
+function platformAddresses(chainId: number): Set<string> {
+  const d = getDeployment(chainId);
+  const out = new Set<string>();
+  if (d?.diamond) out.add(d.diamond.toLowerCase());
+  if (d?.positionNFT) out.add(d.positionNFT.toLowerCase());
+  return out;
 }
 
 /**
@@ -547,6 +588,11 @@ export async function materializeNotifications(
   // never depend on the loan path below — a failed party lookup must not cost
   // a reward owner their pre-expiry notice.
   const rows = planOwnerNotifications(chainId, logs, blockTimestamps, nowSec);
+  // #3719 — the terms and protection rows name their wallet in the event,
+  // so they need no lookup either.
+  rows.push(
+    ...planTermsAlertNotifications(chainId, logs, { platform: platformAddresses(chainId) }, blockTimestamps, nowSec),
+  );
 
   const worthy = logs.filter((l) => l.eventName in EVENT_NOTIF_MAP);
   const loanIds = [
@@ -556,7 +602,9 @@ export async function materializeNotifications(
   if (loanIds.length > 0) {
     const partiesByLoan = await loadLoanParties(db, chainId, loanIds);
     if (partiesByLoan !== null) {
-      rows.push(...planNotifications(chainId, worthy, partiesByLoan, blockTimestamps, nowSec));
+      // The details companions ride along so a loan opening carries its terms.
+      const details = logs.filter((l) => l.eventName === 'LoanInitiatedDetails');
+      rows.push(...planNotifications(chainId, [...worthy, ...details], partiesByLoan, blockTimestamps, nowSec));
     } else {
       partiesFailed = true;
     }
@@ -645,7 +693,14 @@ export function planNotifiedWatermark(
 }
 
 /** The kinds the planners act on — the only archive rows a replay re-plans. */
-const REPLAYED_KINDS: ReadonlySet<string> = new Set([...Object.keys(EVENT_NOTIF_MAP), ...Object.keys(EVENT_OWNER_NOTIF_MAP)]);
+const REPLAYED_KINDS: ReadonlySet<string> = new Set([
+  ...Object.keys(EVENT_NOTIF_MAP),
+  ...Object.keys(EVENT_OWNER_NOTIF_MAP),
+  // #3719 — the terms and protection rows, and the loan-opened details the
+  // `loan_matched` row's terms bag is read from.
+  ...TERMS_ALERT_EVENTS,
+  'LoanInitiatedDetails',
+]);
 
 /**
  * `activity_events.args_json` back to the shape the planners read. The
@@ -847,6 +902,12 @@ import {
   REWARD_OWNER_NOTIF_MAP,
   planOwnerNotifications as planSharedOwnerNotifications,
 } from '@vaipakam/lib/rewardOwnerNotifications';
+import {
+  TERMS_ALERT_EVENTS,
+  loanOpenedTermsData,
+  planTermsAlertNotifications,
+} from '@vaipakam/lib/termsAlertNotifications';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 

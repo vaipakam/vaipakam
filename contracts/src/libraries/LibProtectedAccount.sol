@@ -303,6 +303,22 @@ library LibProtectedAccount {
         return PositionExit(abi.decode(_viaHost(abi.encodeWithSignature("positionExitOf(address)", account)), (uint8)));
     }
 
+    /// @notice Refuses, by name ({PositionNftsLocked}), a step that would move
+    ///         `holder`'s positions or the collateral behind them out of its
+    ///         reach while they are {PositionExit.Held}: a retired account, a
+    ///         locked protected vault, or a holder lock without protected
+    ///         mode. The one rule behind a position handover
+    ///         (`LibLoan._requirePositionMayLeave`) and, since #3887, behind
+    ///         the priced collateral close-outs a borrower chooses (both
+    ///         swap-to-repay routes and the limit order, at commit and at
+    ///         fill): what they sell leaves the vault at a price the caller
+    ///         picks, which is exactly the move a lock exists to stop.
+    ///         UnderDelay passes: the proceeds land in the vault under the
+    ///         payout delay.
+    function requirePositionNotHeld(address holder) internal view {
+        if (positionExit(holder) == PositionExit.Held) revert PositionNftsLocked(holder);
+    }
+
     /// @notice The rule {positionExit} applies, run in its host (the vault
     ///         read is compiled there only, not into every caller).
     function positionExitLocal(address account) internal view returns (PositionExit) {

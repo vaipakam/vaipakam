@@ -849,6 +849,55 @@ const copySource = {
       'Waiting for the other owners of this wallet to approve the request. You can keep this page open, or close it and finish the request here later.',
     walletMovedWhileAwaiting:
       'Nothing was sent: the connected wallet or network changed while the approval was awaited. The request is kept; reconnect the same wallet on the same network to finish it.',
+    pendingKindSetPhrase: 'Set the alert phrase',
+    pendingKindClearPhrase: 'Remove the alert phrase',
+    // #3346 — the alert phrase: a phrase only the owner knows, which our
+    // Telegram messages to a private chat lead with. Telegram only.
+    phraseTitle: 'Alert phrase',
+    phraseBody:
+      'Choose a short phrase only you know. Our Telegram messages to your private chat lead with it, so a message that lacks it, or shows a different one, is not from us.',
+    phraseTelegramOnly: 'Your phrase appears on Telegram messages only. Push notifications never show it.',
+    phraseRules:
+      '3 to 32 characters: letters, numbers, spaces and simple punctuation. No links, and no "/", ":" or "@".',
+    phraseLabel: 'Your alert phrase',
+    phraseSetButton: 'Set phrase',
+    phraseChangeButton: 'Change phrase',
+    phraseClearButton: 'Remove phrase',
+    phraseStatusSet: tmpl('A phrase is set (since {{date}}).', ['date']),
+    phraseStatusNone: 'No phrase is set.',
+    phraseStatusUnknown: 'We could not check just now whether a phrase is set.',
+    phraseSignNote:
+      'Your wallet signs a free message naming a fingerprint of the phrase, never the phrase itself. It is not a transaction.',
+    phraseSaved:
+      'Saved for every network. Your private Telegram chat gets a message stating the phrase, and our messages there lead with it from then on.',
+    phraseCleared: 'Removed on every network. Your private Telegram chat is told, and our messages there no longer lead with a phrase.',
+    phraseGroupNote:
+      'A group chat is linked too. Groups are never shown your phrase, so messages there do not carry it.',
+    phraseLinkFirst: 'Nothing was changed: link a private Telegram chat first (for a contract wallet, on this network). The phrase is confirmed there.',
+    phraseTooShort: 'That phrase is too short: use at least 3 characters.',
+    phraseTooLong: 'That phrase is too long: use at most 32 characters.',
+    phraseBadCharacters:
+      'That phrase has a character we do not accept: use letters, numbers, spaces and simple punctuation, with no links.',
+    phraseNotNormalised: 'Remove the spaces at the start or end of the phrase, then try again.',
+    phraseInvalid: 'That phrase cannot be used. Check the rules under the field and try again.',
+    phraseMismatch:
+      'That is not the phrase this request was signed for. Type the same phrase, or discard the request and start again.',
+    phraseRetype: 'Type the phrase again to finish this request: this browser does not keep it.',
+    phraseScopeNote:
+      'Signed with your wallet’s own key, the phrase applies on every network. A contract wallet’s approval covers only the network it is given on, so such a wallet sets the phrase on each network separately.',
+    phraseStatusSetAll: tmpl('A phrase is set for every network (since {{date}}).', ['date']),
+    phraseStatusSetNetwork: tmpl('A phrase is set for {{network}} only (since {{date}}).', [
+      'network',
+      'date',
+    ]),
+    phraseSavedNetwork: tmpl(
+      'Saved for {{network}} only: a contract wallet’s approval covers the network it was given on. Your private Telegram chat linked on {{network}} gets a message stating the phrase, and our messages about {{network}} lead with it from then on.',
+      ['network'],
+    ),
+    phraseClearedNetwork: tmpl('Removed for {{network}} only. Your private Telegram chat linked there is told.', ['network']),
+    phraseOtherNetworks:
+      'Telegram is linked on other networks too. To use a phrase there, switch to each one and set it again: one approval each, and you type the phrase again, since nothing is kept.',
+    phraseSwitchTo: tmpl('Switch to {{network}}', ['network']),
     pushTitle: 'Prefer app push instead?',
     pushBody:
       'The same alerts are published to Vaipakam’s Push Protocol channel — subscribe there with your wallet and any Push-compatible app delivers them.',
@@ -1028,9 +1077,88 @@ const copySource = {
       // return has BEGUN, never that it completed (Codex #2489 r14).
       reward_expired:
         'An unclaimed interaction reward of yours reached the end of its claim window; its return to the rewards programme has begun and it can no longer be claimed.',
+      // #3719 — the platform's own record of a step the user took, built
+      // from the chain event, so the true terms reach the user whichever
+      // website was used. The detail lines under the headline state each
+      // figure the event carries and say plainly what it does not.
+      offer_terms: 'The platform’s record of an offer of yours. Check these terms.',
+      slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
+      protection_lowered: 'A step on your account lowered its protection.',
+      protection_changed: 'Who controls your protected account changed.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
+    // #3719 — the facts a terms row states, one line each. Amounts and
+    // assets are the event's own; a fact the event does not carry is said
+    // to be not stated, never filled in from elsewhere.
+    terms: {
+      amount: tmpl('Amount: {{value}}', ['value']),
+      amountRange: tmpl('Amount: {{min}} to {{max}}', ['min', 'max']),
+      collateral: tmpl('Collateral: {{value}}', ['value']),
+      collateralRange: tmpl('Collateral: {{min}} to {{max}}', ['min', 'max']),
+      rate: tmpl('Rate: {{pct}}% a year', ['pct']),
+      rateRange: tmpl('Rate: {{min}}% to {{max}}% a year', ['min', 'max']),
+      rateFromLink: tmpl('Rate: {{pct}}% a year, set by a rate link', ['pct']),
+      linkReference: tmpl('Rate link: the floating rate reference, {{margin}}', ['margin']),
+      linkTermAverage: tmpl('Rate link: the term average of the floating rate, {{margin}}', ['margin']),
+      linkUnknown: tmpl('Rate link: a kind this app does not recognise ({{kind}})', ['kind']),
+      term: tmpl('Term: {{days}} days', ['days']),
+      due: tmpl('Due: {{date}}', ['date']),
+      slot: tmpl('Lending slot {{slot}}: {{lend}} against {{coll}}', ['slot', 'lend', 'coll']),
+      offerRef: tmpl('Offer #{{offerId}}', ['offerId']),
+      integrator: tmpl('Through integrator {{id}}', ['id']),
+      noIntegrator: 'No integrator named.',
+      // The warnings flags, by the #3719 table: 0 pair consent, 1 far
+      // above, 2 far below, 3 concentration.
+      warnPairConsent: 'Warning accepted: an illiquid or unusual pair consent was used.',
+      warnFarAbove: 'Warning accepted: the fixed rate was far above the term average.',
+      warnFarBelow: 'Warning accepted: the fixed rate was far below the term average.',
+      warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
+      warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
+      editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      nft: tmpl('NFT {{addr}}', ['addr']),
+      notYou: 'Not you? Review your account in Settings now.',
+    },
+    // #3719 — each protection-lowering step, as the row's detail line.
+    protection: {
+      illiquid_pair_consent: tmpl('You consented to the illiquid pair {{lend}} against {{coll}}, usable from {{when}}.', [
+        'lend',
+        'coll',
+        'when',
+      ]),
+      asset_access_raised: tmpl('Your asset access was raised from level {{from}} to level {{to}}, in effect from {{when}}.', [
+        'from',
+        'to',
+        'when',
+      ]),
+      nft_protection_off: 'NFT protection was switched off.',
+      protected_mode_off: 'Protected mode is off on your account.',
+      keeper_access_on: 'Keeper access was switched on.',
+      keeper_actions_added: tmpl('Keeper {{keeper}} was given more actions.', ['keeper']),
+      loan_keeper_on: tmpl('Keeper {{keeper}} was enabled on loan #{{loanId}}.', ['keeper', 'loanId']),
+      offer_keeper_on: tmpl('Keeper {{keeper}} was enabled on offer #{{offerId}}.', ['keeper', 'offerId']),
+      position_approval: tmpl('{{who}} was approved to move position token #{{tokenId}}.', ['who', 'tokenId']),
+      position_approval_all: tmpl('{{who}} was approved to move all your position tokens.', ['who']),
+      unknown: 'A protection step this app does not recognise.',
+      // A protected account's role change (the vault's own record).
+      roleAdded: tmpl('{{role}} added: {{added}}.', ['role', 'added']),
+      roleReplaced: tmpl('{{role}} changed from {{from}} to {{to}}.', ['role', 'from', 'to']),
+      roleRemoved: tmpl('{{role}} removed: {{removed}}.', ['role', 'removed']),
+      roleNames: {
+        owner: 'Owner',
+        signer: 'Signer',
+        recovery_nominee: 'Recovery nominee',
+        recovery_address: 'Recovery address',
+        unknown: tmpl('A role this app does not recognise ({{role}})', ['role']),
+      },
+    },
+    // #3719 — asked once per wallet when the inbox holds a step above a
+    // small value and this device shows no linked channel. Never blocks.
+    linkPrompt: {
+      body: 'These notes can also reach you on Telegram while this site is closed. This device shows no linked channel.',
+      cta: 'Link a channel in Settings',
+      dismiss: 'Not now',
+    },
     // Secondary line — shown only for a loan-linked (tappable) row.
     loanRef: tmpl(`Loan #{{loanId}} · tap to view`, ['loanId']),
     // Secondary line for a reward-entry row (RL-3) — it opens the Claim Center.

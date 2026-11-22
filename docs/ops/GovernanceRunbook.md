@@ -1124,6 +1124,126 @@ proposer, `PAUSER_ADDRESS` as canceller). From the current Governance Safe:
    Execute.
 5. Update `.timelock` in `deployments/<chain>/addresses.json`.
 
+## Winding down a network (#3858)
+
+The design is
+[`NetworkWindDownDesign.md`](../DesignsAndPlans/NetworkWindDownDesign.md);
+this section is its order of steps with the signer and the readback for each.
+A network is **Open**, **Closing** or **Closed**. Closing is the chain's own
+fact (the closing switch). Closed is recorded in the network's
+`addresses.json` as `"networkState": "closed"` and reaches every consumer
+through the deployment bundle.
+
+**Two rules hold throughout.** A main network that has opened to users is
+never taken off `contracts/deployments/.active-chains`: removing it would
+hide the network from the app while owners still hold balances there.
+And nothing is moved, ended early or swept on a user's behalf; withdrawing,
+claiming, cancelling an offer and taking capital out of a slot stay available
+with no end date.
+
+> **The closing switch is `LegalFacet.setNetworkClosing`** (#3864); the check
+> reads `getNetworkClosing`. A Diamond deployed before the switch does not
+> route it: the daily launch check reports such a network as
+> `open: closing switch not routed`, steps 2 to 4 cannot be run on it, and a
+> record set to closed fails the check by name.
+
+### Step 1: decision and announcement
+
+- **Who:** the owner, recorded in the decision log.
+- **What:** the network, the reason, the switch date, and the notice. A
+  planned wind-down gives at least 30 days' notice; the owner confirms the
+  period. An incident has no notice: the switch is the notice.
+- **Readback:** the announcement names the date new positions stop. It
+  states facts and dates only, never that a balance is at risk, and never
+  points a user to another network or product.
+
+### Step 2: the switch
+
+- **Who:** governance, through the timelock (`setNetworkClosing(true)`), on the announced day (the
+  routine admin action above). In an incident, the Pauser Safe.
+- **Also at the switch:** nothing to disarm. While the switch is on, the
+  keeper passes that open positions (the matcher, the backstop fill, the
+  auto-extension) stand down by themselves on that network, because every
+  opening step refuses `NetworkClosing`; the passes that back a close-out
+  step keep running. The app stops offering transfers of the platform token
+  into the network.
+- **Readback:** the closing view reads on, and the next launch check prints
+  `LAUNCH_CHECK_NETWORK=closing: open loans N, open offers M, earliest closed
+  <day>|ok`. The earliest day is the latest grace end among the open loans,
+  read through the loan clock. Publish it as an earliest day, never a
+  promise; it reads `unknown` while any loan has no dated end (a loan in the
+  fallback state has none).
+
+### Step 3: Closing runs
+
+Nothing a close-out reads is retired while a loan is open: price feeds and
+the price guard's settings, swap adapters, the sanctions list, the keeper
+passes behind each permissionless close-out step, the indexer, alerts and
+the app. The daily check's summary carries the counts and the earliest day.
+If a feed or a route will disappear for reasons outside the platform,
+announce its date as soon as it is known.
+
+### Step 4: the Closed test
+
+Read from the chain, all three must hold:
+
+1. the closing switch is on;
+2. no loan is Active or in the fallback state (`getActiveLoansCount()` is 0;
+   it counts both);
+3. no close-out step is waiting on a price or a swap.
+
+Open offers and Auto-lend capital left behind do **not** block Closed. A
+single unclaimed fallback does, and has no dated end; the fallback's own
+design decides that case.
+
+### Step 5: rewards and the token lane
+
+1. The reward budget for the last day with activity is delivered to the
+   network and can be claimed there.
+2. Governance removes the network from the expected sources at a day
+   boundary, on the canonical network
+   (`RewardAggregatorFacet.setExpectedSourceChainIds`); the removal runs its
+   own release steps (#2963).
+3. Only then does the token lane close inbound. Transfers out stay open for
+   as long as the lane exists.
+
+### Step 6: the platform's own balances
+
+The treasury balance, the backstop vault and the keeper wallet are returned
+to the treasury wallet. The reserve is returned only after the last loan it
+could have paid toward has ended and its claim has been paid or has lapsed
+under the reserve's own rules. Each return is a governance transaction with
+its amount stated in the proposal.
+
+### Step 7: the closed record
+
+- **Who:** a reviewed commit to `main`, made only after step 4 passes.
+- **What:** add `"networkState": "closed"` to the network's
+  `contracts/deployments/<slug>/addresses.json`, run
+  `bash contracts/script/exportFrontendDeployments.sh` and the typechecks,
+  and commit the record and the bundle together. The merge redeploys the
+  indexer, keeper, agent and app; the indexer stops reading the chain and
+  keeps its rows, the keeper drops the network from its set (it skips every
+  network whose record reads `closed`), and the app serves the
+  closed view from chain reads.
+- **Readback:** the next launch check prints
+  `LAUNCH_CHECK_NETWORK=closed: switch on, no open loans, exits routed|ok`.
+  It fails by name if the switch is off, a loan is open, any of the
+  withdraw, claim, cancel-offer or slot-withdraw paths is no longer routed,
+  or the handover record does not prove ownership unchanged. Any of those is
+  an alarm: positions would be open with no keeper behind them.
+
+### Step 8: the list stays
+
+The network's line stays on `.active-chains`. The launch check keeps running
+the closed check every day.
+
+### Reopening
+
+Reverse order: set the record back to open first (a reviewed commit, so the
+indexer and keeper run again), then governance switches closing off. The
+notice rule of step 1 applies to a planned reopening.
+
 ## VPFI recycling — activation ceremony (M7)
 
 One-time, cross-chain, and **partly irreversible**. Read the gates before
@@ -1374,8 +1494,9 @@ caller — and no admin or migration path stamps an existing loan. Existing
 unstamped loans are resolved by **waiting for close**, or a voluntary close and
 re-open. A true backfill needs a migration card that does not yet exist.
 
-**Risk access wait (#3717).** The launch check "risk access wait set" refuses
-a mainnet whose `getRiskAccessUnlockCooldown()` is zero. `DeployDiamond` sets
+**Risk access wait (#3717, #3266).** The launch check "risk access wait set"
+refuses a mainnet whose `getRiskAccessUnlockCooldown()` is under 48 hours
+(`LibLaunchReadiness.MIN_LAUNCH_RISK_ACCESS_WAIT`), not only zero. `DeployDiamond` sets
 48 hours on a mainnet (`RISK_ACCESS_UNLOCK_COOLDOWN_SEC` may only raise it),
 ten minutes on a public testnet and none on a local chain; the setter refuses
 a mainnet value under one hour.

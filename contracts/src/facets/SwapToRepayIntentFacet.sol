@@ -28,6 +28,7 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {Address} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {MakerTraits} from "@1inch/limit-order-protocol/contracts/libraries/MakerTraitsLib.sol";
 
@@ -413,6 +414,8 @@ contract SwapToRepayIntentFacet is
             revert IntentTokenNotAllowed(loan.collateralAsset);
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
+        // #3887 — no priced collateral close while the holder is Held.
+        LibProtectedAccount.requirePositionNotHeld(msg.sender);
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
         if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();
 

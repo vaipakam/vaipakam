@@ -222,6 +222,8 @@ source "$SCRIPT_DIR/lib/ccip-lanes.sh"
 source "$SCRIPT_DIR/lib/artifact-code-check.sh"
 # shellcheck source=lib/handover-proof.sh
 source "$SCRIPT_DIR/lib/handover-proof.sh"
+# shellcheck source=lib/launch-list.sh
+source "$SCRIPT_DIR/lib/launch-list.sh"
 # shellcheck source=lib/retired-deployment.sh
 source "$SCRIPT_DIR/lib/retired-deployment.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
@@ -310,6 +312,9 @@ Phases (mirror mainnet phase-for-phase except pause-rehearsal):
                      ConfigureNFTImageURIs in one operator-action.
                      ConfigureVPFIBuy is opt-in (--configure-vpfi-peg);
                      the launch posture leaves VPFI unpriced (#884).
+                     Then ConfigureSanctionsOracle, and
+                     ConfigureRateReference (mock rate sources, a series
+                     and the standard levels per liquid mock asset, #3337).
   handover         — Rotate roles + ownership to governance topology.
                      Requires --confirm-i-have-multisig-ready
   handover-gate    — Read-only live exit gate (HandoverGate.s.sol): the
@@ -916,6 +921,11 @@ record_retired_diamond_for_indexer() {
 
 phase_contracts() {
   _preflight_gate
+  # #3824 — this phase always deploys the platform token and its transport;
+  # the launch list must expect them on this chain.
+  if ! require_skip_vpfi_agrees "$CHAIN_ID" 0 0 "$DEPLOY_DIR/addresses.json"; then
+    exit 1
+  fi
   if [ "$CONFIRM_MULTISIG" != "1" ]; then
     cat >&2 <<EOF
 Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
@@ -1273,6 +1283,12 @@ EOF
   # to sit in this file is gone (#2763): a seed skips every event between
   # the deploy and the seed, and on 2026-05-11 it orphaned 8 offers and 14
   # loans (docs/ReleaseNotes/ReleaseNotes-2026-05-11.md).
+
+  # #3824 — the chain's "not installed" declaration, from the launch list
+  # and the live chain together (read-only; refuses a chain that disagrees).
+  echo
+  echo "[4z] RecordLaunchList.s.sol  (the chain's not-installed declaration)"
+  record_launch_list "$RPC" || exit 1
 
   echo
   echo "✓ contracts phase done."
@@ -1656,6 +1672,19 @@ EOF
     --rpc-url "$RPC" --broadcast --slow
   require_broadcast_ok ConfigureSanctionsOracle.s.sol
 
+  # #3337 — every feature is on for testnets (owner, 2026-11-22), and the
+  # rate links need a series per asset: the rate reference is born with none.
+  # ConfigureRateReference gives each liquid mock lending asset four mock
+  # sources, a series and the standard cap / floor levels; it is idempotent.
+  # It needs the faucet rig, so it is skipped (and said so) without one.
+  if [ -n "$(jq -r '.testnetMocks.liquidToken2 // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null)" ]; then
+    forge script script/ConfigureRateReference.s.sol \
+      --rpc-url "$RPC" --broadcast --slow
+    require_broadcast_ok ConfigureRateReference.s.sol
+  else
+    echo "  · ConfigureRateReference skipped: no testnet mock rig on $CHAIN_SLUG (run --phase testnet-mocks first, then re-run it by hand)"
+  fi
+
   mark_phase_done "configure"
 }
 
@@ -1864,10 +1893,13 @@ phase_handover_gate() {
     --rpc-url "$RPC" 2>&1 | tee "$hg_log"
   record_handover_proof "$hg_log" "$MARKERS_DIR" || exit 1
   load_handover_proof "$MARKERS_DIR" || exit 1
+  # #3824 — the record the daily launch check re-runs this comparison from.
+  write_handover_record "$hg_log" "$DEPLOY_DIR" || exit 1
 
   mark_phase_done "handover-gate"
   echo
   echo "✓ handover-gate passed: the chain holds the governance topology (role epoch $HANDOVER_ROLE_EPOCH, after Timelock call $HANDOVER_TIMELOCK_CALLS)."
+  echo "  Commit $DEPLOY_DIR/handover.json: the daily launch check reads it."
 }
 
 # ── Phase: launch ─────────────────────────────────────────────────────

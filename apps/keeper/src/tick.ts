@@ -13,7 +13,7 @@
  * is still in flight without holding back the others (#2497 r9).
  */
 
-import { getChainConfigs, resolveEnv, WORKER_NAME, type WorkerEnv } from './env';
+import { closedChainNames, getChainConfigs, resolveEnv, WORKER_NAME, type WorkerEnv } from './env';
 import { armSubmissionRoutes, describeSubmissionRoutes, readSubmissionRoutes } from './submissionRoute';
 import { armSigningGuard, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
@@ -30,6 +30,8 @@ import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence } from './epochFence';
 import { signingKeyHealth } from './signingKeyAlert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
+import { keeperFlagOn, PASS_ARMING_FLAGS } from './keeper';
 /**
  * Run one pass and report what it cost.
  *
@@ -51,7 +53,9 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 async function timedPass(name: string, run: () => Promise<void>): Promise<void> {
   const startedAt = Date.now();
   try {
-    await run();
+    // #3920 — every launched pass is one recorded run: its run row, its
+    // decisions and its sends are written when it ends (decisionRecord.ts).
+    await recordedRun(name, run);
     // eslint-disable-next-line no-console
     console.log(`[keeper] ${name} done in ${Date.now() - startedAt}ms`);
   } catch (err) {
@@ -64,6 +68,15 @@ async function timedPass(name: string, run: () => Promise<void>): Promise<void> 
       redactedError(err),
     );
   }
+}
+
+/** Every arming switch's name and whether it reads on, by the same rule the
+ *  pass gate uses (`KEEPER_ENABLED` any case; the pass flags `true` or `1`
+ *  exactly). Never a value. */
+function switchStates(env: Parameters<typeof keeperFlagOn>[0]): Record<string, boolean> {
+  const out: Record<string, boolean> = { KEEPER_ENABLED: keeperFlagOn(env) };
+  for (const flag of PASS_ARMING_FLAGS) out[flag] = env[flag] === 'true' || env[flag] === '1';
+  return out;
 }
 
 /**
@@ -142,6 +155,13 @@ export async function runKeeperTick(
       chains.map((c) => `${c.name}(${c.id})`).join(', ') || 'NONE'
     }`,
   );
+  // #3858 — a network recorded Closed is left out of the chain set; say so,
+  // so the keeper stopping there is a stated fact rather than an absence.
+  const closed = closedChainNames(resolved);
+  if (closed.length > 0) {
+    // eslint-disable-next-line no-console
+    console.log(`[keeper] closed networks, not served: ${closed.join(', ')}`);
+  }
 
   // #2497 r10 — the keeper's own deployment epochs, before any pass reads its
   // private state: a chain whose Diamond changed has its keyed-by-chain rows
@@ -161,6 +181,17 @@ export async function runKeeperTick(
   // send and alert asserts it, and every shared write carries it inside its
   // statement; see epochFence.ts.
   armEpochFence(resolved.DB, chains);
+
+  // #3920 — the decision record, armed for the tick before any pass launches,
+  // and the switch history: names and on/off only, never a value. A failure
+  // to record the switches is said and costs the tick nothing.
+  armDecisionRecord(resolved.KEEPER_DB, chains);
+  try {
+    await recordSwitches(switchStates(resolved));
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn(`[keeper] switch history not written (${redactedError(err, { stack: false })})`);
+  }
 
   // #3240 — where each chain's sends are broadcast, armed for the process
   // before any pass launches, and named once per tick so the run's log says

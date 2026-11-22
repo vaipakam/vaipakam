@@ -1532,7 +1532,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1562,13 +1562,21 @@ artifacts and stay in their respective env / config:
   `PROTECTED_ACCOUNT_ENABLED` (its Telegram LOCK step also on
   `PROTECTED_LOCK_ENABLED`, its owner alerts on `PROTECTED_ALERTS_ENABLED`),
   `sanctionsStandInRefresh` (#3113, testnets only) on
-  `STANDIN_REFRESH_ENABLED`, `positionUpkeep` (#3097) on
+  `STANDIN_REFRESH_ENABLED`, `termsAnnouncementAlert` (#3734, read-only:
+  tells committed wallets of an announced Terms version) on
+  `TERMS_ALERT_ENABLED`, `positionUpkeep` (#3097) on
   `POSITION_UPKEEP_ENABLED` (its backstop fill step, which lends treasury
   capital from the backstop vault, also on `BACKSTOP_FILL_ENABLED`),
   `expiredTeardown` (#3097) on `EXPIRED_TEARDOWN_ENABLED`,
   `vaultBeaconUpkeep` (#3282) on `VAULT_BEACON_UPKEEP_ENABLED`,
   `priceCheckpoint` (#3384, the hourly price checkpoints the #3359
   forced-sale floor reads) on `PRICE_CHECKPOINT_ENABLED`,
+  `rateReferenceUpdate` (#3337, `RateReference.update` for each asset whose
+  series would pass its interval before the next run) on
+  `RATE_REFERENCE_UPDATE_ENABLED`,
+  `fallbackEnd` (#3865, the dated end of a loan left in the fallback state:
+  holder notices on `FALLBACK_END_ENABLED`, the permissionless
+  `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),
   `assetRankings` (#3446, off-chain only: the daily market-cap rankings
   the app's asset trust tiers read) on `ASSET_RANKINGS_ENABLED`,
   `keeperFeeBalance` (#3365, read-only: an ops alert when the keeper
@@ -2674,11 +2682,15 @@ live in `docs/procedures/`.
   `security` / `audit` / `testnet-rehearsal` / `mainnet-rollout` as
   cross-cutting overlays.
 - The `thread:*`, `priority:p1`..`p5` and `stage:*` labels are the
-  source of truth for the board's `Thread`, `Priority` and `Stage`
-  fields: `.github/workflows/board-label-sync.yml` mirrors them hourly
-  and on every label change, so set the label, never the field. The
-  other fields (`Module`, `Size`, `Estimate`, `Iteration`) are still
-  set by hand.
+  source of truth for the `Thread`, `Priority` and `Stage` ISSUE fields
+  (defined for the repository's owner; the values live on the issue and
+  the board views group by them): `.github/workflows/board-label-sync.yml`
+  mirrors them hourly and on every label change with the workflow's own
+  token, so set the label, never the field. The same job fills the DATE
+  issue fields `Start Date` (when work began) and `Target Date` (the close
+  day; never invented for an open item) on every issue and pull request, by
+  the rules in `.github/LABELS.md`. The project's other fields
+  (`Module`, `Size`, `Estimate`, `Iteration`) are still set by hand.
 - Issue Templates ([`.github/ISSUE_TEMPLATE/bug.yml`](.github/ISSUE_TEMPLATE/bug.yml)
   + [`.github/ISSUE_TEMPLATE/feature_request.yml`](.github/ISSUE_TEMPLATE/feature_request.yml))
   auto-apply the primary label and auto-assign `Raja4Shekar`. Blank

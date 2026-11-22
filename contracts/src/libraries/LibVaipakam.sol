@@ -3936,8 +3936,11 @@ library LibVaipakam {
         // ─── Per-Asset Pause (governance-controlled reserve pause) ──────
         // Governance can pause a specific asset without flipping the
         // protocol-wide pause. Creation paths (createOffer, acceptOffer,
-        // addCollateral, refinance, preclose-offset) consult this map
-        // via {LibFacet.requireAssetNotPaused}; exit paths (repay,
+        // refinance, preclose-offset) consult this map via
+        // {LibFacet.requireAssetNotPaused}, and the steps that let backing
+        // leave an open loan or open a new term on it via
+        // {LibFacet.requireLoanAssetsNotPaused} (#3887); a top-up or a
+        // pay-down does not consult it; exit paths (repay,
         // liquidate, triggerDefault, claim, withdraw, stake) always
         // remain callable so users can close out existing exposure on
         // an asset that is being wound down. Toggled via

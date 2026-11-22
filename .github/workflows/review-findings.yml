@@ -1,0 +1,73 @@
+name: Review findings
+
+# The launch check `review findings closed` (#3937), weekly and on demand,
+# REPORT ONLY: it prints the verdict and counts per area and never fails the
+# run. The blocking runs are the release gate (mainnet-gate.yml, job
+# `review findings closed`) and deploy-mainnet.sh's preflight gate. A pull
+# request touching the check runs its selftest.
+#
+# This repository is public: the job prints counts only and uploads nothing.
+# The findings report is generated with `--report <file>` outside this
+# repository and committed only to the private review repository.
+#
+# Owner step: the secret REVIEW_REPO_TOKEN (read-only on the review
+# repository) and the variable REVIEW_REPO (its owner/name).
+
+on:
+  schedule:
+    - cron: '41 5 * * 4' # Thursdays, beside the weekly sweep
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/scripts/review-findings-check.mjs'
+      - '.github/workflows/review-findings.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node .github/scripts/review-findings-check.mjs --selftest
+
+  report:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Coverage report
+        run: |
+          if [ -f contracts/script/review-coverage.mjs ]; then
+            node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
+          else
+            echo "coverage tooling not in this tree yet"
+          fi
+      - name: Review findings (report only)
+        env:
+          REVIEW_REPO: ${{ vars.REVIEW_REPO }}
+          REVIEW_REPO_TOKEN: ${{ secrets.REVIEW_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ github.repository }}
+          PUBLIC_REPO_TOKEN: ${{ github.token }}
+          LAUNCH_COMMIT: ${{ github.sha }}
+        run: |
+          export REVIEW_COVERAGE_JSON="$RUNNER_TEMP/review-coverage.json"
+          node .github/scripts/review-findings-check.mjs --report-only

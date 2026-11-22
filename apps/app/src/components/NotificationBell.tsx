@@ -23,6 +23,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Coins,
+  FileText,
   Gift,
   Handshake,
   Hourglass,
@@ -30,6 +31,7 @@ import {
   TimerOff,
   Repeat,
   ShieldAlert,
+  ShieldOff,
   Siren,
   TrendingDown,
   type LucideIcon,
@@ -46,6 +48,9 @@ import {
 } from '../lib/notifSeen';
 import { copy } from '../content/copy';
 import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
+import { NotificationTermsDetail } from './NotificationTermsDetail';
+import { LinkChannelPrompt } from './LinkChannelPrompt';
+import { TERMS_ROW_KINDS } from '../lib/termsNotification';
 
 /** Cap the badge so a first-connect backlog reads "9+", not "237". */
 const BADGE_CAP = 9;
@@ -73,6 +78,11 @@ const KIND_ICON: Record<string, LucideIcon> = {
   // RL-3 (#1956) — the reward-entry rows, addressed to the reward's owner.
   reward_final_notice: Gift,
   reward_expired: Recycle,
+  // #3719 — the platform's own record of a step the user took.
+  offer_terms: FileText,
+  slot_terms: FileText,
+  protection_lowered: ShieldOff,
+  protection_changed: ShieldAlert,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where
@@ -238,6 +248,7 @@ export function NotificationBell() {
             </div>
 
             <div className="notif-list">
+              {rows.length > 0 ? <LinkChannelPrompt rows={rows} onNavigate={() => setOpen(false)} /> : null}
               {data === undefined ? (
                 <p className="notif-empty">{copy.notifications.loading}</p>
               ) : data === null ? (
@@ -301,6 +312,8 @@ function NotificationRow({
   // that dropped the reference made two corrections indistinguishable
   // (#2190 r7 `4008016663`).
   const correction = isReconciledNotification(row.eventKind);
+  // #3719 — a row carrying the platform's own record of the terms.
+  const hasTerms = row.data != null && (TERMS_ROW_KINDS.has(row.kind) || row.kind === 'loan_matched');
 
   const body = (
     <>
@@ -310,6 +323,7 @@ function NotificationRow({
       <span className="notif-row-text">
         <span className="notif-row-title">{title}</span>
         {sub ? <span className="notif-row-sub">{sub}</span> : null}
+        {hasTerms ? <NotificationTermsDetail row={row} /> : null}
         {correction ? (
           <span className="notif-row-sub">{copy.notifications.correctionNote}</span>
         ) : null}
