@@ -1688,6 +1688,17 @@
   },
   {
     "type": "error",
+    "name": "FallbackLenderLegParked",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FallbackLenderMoveInvalid",
     "inputs": [
       {
