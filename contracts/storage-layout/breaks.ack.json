@@ -37,6 +37,20 @@
         "W|vaipakam@707[address]@0[]|32"
       ],
       "reason": "Batch PR 1 against main: #3626 gives the four per-pair lender-intent mappings an innermost slot key (up to eight intents per pair), and fields added to Storage ahead of protectedManagedAccounts move it from slot 707 to 721. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
+    },
+    {
+      "baseSha256": "40fb041a513b1cd0da6f15b276e259b0c635f9d652a3685418f8b5829056e868",
+      "lines": [
+        "L|vaipakam@20[uint256]|9|8|uint128|loans[].interestPaidSinceLastPeriod"
+      ],
+      "reason": "#3779: the per-period interest counter is retired; whether a period is covered is read from the one interest ledger. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
+    },
+    {
+      "baseSha256": "82f1c8719381afaf224c572d0d6e32329228524918314c3c6e62a78aa8ddeeda",
+      "lines": [
+        "L|vaipakam@20[uint256]|9|8|uint128|loans[].interestPaidSinceLastPeriod"
+      ],
+      "reason": "#3779: the per-period interest counter is retired; whether a period is covered is read from the one interest ledger. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this. (Same break, named against the batch-2026-11 golden file.)"
     }
   ]
 }
