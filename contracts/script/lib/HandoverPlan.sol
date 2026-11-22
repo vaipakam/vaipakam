@@ -2,8 +2,12 @@
 pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
+import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ChainContracts} from "./ChainContracts.sol";
+import {LaunchRows} from "./LaunchRows.sol";
+import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
+import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
 
 /**
  * @title HandoverPlan
@@ -135,96 +139,120 @@ library HandoverPlan {
         return isCanonical() ? readOptional(json, "vpfiToken") : readOptional(json, "vpfiMirror");
     }
 
+    /// @notice Which chains a listed slot is REQUIRED on.
+    /// @dev `Token`: every chain, unless it declares the platform token not
+    ///      installed. `MirrorToken` / `CanonicalSide`: the mirror or the
+    ///      canonical side of the token, under the same declaration.
+    ///      `Everywhere`: every chain. `RateReference`: every chain, unless it
+    ///      declares the rate reference not installed. `CanonicalToken`: the
+    ///      canonical token, listed only on a canonical chain.
+    enum SlotScope {
+        Token,
+        MirrorToken,
+        CanonicalSide,
+        Everywhere,
+        RateReference,
+        CanonicalToken
+    }
+
+    /// @notice How many slots {_slotSpec} defines.
+    uint256 internal constant SLOT_COUNT = 16;
+    /// @dev The reward messenger's slot, whose artifact key has a legacy
+    ///      fallback (`rewardOApp`).
+    uint256 private constant REWARD_MESSENGER_SLOT = 3;
+
     /// @notice The listed contracts: the ones this chain MUST carry, with
     ///         their guardian flags. {targets} adds every other owned one.
-    /// @dev Which contracts a chain MUST carry follows `DeployCrosschain`:
-    ///      the messenger, the VPFI pool, its rate governor and the reward
-    ///      messenger everywhere; on canonical Base the token, the buyback
-    ///      receiver and the vpfi-return receiver; on a mirror the mirror
-    ///      token, the reward remittance receiver and the vpfi-return sender.
-    ///      Those are listed even when the artifact lacks them (zero
-    ///      address). A contract recorded for the OTHER chain role is still
-    ///      listed, not required, so it is handed over rather than ignored.
-    ///      The guardian flags follow which contracts inherit
-    ///      `GuardianPausable`: the CCIP pool and the rate governor do not.
-    ///      The canonical token does since #937.
+    /// @dev The slots are a table ({_slotSpec}) walked by one loop, so adding
+    ///      a contract is one row, not another call. Which contracts a chain
+    ///      MUST carry follows `DeployCrosschain` and `DeployDiamond`, and the
+    ///      chain's own declaration (#3824): a chain whose `addresses.json`
+    ///      declares a launch list row not installed (`notInstalled`, written
+    ///      by `RecordLaunchList.s.sol` and checked against the chain by the
+    ///      gate) is not required to carry that row's contracts. A required
+    ///      contract the artifact lacks stays in the list with a zero
+    ///      address, so an incomplete artifact is a finding rather than a
+    ///      smaller plan. A contract recorded for the OTHER chain role, or
+    ///      under a declaration, is still listed when present (not
+    ///      required), so it is handed over rather than ignored.
     function read(string memory json) internal view returns (Target[] memory targets) {
         bool canonical = isCanonical();
-        Target[] memory all = new Target[](15);
+        bool tokenInstalled = !LaunchRows.declares(json, LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT);
+        bool rateInstalled = !LaunchRows.declares(json, LaunchRows.RATE_REFERENCE);
+        Target[] memory all = new Target[](SLOT_COUNT);
         uint256 n;
-        n = _slot(all, n, "ccipMessenger", readOptional(json, "ccipMessenger"), OwnableKind.OpenZeppelin, true, true);
-        n = _slot(all, n, "vpfiTokenPool", readOptional(json, "vpfiTokenPool"), OwnableKind.Chainlink, true, false);
-        n = _slot(
-            all, n, "vpfiPoolRateGovernor", readOptional(json, "vpfiPoolRateGovernor"), OwnableKind.OpenZeppelin, true, false
-        );
-        // Pre-#272 artifacts stored the reward messenger under the
-        // LayerZero-era key `rewardOApp`; without the fallback the messenger
-        // would drop out of both the handover and the gate on such an
-        // artifact.
-        address rewardMessenger = readOptional(json, "rewardMessenger");
-        if (rewardMessenger == address(0)) rewardMessenger = readOptional(json, "rewardOApp");
-        n = _slot(all, n, "rewardMessenger", rewardMessenger, OwnableKind.OpenZeppelin, true, true);
-        n = _slot(all, n, "vpfiMirror", readOptional(json, "vpfiMirror"), OwnableKind.OpenZeppelin, !canonical, true);
-        n = _slot(
-            all,
-            n,
-            "buybackRemittanceReceiver",
-            readOptional(json, "buybackRemittanceReceiver"),
-            OwnableKind.OpenZeppelin,
-            canonical,
-            true
-        );
-        n = _slot(
-            all,
-            n,
-            "rewardRemittanceReceiver",
-            readOptional(json, "rewardRemittanceReceiver"),
-            OwnableKind.OpenZeppelin,
-            !canonical,
-            true
-        );
-        n = _slot(
-            all, n, "vpfiReturnSender", readOptional(json, "vpfiReturnSender"), OwnableKind.OpenZeppelin, !canonical, true
-        );
-        n = _slot(
-            all, n, "vpfiReturnReceiver", readOptional(json, "vpfiReturnReceiver"), OwnableKind.OpenZeppelin, canonical, true
-        );
-        // #2880 — every chain prices through its own feed registry. Its
-        // owner can change any feed under the delay, so it moves to the
-        // Timelock like every other owned contract; its guardian holds the
-        // veto, a stop-only power, so it is the Pauser Safe.
-        n = _slot(all, n, "feedRegistry", readOptional(json, "feedRegistry"), OwnableKind.OpenZeppelin, true, true);
-        // #3204 — every chain's vaults resolve their code through the
-        // VaultBeacon. Its owner registers and proposes vault code, so it
-        // moves to the Timelock; its guardian may cancel a proposal and, while
-        // paused, revoke a version (stop-only), so it is the Pauser Safe.
-        n = _slot(all, n, "vaultBeacon", readOptional(json, "vaultBeacon"), OwnableKind.OpenZeppelin, true, true);
-        // #3205 — every chain's position ownership record. Its owner replaces
-        // the renderer and the transfer check under the contract's delay, so
-        // it moves to the Timelock; its guardian may cancel a replacement
-        // (stop-only), so it is the Pauser Safe.
-        n = _slot(all, n, "positionNFT", readOptional(json, "positionNFT"), OwnableKind.OpenZeppelin, true, true);
-        // #3272 — the protocol registry holds the endpoints the Diamond and
-        // the vaults share (the price guard first). Its owner proposes every
-        // change under the delay, so it moves to the Timelock; its guardian
-        // may cancel a pending change and remove a set member (stop-only),
-        // so it is the Pauser Safe.
-        n = _slot(all, n, "protocolRegistry", readOptional(json, "protocolRegistry"), OwnableKind.OpenZeppelin, true, true);
-        // #3272 — the price guard: the one price source the Diamond and the
-        // vaults read. Its owner proposes every config change under the
-        // guard's delay, so it moves to the Timelock; its guardian may cancel
-        // a pending change and stop a secondary source (stop-only), so it is
-        // the Pauser Safe.
-        n = _slot(all, n, "priceGuard", readOptional(json, "priceGuard"), OwnableKind.OpenZeppelin, true, true);
-        // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`,
-        // already listed above.
-        if (canonical) {
-            n = _slot(all, n, "vpfiToken", readOptional(json, "vpfiToken"), OwnableKind.OpenZeppelin, true, true);
+        for (uint256 i; i < SLOT_COUNT; ++i) {
+            (string memory label, OwnableKind kind, SlotScope scope, bool guardian) = _slotSpec(i);
+            if (scope == SlotScope.CanonicalToken && !canonical) continue;
+            address addr = readOptional(json, label);
+            if (i == REWARD_MESSENGER_SLOT && addr == address(0)) addr = readOptional(json, "rewardOApp");
+            bool required = _required(scope, canonical, tokenInstalled, rateInstalled);
+            if (addr == address(0) && !required) continue;
+            all[n++] = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
         }
         targets = new Target[](n);
         for (uint256 i; i < n; ++i) {
             targets[i] = all[i];
         }
+    }
+
+    /// @notice One row of the listed-contract table: its artifact key (also
+    ///         its label), how its pending owner is read, where it is
+    ///         required, and whether its `guardian()` must be the Pauser Safe.
+    /// @dev The guardian flags follow which contracts inherit
+    ///      `GuardianPausable` (the CCIP pool and the rate governor do not;
+    ///      the canonical token does since #937) or otherwise hold a
+    ///      stop-only power under `guardian()`:
+    ///        - #2880 `feedRegistry`: its owner changes feeds under the
+    ///          delay; its guardian holds the veto.
+    ///        - #3204 `vaultBeacon`: its owner registers and proposes vault
+    ///          code; its guardian may cancel a proposal and, while paused,
+    ///          revoke a version.
+    ///        - #3205 `positionNFT`: its owner replaces the renderer and the
+    ///          transfer check under the delay; its guardian may cancel.
+    ///        - #3272 `protocolRegistry` and `priceGuard`: their owners
+    ///          propose every change under a delay; their guardians may
+    ///          cancel and stop a member or a secondary source.
+    ///        - #3337 `rateReference`: its owner proposes series and sources
+    ///          under its delay; its guardian may only mute a source. Not
+    ///          installed on a chain that declares it so (#3824: mainnet at
+    ///          launch).
+    ///      Every one of them moves to the Timelock.
+    function _slotSpec(uint256 i)
+        private
+        pure
+        returns (string memory label, OwnableKind kind, SlotScope scope, bool guardian)
+    {
+        if (i == 0) return ("ccipMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
+        if (i == 1) return ("vpfiTokenPool", OwnableKind.Chainlink, SlotScope.Token, false);
+        if (i == 2) return ("vpfiPoolRateGovernor", OwnableKind.OpenZeppelin, SlotScope.Token, false);
+        if (i == 3) return ("rewardMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
+        if (i == 4) return ("vpfiMirror", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 5) return ("buybackRemittanceReceiver", OwnableKind.OpenZeppelin, SlotScope.CanonicalSide, true);
+        if (i == 6) return ("rewardRemittanceReceiver", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 7) return ("vpfiReturnSender", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
+        if (i == 8) return ("vpfiReturnReceiver", OwnableKind.OpenZeppelin, SlotScope.CanonicalSide, true);
+        if (i == 9) return ("feedRegistry", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 10) return ("vaultBeacon", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 11) return ("positionNFT", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 12) return ("protocolRegistry", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 13) return ("priceGuard", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
+        if (i == 14) return ("rateReference", OwnableKind.OpenZeppelin, SlotScope.RateReference, true);
+        // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`.
+        return ("vpfiToken", OwnableKind.OpenZeppelin, SlotScope.CanonicalToken, true);
+    }
+
+    function _required(SlotScope scope, bool canonical, bool tokenInstalled, bool rateInstalled)
+        private
+        pure
+        returns (bool)
+    {
+        if (scope == SlotScope.Everywhere) return true;
+        if (scope == SlotScope.RateReference) return rateInstalled;
+        if (!tokenInstalled) return false;
+        if (scope == SlotScope.MirrorToken) return !canonical;
+        if (scope == SlotScope.CanonicalSide) return canonical;
+        return true; // Token, CanonicalToken (already filtered to canonical)
     }
 
     /// @notice Every owned contract the handover moves to the Timelock and
@@ -240,11 +268,13 @@ library HandoverPlan {
     ///          initializers are disabled, or renounced ownership).
     ///      Anyone else, the admin before the handover and the Timelock
     ///      after it included, keeps it in the plan, so the gate checks it.
-    ///      There is no list of contracts to skip. An artifact key naming a
+    ///      There is no list of contracts to skip, except the one listed
+    ///      testnet exception, {isTestnetAdminHeld}. An artifact key naming a
     ///      third-party contract that answers `owner()` (today the artifact
-    ///      names none: its tokens are WETH and the testnet mocks are not
-    ///      ownable) is therefore reported rather than ignored, and the
-    ///      operator decides about it.
+    ///      names none: its tokens are WETH, and the only ownable testnet
+    ///      mocks are the rate sources the listed exception covers) is
+    ///      therefore reported rather than ignored, and the operator decides
+    ///      about it.
     ///
     ///      A found contract's pending owner is read with `pendingOwner()`
     ///      where it answers (OpenZeppelin's two-step). Where it does not,
@@ -263,6 +293,7 @@ library HandoverPlan {
         for (uint256 i; i < found.length; ++i) {
             address a = found[i].addr;
             if (a == diamond || a == timelock || _listed(listed, a)) continue;
+            if (isTestnetAdminHeld(a)) continue;
             (bool owned, address owner_) = ownerOf(a);
             if (!owned || owner_ == diamond || owner_ == address(0)) continue;
             (bool readable,) = pendingOwnerOf(a);
@@ -281,6 +312,61 @@ library HandoverPlan {
         all = new Target[](n);
         for (uint256 i; i < n; ++i) {
             all[i] = buf[i];
+        }
+    }
+
+    /// @notice The ONE listed exception to "everything owned moves" (design
+    ///         ruling 2026-11-22, #3337): on a TESTNET chain id, the rate
+    ///         reference's mock rate sources stay with the admin wallet. A
+    ///         mock source's only power is its own test rate (`setRate`,
+    ///         `setFailing`), each change a public event; the test admin moves
+    ///         it to exercise the reference. What governance owns on mainnet
+    ///         still moves as usual: the rate reference itself, so its source
+    ///         bindings, unmutes, step limit and series changes.
+    ///         A mock source cannot exist on a mainnet chain id (its
+    ///         constructor refuses one), and this exception is false there
+    ///         whatever code an address carries.
+    /// @dev Matched by chain id and exact runtime code (the mock has no
+    ///      immutables, so every deployment carries the same code), never by
+    ///      artifact key or label.
+    function isTestnetAdminHeld(address a) internal view returns (bool) {
+        if (!TestnetChains.isTestnet(block.chainid) || a.code.length == 0) return false;
+        return a.codehash == keccak256(type(MockRateSource).runtimeCode);
+    }
+
+    /// @notice The contracts {isTestnetAdminHeld} leaves with the admin on
+    ///         this chain, for the handover and the gate to report by name.
+    function testnetAdminHeld(string memory json, address diamond)
+        internal
+        view
+        returns (ChainContracts.Found[] memory held)
+    {
+        ChainContracts.Found[] memory found = ChainContracts.walk(diamond, json);
+        ChainContracts.Found[] memory buf = new ChainContracts.Found[](found.length);
+        uint256 n;
+        for (uint256 i; i < found.length; ++i) {
+            if (isTestnetAdminHeld(found[i].addr)) buf[n++] = found[i];
+        }
+        held = new ChainContracts.Found[](n);
+        for (uint256 i; i < n; ++i) {
+            held[i] = buf[i];
+        }
+    }
+
+    /// @notice Names every contract {isTestnetAdminHeld} leaves with the
+    ///         admin, so neither the handover nor the gate passes over one
+    ///         silently. Prints nothing on a chain with none.
+    function logTestnetAdminHeld(string memory json, address diamond) internal view {
+        ChainContracts.Found[] memory held = testnetAdminHeld(json, diamond);
+        for (uint256 i; i < held.length; ++i) {
+            console.log(
+                string.concat(
+                    "Listed testnet exception (#3337): ",
+                    held[i].source,
+                    " is a mock rate source and stays with the admin wallet:"
+                ),
+                held[i].addr
+            );
         }
     }
 
@@ -324,20 +410,6 @@ library HandoverPlan {
         } catch {
             return address(0);
         }
-    }
-
-    function _slot(
-        Target[] memory all,
-        uint256 n,
-        string memory label,
-        address addr,
-        OwnableKind kind,
-        bool required,
-        bool guardian
-    ) private pure returns (uint256) {
-        if (addr == address(0) && !required) return n;
-        all[n] = Target({label: label, addr: addr, kind: kind, required: required, guardian: guardian});
-        return n + 1;
     }
 
     // ── The timelock's restart list ────────────────────────────────────────

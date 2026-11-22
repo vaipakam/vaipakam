@@ -1003,11 +1003,75 @@ Requires `ETHERSCAN_API_KEY` (or chain-specific equivalent in
 deploy — they're logged + summarised so the operator can re-verify
 manually for any contract that didn't take.
 
+### The launch list and the daily launch check (#3824)
+
+`contracts/script/launch/launch-list.json` is the one statement of what each
+chain is meant to carry at launch. Each row names a feature and its value on
+a main network, on a test network and, where it differs, on one chain:
+`on`, `off` or `not-installed`. A chain the row gives no value for reads
+**unanswered**; a production chain may not be handed over with an unanswered
+row, and a test network does not compare it.
+
+The deploy follows the list in three places:
+
+- **Before anything is broadcast**, the wrappers compare `--skip-vpfi` with
+  the `platform-token-and-transport` row. A run that would deploy the
+  platform token and its transport where the list says `not-installed` is
+  refused, and so is a `--skip-vpfi` run where the list expects them, unless
+  the chain's artifact already records them (a re-run after the stack
+  landed). `deploy-mainnet.sh` deploys the platform token on every run and
+  has no `--skip-vpfi` yet, so it refuses every main network until deploy
+  step 4 adds that path.
+- **`DeployDiamond`** deploys the rate reference only where the
+  `rate-reference` row is not `not-installed`; elsewhere the protocol
+  registry names none and every market-linked read reports "no reference".
+- **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
+  writes the chain's `notInstalled` declaration into its `addresses.json`:
+  every row the list expects `not-installed`, each proved on the chain
+  before it is written. A row the chain shows on, half installed or
+  unreadable refuses the whole record. Commit the artifact with the
+  declaration; `exportFrontendDeployments.sh` carries it into the bundle
+  and refuses an id the list does not carry.
+
+`Launch.s.sol`, the handover plan and the handover gate read the same
+declaration: a chain that declares the platform token not installed needs no
+messenger, pool, rate governor or reward messenger, and its reward role must
+read unconfigured. A chain with no reward messenger and no declaration is
+refused rather than read as "no rewards".
+
+When the handover gate passes, the deploy writes `handover.json` beside the
+chain's `addresses.json`: the principals and the Diamond the gate proved.
+Commit it. The daily launch check (`.github/workflows/launch-check.yml`)
+replays that record into the gate's own topology check, so it holds the
+chain to exactly what the gate proved, and compares every row of the list
+with the chain. Its issue names only row ids and states; nothing it read is
+published. For the reasons behind a difference, run the read yourself:
+
+```bash
+cd contracts
+CHAIN_SLUG=<slug> LAUNCH_CHECK_DETAIL=true forge script script/LaunchCheck.s.sol --rpc-url <rpc>
+```
+
+The check runs on every chain listed in `deployments/.active-chains` whose
+folder records a Diamond. Its RPC URLs come from the
+`LAUNCH_CHECK_RPC_URLS` secret in the `main-only` environment, a JSON object
+of chain folder name to URL. An unknown read is never a pass.
+
+Every run also prints the network's wind-down state (#3858): `open`,
+`closing` with the open loans and offers and the earliest day it can be
+closed, or `closed`, where a record the chain contradicts fails by name. The
+steps are in "Winding down a network" in the governance runbook.
+
 ### 6. Mainnet readiness checklist
 
 Once the testnet rehearsal is green, declare readiness only after
 each item is checked:
 
+- [ ] Every chain's `addresses.json` carries the `notInstalled`
+      declaration `RecordLaunchList` wrote, every production chain's
+      launch list rows are answered, and the daily launch check reads
+      `pass` for every chain listed in `.active-chains` (see "The launch
+      list and the daily launch check" above).
 - [ ] All 3 chains' `deploy-chain.sh` finished with `[5d] health
       check` green, and after the CCIP wiring pass every chain's VPFI
       TokenPool has finite per-lane CCIP rate limits set through the
@@ -1016,7 +1080,8 @@ each item is checked:
       refuses to ship unless the governor is the pool's
       `rateLimitAdmin` and at least one lane is configured). (The
       former mirror-BuyAdapter rate-limit check is gone with the
-      adapter, #687-A.)
+      adapter, #687-A.) This item applies only where the launch list
+      expects the platform token and its transport installed.
 - [ ] `--phase ccip-wire` ran clean on every chain (`ConfigureCcip.s.sol`
       completed: peers, lanes, rate limits, and CCT registration all
       landed with no `⚠` lines).

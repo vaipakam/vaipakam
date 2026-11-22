@@ -84,7 +84,7 @@ const SHARED_DATABASE = 'vaipakam-warm';
 //   'hybrid'           — archived nightly; §4 import through the
 //                        converter's RESTORE_PROJECTIONS, the projected
 //                        part re-derived by the §6 replay (#1481).
-const CLASSIFICATION = {
+export const CLASSIFICATION = {
   // born-off-chain (mirrors backup.ts ARCHIVE_TABLES_REQUIRED[_ONCE_MIGRATED])
   diag_errors: { class: 'born-off-chain', reason: 'frontend error captures' },
   diag_legal_holds: { class: 'born-off-chain', reason: 'operator legal-hold register' },
@@ -133,6 +133,13 @@ const CLASSIFICATION = {
   loan_participants: { class: 'replay-derived', reason: 'append-only chain history (#1450 r31)' },
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
+  rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
+  terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
+  rental_rights: {
+    class: 'replay-derived',
+    reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
+  },
   loan_lifecycle_state: {
     class: 'replay-derived',
     reason: 'the status each loan last announced, read off LoanInitiated / LoanStatusChanged (#2337)',
@@ -354,6 +361,53 @@ const CLASSIFICATION = {
       'shared migration 0096 drops the old copy from 0059, #3550); it self-expires ' +
       'within 10 minutes, a lease past its maximum term is taken, and §6 clears it while the ' +
       'keeper is stopped, so a forged lease cannot hold the restored keeper off',
+  },
+  keeper_fallback_alert: {
+    class: 'replay-derived',
+    reason:
+      'fallback-end holder notices sent (#3865), keeper-PRIVATE (keeper migration 0010); an empty ' +
+      'table re-sends at most the current stage\'s notice once per holder of each loan still waiting ' +
+      'on its dated end, read again from getFallbackEnd, and a forged row only withholds a notice the ' +
+      'holder\'s own app still shows',
+  },
+  terms_alert_sent: {
+    class: 'replay-derived',
+    reason:
+      'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
+      'table re-sends at most one alert per committed wallet for each announced version still ' +
+      'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'Terms banner still shows',
+  },
+  keeper_pass_run: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, pass runs (#3920), keeper-PRIVATE (keeper migration 0012); a troubleshooting ' +
+      'history nothing acts on: an empty table loses only the record of past runs, and a forged row would ' +
+      'only mislead a case, so it is cleared with the rest of the keeper\'s state',
+  },
+  keeper_decision: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the current decision per subject (#3920), cleared WITH keeper_decision_history; ' +
+      'nothing acts on it, and an empty table starts each subject\'s history afresh',
+  },
+  keeper_decision_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, decisions by change (#3920), cleared WITH keeper_decision; a troubleshooting ' +
+      'history nothing acts on, so an empty table loses only the record',
+  },
+  keeper_send: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, every broadcast with its pass and subject (#3920); the transactions themselves ' +
+      'stay on chain, and nothing acts on this record',
+  },
+  keeper_switch_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
+      'every switch again, and nothing acts on the history',
   },
   asset_ranking: {
     class: 'replay-derived',

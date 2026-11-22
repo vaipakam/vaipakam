@@ -61,6 +61,11 @@
         "name": "closesAt",
         "type": "uint64",
         "internalType": "uint64"
+      },
+      {
+        "name": "pausedAsset",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -342,6 +347,17 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "AssetPaused",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

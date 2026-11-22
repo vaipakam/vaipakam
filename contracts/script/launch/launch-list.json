@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "about": "The launch list (#3824): what each feature row is meant to be at launch. 'launch.mainnet' covers every production chain, 'launch.testnet' every test network, and 'launch.chains' (chain id -> value) overrides either for one chain. Values: on, off, not-installed. There is no default: a chain with no answer for a row reads 'unanswered', which fails the handover gate and the daily check on a main network and is not compared on a test network. The comparison is script/lib/LaunchListCheck.sol; how each row is read on a chain is script/lib/LaunchRows.sol. A not-installed row is declared in the chain's addresses.json (notInstalled) only by RecordLaunchList.s.sol. Phases are the proposal to the owner; 'unassigned' means not yet placed.",
+  "rows": [
+    {
+      "id": "platform-token-and-transport",
+      "title": "The platform token and everything that carries it or rewards between networks",
+      "phase": "R",
+      "launch": {
+        "mainnet": "not-installed",
+        "testnet": "on"
+      },
+      "proof": "The Diamond records no platform token, no cross-network messenger and no buyback receiver; its reward role is Unconfigured and its reward clock has not started. Any mix is a half state, never not-installed."
+    },
+    {
+      "id": "backstop",
+      "title": "The treasury backstop (fills and absorbs)",
+      "phase": "unassigned",
+      "launch": {},
+      "proof": "Not readable yet: the Diamond exposes no read of the backstop switches, so the row reads unknown."
+    },
+    {
+      "id": "rate-reference",
+      "title": "The market rate reference",
+      "phase": "5",
+      "launch": {
+        "mainnet": "not-installed",
+        "testnet": "on"
+      },
+      "proof": "The protocol registry's RATE_REFERENCE pointer is zero (not installed) or names a contract (on). Installing it is a delayed registry change."
+    },
+    {
+      "id": "floating-rate-loans",
+      "title": "Floating-rate loans",
+      "phase": "5",
+      "launch": {
+        "mainnet": "off",
+        "testnet": "off"
+      },
+      "proof": "Not readable yet: the floating-rate switch is built with the floating core, so the row reads unknown until then."
+    }
+  ]
+}

@@ -43,6 +43,7 @@ import {
   type SignedOrderWire,
 } from '../src/signedOfferEip712';
 import { getChainConfigs, type Env } from '../src/env';
+import { TERMS_EVENTS_WIRED } from '../src/termsStanding';
 
 const TEST_PK =
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80' as Hex; // anvil key 0
@@ -479,7 +480,10 @@ const MIGRATION_0033 =
   '\n' +
   readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8') +
   '\n' +
-  readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #3734: the Terms record the book reads each maker's standing from.
+  readFileSync(new URL('../migrations/0122_terms_acceptance.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -594,6 +598,18 @@ describe('GET /signed-offers — per-side price-relevant caps (Codex #1145 r4)',
     expect(offers[2].orderHash).toBe('spam-000');
     expect(offers[99].orderHash).toBe('spam-097');
     expect(offers.map((o) => o.orderHash)).not.toContain('spam-149');
+  });
+
+  it('#3734: every order carries its maker Terms standing', async () => {
+    const rows: SeedRow[] = [
+      { orderHash: 'ask-1', offerType: 0, rateBps: 100, rateBpsMax: 100, createdAt: 1_000 },
+      { orderHash: 'bid-1', offerType: 1, rateBps: 0, rateBpsMax: 400, createdAt: 1_100 },
+    ];
+    const offers = (await getBook(seedBook(rows))) as { orderHash: string; makerTerms?: unknown }[];
+    // An empty record: unknown while this build cannot decode the Terms
+    // events, otherwise no Terms in force.
+    const empty = TERMS_EVENTS_WIRED ? { state: 'no-terms-in-force' } : { state: 'unknown' };
+    expect(offers.map((o) => o.makerTerms)).toEqual([empty, empty]);
   });
 
   it('borrower bids rank highest-rate-first and are capped independently of lender spam', async () => {

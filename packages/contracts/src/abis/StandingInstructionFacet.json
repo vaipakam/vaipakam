@@ -986,17 +986,6 @@
   },
   {
     "type": "error",
-    "name": "AssetPaused",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "DueDatePlanExists",
     "inputs": [
       {

@@ -1639,6 +1639,9 @@ export const copy = {
     ),
     notFinishableNow: A('The date has passed, but the protocol does not allow finishing now, for example while the platform is paused.'),
     noneNow: A('This loan has no dated end now: it may have left fallback.'),
+    lenderLegParked: A(
+      'A payment the token refused is already held on this loan for the lender side, so the protocol will not finish it in kind until that payment is released.',
+    ),
     finishableNow: A('The date has passed. Anyone can finish this loan in kind now; doing so pays the caller nothing.'),
     finishButton: B('Finish this loan in kind'),
     title: B('Finish loan #{{id}} in kind'),
@@ -1648,6 +1651,9 @@ export const copy = {
     applySplit: A('The collateral split recorded when the loan entered fallback is applied as it stands. Nothing is sold, matched or priced.'),
     defaulted: A('The loan becomes Defaulted. The borrower can no longer cure it, and the lender can no longer try a swap at claim time.'),
     eachClaims: A('Each side’s part waits in its vault for its own claim. Nobody is paid to a wallet by this step.'),
+    refusedSlices: A(
+      'If the token refuses the lender side’s or the treasury’s slice, that slice stays held in the borrower’s vault for its side, and the finish still completes.',
+    ),
     changed: B('Whether this loan can be finished'),
     dryRunUnread: A('The protocol’s own check of this finish could not be run, so it is not offered yet. Try again in a moment.'),
     stepSend: B('send the finish.'),
@@ -1656,6 +1662,10 @@ export const copy = {
     legLender: B('Held for the lender side: {{amount}}'),
     legBorrower: B('Left for the borrower side: {{amount}}'),
     legTreasury: B('To the treasury: {{amount}}'),
+    legLenderParked: B('Waiting for the lender side: {{amount}}'),
+    lenderParkedWhy: A('The token refused the move, so this slice stays held in the borrower’s vault for the lender side until it is released.'),
+    legTreasuryParked: B('Waiting for the treasury: {{amount}}'),
+    treasuryParkedWhy: A('The token refused the treasury, so this slice stays held in the borrower’s vault for the treasury until it is released.'),
     whySummary: B('What finishing in kind means'),
     why: C(
       'When every sale route fails, a loan enters fallback: the protocol records how the collateral would be split and waits. The borrower can cure the loan, or the lender can collect, which tries a sale again. If neither happens, the protocol sets a dated end. After it, anyone can finish the loan in kind: the recorded split is applied, the loan becomes Defaulted, and each side collects its part with its own claim. The step pays its caller nothing. The date is counted on the loan clock, so time the platform spends paused does not count, and a date inside a network outage window moves to the window’s end.',

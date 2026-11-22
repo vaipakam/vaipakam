@@ -268,6 +268,34 @@ contract StandingInstructionTest is SetupTest {
         assertEq(_view().collateralReserve, 0, "clamped by the reserve");
     }
 
+    /// @dev #3887 — funding a reserve and the top-up add backing, so the
+    ///      per-asset pause leaves them open whichever of the loan's assets is
+    ///      paused; only the protocol-wide pause skips the instruction.
+    function test_assetPause_leavesReservesAndTopUpOpen_protocolPauseSkips() public {
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        _fund(borrower, COLLATERAL, 3000 ether);
+        _fund(borrower, PAYMENT, 10 ether);
+        assertEq(_view().paymentReserve, 10 ether, "the payment reserve was funded under the pause");
+        _set(1.3e18, 1.6e18, false, false, 0);
+        _mockHf(1.2e18);
+        assertEq(_view().topUpSkipNow, 0, "the view states no skip under the asset pause");
+
+        vm.prank(runner);
+        _si().runCollateralTopUp(LOAN);
+        assertGt(_loan().collateralAmount, 5000 ether, "the top-up ran under the asset pause");
+
+        uint256 coll = _loan().collateralAmount;
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        AdminFacet(address(diamond)).pause();
+        assertEq(_view().topUpSkipNow, 6, "the protocol pause still skips");
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 1, 6, 0, runner);
+        vm.prank(runner);
+        _si().runCollateralTopUp(LOAN);
+        assertEq(_loan().collateralAmount, coll, "nothing moved while the protocol is paused");
+    }
+
     function test_topUp_refusedAboveTrigger_andOffWhenUnset() public {
         vm.prank(runner);
         vm.expectRevert(

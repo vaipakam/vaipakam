@@ -37,7 +37,7 @@
  *       GET  /loans/by-lender/:address   GET /loans/by-borrower/:address
  *       GET  /loans/rate-candles  GET  /loans/by-participant
  *       GET  /activity            GET  /claimables/:address
- *       GET  /rewards/claimed
+ *       GET  /rewards/claimed      GET  /terms/:address
  *       GET  /claim-candidates/:address   GET /config/:chainId
  *
  * T-078 — both entry points call `resolveEnv()` first. `RPC_*` are
@@ -74,9 +74,18 @@ import {
   resolveD1Binding,
 } from '@vaipakam/lib/d1Maintenance';
 import { handleApiIndex } from './apiIndex';
+import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
 import { handleIngestHealth } from './healthRoutes';
 import { handleAssetRankings } from './assetRankings';
 import { handleAssetIssuerPowers } from './issuerPowers';
+import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
+import {
+  RATE_CURVE_D1_PER_CHAIN,
+  handleRateCurve,
+  handleRateCurveHistory,
+  handleRateCurvePreflight,
+  refreshRateCurve,
+} from './rateCurveRoutes';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
   resolveEnv,
@@ -142,6 +151,8 @@ import {
   handleOffersPreflight,
 } from './offerRoutes';
 import { handleLoopClosure, handleRewardsClaimed } from './rewardRoutes';
+import { handleTermsWallet } from './termsRoutes';
+import { handleLoansDueOn } from './dueOnDate';
 import { BACKING_SNAPSHOT_COST, captureBackingSnapshot, handleRecyclingSeries } from './recycleRoutes';
 import {
   handleSignedOfferPost,
@@ -371,6 +382,32 @@ export default {
           console.error(`[indexer] backing snapshot failed for ${target.id}:`, redactedError(err));
         });
       });
+    }
+
+    // #3751 — the public rate curve's daily rows, once an hour (the first
+    // executed tick of each hour; a manual invocation with no scheduled time
+    // runs it, like every gate here fails open). D1 only, four statements a
+    // chain, queued behind ingest and asked of the live budget first, so a
+    // heavy scan pushes it to the next hour instead of crowding the tick.
+    {
+      const t = controller.scheduledTime;
+      const tickMinutes = doIngestEnabled(env) ? DO_PATH_CADENCE_MINUTES : 1;
+      const minuteOfHour = Number.isFinite(t) ? Math.floor((t as number) / 60_000) % 60 : 0;
+      const curveChains = getChainConfigs(resolved).map((c) => c.id);
+      if (minuteOfHour < tickMinutes && curveChains.length > 0) {
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: RATE_CURVE_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] rate curve skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshRateCurve(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[indexer] rate curve pass failed:', redactedError(err));
+          });
+        });
+      }
     }
 
     runPass(
@@ -627,6 +664,17 @@ export default {
       return new Response('Not found', { status: 404 });
     }
 
+    // ─── /terms/:address ────────────────────────────────────────
+    // #3734 — one wallet's Terms acceptances and standing on one network.
+    {
+      const terms = url.pathname.match(/^\/terms\/(0x[0-9a-fA-F]{40})$/);
+      if (terms) {
+        if (req.method === 'OPTIONS') return handleOffersPreflight();
+        if (req.method === 'GET') return handleTermsWallet(req, resolved, terms[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
     // ─── /offers/* ──────────────────────────────────────────────
     if (url.pathname.startsWith('/offers')) {
       if (req.method === 'OPTIONS') return handleOffersPreflight();
@@ -687,6 +735,10 @@ export default {
         if (url.pathname === '/loans/stats') {
           return handleLoansStats(req, resolved);
         }
+        if (url.pathname === '/loans/due-on') {
+          // #3822 — open loans of a pair due on one UTC date.
+          return handleLoansDueOn(req, resolved);
+        }
         if (url.pathname === '/loans/timeseries') {
           return handleLoansTimeseries(req, resolved);
         }
@@ -726,6 +778,39 @@ export default {
         if (byId) return handleLoanById(req, resolved, byId[1]);
       }
       return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /public/v1* ────────────────────────────────────────────
+    // #3774 — the public data feed: a versioned, documented subset of the
+    // reads above, each wrapped with its block and its sources (publicFeed.ts).
+    if (isPublicFeedPath(url.pathname)) {
+      if (req.method === 'OPTIONS') return handlePublicFeedPreflight();
+      if (req.method === 'GET') return handlePublicFeed(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /rates/curve* ──────────────────────────────────────────
+    // #3751 — the public rate curve and its daily history (rateCurveRoutes.ts).
+    if (url.pathname === '/rates/curve' || url.pathname === '/rates/curve/history') {
+      if (req.method === 'OPTIONS') return handleRateCurvePreflight();
+      if (req.method === 'GET') {
+        return url.pathname === '/rates/curve'
+          ? handleRateCurve(req, resolved)
+          : handleRateCurveHistory(req, resolved);
+      }
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /repayment-record/{address} ────────────────────────────
+    // #3778 — a count of what an address did as a borrower or renter here,
+    // from the platform's own events, with its limits stated.
+    {
+      const m = url.pathname.match(/^\/repayment-record\/([^/]+)$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
+        if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
     }
 
     // ─── /activity ──────────────────────────────────────────────

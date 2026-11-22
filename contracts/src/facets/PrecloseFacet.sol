@@ -632,6 +632,11 @@ contract PrecloseFacet is
         );
         if (loan.status != LibVaipakam.LoanStatus.Active)
             revert LoanNotActive();
+        // #3887 — a handover opens the debt for a new borrower and releases
+        // the exiting borrower's collateral, so it is refused while either of
+        // the loan's assets is paused. It reads the incoming offer from
+        // storage, past the accept path's pause check, so it checks here.
+        LibFacet.requireLoanAssetsNotPaused(loan);
 
         LibVaipakam.Offer storage offer = s.offers[borrowerOfferId];
         if (offer.offerType != LibVaipakam.OfferType.Borrower || offer.accepted)

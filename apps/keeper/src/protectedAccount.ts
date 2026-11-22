@@ -440,7 +440,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: ProtectedReport = {
     chainId,

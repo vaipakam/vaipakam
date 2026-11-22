@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -223,6 +224,8 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // rights travel with the position NFT, so the current NFT
         // holder must be the only caller able to spend pledged collateral.
         LibAuth.requireBorrowerNftOwner(loan);
+        // #3887 — no priced collateral close while the holder is Held.
+        LibProtectedAccount.requirePositionNotHeld(msg.sender);
 
         // Block lender-side self-repay (mirrors RepayFacet:273-278).
         LibAuth.requireNotLenderSide(loan);

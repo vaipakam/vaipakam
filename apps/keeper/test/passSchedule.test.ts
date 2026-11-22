@@ -124,7 +124,9 @@ describe('the stagger reduces real dispatched work', () => {
         'matcher', // user-visible latency
         'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
         'protectedAccount', // due the second a delay ends; no staggered minute is free
+        'rateReferenceUpdate', // no staggered minute is free; writes each series at its own interval (#3337)
         'remitAck', // first-receipt discovery is unbounded by the re-send backoff
+        'termsAnnouncementAlert', // no staggered minute is free; paces itself hourly per chain (#3734)
         'watcher', // protocol safety
       ].sort(),
     );

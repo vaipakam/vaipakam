@@ -252,14 +252,22 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         defaultable no sooner than `closesAt`: the new end plus the
     ///         grace its new duration earns must be at least `closesAt`
     ///         ({ExtensionShortensGrace}). Both parties' caps and the admin
-    ///         switch still apply; this view says only WHEN.
+    ///         switch still apply; this view says only WHEN, and whether a
+    ///         per-asset pause blocks it now (#3887).
     /// @param  loanId The loan.
-    /// @return opensAt  Earliest timestamp `extendLoanInPlace` accepts.
-    /// @return closesAt Latest timestamp it accepts (the grace end).
+    /// @return opensAt     Earliest timestamp `extendLoanInPlace` accepts.
+    /// @return closesAt    Latest timestamp it accepts (the grace end).
+    /// @return pausedAsset The loan's principal or collateral asset when it is
+    ///                     paused (the principal asset when both are), which
+    ///                     refuses every extension while the pause stands
+    ///                     (`AssetPaused`); address(0) when neither is. A
+    ///                     pause moves neither bound and ends nothing: the
+    ///                     extension runs as usual if the pause lifts by
+    ///                     `closesAt`.
     function getAutoExtendWindow(uint256 loanId)
         external
         view
-        returns (uint64 opensAt, uint64 closesAt)
+        returns (uint64 opensAt, uint64 closesAt, address pausedAsset)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         // `startTime == 0` is a loan id never opened: its zero status reads
@@ -268,7 +276,12 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
             revert LoanNotActive();
         }
         (uint256 o, uint256 c) = _extendWindow(loan);
-        return (uint64(o), uint64(c));
+        if (LibFacet.isAssetPaused(loan.principalAsset)) {
+            pausedAsset = loan.principalAsset;
+        } else if (LibFacet.isAssetPaused(loan.collateralAsset)) {
+            pausedAsset = loan.collateralAsset;
+        }
+        return (uint64(o), uint64(c), pausedAsset);
     }
 
     /// @notice #3618 follow-up — the latest new end an extension may give
@@ -487,6 +500,10 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             revert UnsupportedAssetTypeForExtend();
         }
+        // #3887 — an extension opens a new term, so it is refused while
+        // either of the loan's assets is paused; the loan runs to its end and
+        // the usual close-out paths apply.
+        LibFacet.requireLoanAssetsNotPaused(loan);
         // Mirrors RefinanceFacet's settle-first guard. A loan with an
         // unsettled periodic interest cadence can't have its start
         // time rolled forward without erasing the old lender's

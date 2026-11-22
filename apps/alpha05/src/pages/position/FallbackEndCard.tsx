@@ -12,6 +12,7 @@ import {
   finishCall,
   finishChanged,
   finishReceipt,
+  LENDER_LEG_PARKED,
   measureFinish,
   readFallbackEnd,
   readFinishReview,
@@ -110,6 +111,11 @@ function EndFacts({ end, lender, canOpen, onOpen }: { end: FallbackEnd; lender: 
           </Notice>
         </div>
       )}
+      {state.kind === 'parked' && (
+        <p className="tier-a" data-testid="fallback-end-parked">
+          {text('fallbackEnd.lenderLegParked')}
+        </p>
+      )}
       {state.kind === 'held' && (
         <p className="tier-a" data-testid="fallback-end-held">
           {text('fallbackEnd.notFinishableNow')}
@@ -170,7 +176,7 @@ function FinishFlow({
       setStep(format('accept.stepOf', { n: '1', total: '1', what: text('fallbackEnd.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
-    measure: async (receipt) => (review ? measureFinish(review, receipt.logs, diamond, amount, copy) : []),
+    measure: async (receipt) => (review ? measureFinish(review, receipt.logs, diamond, collateralAsset, amount, copy) : []),
     release: async () => null,
   });
 
@@ -244,7 +250,17 @@ function FinishFlow({
     if (blockers.length > 0)
       return {
         kind: 'refused',
-        refusal: { code: next.dryRun !== null && next.dryRun !== 'unread' ? next.dryRun.code : 'FallbackNotFinishable', reason: blockers[0]!, reopensAt: null, remedy: null },
+        refusal: {
+          code:
+            next.dryRun !== null && next.dryRun !== 'unread'
+              ? next.dryRun.code
+              : next.end.lenderLegParked
+                ? LENDER_LEG_PARKED
+                : 'FallbackNotFinishable',
+          reason: blockers[0]!,
+          reopensAt: null,
+          remedy: null,
+        },
       };
     return { kind: 'ok' };
   };
