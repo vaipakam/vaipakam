@@ -1059,6 +1059,11 @@ describe('the Telegram steps', () => {
     });
     for (const a of sent.slice(0, 3)) expect(a.text, 'the Push text is the wording the agent renders').toBe(tgText(a));
     expect(tgText(sent[0])).toContain(`locked by ${SIGNER}, a wallet allowed to lock it`);
+    // The lock settles the borrowings' waiting changes too, and says so.
+    expect(tgText(sent[0])).toContain('Every loan waiting to join one of the account\'s borrowings was cancelled too');
+    expect(tgText(sent[0])).toContain('so was every exit-instruction change still waiting');
+    expect(tgText(sent[0])).not.toContain('applied');
+    expect(tgText(sent[0])).toContain('Set any of them again after unlocking');
     expect(tgText(sent[1])).toContain(`to ${DEST}`);
     expect(tgText(sent[1])).toContain('Request code AADYSA');
     expect(tgText(sent[1])).toContain('lock the vault in the app');
@@ -1092,7 +1097,7 @@ describe('the Telegram steps', () => {
     expect(sent[0].telegram!.message.wallet).toBe(ALICE);
     expect(sent[0].telegram!.message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
     expect(sent[0].text).toBe(tgText(sent[0]));
-    expect(tgText(sent[0])).toContain('A lock on the vault does not stop it');
+    expect(tgText(sent[0])).toContain('Locking the vault also cancels it');
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
   });
 
