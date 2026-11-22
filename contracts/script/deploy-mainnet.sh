@@ -220,6 +220,8 @@ source "$SCRIPT_DIR/lib/ccip-lanes.sh"
 source "$SCRIPT_DIR/lib/artifact-code-check.sh"
 # shellcheck source=lib/handover-proof.sh
 source "$SCRIPT_DIR/lib/handover-proof.sh"
+# shellcheck source=lib/launch-list.sh
+source "$SCRIPT_DIR/lib/launch-list.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
 
 # ── Provenance snapshot — MUST be taken BEFORE this script writes anything ──
@@ -729,6 +731,13 @@ archive_chain_state() {
 
 phase_contracts() {
   _preflight_gate
+  # #3824 — this phase always deploys the platform token and its transport;
+  # the launch list must expect them on this chain.
+  if ! require_skip_vpfi_agrees "$CHAIN_ID" 1 0 "$DEPLOY_DIR/addresses.json"; then
+    echo "       deploy-mainnet.sh deploys the platform token and its transport on every run" >&2
+    echo "       and has no --skip-vpfi yet; that path is deploy step 4." >&2
+    exit 1
+  fi
   if [ "$CONFIRM_MULTISIG" != "1" ]; then
     cat >&2 <<EOF
 Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
@@ -1085,6 +1094,12 @@ EOF
   echo
   echo "[4] DeployCrosschain.s.sol  (CCIP cross-chain stack)"
   forge script script/DeployCrosschain.s.sol --rpc-url "$RPC" --ffi --broadcast --slow
+
+  # #3824 — the chain's "not installed" declaration, from the launch list
+  # and the live chain together (read-only; refuses a chain that disagrees).
+  echo
+  echo "[4z] RecordLaunchList.s.sol  (the chain's not-installed declaration)"
+  record_launch_list "$RPC" || exit 1
 
   echo
   echo "✓ contracts phase done."
