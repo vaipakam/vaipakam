@@ -76,6 +76,7 @@ import {
 import { handleApiIndex } from './apiIndex';
 import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
 import { handleIngestHealth } from './healthRoutes';
+import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
 import { handleAssetIssuerPowers } from './issuerPowers';
 import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
@@ -175,6 +176,7 @@ import {
   handleNotifications,
   handleLoansPreflight,
 } from './loanRoutes';
+import { runBuildHistoryPass } from './buildHistoryPass';
 
 export default {
   async scheduled(
@@ -416,6 +418,13 @@ export default {
         console.error('[indexer] pruneOldCancelledOffers pass failed:', redactedError(err));
       }),
     );
+    // #3918 — the failed transaction record is kept 400 days.
+    runPass(
+      pruneOldFailedTx(resolved.DB).catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error('[indexer] pruneOldFailedTx pass failed:', redactedError(err));
+      }),
+    );
     // #757 — prune the webhook delivery dedupe table (short retention window).
     runPass(
       pruneOldWebhookDeliveries(resolved).catch((err) => {
@@ -438,6 +447,15 @@ export default {
     // ingest — so it stays on. (Routing the global sweep per-chain THROUGH the
     // DO remains a nice-to-have follow-up, no longer a correctness gate.)
     //
+    // #3921 — the build history: this Worker's own build, and hourly the
+    // static builds' build files. In the post-ingest queue; it asks the live
+    // budget first (`buildHistoryPass.ts`).
+    afterIngestPass(() =>
+      runBuildHistoryPass(resolved, budget).catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error('[indexer] build history pass failed:', redactedError(err));
+      }),
+    );
     // #2194 — in the post-ingest queue, behind the snapshot, and it asks the
     // live budget before each row (`sweepUnpublishedListings`).
     afterIngestPass(() =>
@@ -598,6 +616,30 @@ export default {
       if (req.method === 'GET') {
         return handleIngestHealth(earlyRouteEnv(env).DB, configuredScanChains(env));
       }
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /internal/failed-tx, /health/failed-tx ──────────────────
+    // #3918 — the failed transaction record. The write is the failed-tx
+    // pass's ONE route (records, its cursor, a replaced range), under its own
+    // token, read from the raw env before any Secrets Store fetch: an
+    // unauthenticated POST is refused from the header alone. Its state read
+    // (#3919: the pass has no database, so its cursor and checkpoints come
+    // back from here) is under the same token and reads only its own tables.
+    // The health read is D1 only, like /health/ingest.
+    if (url.pathname === '/internal/failed-tx') {
+      if (req.method === 'POST') {
+        return handleFailedTxWrite(req, earlyRouteEnv(env).DB, env.FAILED_TX_WRITER_TOKEN, readBodyText);
+      }
+      return new Response('Not found', { status: 404 });
+    }
+    if (url.pathname === '/internal/failed-tx/state') {
+      if (req.method === 'GET') return handleFailedTxState(req, earlyRouteEnv(env).DB, env.FAILED_TX_WRITER_TOKEN);
+      return new Response('Not found', { status: 404 });
+    }
+    if (url.pathname === '/health/failed-tx') {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleFailedTxHealth(earlyRouteEnv(env).DB);
       return new Response('Not found', { status: 404 });
     }
 

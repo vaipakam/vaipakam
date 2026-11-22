@@ -66,6 +66,14 @@
       "types": "./src/protectedLock.ts",
       "default": "./src/protectedLock.ts"
     },
+    "./failedTxBounds": {
+      "types": "./src/failedTxBounds.ts",
+      "default": "./src/failedTxBounds.ts"
+    },
+    "./watchedContracts": {
+      "types": "./src/watchedContracts.ts",
+      "default": "./src/watchedContracts.ts"
+    },
     "./errorDescription": {
       "types": "./src/errorDescription.ts",
       "default": "./src/errorDescription.ts"
@@ -149,6 +157,14 @@
     "./d1Maintenance": {
       "types": "./src/d1Maintenance.ts",
       "default": "./src/d1Maintenance.ts"
+    },
+    "./buildHistory": {
+      "types": "./src/buildHistory.ts",
+      "default": "./src/buildHistory.ts"
+    },
+    "./buildFile": {
+      "types": "./src/buildFile.d.mts",
+      "default": "./src/buildFile.mjs"
     },
     "./d1SchemaGate": {
       "types": "./src/d1SchemaGate.ts",
@@ -269,6 +285,10 @@
     "./txExplainer": {
       "types": "./src/txExplainer.ts",
       "default": "./src/txExplainer.ts"
+    },
+    "./txExplainerNode": {
+      "types": "./src/txExplainerNode.ts",
+      "default": "./src/txExplainerNode.ts"
     }
   },
   "scripts": {

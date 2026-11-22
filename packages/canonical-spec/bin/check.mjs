@@ -12,7 +12,7 @@
  * Exit 0 when nothing is refused, 1 on any finding, 2 on a usage error.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFile } from '../src/parse.mjs';
 import { approvalHash, checkSpec, neighbours } from '../src/check.mjs';
@@ -70,20 +70,30 @@ export function main(argv = process.argv.slice(2)) {
   }
   const files = [...opt.paths, ...opt.held].flatMap((p) => mdFiles(resolve(p)));
   const parsed = files.map((f) => parseFile(relative(process.cwd(), f) || f, readFileSync(f, 'utf8')));
-  const wordingPath = opt.wording ?? (opt.mode === 'folder' ? join(resolve(opt.paths[0]), 'wording.json') : null);
+  // The folder's README and wording list, in both modes: in a folder given,
+  // or given themselves among the files, or beside a file given, whichever is first.
+  const dirs = [...new Set(opt.paths.map((p) => (statSync(resolve(p)).isDirectory() ? resolve(p) : dirname(resolve(p)))))];
+  const complete = new Set();
+  for (const d of dirs) for (const c of completeDomains(join(d, 'README.md'))) complete.add(c);
+  if (opt.wording && !existsSync(opt.wording)) {
+    console.error(`canonical-spec check: --wording ${opt.wording} does not exist`);
+    return 2;
+  }
+  const wordingPath = opt.wording ?? dirs.map((d) => join(d, 'wording.json')).find((p) => existsSync(p));
   const wording = wordingPath && existsSync(wordingPath) ? JSON.parse(readFileSync(wordingPath, 'utf8')) : null;
-  const findings = checkSpec(parsed, { mode: opt.mode, wording, completeDomains: completeDomains(join(resolve(opt.paths[0]), 'README.md')) });
+  const findings = checkSpec(parsed, { mode: opt.mode, wording, completeDomains: complete });
 
   const statements = parsed.flatMap((p) => p.statements);
   if (opt.hashes) for (const s of statements) console.log(`${s.id}\t${approvalHash(s)}`);
   if (opt.neighbours) {
     for (const g of neighbours(parsed)) console.log(`neighbours · ${g.model} · ${g.step}: ${g.ids.join(', ')}`);
   }
-  for (const f of findings) console.error(`${f.file}:${f.line}: [${f.rule}] ${f.message}`);
+  for (const f of findings) console.error(`${f.file}:${f.line}: [${f.rule}${f.notice ? ', notice' : ''}] ${f.message}`);
+  const refusals = findings.filter((f) => !f.notice);
   const held = statements.filter((s) => s.held).length;
-  const summary = `${statements.length} statements (${held} held), ${parsed.flatMap((p) => p.models).length} models, ${parsed.flatMap((p) => p.mistakes).length} mistakes, ${opt.mode} mode`;
-  if (findings.length) {
-    console.error(`canonical-spec check: REFUSED, ${findings.length} finding(s) over ${summary}`);
+  const summary = `${statements.length} statements (${held} held), ${parsed.flatMap((p) => p.models).length} models, ${parsed.flatMap((p) => p.mistakes).length} mistakes (${parsed.flatMap((p) => p.mistakes).filter((m) => (m.fields['Waits for'] ?? '').trim()).length} waiting for a section), ${opt.mode} mode`;
+  if (refusals.length) {
+    console.error(`canonical-spec check: REFUSED, ${refusals.length} finding(s) over ${summary}`);
     return 1;
   }
   console.log(`canonical-spec check: passed, ${summary}`);
