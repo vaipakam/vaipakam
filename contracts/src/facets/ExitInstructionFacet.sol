@@ -367,7 +367,9 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert IVaipakamErrors.LoanNotActive();
         LibAuth.requirePositionManager(loan.borrowerTokenId);
-        // #3734 — a standing instruction is a standing commitment.
+        // #3734 — a standing instruction is a standing commitment. #3864 —
+        // the Terms part alone: the sale it runs helps the loan end, so a
+        // closing network leaves the setting open (LegalFacet's header).
         LibTerms.requireCurrentTerms(msg.sender);
         address owner = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         LibVaipakam._assertNotSanctioned(msg.sender);

@@ -14,6 +14,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
@@ -880,5 +881,33 @@ contract ExitInstructionTest is SetupTest {
         vm.expectRevert(abi.encodeWithSelector(ExitInstructionFacet.ExitInstructionNotSet.selector, LOAN, CLOSE));
         vm.prank(runner);
         _x().runExit(LOAN, _routes(1), type(uint64).max);
+    }
+
+    // ─── 18 — a closing network leaves the instruction whole (#3864) ──
+
+    /// @dev The exit instruction asks the Terms part of the opening rule
+    ///      alone, like the other standing instructions: its run helps a loan
+    ///      end, so while the network is closing the holder can still set it,
+    ///      clear it and set it again, and a keeper's run still sells and
+    ///      repays. Extends #3864's "standing instructions stay settable while
+    ///      closing" to the fourth instruction.
+    function test_18_closingNetwork_setRunAndClearStayOpen() public {
+        _scaffold(false);
+        LegalFacet(address(diamond)).setNetworkClosing(true);
+        (bool closing,) = LegalFacet(address(diamond)).getNetworkClosing();
+        assertTrue(closing, "closing");
+
+        _set(CLOSE, LEVEL, 0, 0, false);
+        vm.prank(borrowerEoa);
+        _x().clearExitInstruction(LOAN);
+        _set(CLOSE, LEVEL, 0, 0, false);
+
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "run while closing");
+        (closing,) = LegalFacet(address(diamond)).getNetworkClosing();
+        assertTrue(closing, "still closing");
     }
 }
