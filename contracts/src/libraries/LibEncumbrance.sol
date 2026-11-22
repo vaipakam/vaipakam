@@ -34,7 +34,7 @@ import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
  *
  *         Both categories share one storage shape (`LibVaipakam.
  *         Encumbrance`) and one aggregate
- *         (`s.encumbered[user][asset][tokenId]`). The withdraw guard
+ *         (the liened figure of the owner's vault record, #3379 B3). The withdraw guard
  *         in `VaultFactoryFacet.vaultWithdrawERC20` reads the aggregate
  *         and never has to distinguish kinds — it just asks "is this
  *         amount free?".

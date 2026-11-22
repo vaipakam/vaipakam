@@ -4250,9 +4250,9 @@ library LibVaipakam {
         // recovery-induced ban.
         mapping(address => address) vaultBannedSource;
         // ── RETIRED: the ERC-20-only tracked balance (T-051 / T-054) ──
-        // Replaced by `protocolTrackedVaultHolding[user][asset][tokenId]`
-        // (depository vault), which tracks every asset kind under the same
-        // key as `encumbered`. The slot keeps its place under this retired
+        // Replaced by the tracked figure of the owner's vault record
+        // (#3379 B3; `protocolTrackedVaultHolding` before it, itself retired),
+        // which tracks every asset kind under the same key as the liens. The slot keeps its place under this retired
         // name (declared in storage-layout/renames.json) and nothing reads or
         // writes it. The history below describes the rule the new ledger
         // carries on.
@@ -5255,7 +5255,8 @@ library LibVaipakam {
         //
         // See `PerLoanCollateralLien.md` §3.3 + §7.2 (the offer-
         // principal extension uses the same map).
-        mapping(address => mapping(address => mapping(uint256 => uint256))) encumbered;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredEncumbered;
 
         // Per-offer principal lock storage (Lender offers with ERC20
         // lending asset only). Created at
@@ -8540,7 +8541,8 @@ library LibVaipakam {
         ///      an earmarked amount cannot be queued twice, lent or pledged.
         ///      Same key as `encumbered`. Written only by
         ///      `LibProtectedAccount`. Appended — append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) pendingPayoutEarmark;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredPendingPayoutEarmark;
         /// @dev Protected account mode — every pending position-NFT transfer
         ///      row by id. Written only by `LibProtectedAccount`. Appended —
         ///      append-only.
@@ -8587,7 +8589,8 @@ library LibVaipakam {
         ///      read through `LibVaipakam.trackedHolding`. Replaces the
         ///      ERC-20-only `retiredProtocolTrackedVaultBalance`. Appended —
         ///      append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) protocolTrackedVaultHolding;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredProtocolTrackedVaultHolding;
         /// @dev Depository vault — the depository ledger: per owner, asset
         ///      and token id (zero for an ERC-20), what is the owner's to take
         ///      out through `VaultDepositoryFacet.withdrawFromVault`: what the
