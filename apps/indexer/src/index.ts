@@ -151,6 +151,7 @@ import {
 } from './offerRoutes';
 import { handleLoopClosure, handleRewardsClaimed } from './rewardRoutes';
 import { handleTermsWallet } from './termsRoutes';
+import { handleLoansDueOn } from './dueOnDate';
 import { BACKING_SNAPSHOT_COST, captureBackingSnapshot, handleRecyclingSeries } from './recycleRoutes';
 import {
   handleSignedOfferPost,
@@ -732,6 +733,10 @@ export default {
         }
         if (url.pathname === '/loans/stats') {
           return handleLoansStats(req, resolved);
+        }
+        if (url.pathname === '/loans/due-on') {
+          // #3822 — open loans of a pair due on one UTC date.
+          return handleLoansDueOn(req, resolved);
         }
         if (url.pathname === '/loans/timeseries') {
           return handleLoansTimeseries(req, resolved);
