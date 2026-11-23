@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1363,
+  "maxErrorsWithoutEntry": 1359,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -503,6 +503,36 @@
     "NotOfferHolder": {
       "actor": "user",
       "message": "Only whoever holds this offer's position token can perform this action."
+    },
+    "OfferRefundOnlyDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: an offer refund step was called from outside the platform itself. Nothing was changed."
+    },
+    "NothingHeldForOfferToken": {
+      "actor": "user",
+      "message": "Nothing is held for this offer's position token in that asset, so there is nothing to collect."
+    },
+    "OfferEscrowRaiseByCreatorOnly": {
+      "actor": "user",
+      "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
+    },
+    "RefinanceRequestTokenMoved": {
+      "actor": "user",
+      "message": "This refinance request can no longer be taken: its position token moved after it was posted. Its creator can cancel it, and the loan's holder can post a new request. Nothing was changed."
+    },
+    "BatchAlreadyOpen": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a credit batch was opened inside another. Nothing was changed."
+    },
+    "AmountZero": {
+      "actor": "user",
+      "message": "Enter an amount greater than zero."
+    },
+    "RecipientNotOwnWallet": {
+      "actor": "user",
+      "message": "Without protected account mode, a withdrawal can only go to the account's own wallet. Choose your own wallet as the recipient. Nothing was changed."
     },
     "NoVault": {
       "actor": "user",
