@@ -420,7 +420,7 @@ export interface LenderIntentSummary {
   acceptsProRata: boolean;
 }
 
-/** `RiskAccessFacet.previewIntent` → `LibOfferMatch.IntentPreviewResult`. */
+/** `IntentPreviewFacet.previewIntent` → `LibOfferMatch.IntentPreviewResult`. */
 interface IntentPreview {
   ok: boolean;
   intentError: number;

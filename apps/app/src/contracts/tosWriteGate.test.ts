@@ -32,7 +32,9 @@ describe('isExitWrite', () => {
       // #1209 — a past seller's interest claim.
       'claimAsSeller',
       // #2814 — the depositor's own unused extension reserve.
-      'withdrawLoanReserve',
+      'withdrawBorrowingReserve',
+      // #3808 — stopping a queued gather of one's own loan.
+      'cancelGather',
       'withdrawVPFIFromVault',
       'cancelOffer',
       'addCollateral',
@@ -66,7 +68,7 @@ describe('isExitWrite', () => {
       // #1219 — posting capacity is new business, unlike withdrawing it.
       'postCapacityDeposit',
       // #2814 — funding the reserve is new custody.
-      'fundLoanReserve',
+      'fundBorrowingReserve',
     ]) {
       expect(isExitWrite(fn, []), fn).toBe(false);
     }
@@ -238,12 +240,16 @@ describe('isExitWrite', () => {
   });
 
   it('permits turning auto-extend limits off, never on', () => {
-    // #2814 — the flag is the second argument: (loanId, enabled, …).
-    for (const fn of ['setAutoExtendBorrowerCaps', 'setAutoExtendLenderCaps']) {
-      expect(isExitWrite(fn, [1n, false, 0, 0, 0n]), fn).toBe(true);
-      expect(isExitWrite(fn, [1n, true, 0, 500, 2_000_000_000n]), fn).toBe(false);
-      expect(isExitWrite(fn, [false]), fn).toBe(false);
-    }
+    // #2814 — the lender's flag is the second argument: (loanId, enabled, …).
+    expect(isExitWrite('setAutoExtendLenderCaps', [1n, false, 0, 0, 0n])).toBe(true);
+    expect(isExitWrite('setAutoExtendLenderCaps', [1n, true, 0, 500, 2_000_000_000n])).toBe(false);
+    expect(isExitWrite('setAutoExtendLenderCaps', [false])).toBe(false);
+    // #3808 — the borrower's limits are a borrowing's, and the flag is the
+    // third argument: (borrowingId, loanId, enabled, …).
+    expect(isExitWrite('setAutoExtendBorrowerCaps', [0n, 1n, false, 0, 0, 0n, 0n])).toBe(true);
+    expect(isExitWrite('setAutoExtendBorrowerCaps', [0n, 1n, true, 0, 500, 2_000_000_000n, 0n])).toBe(false);
+    // The old shape, with the flag second, is refused rather than misread.
+    expect(isExitWrite('setAutoExtendBorrowerCaps', [1n, false, 0, 0, 0n])).toBe(false);
   });
 
   it('permits withdrawing paid-Push billing consent, and only with a zero cap', () => {

@@ -24,31 +24,21 @@
   },
   {
     "type": "function",
-    "name": "fundLenderIntent",
-    "inputs": [
+    "name": "getLendingSlotLimits",
+    "inputs": [],
+    "outputs": [
       {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
+        "name": "maxSlots",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "amount",
+        "name": "maxClosingDays",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -253,12 +243,17 @@
   },
   {
     "type": "function",
-    "name": "setMinIntentFillNumeraire",
+    "name": "setLendingSlotLimits",
     "inputs": [
       {
-        "name": "minimum",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "maxSlots",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "maxClosingDays",
+        "type": "uint8",
+        "internalType": "uint8"
       }
     ],
     "outputs": [],
@@ -266,30 +261,10 @@
   },
   {
     "type": "function",
-    "name": "withdrawLenderIntentCapital",
+    "name": "setMinIntentFillNumeraire",
     "inputs": [
       {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "amount",
+        "name": "minimum",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -338,7 +313,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "newCapital",
+        "name": "newBalance",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -430,7 +405,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "newCapital",
+        "name": "newBalance",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -471,49 +446,6 @@
   },
   {
     "type": "event",
-    "name": "LenderIntentCapitalWithdrawn",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "remainingCapital",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "LenderIntentEnabledSet",
     "inputs": [
       {
@@ -521,49 +453,6 @@
         "type": "bool",
         "indexed": false,
         "internalType": "bool"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "LenderIntentFunded",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "uint8"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "newCapital",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -735,6 +624,25 @@
   },
   {
     "type": "event",
+    "name": "LendingSlotLimitsSet",
+    "inputs": [
+      {
+        "name": "maxSlots",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxClosingDays",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "LoanSettled",
     "inputs": [
       {
@@ -876,42 +784,6 @@
   },
   {
     "type": "error",
-    "name": "IntentCapitalInsufficient",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lend",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "coll",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "requested",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "available",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "InvalidTransition",
     "inputs": [
       {
@@ -1016,28 +888,54 @@
   },
   {
     "type": "error",
+    "name": "LendingClosingDayLimitReached",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "limit",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "LendingSlotLimitReached",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "limit",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NetworkClosing",
     "inputs": [
       {
         "name": "since",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "NotAccountManager",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "caller",
-        "type": "address",
-        "internalType": "address"
       }
     ]
   },

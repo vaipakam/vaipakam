@@ -590,6 +590,7 @@ then deploy.
       | `VAULT_BEACON_UPKEEP_ENABLED` | vault-beacon upkeep pass skips — a Timelock current-version or revoke proposal past its delay, a vault owner's signed pin or unpin past its pin delay, and a signed pin-delay lowering past the current delay all stay pending (nothing lapses: each waits for whoever applies it), unless someone makes the permissionless `executeCurrentVersion` / `executeRevoke` / `executePin` / `executePinDelay` call by hand | applying VaultBeacon changes once their delay has passed (#3282) |
       | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; nothing is lost, sales just keep the wider floor) | the hourly checkpoints the forced-sale floor's calm test reads (#3384) |
       | `RATE_REFERENCE_UPDATE_ENABLED` | rate reference update pass skips — no series is written unless someone calls the permissionless `RateReference.update` by hand, so each series goes stale three intervals after its last update and every read reports the reference unavailable: a market-linked rate limit cannot be used and no band is offered (never a wrong figure) | nothing (the pass keeps no state; the reference's own series are on-chain) (#3337) |
+      | `EXIT_RUNNER_ENABLED` | exit runner skips — a borrower's exit instruction runs only if someone calls the permissionless `runExit` / `runReduce` by hand, so a loan whose health factor fell below the holder's level drifts on to an HF liquidation instead (never a wrong sale: the contract sizes it) | nothing (the pass keeps no state; the instructions are on-chain) (#3752) |
       | `FALLBACK_END_ENABLED` | fallback-end pass skips — no holder of a loan left in the fallback state is told its end date, a week before it or a day before it; the dated end itself still applies on-chain, and the loan can still be cured, claimed or finished by hand until and after it | the keeper-private `keeper_fallback_alert` record of which notices went (#3865); with it lost, holders may be told the current stage again |
       | `FALLBACK_FINISH_ENABLED` | the fallback-end pass reads and notifies but sends no `finishFallbackInKind`, so a fallback loan past its end stays FallbackPending (its collateral liened, its parts unclaimed as claims) until someone calls the permissionless finish by hand; nothing is lost | nothing of its own |
       | `ASSET_RANKINGS_ENABLED` | asset rankings pass skips — no new market-cap ranking is written, so the app keeps showing each asset's tier from the last list written, with that list's date; nothing on-chain reads the rankings | the daily `asset_ranking` rows the app's asset trust tiers read (#3446) |
@@ -1470,8 +1471,25 @@ For each table:
    `diag_legal_holds`, `diag_legal_hold_audit`, `user_thresholds`,
    `notify_state`, `pre_grace_notify_state` (absent from pre-#1480
    archives), `telegram_links`, `support_tickets`,
-   `loan_orphans` (absent from pre-#2197 archives) and `signed_offers`
-   (absent from pre-#1481 archives).
+   `loan_orphans` (absent from pre-#2197 archives), `signed_offers`
+   (absent from pre-#1481 archives), `failed_tx`, `failed_tx_cursor`
+   and `failed_tx_range` (absent from pre-#3918 archives), and
+   `service_build_history` (absent from pre-#3921 archives).
+
+   > **The failed transaction record is restored, not replayed** (#3918).
+   > `failed_tx` holds each failed transaction with its error and the
+   > explanation decoded while the node still had the block's state; no
+   > replay and, for an old block, no node can give that back.
+   > `failed_tx_cursor` and `failed_tx_range` are the pass's position,
+   > checkpoints, gaps, audit windows and replaced ranges: restored with the
+   > records, the pass resumes where the archive left it and checks its
+   > newest checkpoint against the chain before it scans. A record whose
+   > explanation would put its INSERT over D1's 100,000-byte statement limit
+   > is written as an INSERT with the first piece and UPDATEs appending the
+   > rest, each statement under the limit, so it is restored whole. Failures between
+   > the archive and the restore are found again by the pass only if the
+   > node still reaches them; the health route's gap list says what it could
+   > not cover.
 
    > **`recycle_day_backfill` is retired, not imported** (#2937). Archives
    > written between migration 0047 and #2937 carry it, always empty:
@@ -1668,6 +1686,9 @@ DELETE FROM keeper_deployment" )
 # starts from genesis into empty tables.
 wrangler d1 execute vaipakam-warm --remote --command="\
 DELETE FROM activity_events; \
+DELETE FROM chain_event_log; \
+DELETE FROM settings_history; \
+DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
@@ -2089,7 +2110,7 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`,
    `REWARD_SANCTIONS_KEEPER_ENABLED`,
    `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
+   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
    file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it held.
    Never paste a value from that file anywhere.
 

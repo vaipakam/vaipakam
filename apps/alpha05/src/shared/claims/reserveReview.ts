@@ -3,11 +3,11 @@
  * go through the wallet's connection, the receipt it is confirmed against,
  * and its outcome measured from the transaction's own record.
  *
- * `withdrawLoanReserve` (kind 0, the payment reserve) takes the whole
- * reserve the review read and releases it as free balance in the wallet's
- * OWN vault (`OwnRelease`, the payout rule, owner decision 2026-11-19):
- * nothing reaches a wallet, and only the account's own Withdraw takes it out
- * (RB-PAYOUT-ROUTE). An extension that
+ * `withdrawBorrowingReserve` (kind 0, the payment reserve) takes the whole
+ * reserve the review read for one borrowing and releases it as free balance
+ * in the wallet's OWN vault (`OwnRelease`, the payout rule, owner decision
+ * 2026-11-19): nothing reaches a wallet, and only the account's own Withdraw
+ * takes it out (RB-PAYOUT-ROUTE). An extension that
  * draws on the reserve before the withdrawal confirms makes the amount too
  * large; the protocol then refuses it and nothing moves.
  */
@@ -30,7 +30,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 export interface ReserveReview {
   identity: string;
-  loanId: bigint;
+  borrowingId: bigint;
   row: ReserveRow;
   paused: boolean | null;
   protection: Protection | null;
@@ -45,20 +45,20 @@ export interface ReserveReview {
   readAt: number;
 }
 
-/** The call the review stands for: the wallet's own reserve on the loan,
- *  all of it. */
-export function reserveCall(loanId: bigint, account: Hex, amount: bigint) {
-  return { abi: STANDING, functionName: 'withdrawLoanReserve' as const, args: [account, loanId, RESERVE_PAYMENT, amount] as const };
+/** The call the review stands for: the wallet's own reserve for the
+ *  borrowing, all of it. */
+export function reserveCall(borrowingId: bigint, account: Hex, amount: bigint) {
+  return { abi: STANDING, functionName: 'withdrawBorrowingReserve' as const, args: [account, borrowingId, RESERVE_PAYMENT, amount] as const };
 }
 
-export async function readReserveReview(own: OwnStateClient, diamond: Hex, loanId: bigint, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<ReserveReview> {
+export async function readReserveReview(own: OwnStateClient, diamond: Hex, borrowingId: bigint, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<ReserveReview> {
   const wallet = own.account;
   const facts = await own
     .read(async (c: PublicClient) => {
       // One block for everything the review states.
       const block = await c.getBlockNumber({ cacheTime: 0 });
       const [row, paused, protection, posture] = await Promise.all([
-        readReserveRow(c, diamond, loanId, wallet, block),
+        readReserveRow(c, diamond, borrowingId, wallet, block),
         readPaused(c, diamond, block),
         readProtection(c, diamond, wallet, block),
         readSanctionsPosture(c, diamond, wallet, block),
@@ -69,14 +69,14 @@ export async function readReserveReview(own: OwnStateClient, diamond: Hex, loanI
   const readAt = Date.now();
   const verdict = reserveVerdict(facts.row, facts.paused, copy, readAt, facts.frozen);
   let dryRun: ReserveReview['dryRun'] = null;
-  if (verdict.state === 'open' && facts.row.funding) {
-    const call = reserveCall(loanId, wallet, facts.row.funding.reserved);
+  if (verdict.state === 'open' && facts.row.reserve) {
+    const call = reserveCall(borrowingId, wallet, facts.row.reserve.reserved);
     const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: wallet }));
     dryRun = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
   }
   return {
     identity,
-    loanId,
+    borrowingId,
     row: facts.row,
     paused: facts.paused,
     protection: facts.protection,
@@ -122,7 +122,7 @@ export function reserveReceipt(r: ReserveReview, account: Hex, copy: Copy): Rece
   const { text, format } = copy;
   const unknown = { kind: 'unknown' as const, why: text('receipt.unknown') };
   const rows: ReceiptRow[] = [];
-  const f = r.row.funding;
+  const f = r.row.reserve;
   rows.push({ label: text('reserve.rowReserved'), value: f === null ? unknown : { kind: 'amount', asset: f.asset, amount: f.reserved }, binding: true });
   const to = r.route === 'wallet' ? text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy);
   rows.push({ label: text('takeBack.rowTo'), value: to === null ? unknown : { kind: 'text', text: to }, binding: true });
@@ -132,23 +132,23 @@ export function reserveReceipt(r: ReserveReview, account: Hex, copy: Copy): Rece
   if (drawable === true) consequences.push(text('reserve.afterDrawable'));
   else if (drawable === null) consequences.push(text('reserve.drawUnread'));
   consequences.push(...routeNotes(r.route, r.protection, copy), text('loanClaim.pauseHolds'));
-  return { title: format('reserve.title', { id: r.loanId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
+  return { title: format('reserve.title', { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
 /** RB-CONFIDENCE — the finish card: what left the reserve, released as free
  *  balance in the account's own vault, from the protocol's own record of the
- *  release (`OwnRelease`, ref = the loan). */
+ *  release (`OwnRelease`, ref = the borrowing). */
 export function measureReserve(r: ReserveReview, logs: Parameters<typeof reserveLogs>[0], diamond: Hex, account: Hex, w: ReserveWords, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
-  const withdrawn = reserveLogs(logs, diamond, r.loanId, account);
-  if (withdrawn.length === 0) return [{ status: 'not-done', label: format('reserve.title', { id: r.loanId.toString() }), reason: text('reserve.notWithdrawn') }];
+  const withdrawn = reserveLogs(logs, diamond, r.borrowingId, account);
+  if (withdrawn.length === 0) return [{ status: 'not-done', label: format('reserve.title', { id: r.borrowingId.toString() }), reason: text('reserve.notWithdrawn') }];
   const legs: LegOutcome[] = [];
   for (const wd of withdrawn) {
-    const want = r.row.funding?.reserved ?? wd.amount;
+    const want = r.row.reserve?.reserved ?? wd.amount;
     legs.push(
       freedLeg(
         {
-          freed: freedInVault(logs, diamond, account, wd.asset, [OWN_RELEASE], { ref: r.loanId }),
+          freed: freedInVault(logs, diamond, account, wd.asset, [OWN_RELEASE], { ref: r.borrowingId }),
           expected: want,
           what: (v) => w.amount(wd.asset, v, false),
           exact: (v) => w.amount(wd.asset, v, true),

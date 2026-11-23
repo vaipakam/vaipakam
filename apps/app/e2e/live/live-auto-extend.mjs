@@ -27,16 +27,18 @@
 //      reserve panel (data-testid extend-reserve) shows the chain's figures,
 //      reserved 0, naming a charge "now" only while the window is open. A small reserve is added through its
 //      six-row receipt (the exact amount stated): approve if needed, then
-//      fundLoanReserve(loanId, 0, amount); getExtendFunding shows it reserved
-//      and the receipt carries LoanReserveFunded.
+//      fundBorrowingReserve(0, loanId, 0, amount) (#3808: the reserve is the
+//      loan's borrowing's, opened for the loan by the deposit if it is in
+//      none); getBorrowingReserve shows it reserved and the receipt carries
+//      BorrowingReserveFunded.
 //   4. Borrower: the reserve is withdrawn through its receipt with exactly
-//      one withdrawLoanReserve(borrower, loanId, 0, amount); reserved reads 0,
-//      the outcome banner stays in view after the panel empties, and the
-//      indexer files the deposit under the borrower
-//      (GET /activity?actor=…&kind=LoanReserveFunded; read last, so the
+//      one withdrawBorrowingReserve(borrower, borrowingId, 0, amount); the
+//      reserve reads 0, the outcome banner stays in view after the panel
+//      empties, and the indexer files the deposit under the borrower
+//      (GET /activity?actor=…&kind=BorrowingReserveFunded; read last, so the
 //      indexer's lag behind the head is spent on the steps that follow).
 //   5. A second reserve is added; the LENDER's /claims lists no reserve; the
-//      BORROWER's /claims lists it under "Extension reserves" and it is
+//      BORROWER's /claims lists it under "Borrowing reserves" and it is
 //      withdrawn from there. No reserve and no approval is left standing.
 //   6. Read-only: on a past-grace loan of this Diamond, if one exists, the
 //      forced close-out card renders and makes no KYC refusal claim (retail
@@ -45,8 +47,9 @@
 // FUNDS MOVED, all on Base Sepolia with testnet tokens: no funds move to set
 // limits (gas only). Each deposit moves RESERVE of the loan's principal asset
 // from the borrower's wallet into the borrower's own vault, reserved for this
-// loan (LoanReserveFunded); each withdrawal moves it back from the vault to
-// the borrower's wallet (LoanReserveWithdrawn). Nothing reaches the lender
+// loan's borrowing (BorrowingReserveFunded); each withdrawal moves it back from
+// the vault to the borrower's wallet (BorrowingReserveWithdrawn). Nothing
+// reaches the lender
 // or the treasury. Both wallets pay gas. The limits both sides set stay in
 // force afterwards (they are what a later extension of this loan would use);
 // turn them off from the card to clear them.
@@ -271,6 +274,9 @@ try {
     }
   }
   pre.deadlines = await read('getLoanDeadlines', [LOAN_ID], at);
+  // #3808 — the reserve is the loan's borrowing's (0 = in none yet).
+  pre.borrowingId = await read('borrowingOf', [LOAN_ID], at);
+  pre.reserve = pre.borrowingId === 0n ? 0n : (await read('getBorrowingReserve', [pre.borrowingId, BORROWER], at)).paymentReserve;
   pre.asset = pre.funding[0];
   const tokenRead = (functionName, args = []) => pub.readContract({ address: pre.asset, abi: erc20Abi, functionName, args, blockNumber: at });
   [pre.decimals, pre.symbol, pre.assetBal, pre.allowance, pre.ethB, pre.ethL] = await Promise.all([
@@ -294,7 +300,7 @@ const preflightFailures = [
   want(eq(pre.lHolder, LENDER), `loan ${LOAN_ID}'s lender position is held by ${pre.lHolder}, not ${LENDER_ROLE} ${LENDER}`),
   want(pre.switchOn === true, 'the protocol auto-extend switch is off'),
   want(pre.paused === false, 'the protocol is paused'),
-  want(pre.funding[1] === 0n, `the borrower already holds a reserve of ${pre.funding[1]} on loan ${LOAN_ID} — withdraw it first`),
+  want(pre.reserve === 0n, `the borrower already holds a reserve of ${pre.reserve} on loan ${LOAN_ID}'s borrowing ${pre.borrowingId} — withdraw it first`),
   // Each deposit spends the allowance it uses, so only a zero start makes
   // "nothing left standing" mean zero at the end, whatever approvals ran.
   want(pre.allowance === 0n, `the borrower's ${pre.symbol} allowance to the Diamond is ${pre.allowance}, not 0 — revoke it first`),
@@ -405,46 +411,46 @@ const MANIFEST = createManifest({
       id: 'reservePanel',
       claim: "the borrower's reserve panel states the chain's figures, with nothing reserved",
       checks: {
-        figures: "reserved, other free balance and the charge at the end of the window lie between getExtendFunding read just before and just after a fresh page load; the charge now is listed, within the same bracket, only while the window is open",
+        figures: "what the next extension may draw, other free balance and the charge at the end of the window lie between getExtendFunding read just before and just after a fresh page load; the charge now is listed, within the same bracket, only while the window is open",
       },
     },
     {
       id: 'fund',
-      claim: 'a reserve is added through its receipt as fundLoanReserve(loanId, 0, amount), after at most an exact approval',
+      claim: 'a reserve is added through its receipt as fundBorrowingReserve(0, loanId, 0, amount), after at most an exact approval',
       checks: {
         receipt: SIX,
         added: 'the page says the reserve was added',
-        chain: 'the receipt carries LoanReserveFunded(loanId, borrower, 0, asset, amount, amount) and getExtendFunding reads it reserved at its block',
+        chain: "the receipt carries BorrowingReserveFunded(the loan's borrowing, borrower, 0, asset, amount, amount) and getBorrowingReserve reads it reserved at its block",
       },
     },
     {
       id: 'withdraw',
-      claim: 'the reserve is withdrawn through its receipt as exactly one withdrawLoanReserve(borrower, loanId, 0, amount), and the outcome stays in view',
+      claim: "the reserve is withdrawn through its receipt as exactly one withdrawBorrowingReserve(borrower, the loan's borrowing, 0, amount), and the outcome stays in view",
       checks: {
         receipt: SIX,
-        chain: 'the receipt carries LoanReserveWithdrawn and getExtendFunding reads 0 reserved at its block',
-        outcome: 'the withdrawn banner is still visible once the panel reads 0 reserved and offers no withdrawal',
+        chain: 'the receipt carries BorrowingReserveWithdrawn and getBorrowingReserve reads 0 reserved at its block',
+        outcome: "the withdrawn banner is still visible once the panel reads the borrowing's reserve as 0 and offers no withdrawal",
       },
     },
     {
       id: 'indexer',
       claim: 'the indexer files the deposit under the borrower',
-      checks: { row: 'GET /activity?chainId&actor=<borrower>&kind=LoanReserveFunded returns the deposit’s row (loan, transaction, actor)' },
+      checks: { row: 'GET /activity?chainId&actor=<borrower>&kind=BorrowingReserveFunded returns the deposit’s row (borrowing, transaction, actor)' },
     },
     {
       id: 'claims',
       claim: 'Claims lists the reserve for its depositor only, and withdraws it from there',
       checks: {
         fund: 'a second reserve is added through the loan page, read reserved at its block',
-        lenderNone: "the lender's /claims, after its reserve query answered, lists no reserve on the fixture loan",
-        listed: "the borrower's /claims lists Loan #<id> under Extension reserves with the amount and that it pays this loan's extensions",
-        withdrawn: 'the withdrawal from Claims is LoanReserveWithdrawn, 0 reserved at its block, with the outcome shown on Claims',
+        lenderNone: "the lender's /claims, after its reserve query answered, lists no reserve on the fixture loan's borrowing",
+        listed: "the borrower's /claims lists Borrowing #<id> · Payment reserve under Borrowing reserves with the amount, that it pays its loans while the borrower owns the borrowing, and the fixture loan among its loans",
+        withdrawn: 'the withdrawal from Claims is BorrowingReserveWithdrawn, 0 reserved at its block, with the outcome shown on Claims',
       },
     },
     {
       id: 'leftNothing',
       claim: 'the run leaves no reserve and no approval standing',
-      checks: { state: "getExtendFunding reads 0 reserved, and the borrower's allowance to the Diamond is back at 0, as it was at startup" },
+      checks: { state: "getBorrowingReserve reads 0 reserved for the loan's borrowing, and the borrower's allowance to the Diamond is back at 0, as it was at startup" },
     },
     ...(pastGrace.length
       ? [
@@ -694,7 +700,15 @@ const divertedPayouts = (receipt) =>
   parseEventLogs({ abi: DIAMOND_ABI, eventName: ['PayoutQueued', 'PayoutHeldInVault'], logs: receipt.logs.filter((l) => eq(l.address, DIAMOND)) })
     .filter((e) => eq(e.args.account, BORROWER))
     .map((e) => `${e.eventName} ${e.args.amount} of ${e.args.asset}${e.eventName === 'PayoutQueued' ? ` (queue id ${e.args.id}, releases ${new Date(Number(e.args.releaseAt) * 1000).toISOString()})` : ' (kept in the vault)'} — ${receipt.transactionHash}`);
-const fundingAt = (blockNumber) => readPinned(() => read('getExtendFunding', [LOAN_ID, BORROWER], blockNumber));
+/** #3808 — the borrowing the reserve is for: the one the loan counted in at
+ *  startup, else the one the first deposit opened (learnt from its event).
+ *  The withdrawals' expected requests read it through this getter. */
+let BORROWING_ID = null;
+/** The borrower's payment reserve for that borrowing at `blockNumber`. */
+const reserveAt = (blockNumber) =>
+  readPinned(async () =>
+    BORROWING_ID ? (await read('getBorrowingReserve', [BORROWING_ID, BORROWER], blockNumber)).paymentReserve : 0n,
+  );
 
 /** The six receipt rows inside `scope`, as [label, value] pairs. */
 async function receiptRows(scope) {
@@ -787,7 +801,8 @@ async function reserveDiscovery(page, timeoutMs = 120_000) {
       if ((await marker.count()) !== 1) return null;
       const state = await marker.getAttribute('data-state');
       if (!state || state === 'loading') return null;
-      const unread = ((await marker.getAttribute('data-unread')) ?? '').split(',').filter(Boolean).map(Number);
+      // Borrowing ids, as decimal strings.
+      const unread = ((await marker.getAttribute('data-unread')) ?? '').split(',').filter(Boolean);
       return { state, unread, truncated: (await marker.getAttribute('data-truncated')) === 'true' };
     },
     { timeoutMs, everyMs: 2_000 },
@@ -829,14 +844,18 @@ async function fundReserve(page, card, suffix) {
   await shot('borrower', `auto-extend-fund${suffix}-receipt`);
   await armedClick('borrower', page, panel.getByTestId('confirm-receipt-confirm'), panel.getByText(R.added), panel, `adding ${exact} to the reserve`);
   const receipt = await minedReceipt(`b-fund${suffix}`);
-  const ev = diamondEvents(receipt, 'LoanReserveFunded');
-  const f = await fundingAt(receipt.blockNumber);
-  const evOk = ev.length === 1 && eq(ev[0].args.holder, BORROWER) && eq(ev[0].args.asset, pre.asset) && ev[0].args.amount === RESERVE && ev[0].args.reserved === RESERVE;
-  const detail = `LoanReserveFunded ${ev.length === 1 ? `amount ${ev[0].args.amount}, reserved ${ev[0].args.reserved}` : `×${ev.length}`}; getExtendFunding reserved ${f[1]} — ${receipt.transactionHash}, block ${receipt.blockNumber}`;
-  if (suffix) check('claims', 'fund', 'a second reserve is reserved on chain', evOk && f[1] === RESERVE, detail);
+  const ev = diamondEvents(receipt, 'BorrowingReserveFunded');
+  // The deposit names the borrowing it funded: the loan's, or one it opened.
+  const funded = ev.length === 1 ? ev[0].args.borrowingId : null;
+  const sameBorrowing = funded !== null && (BORROWING_ID === null || funded === BORROWING_ID);
+  if (BORROWING_ID === null && funded !== null) BORROWING_ID = funded;
+  const f = await reserveAt(receipt.blockNumber);
+  const evOk = sameBorrowing && eq(ev[0].args.holder, BORROWER) && eq(ev[0].args.asset, pre.asset) && ev[0].args.amount === RESERVE && ev[0].args.reserved === RESERVE;
+  const detail = `BorrowingReserveFunded ${ev.length === 1 ? `borrowing ${funded}, amount ${ev[0].args.amount}, reserved ${ev[0].args.reserved}` : `×${ev.length}`}; getBorrowingReserve reserved ${f} — ${receipt.transactionHash}, block ${receipt.blockNumber}`;
+  if (suffix) check('claims', 'fund', 'a second reserve is reserved on chain', evOk && f === RESERVE, detail);
   else {
     check('fund', 'added', 'the page says the reserve was added', true);
-    check('fund', 'chain', `${exact} is reserved on chain`, evOk && f[1] === RESERVE, detail);
+    check('fund', 'chain', `${exact} is reserved on chain`, evOk && f === RESERVE, detail);
   }
   return receipt;
 }
@@ -851,15 +870,21 @@ async function withdrawReserve(page, scope, done, label, id) {
   if (id === 'withdraw') judgeReceipt('withdraw', rows, fill(R.receiptWithdraw.youReceive, { amount: shown }));
   await armedClick('borrower', page, scope.getByTestId('confirm-receipt-confirm'), done, scope, `withdrawing the reserve ${label}`);
   const receipt = await minedReceipt(id === 'withdraw' ? 'b-withdraw' : 'b-withdraw-2');
-  const ev = diamondEvents(receipt, 'LoanReserveWithdrawn');
-  const f = await fundingAt(receipt.blockNumber);
-  const ok = ev.length === 1 && eq(ev[0].args.holder, BORROWER) && ev[0].args.amount === RESERVE && ev[0].args.reserved === 0n && f[1] === 0n;
+  const ev = diamondEvents(receipt, 'BorrowingReserveWithdrawn');
+  const f = await reserveAt(receipt.blockNumber);
+  const ok =
+    ev.length === 1 &&
+    ev[0].args.borrowingId === BORROWING_ID &&
+    eq(ev[0].args.holder, BORROWER) &&
+    ev[0].args.amount === RESERVE &&
+    ev[0].args.reserved === 0n &&
+    f === 0n;
   const held = divertedPayouts(receipt);
   diverted.push(...held);
   return {
     receipt,
     ok,
-    detail: `LoanReserveWithdrawn ×${ev.length}${ev[0] ? ` amount ${ev[0].args.amount}` : ''}; reserved ${f[1]}${held.length ? `; NOT paid to the wallet: ${held.join('; ')}` : ''} — ${receipt.transactionHash}, block ${receipt.blockNumber}`,
+    detail: `BorrowingReserveWithdrawn ×${ev.length}${ev[0] ? ` borrowing ${ev[0].args.borrowingId}, amount ${ev[0].args.amount}` : ''}; reserved ${f}${held.length ? `; NOT paid to the wallet: ${held.join('; ')}` : ''} — ${receipt.transactionHash}, block ${receipt.blockNumber}`,
   };
 }
 
@@ -872,6 +897,7 @@ try {
     const lang = await pollUntil('<html lang>', () => page.evaluate(() => document.documentElement.lang || null), { timeoutMs: 30_000, everyMs: 1_000 });
     if (!/^en(-|$)/i.test(lang ?? '')) await blocked(`the ${role} page renders <html lang="${lang}">, not English`);
   }
+  if (pre.borrowingId !== 0n) BORROWING_ID = pre.borrowingId;
   B_END = await endOfDay(bp, B_END_DATE);
   L_END = await endOfDay(lp, L_END_DATE);
   // Re-read just before the plan: a pause since the preflight would have
@@ -889,6 +915,7 @@ try {
       diamond: DIAMOND,
       asset: pre.asset,
       loanId: LOAN_ID,
+      borrowingId: () => BORROWING_ID,
       amount: RESERVE,
       chainId: CHAIN_ID,
       borrowerCaps: { rateBps: B_RATE_BPS, latestEnd: B_END },
@@ -979,6 +1006,7 @@ try {
   }
   const figures = reserveFigureMismatches(
     lines,
+    // `reserved` is what this extension may draw now (#3808).
     { reserved: R.reserved, otherFree: R.otherFree, chargeNow: R.chargeNow, chargeAtEnd: R.chargeAtEnd },
     {
       reserved: [before[1], after[1]],
@@ -1005,10 +1033,10 @@ try {
   const w1 = await withdrawReserve(bp, panel, outcomeBanner, 'from the loan page', 'withdraw');
   check('withdraw', 'chain', 'the reserve is withdrawn on chain', w1.ok, w1.detail);
   const emptied = await pollUntil(
-    'the panel reads 0 reserved',
+    "the panel reads the borrowing's reserve as 0",
     async () => {
       const t = (await panelLines(panel)).map(squash);
-      const zero = t.includes(squash(fill(R.reserved, { amount: `0 ${pre.symbol}` })));
+      const zero = t.includes(squash(fill(R.balance, { amount: `0 ${pre.symbol}` })));
       return zero && (await panel.getByRole('button', { name: R.reviewWithdraw }).count()) === 0;
     },
     { timeoutMs: 120_000, everyMs: 3_000 },
@@ -1026,24 +1054,24 @@ try {
   // Claims page read before the indexer has this loan's deposit says nothing
   // about the card. The deposits are already mined; this waits out the lag.
   const fundHash = PLAN.steps().find((s) => s.id === 'b-fund').record.hash;
-  const idxUrl = `${IDX}/activity?chainId=${CHAIN_ID}&actor=${BORROWER.toLowerCase()}&kind=LoanReserveFunded`;
+  const idxUrl = `${IDX}/activity?chainId=${CHAIN_ID}&actor=${BORROWER.toLowerCase()}&kind=BorrowingReserveFunded`;
   const row = await pollUntil(
     'the indexer files the deposit',
     async () => {
       const res = await fetch(idxUrl);
       if (!res.ok) return null;
-      return fundedRowFor((await res.json())?.events, { loanId: LOAN_ID, txHash: fundHash, holder: BORROWER });
+      return fundedRowFor((await res.json())?.events, { borrowingId: BORROWING_ID, txHash: fundHash, holder: BORROWER });
     },
     { timeoutMs: 600_000, everyMs: 15_000 },
   );
   if (row) check('indexer', 'row', 'the indexer files the deposit under the borrower', true, `block ${row.blockNumber}, tx ${row.txHash}`);
-  else unsettled('indexer', 'row', `no LoanReserveFunded row for ${fundHash} under the borrower within 600 s (${idxUrl}) — indexer lag cannot be told from a missing row`);
+  else unsettled('indexer', 'row', `no BorrowingReserveFunded row for ${fundHash} under the borrower within 600 s (${idxUrl}) — indexer lag cannot be told from a missing row`);
 
   // Settled to a boolean as it is created, so a timeout or a closed page can
   // never surface as an unhandled rejection that ends the run unsettled.
   const lenderQuery = lp
     .waitForResponse(
-      (res) => res.url().includes('/activity?') && res.url().includes(`actor=${LENDER.toLowerCase()}`) && res.url().includes('LoanReserveFunded'),
+      (res) => res.url().includes('/activity?') && res.url().includes(`actor=${LENDER.toLowerCase()}`) && res.url().includes('BorrowingReserveFunded'),
       { timeout: 90_000 },
     )
     .then((r) => r.ok(), () => false);
@@ -1062,20 +1090,20 @@ try {
     const lenderRows = await lp
       .getByTestId('extend-reserves')
       .locator('li.item-row')
-      .filter({ has: lp.getByRole('link', { name: fill(AE.claims.rowTitle, { id: String(LOAN_ID) }), exact: true }) })
+      .filter({ hasText: fill(AE.claims.rowTitle, { id: String(BORROWING_ID) }) })
       .count();
-    if (lenderRows > 0) check('claims', 'lenderNone', `the lender's Claims lists no reserve on loan ${LOAN_ID}`, false, `${lenderRows} row(s) for loan ${LOAN_ID}`);
+    if (lenderRows > 0) check('claims', 'lenderNone', `the lender's Claims lists no reserve on borrowing ${BORROWING_ID}`, false, `${lenderRows} row(s) for borrowing ${BORROWING_ID}`);
     else if (!d) unsettled('claims', 'lenderNone', "the lender's reserve discovery never answered within 120 s");
-    else if (d.state === 'unavailable' || d.truncated || d.unread.includes(Number(LOAN_ID))) {
-      unsettled('claims', 'lenderNone', `the lender's discovery is ${d.state}${d.truncated ? ', cut short' : ''}${d.unread.length ? `, unread loans ${d.unread.join(', ')}` : ''}, so an absent row proves nothing`);
-    } else check('claims', 'lenderNone', `the lender's Claims lists no reserve on loan ${LOAN_ID}`, true, `discovery ${d.state}, no row for loan ${LOAN_ID}`);
+    else if (d.state === 'unavailable' || d.truncated || d.unread.includes(String(BORROWING_ID))) {
+      unsettled('claims', 'lenderNone', `the lender's discovery is ${d.state}${d.truncated ? ', cut short' : ''}${d.unread.length ? `, unread borrowings ${d.unread.join(', ')}` : ''}, so an absent row proves nothing`);
+    } else check('claims', 'lenderNone', `the lender's Claims lists no reserve on borrowing ${BORROWING_ID}`, true, `discovery ${d.state}, no row for borrowing ${BORROWING_ID}`);
   }
   await shot('lender', 'auto-extend-claims-lender');
 
-  const rowTitle = fill(AE.claims.rowTitle, { id: String(LOAN_ID) });
+  const rowTitle = `${fill(AE.claims.rowTitle, { id: String(BORROWING_ID) })} · ${AE.claims.payment}`;
   const amountLine = fill(R.leftover, { amount: `${formatTokenAmount(RESERVE, pre.decimals)} ${pre.symbol}` });
   const reserves = bp.getByTestId('extend-reserves');
-  const item = reserves.locator('li.item-row').filter({ has: bp.getByRole('link', { name: rowTitle, exact: true }) });
+  const item = reserves.locator('li.item-row').filter({ hasText: rowTitle });
   // The list is found through the indexer and each row then reads the chain,
   // so the row is judged once its amount and withdrawal have loaded. A
   // Claims page that says the index is unavailable is opened again: that is
@@ -1122,21 +1150,25 @@ try {
   // this loan, and was not cut short; otherwise it is left undetermined and
   // the reserve is reported standing by the settlement.
   const discoveryUnsure =
-    !discovery || discovery.state === 'unavailable' || discovery.truncated || discovery.unread.includes(Number(LOAN_ID));
+    !discovery || discovery.state === 'unavailable' || discovery.truncated || discovery.unread.includes(String(BORROWING_ID));
   await shot('borrower', 'auto-extend-claims-borrower');
   if (!itemText && discoveryUnsure) {
-    unsettled('claims', 'listed', `the borrower's reserve discovery is ${discovery ? `${discovery.state}${discovery.truncated ? ', cut short' : ''}${discovery.unread.length ? `, unread loans ${discovery.unread.join(', ')}` : ''}` : 'unanswered'} after 3 visits`);
+    unsettled('claims', 'listed', `the borrower's reserve discovery is ${discovery ? `${discovery.state}${discovery.truncated ? ', cut short' : ''}${discovery.unread.length ? `, unread borrowings ${discovery.unread.join(', ')}` : ''}` : 'unanswered'} after 3 visits`);
     stop(`the borrower's Claims could not show ${rowTitle}: discovery did not answer for it`);
   }
   if (!itemText && (rowAmount === 'loading' || rowAmount === 'unavailable')) {
     unsettled('claims', 'listed', `${rowTitle} is listed but its amount is ${rowAmount === 'loading' ? 'still loading' : "unreadable (the token's units could not be read)"} after 3 visits, so the amount was not judged`);
-    stop(`the borrower's Claims row for loan ${LOAN_ID} never resolved its amount`);
+    stop(`the borrower's Claims row for borrowing ${BORROWING_ID} never resolved its amount`);
   }
   check(
     'claims',
     'listed',
     `the borrower's Claims lists ${rowTitle} under "${AE.claims.title}"`,
-    listed && (await reserves.innerText()).includes(AE.claims.title) && itemText.includes(squash(amountLine)) && itemText.includes(squash(R.kept)),
+    listed &&
+      (await reserves.innerText()).includes(AE.claims.title) &&
+      itemText.includes(squash(amountLine)) &&
+      itemText.includes(squash(R.kept)) &&
+      (await item.getByRole('link', { name: `#${LOAN_ID}`, exact: true }).count()) === 1,
     itemText || 'no such row',
   );
   if (!itemText) stop(`the borrower's Claims did not list ${rowTitle}`);
@@ -1224,21 +1256,19 @@ let standing = null;
 try {
   const head = await pub.getBlockNumber();
   const at = head > lastWriteBlock ? head : lastWriteBlock;
-  const [f, allowance] = await readPinned(() =>
-    Promise.all([
-      read('getExtendFunding', [LOAN_ID, BORROWER], at),
-      pub.readContract({ address: pre.asset, abi: erc20Abi, functionName: 'allowance', args: [BORROWER, DIAMOND], blockNumber: at }),
-    ]),
-  );
-  standing = { reserved: f[1], allowance };
-  const detail = `reserved ${f[1]}, allowance ${allowance} (startup ${pre.allowance})`;
+  const [f, allowance] = await Promise.all([
+    reserveAt(at),
+    readPinned(() => pub.readContract({ address: pre.asset, abi: erc20Abi, functionName: 'allowance', args: [BORROWER, DIAMOND], blockNumber: at })),
+  ]);
+  standing = { reserved: f, allowance };
+  const detail = `reserved ${f}${BORROWING_ID ? ` (borrowing ${BORROWING_ID})` : ''}, allowance ${allowance} (startup ${pre.allowance})`;
   // Judged only when the planned withdrawals all ran: an interrupted run can
   // leave a reserve or an approval standing without any fault in the app, so
   // it is reported (LEFT STANDING below) and left undetermined.
   const cleanupRan = !HALT && ['b-withdraw', 'b-withdraw-2'].every((id) => PLAN?.steps().find((x) => x.id === id)?.status === 'consumed');
   if (cleanupRan && diverted.length) {
     unsettled('leftNothing', 'state', `a withdrawal was queued or kept in the vault by protected account mode, so the reserve did not come back to the wallet — ${detail}; ${diverted.join('; ')}`);
-  } else if (cleanupRan) check('leftNothing', 'state', 'no reserve and no approval left standing', f[1] === 0n && allowance === pre.allowance, detail);
+  } else if (cleanupRan) check('leftNothing', 'state', 'no reserve and no approval left standing', f === 0n && allowance === pre.allowance, detail);
   else if (wrote()) unsettled('leftNothing', 'state', `the run stopped before its withdrawals all ran, so what it left is reported, not judged — ${detail}`);
 } catch (err) {
   console.log(`standing state unreadable: ${describeErr(err)}`);
@@ -1252,7 +1282,7 @@ for (const s of PLAN?.steps() ?? []) {
 console.log(`nonces: ${nonceLines.join('; ')}`);
 if (standing && (standing.reserved !== 0n || standing.allowance !== pre.allowance)) {
   console.log(
-    `\nLEFT STANDING: reserved ${formatUnits(standing.reserved, pre.decimals)} ${pre.symbol} on loan ${LOAN_ID} ` +
+    `\nLEFT STANDING: reserved ${formatUnits(standing.reserved, pre.decimals)} ${pre.symbol} on loan ${LOAN_ID}'s borrowing ${BORROWING_ID ?? '(none)'} ` +
       `(withdraw it from /claims as ${BORROWER_ROLE}); ${pre.symbol} allowance to the Diamond ${standing.allowance} (startup ${pre.allowance}).`,
   );
 }

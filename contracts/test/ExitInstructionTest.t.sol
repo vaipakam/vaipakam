@@ -17,6 +17,9 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
+import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
@@ -825,6 +828,215 @@ contract ExitInstructionTest is SetupTest {
         );
         vm.prank(runner);
         _x().runExit(LOAN, _routes(1), type(uint64).max);
+    }
+
+    // ─── 11b — a lock holds what is waiting (protected accounts) ─────
+
+    /// @dev The vault reports `locked` with lock number `count`, and the
+    ///      platform applies it (the vault's lock does this in its own
+    ///      transaction).
+    function _lockState(bool locked, uint64 count) internal {
+        vm.mockCall(
+            borrowerVault,
+            abi.encodeWithSignature("protectionCore()"),
+            abi.encode(true, locked, uint32(1 days), borrowerEoa, false)
+        );
+        vm.mockCall(borrowerVault, abi.encodeWithSignature("protectionLockCount()"), abi.encode(count));
+    }
+
+    function _apply() internal {
+        ProtectedAccountFacet(address(diamond)).applyProtection(borrowerEoa);
+    }
+
+    /// @dev A live CLOSE at LEVEL on a protected account, then a loosening
+    ///      (a higher level) waiting the one-day delay.
+    function _liveThenLoosen() internal returns (uint256 b) {
+        _scaffold(true);
+        _protect();
+        _set(CLOSE, LEVEL, 0, 100, false);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        _set(CLOSE, 1.25e18, 0, 100, false);
+        b = _b();
+        assertGt(_view().pendingAt, 0, "the loosening waits");
+        assertEq(_view().inForce.levelHf, LEVEL, "old level in force");
+    }
+
+    function test_11b_lockBeforeDue_cancelsTheLoosening_unlockDoesNotRevive() public {
+        uint256 b = _liveThenLoosen();
+        _lockState(true, 1);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeCancelled(b, borrowerEoa, address(diamond), 0);
+        _apply();
+        ExitInstructionSettingsFacet.ExitInstructionView memory v = _view();
+        assertEq(v.pendingAt, 0, "the waiting change is gone");
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        assertEq(_view().inForce.levelHf, LEVEL, "the old instruction governs past the due time");
+        _lockState(false, 1);
+        _apply();
+        v = _view();
+        assertEq(v.pendingAt, 0, "an unlock revives nothing");
+        assertEq(v.inForce.levelHf, LEVEL, "the old instruction still governs");
+    }
+
+    function test_11b_lockAfterDue_unappliedChangeIsCancelledToo() public {
+        uint256 b = _liveThenLoosen();
+        // The wait ends, but nothing writes the change before the lock.
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        _lockState(true, 1);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeCancelled(b, borrowerEoa, address(diamond), 0);
+        _apply();
+        ExitInstructionSettingsFacet.ExitInstructionView memory v = _view();
+        assertEq(v.pendingAt, 0, "nothing waits");
+        assertEq(v.live.levelHf, LEVEL, "a lock ends a change that waited but did not apply");
+        _lockState(false, 1);
+        _apply();
+        assertEq(_view().inForce.levelHf, LEVEL, "and the unlock revives nothing");
+    }
+
+    function test_11b_changeAppliedBeforeTheLock_staysLive() public {
+        uint256 b = _liveThenLoosen();
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A tightening of another field writes the matured change first.
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeApplied(
+            b, borrowerEoa, LibVaipakam.ExitSettings(CLOSE, false, 100, 1.25e18, 0), 0
+        );
+        _set(CLOSE, 1.25e18, 0, 80, false);
+        _lockState(true, 1);
+        _apply();
+        assertEq(_view().live.levelHf, 1.25e18, "an applied change is the live setting, which a lock keeps");
+    }
+
+    /// @dev A replacement of the protected account (the owner record moves
+    ///      to a new manager) settles the same index: the borrowing's owner
+    ///      address is the account, which a replacement never changes.
+    function test_11b_replacement_cancelsByTheSameOwnerKey() public {
+        uint256 b = _liveThenLoosen();
+        address newManager = address(0xBEEF2);
+        vm.mockCall(
+            borrowerVault,
+            abi.encodeWithSignature("protectionCore()"),
+            abi.encode(true, false, uint32(1 days), newManager, true)
+        );
+        vm.mockCall(borrowerVault, abi.encodeWithSignature("protectionLockCount()"), abi.encode(uint64(0)));
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.ExitInstructionChangeCancelled(b, borrowerEoa, address(diamond), 0);
+        _apply();
+        assertEq(_view().owner, borrowerEoa, "the owner address is unchanged");
+        assertEq(_view().pendingAt, 0, "the outgoing manager's waiting change is gone");
+    }
+
+    function test_11b_lockedVault_neverPromotesOnRead() public {
+        _liveThenLoosen();
+        // The vault reports a lock the platform has not applied yet.
+        _lockState(true, 1);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        assertEq(_view().inForce.levelHf, LEVEL, "a waiting change is not in force while locked");
+    }
+
+    function test_11b_queueWhileLocked_refused_tighteningStillApplies() public {
+        _scaffold(true);
+        _protect();
+        _set(CLOSE, LEVEL, 0, 100, false);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A later tightening writes the matured setting live (a lock
+        // cancels one that only waited).
+        _set(CLOSE, LEVEL, 0, 90, false);
+        _lockState(true, 1);
+        _apply();
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
+        vm.prank(borrowerEoa);
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 100, 1.25e18, 0));
+        _set(CLOSE, 1.15e18, 0, 80, false);
+        assertEq(_view().inForce.levelHf, 1.15e18, "a tightening applies at once under the lock");
+    }
+
+    // ─── gathers under a lock ──
+
+    uint256 internal constant LOAN2 = 2;
+
+    /// @dev A second loan of the borrower on the same pair.
+    function _scaffoldSecond() internal {
+        TestMutatorFacet(address(diamond)).mintNFTRaw(lenderEoa, LOAN2 * 2 - 1);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(borrowerEoa, LOAN2 * 2);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        loan.id = LOAN2;
+        loan.principal = PRINCIPAL / 4;
+        loan.collateralAmount = COLLATERAL / 4;
+        loan.lenderTokenId = uint128(LOAN2 * 2 - 1);
+        loan.borrowerTokenId = uint128(LOAN2 * 2);
+        TestMutatorFacet(address(diamond)).setLoan(LOAN2, loan);
+    }
+
+    /// @dev A live exit instruction on LOAN's borrowing, then a gather of
+    ///      LOAN2 into it, which waits the delay.
+    function _queueGather() internal returns (uint256 b) {
+        _scaffold(true);
+        _protect();
+        _set(CLOSE, LEVEL, 0, 100, false);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        _scaffoldSecond();
+        b = _b();
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+        assertEq(BorrowingFacet(address(diamond)).getPendingGather(LOAN2).borrowingId, b, "the gather waits");
+    }
+
+    function test_11b_lockAfterQueue_cancelsTheGather_completionRefused() public {
+        uint256 b = _queueGather();
+        _lockState(true, 1);
+        vm.expectEmit(address(diamond));
+        emit LibBorrowing.BorrowingGatherCancelled(b, LOAN2, address(diamond));
+        _apply();
+        assertEq(BorrowingFacet(address(diamond)).getPendingGather(LOAN2).borrowingId, 0, "the entry is gone");
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        // Past its due time it cannot complete: the lock cancelled it.
+        vm.expectRevert(abi.encodeWithSelector(BorrowingFacet.GatherNotPending.selector, LOAN2));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+        // The unlock revives nothing.
+        _lockState(false, 1);
+        _apply();
+        vm.expectRevert(abi.encodeWithSelector(BorrowingFacet.GatherNotPending.selector, LOAN2));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), 0, "the loan never joined");
+    }
+
+    function test_11b_unappliedLock_completionRefused() public {
+        _queueGather();
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        _lockState(true, 1);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+    }
+
+    function test_11b_gatherWhileLocked_refused() public {
+        _scaffold(true);
+        _protect();
+        _set(CLOSE, LEVEL, 0, 100, false);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        // A later tightening writes the matured setting live (a lock
+        // cancels one that only waited).
+        _set(CLOSE, LEVEL, 0, 90, false);
+        _scaffoldSecond();
+        uint256 b = _b();
+        _lockState(true, 1);
+        _apply();
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+    }
+
+    function test_11b_regather_keepsOnePlace() public {
+        _queueGather();
+        // The same loan re-queued does not take a second place.
+        uint256 b = _b();
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+        assertEq(BorrowingFacet(address(diamond)).getPendingGather(LOAN2).borrowingId, b);
     }
 
     // ─── 12 — a flagged holder ───────────────────────────────────────

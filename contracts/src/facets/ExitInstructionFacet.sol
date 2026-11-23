@@ -480,7 +480,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         b = LibBorrowing.current(s, loanId);
         br = s.borrowings[b];
         if (b == 0) revert ExitInstructionNotSet(loanId, form);
-        LibStandingInstructions.promoteExit(br);
+        LibStandingInstructions.promoteExit(s, b, br);
         if (br.exitLive.form != form) revert ExitInstructionNotSet(loanId, form);
         loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert IVaipakamErrors.LoanNotActive();

@@ -50,6 +50,18 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3755 — the take-back counterpart of LoanInterestPaid; handled together with it, so this entry goes with that one',
   IntentCalmCheckSet:
     "a lender intent slot's calm-price setting; the indexer models no per-slot settings, and the app reads the slot from the contract",
+  BorrowingOpened:
+    "#3808 — a borrowing (a group of one owner's loans sharing reserves and standing instructions) opened; the indexer models no borrowing groups, the app reads membership from the contract (borrowingOf / getBorrowing), and no loans-row field changes",
+  BorrowingLoanAdded:
+    '#3808 — a loan joined a borrowing; membership only, read from the contract as BorrowingOpened is, no loans-row field changes',
+  BorrowingLoanDropped:
+    "#3808 — a loan stopped counting in a borrowing (closed, its token moved, or added elsewhere); the loan's own state change is the event that caused it, which the indexer handles",
+  BorrowingLoanSeparated:
+    '#3808 — the owner took a loan out of its borrowing; membership only, no loans-row field changes',
+  BorrowingGatherQueued:
+    '#3808 — a request to add a loan to a borrowing, waiting its delay; membership only, no loans-row field changes',
+  BorrowingGatherCancelled:
+    '#3808 — a queued gather withdrawn; membership only, no loans-row field changes',
   StandingInstructionsSet:
     "#3681 — a loan's standing instructions are settings the app reads from the contract; no loans-row field changes",
   StandingInstructionsCleared:
@@ -70,6 +82,10 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3752 — as ExitInstructionSet: a waiting change to a setting, no loans-row field changes',
   ExitInstructionCleared:
     '#3752 — as ExitInstructionSet: settings only, no loans-row field changes',
+  ExitInstructionChangeApplied:
+    '#3808 — a due exit-instruction change of a borrowing written as the live settings by an ordinary write (a run or the next setting) while the vault is unlocked, never at a lock; settings only, no loans-row field changes',
+  ExitInstructionChangeCancelled:
+    '#3808 — a waiting exit-instruction change of a borrowing was cancelled by a protected-vault lock or replacement, due or not; settings only, no loans-row field changes',
   ExitInstructionRun:
     "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
   ExitReductionRun:

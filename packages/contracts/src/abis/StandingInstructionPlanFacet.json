@@ -1,0 +1,417 @@
+[
+  {
+    "type": "function",
+    "name": "extensionReserveRoom",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getBorrowingReserve",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct StandingInstructionPlanFacet.ReserveView",
+        "components": [
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "paymentAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "paymentReserve",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "collateralAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "collateralReserve",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "settingsVersion",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "instructions",
+            "type": "tuple",
+            "internalType": "struct LibVaipakam.BorrowerInstructions",
+            "components": [
+              {
+                "name": "topUpTriggerHf",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "topUpTargetHf",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "payInterest",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "repayAtDue",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "repayLeadSeconds",
+                "type": "uint32",
+                "internalType": "uint32"
+              }
+            ]
+          },
+          {
+            "name": "accountSkipNow",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "topUpsNow",
+            "type": "tuple[]",
+            "internalType": "struct StandingInstructionPlanFacet.TopUpItem[]",
+            "components": [
+              {
+                "name": "loanId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "healthFactor",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "topUpSkipsNow",
+            "type": "tuple[]",
+            "internalType": "struct StandingInstructionPlanFacet.WalkSkip[]",
+            "components": [
+              {
+                "name": "loanId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "reason",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "missing",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "instruction",
+                "type": "uint8",
+                "internalType": "uint8"
+              }
+            ]
+          },
+          {
+            "name": "paymentsNow",
+            "type": "tuple[]",
+            "internalType": "struct StandingInstructionPlanFacet.PaymentItem[]",
+            "components": [
+              {
+                "name": "loanId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "kind",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "fellDueAt",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "paymentSkipsNow",
+            "type": "tuple[]",
+            "internalType": "struct StandingInstructionPlanFacet.WalkSkip[]",
+            "components": [
+              {
+                "name": "loanId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "reason",
+                "type": "uint8",
+                "internalType": "uint8"
+              },
+              {
+                "name": "missing",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "instruction",
+                "type": "uint8",
+                "internalType": "uint8"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "paymentSetAside",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "total",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewCollateralTopUp",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "items",
+        "type": "tuple[]",
+        "internalType": "struct StandingInstructionPlanFacet.TopUpItem[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "healthFactor",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "skips",
+        "type": "tuple[]",
+        "internalType": "struct StandingInstructionPlanFacet.WalkSkip[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reason",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "missing",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "instruction",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewPayments",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "items",
+        "type": "tuple[]",
+        "internalType": "struct StandingInstructionPlanFacet.PaymentItem[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "kind",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fellDueAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "skips",
+        "type": "tuple[]",
+        "internalType": "struct StandingInstructionPlanFacet.WalkSkip[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reason",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "missing",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "instruction",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "topUpNowFor",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "error",
+    "name": "ERC721NonexistentToken",
+    "inputs": [
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionNFTNotSet",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceReadOutOfGas",
+    "inputs": []
+  }
+]

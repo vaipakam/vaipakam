@@ -15,23 +15,25 @@ import { reviewIdentity } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
 import { OwnStamp } from '../ui/OwnStamp';
 import { readPaused } from './sellerClaim';
-import { discoverReserveLoans, readReserveRow, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveRow } from './reserve';
+import { discoverReserveBorrowings, readBorrowingOf, readReserveRow, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveRow } from './reserve';
 import type { ReserveReview } from './reserveReview';
 import type { FrozenState } from '../sanctions/posture';
 import { RESERVE_KEY_PREFIX, ReserveWithdraw, reserveKey, reserveWords, useReserveHeld } from './ReserveWithdraw';
 
-/** How often the index is asked again for the wallet's reserve loans. */
+/** How often the index is asked again for the wallet's reserve borrowings. */
 const DISCOVERY_POLL_MS = 60_000;
 
 /**
- * Claims › Extension reserves (LN-62): each loan on which this wallet set
- * aside the loan's principal token for its extensions and has some left.
- * The index names the loans (any step of a reserve filed under this wallet);
- * each is then read from the chain as the withdrawal reads it, and only the
- * chain decides what is reserved, whether an extension can still draw on it
- * and whether it can be taken back now. A loan can also be looked up by its
- * number, which reads the chain alone. A withdrawal in progress stays on
- * screen until its finish card is closed, whatever the latest list says.
+ * Claims › Extension reserves (LN-62): each borrowing for which this wallet
+ * set aside the lending token and has some left. The index names the
+ * borrowings (a funding or withdrawal filed under this wallet); each is then
+ * read from the chain as the withdrawal reads it, and only the chain decides
+ * what is reserved, whether an extension can still draw on it and whether it
+ * can be taken back now. A running loan can also be looked up by its number:
+ * the chain names the borrowing it counts in (a loan that has ended counts in
+ * none, so its borrowing is found through the list only). A withdrawal in
+ * progress stays on screen until its finish card is closed, whatever the
+ * latest list says.
  */
 export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: SupportedChain; frozen?: FrozenState }) {
   const { text, format } = useCopy();
@@ -40,8 +42,8 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   const diamond = chain.diamondAddress;
   const configured = world.indexer.origin !== null;
   const discovery = useQuery({
-    queryKey: worldKey(chain.chainId, 'reserveLoans', wallet.toLowerCase()),
-    queryFn: () => discoverReserveLoans(world.indexer, chain.chainId, wallet),
+    queryKey: worldKey(chain.chainId, 'reserveBorrowings', wallet.toLowerCase()),
+    queryFn: () => discoverReserveBorrowings(world.indexer, chain.chainId, wallet),
     enabled: configured,
     refetchInterval: DISCOVERY_POLL_MS,
     refetchIntervalInBackground: false,
@@ -51,8 +53,11 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   const [lookupText, setLookupText] = useState('');
   const lookup = /^\d+$/.test(lookupText.trim()) && BigInt(lookupText.trim()) > 0n ? BigInt(lookupText.trim()) : null;
 
-  const found = discovery.data?.loanIds ?? [];
-  const ids = [...new Set([...found, ...(lookup !== null ? [lookup] : [])].map((i) => i.toString()))].map((s) => BigInt(s)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  // The borrowing a looked-up loan counts in now (0: none).
+  const lookedUp = useOwnRead(['reserveLookup', diamond, lookup?.toString() ?? ''], (c) => readBorrowingOf(c, diamond, lookup ?? 0n), { enabled: lookup !== null });
+  const lookupBorrowing = lookup !== null && lookedUp.data !== null && lookedUp.data !== undefined && lookedUp.data > 0n ? lookedUp.data : null;
+  const found = discovery.data?.borrowingIds ?? [];
+  const ids = [...new Set([...found, ...(lookupBorrowing !== null ? [lookupBorrowing] : [])].map((i) => i.toString()))].map((s) => BigInt(s)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const rows = useOwnRead(
     ['reserve', diamond, ids.join(',')],
     async (c) => {
@@ -64,9 +69,9 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   );
   const list = rows.data?.list ?? [];
   const shown = list.filter((r) => reserveRowShown(r));
-  const drawn = new Set(shown.map((r) => r.loanId.toString()));
-  const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.loanId.toString()));
-  const assets = list.flatMap((r) => (r.funding ? [r.funding.asset] : r.loan ? [r.loan.principalAsset] : []));
+  const drawn = new Set(shown.map((r) => r.borrowingId.toString()));
+  const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.borrowingId.toString()));
+  const assets = list.flatMap((r) => (r.reserve ? [r.reserve.asset] : []));
   const meta = useTokenMeta(assets).data;
   // A failed poll keeps the last list, so a failure is said whether or not a
   // list is cached, and nothing is said empty until discovery answers again.
@@ -86,7 +91,10 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
                 : 'sellerClaim.noIndex',
         )
       : ((failure as Error | null)?.message ?? '');
-  const lookupRow = lookup !== null ? (list.find((r) => r.loanId === lookup) ?? null) : null;
+  const lookupRow = lookupBorrowing !== null ? (list.find((r) => r.borrowingId === lookupBorrowing) ?? null) : null;
+  // A looked-up loan that counts in no borrowing, or whose borrowing holds
+  // nothing of this wallet's, says so; an unread lookup says that instead.
+  const lookupNothing = lookup !== null && lookedUp.data !== null && lookedUp.data !== undefined && (lookedUp.data === 0n || (lookupRow !== null && !reserveRowShown(lookupRow)));
   const settled = discovery.status === 'success' && discovery.data.complete && (ids.length === 0 || (rows.data !== null && rows.error === null));
 
   return (
@@ -104,10 +112,10 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
       {shown.length + held.length > 0 && (
         <ul className="rows" data-testid="reserve-rows">
           {shown.map((r) => (
-            <ReserveCard key={r.loanId.toString()} row={r} paused={rows.data?.paused ?? null} frozen={frozen} readAt={rows.readAt ?? 0} own={own} chain={chain} meta={meta} />
+            <ReserveCard key={r.borrowingId.toString()} row={r} paused={rows.data?.paused ?? null} frozen={frozen} readAt={rows.readAt ?? 0} own={own} chain={chain} meta={meta} />
           ))}
           {held.map((h) => (
-            <HeldReserveCard key={h.loanId.toString()} loanId={h.loanId} own={own} chain={chain} meta={meta} />
+            <HeldReserveCard key={h.borrowingId.toString()} borrowingId={h.borrowingId} own={own} chain={chain} meta={meta} />
           ))}
         </ul>
       )}
@@ -137,9 +145,10 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
             />
           )}
         </FormField>
-        {lookupRow !== null && !reserveRowShown(lookupRow) && (
+        {lookup !== null && lookedUp.state === 'failed' && lookedUp.data === null && <p className="tier-a">{text('reserve.lookupUnread')}</p>}
+        {lookupNothing && (
           <p className="tier-b" data-testid="reserve-lookup-nothing">
-            {format('reserve.lookupNothing', { id: lookupRow.loanId.toString() })}
+            {format('reserve.lookupNothing', { id: lookup.toString() })}
           </p>
         )}
       </div>
@@ -148,9 +157,9 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   );
 }
 
-/** One loan's reserve: what is reserved, whether an extension can still draw
- *  on it, and the withdrawal when the rule opens it. An open withdrawal stays
- *  drawn whatever the latest read. */
+/** One borrowing's reserve: its loans, what is reserved, whether an
+ *  extension can still draw on it, and the withdrawal when the rule opens it.
+ *  An open withdrawal stays drawn whatever the latest read. */
 function ReserveCard({
   row,
   paused,
@@ -170,16 +179,31 @@ function ReserveCard({
 }) {
   const copy = useCopy();
   const { text, format } = copy;
-  const flow = useReserveHeld(row.loanId);
-  const id = row.loanId.toString();
+  const flow = useReserveHeld(row.borrowingId);
+  const id = row.borrowingId.toString();
   const words = reserveWords(meta, format);
-  const panel = flow.held ? <ReserveWithdraw loanId={row.loanId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} /> : null;
+  const panel = flow.held ? <ReserveWithdraw borrowingId={row.borrowingId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} /> : null;
   const head = (
-    <p className="row-head">
-      <Link to={`/positions/${id}`}>{format('sellerClaim.loanHead', { id })}</Link>
-    </p>
+    <>
+      <p className="row-head">{format('reserve.borrowingHead', { id })}</p>
+      {row.loans === null ? (
+        <p className="tier-a">{text('reserve.loansUnread')}</p>
+      ) : (
+        row.loans.length > 0 && (
+          <p className="tier-b" data-testid={`reserve-loans-${id}`}>
+            {text('reserve.loansLabel')}{' '}
+            {row.loans.map((l, i) => (
+              <span key={l.loanId.toString()}>
+                {i > 0 && ', '}
+                <Link to={`/positions/${l.loanId.toString()}`}>{format('sellerClaim.loanHead', { id: l.loanId.toString() })}</Link>
+              </span>
+            ))}
+          </p>
+        )
+      )}
+    </>
   );
-  if (row.funding === null) {
+  if (row.reserve === null) {
     return (
       <li className="card" data-reserve-row={id}>
         {head}
@@ -188,7 +212,7 @@ function ReserveCard({
       </li>
     );
   }
-  const f = row.funding;
+  const f = row.reserve;
   const drawable = reserveDrawable(row, own.account);
   const verdict = reserveVerdict(row, paused, copy, readAt, frozen);
   return (
@@ -197,12 +221,6 @@ function ReserveCard({
       <dl className="facts">
         <dt className="tier-b">{text('reserve.rowReserved')}</dt>
         <dd data-testid={`reserve-amount-${id}`}>{words.amount(f.asset, f.reserved, false)}</dd>
-        {drawable === true && f.chargeAtGraceEnd > 0n && (
-          <>
-            <dt className="tier-b">{text('reserve.rowCharge')}</dt>
-            <dd>{words.amount(f.asset, f.chargeAtGraceEnd, false)}</dd>
-          </>
-        )}
       </dl>
       <p className={drawable === null ? 'tier-a' : 'tier-b'} data-testid={`reserve-draw-${id}`} data-drawable={String(drawable)}>
         {text(drawable === true ? 'reserve.drawable' : drawable === false ? 'reserve.notDrawable' : 'reserve.drawUnread')}
@@ -229,28 +247,29 @@ function ReserveCard({
 
 /** The reserve withdrawals the store holds for this wallet, from the review
  *  each stored, so a withdrawal outlives the row that started it. */
-function useHeldReserveFlows(identity: string | null): { loanId: bigint }[] {
+function useHeldReserveFlows(identity: string | null): { borrowingId: bigint }[] {
   const store = useTxStore();
   const entries = useTxEntries();
   if (identity === null) return [];
   return entries.flatMap(([key]) => {
     if (!key.startsWith(RESERVE_KEY_PREFIX)) return [];
     const review = store.value<ReserveReview>(`${key}:review`);
-    if (!review || review.identity !== identity || reserveKey(review.loanId) !== key) return [];
-    return [{ loanId: review.loanId }];
+    if (!review || review.identity !== identity || reserveKey(review.borrowingId) !== key) return [];
+    return [{ borrowingId: review.borrowingId }];
   });
 }
 
-/** A loan the list no longer shows, drawn while its withdrawal is held so the
- *  progress and the finish card stay reachable until the reader closes them. */
-function HeldReserveCard({ loanId, own, chain, meta }: { loanId: bigint; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {
+/** A borrowing the list no longer shows, drawn while its withdrawal is held
+ *  so the progress and the finish card stay reachable until the reader
+ *  closes them. */
+function HeldReserveCard({ borrowingId, own, chain, meta }: { borrowingId: bigint; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {
   const { format } = useCopy();
-  const flow = useReserveHeld(loanId);
+  const flow = useReserveHeld(borrowingId);
   if (!flow.held) return null;
   return (
-    <li className="card" data-reserve-row={loanId.toString()}>
-      <p className="row-head">{format('sellerClaim.loanHead', { id: loanId.toString() })}</p>
-      <ReserveWithdraw loanId={loanId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
+    <li className="card" data-reserve-row={borrowingId.toString()}>
+      <p className="row-head">{format('reserve.borrowingHead', { id: borrowingId.toString() })}</p>
+      <ReserveWithdraw borrowingId={borrowingId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
     </li>
   );
 }

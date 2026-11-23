@@ -86,7 +86,7 @@
             "internalType": "uint256"
           },
           {
-            "name": "availableCapital",
+            "name": "lendingBalance",
             "type": "uint256",
             "internalType": "uint256"
           },

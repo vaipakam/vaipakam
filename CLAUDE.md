@@ -1296,6 +1296,42 @@ the connected app's `isFunctionDoesNotExistRevert` reads the revert data viem
 keeps on `ContractFunctionRevertedError.raw`, decoded or not — and treat any
 text match as a fallback for non-viem errors only.
 
+## Error catalogue (#3916)
+
+Every error the shipped contracts can raise has one row in
+`packages/contracts/src/errorCatalogue.json` (name, selector, values, and
+where written, the plain message, who can act on it and whether it is
+internal), read through `@vaipakam/contracts/error-catalogue`. The shared
+decoder (`packages/lib/src/decodeContractError.ts`) reads it; there is no
+hand-kept selector or message table any more. Which entry functions can raise
+each error is `packages/contracts/src/errorRaisers.json`, derived from the
+compiler's AST by `contracts/script/error-raisers.mjs` (internal calls,
+self-calls through the Diamond, and calls to the platform's own contracts;
+presence, not path feasibility).
+
+- **Add or change an error** → the ABI export rebuilds both files. Write its
+  meaning in `packages/contracts/errors/meanings.json` (keyed by name, or by
+  full signature when the name has several). The export, the package test
+  and the pre-deploy gate (step 1f, raisers) refuse a stale catalogue, a
+  meaning for an error that no longer exists, and a rise in the count of
+  errors without a meaning (`maxErrorsWithoutEntry`, which may only fall).
+- **Internal** (`"internal": true`) means "should be impossible": the apps
+  show the platform-fault copy, never the error as something the user did.
+- **App copy is keyed** by the error name, or by its full signature when two
+  errors share a name, so a translation never crosses meanings.
+
+**Explaining a transaction** (#3917): `EXPLAIN_RPC_URL=<node> pnpm --filter
+@vaipakam/lib explain-tx --chain <id> --tx <hash>` (or an unsent attempt:
+`--from --to --data --block [--value]`; `--json <path>` writes the data). It
+prints each function entered by depth with its arguments, the events (marking
+those a failed call undid), where it stopped with the catalogue's meaning, and
+the gas per step. The trace is the node's own, else a local anvil copy rebuilt
+from the parent block with the block's earlier transactions applied, compared
+with the receipt; a mismatch is headed "approximate replay". The code that ran
+is read from the trace's delegate-call addresses, never from a route lookup.
+The explainer itself is the pure `@vaipakam/lib/txExplainer`; the endpoint is
+read from the environment and never printed.
+
 ## Worker ABI consumption (Stage 3 split)
 
 The Stage 3 source-tree refactor (see
@@ -1533,7 +1569,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1575,6 +1611,9 @@ artifacts and stay in their respective env / config:
   `rateReferenceUpdate` (#3337, `RateReference.update` for each asset whose
   series would pass its interval before the next run) on
   `RATE_REFERENCE_UPDATE_ENABLED`,
+  `exitRunner` (#3752, a borrower's exit instruction: `runExit` or
+  `runReduce` once `previewExit` says the run is due with no skip) on
+  `EXIT_RUNNER_ENABLED`,
   `fallbackEnd` (#3865, the dated end of a loan left in the fallback state:
   holder notices on `FALLBACK_END_ENABLED`, the permissionless
   `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),

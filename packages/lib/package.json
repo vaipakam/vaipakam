@@ -66,6 +66,14 @@
       "types": "./src/protectedLock.ts",
       "default": "./src/protectedLock.ts"
     },
+    "./failedTxBounds": {
+      "types": "./src/failedTxBounds.ts",
+      "default": "./src/failedTxBounds.ts"
+    },
+    "./watchedContracts": {
+      "types": "./src/watchedContracts.ts",
+      "default": "./src/watchedContracts.ts"
+    },
     "./errorDescription": {
       "types": "./src/errorDescription.ts",
       "default": "./src/errorDescription.ts"
@@ -77,6 +85,10 @@
     "./multicall": {
       "types": "./src/multicall.ts",
       "default": "./src/multicall.ts"
+    },
+    "./revertData": {
+      "types": "./src/revertData.ts",
+      "default": "./src/revertData.ts"
     },
     "./decodeContractError": {
       "types": "./src/decodeContractError.ts",
@@ -145,6 +157,14 @@
     "./d1Maintenance": {
       "types": "./src/d1Maintenance.ts",
       "default": "./src/d1Maintenance.ts"
+    },
+    "./buildHistory": {
+      "types": "./src/buildHistory.ts",
+      "default": "./src/buildHistory.ts"
+    },
+    "./buildFile": {
+      "types": "./src/buildFile.d.mts",
+      "default": "./src/buildFile.mjs"
     },
     "./d1SchemaGate": {
       "types": "./src/d1SchemaGate.ts",
@@ -261,12 +281,23 @@
     "./telegramAlerts/message": {
       "types": "./src/telegramAlerts/message.ts",
       "default": "./src/telegramAlerts/message.ts"
+    },
+    "./txExplainer": {
+      "types": "./src/txExplainer.ts",
+      "default": "./src/txExplainer.ts"
+    },
+    "./txExplainerNode": {
+      "types": "./src/txExplainerNode.ts",
+      "default": "./src/txExplainerNode.ts"
     }
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc -p bin/tsconfig.json",
+    "explain-tx": "tsx bin/explain-tx.ts"
   },
   "dependencies": {
+    "@vaipakam/contracts": "workspace:*",
     "decode-named-character-reference": "1.3.0",
     "entities": "8.0.0",
     "mdast-util-from-markdown": "2.0.3",
@@ -279,7 +310,8 @@
     "viem": "^2.0.0"
   },
   "devDependencies": {
-    "@vaipakam/contracts": "workspace:*",
+    "@types/node": "^24",
+    "tsx": "^4.19.2",
     "typescript": "^6.0.0",
     "viem": "^2.48.4",
     "vitest": "^4.1.4"

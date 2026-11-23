@@ -1,9 +1,10 @@
 /**
- * Extension reserves (matrix LN-62; RB-RESERVE), against a loan opened and
+ * Borrowing reserves (matrix LN-62; RB-RESERVE), against a loan opened and
  * repaid through the protocol's public entry points on the fixture chain.
- * The borrower sets aside the loan's token in their own vault for its
- * extensions; Claims lists the reserve (found in the index), says an
- * extension of the running loan draws on it first, and once the loan has
+ * The borrower sets aside the loan's token in their own vault for the loan's
+ * borrowing (opened for the loan at first use); Claims lists the reserve
+ * (found in the index) under its borrowing, names the loan, says an
+ * extension of a loan in it can draw on it first, and once the loan has
  * ended says nothing can draw on it any more. The whole reserve is then
  * taken back through one flow whose finish card reports what the
  * transaction's own logs show, and the list says nothing is left. Runs on
@@ -17,7 +18,7 @@ import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
 
 type Hex = `0x${string}`;
-type Funding = readonly [Hex, bigint, bigint, bigint, bigint];
+type ReserveView = { paymentReserve: bigint };
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -33,10 +34,13 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   const reserve = parseEther('0.05');
   await sc.write('borrower', WETH, TOKEN_ABI, 'deposit', [], reserve);
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, reserve]);
-  // The payment reserve is the loan reserve of kind 0 (#3681).
-  await sc.diamondWrite('borrower', 'fundLoanReserve', [loanId, 0, reserve]);
-  const [, reserved] = await sc.read<Funding>('getExtendFunding', [loanId, borrowerAddr]);
-  expect(reserved).toBe(reserve);
+  // The payment reserve is the reserve of kind 0 (#3681); naming the loan
+  // and no borrowing opens one for it.
+  await sc.diamondWrite('borrower', 'fundBorrowingReserve', [0n, loanId, 0, reserve]);
+  const borrowingId = await sc.read<bigint>('borrowingOf', [loanId]);
+  expect(borrowingId).toBeGreaterThan(0n);
+  const b = borrowingId.toString();
+  expect((await sc.read<ReserveView>('getBorrowingReserve', [borrowingId, borrowerAddr])).paymentReserve).toBe(reserve);
 
   const { page, flags } = await launchWallet('borrower');
   await page.goto('/claims');
@@ -44,11 +48,13 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   // Every kind of payout Claims lists is on the page: nothing points elsewhere.
   await expect(page.getByTestId('claims-not-yet')).toHaveCount(0);
   const section = page.getByRole('region', { name: 'Extension reserves' });
-  const row = section.locator(`[data-reserve-row="${loanId}"]`);
-  await expect(row.getByTestId(`reserve-amount-${loanId}`)).toContainText('0.05 WETH', { timeout: 60_000 });
-  await expect(row.getByTestId(`reserve-draw-${loanId}`)).toHaveAttribute('data-drawable', 'true');
-  await expect(row).toContainText('An extension of this loan draws on this reserve first');
-  await expect(row.getByTestId(`reserve-withdraw-${loanId}`)).toBeVisible();
+  const row = section.locator(`[data-reserve-row="${b}"]`);
+  await expect(row.getByTestId(`reserve-amount-${b}`)).toContainText('0.05 WETH', { timeout: 60_000 });
+  await expect(row).toContainText(`Borrowing #${b}`);
+  await expect(row.getByTestId(`reserve-loans-${b}`).getByRole('link', { name: `Loan #${loanId}` })).toHaveAttribute('href', `/positions/${loanId}`);
+  await expect(row.getByTestId(`reserve-draw-${b}`)).toHaveAttribute('data-drawable', 'true');
+  await expect(row).toContainText('An extension of a loan in this borrowing can draw on this reserve first.');
+  await expect(row.getByTestId(`reserve-withdraw-${b}`)).toBeVisible();
   await fitsWidth(page);
 
   // The loan is repaid: no extension can draw on the reserve; it stays the
@@ -56,15 +62,15 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   await repayInFull(sc, 'borrower', loanId);
   await page.reload();
   await connectWallet(page);
-  await expect(row.getByTestId(`reserve-draw-${loanId}`)).toHaveAttribute('data-drawable', 'false', { timeout: 60_000 });
+  await expect(row.getByTestId(`reserve-draw-${b}`)).toHaveAttribute('data-drawable', 'false', { timeout: 60_000 });
   await expect(row).toContainText('No extension can draw on this reserve now.');
-  await expect(row.getByTestId(`reserve-amount-${loanId}`)).toContainText('0.05 WETH');
-  await row.getByTestId(`reserve-withdraw-${loanId}`).click();
+  await expect(row.getByTestId(`reserve-amount-${b}`)).toContainText('0.05 WETH');
+  await row.getByTestId(`reserve-withdraw-${b}`).click();
 
-  const flow = row.getByTestId(`reserve-panel-${loanId}`);
+  const flow = row.getByTestId(`reserve-panel-${b}`);
   const receipt = flow.locator('.receipt');
-  await expect(receipt).toContainText(`Take back your extension reserve on loan #${loanId}`, { timeout: 60_000 });
-  await expect(receipt).toContainText('Reserved in your vault for this loan’s extensions');
+  await expect(receipt).toContainText(`Take back your reserve for borrowing #${b}`, { timeout: 60_000 });
+  await expect(receipt).toContainText('Reserved in your vault for this borrowing');
   await expect(receipt).not.toContainText('no longer has this reserve to draw on');
   await expect(receipt).toContainText('Wallet prompts: 1');
   await fitsWidth(page);
@@ -84,11 +90,10 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   expect(flags.sentTransactions).toBe(sent + 1);
   expect(await free()).toBe(before + reserve);
   expect(await wallet()).toBe(walletBefore);
-  const [, left] = await sc.read<Funding>('getExtendFunding', [loanId, borrowerAddr]);
-  expect(left).toBe(0n);
+  expect((await sc.read<ReserveView>('getBorrowingReserve', [borrowingId, borrowerAddr])).paymentReserve).toBe(0n);
 
   // The finish card stays until closed; then nothing is left to list.
   await finish.getByRole('button', { name: 'Close' }).click();
-  await expect(section.getByTestId('reserve-empty')).toContainText('You have no extension reserve left on any loan.', { timeout: 60_000 });
-  await expect(section.locator(`[data-reserve-row="${loanId}"]`)).toHaveCount(0);
+  await expect(section.getByTestId('reserve-empty')).toContainText('You have no reserve left for any borrowing.', { timeout: 60_000 });
+  await expect(section.locator(`[data-reserve-row="${b}"]`)).toHaveCount(0);
 });

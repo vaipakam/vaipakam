@@ -9162,6 +9162,16 @@ library LibVaipakam {
         /// @dev Borrowing A — the governed bounds for borrowings (the list
         ///      cap). Zero reads as the default.
         BorrowingConfig borrowingCfg;
+        /// @dev Borrowing A — per borrowing owner, the loans with a gather
+        ///      queued into one of the owner's borrowings (a protected
+        ///      delay). A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        mapping(address => EnumerableSet.UintSet) pendingGathersOf;
+        /// @dev Borrowing A — per borrowing owner, the borrowings with an
+        ///      exit-instruction change waiting (a protected delay). A vault
+        ///      lock applies the ones already due and cancels the rest;
+        ///      bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        mapping(address => EnumerableSet.UintSet) pendingExitChangesOf;
         /// @dev #3744 — an open offer's escrow that a step someone else
         ///      triggered could not pay to the holder of the offer's position
         ///      token, kept in the creator's vault under a reservation, per

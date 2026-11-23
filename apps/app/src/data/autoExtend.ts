@@ -26,7 +26,6 @@ import { fetchActivity } from './indexer';
 import { isRevert } from './liveLoanRow';
 import { freshData } from '../lib/freshData';
 import { loanEndTimeOf, readLoanLive } from '../contracts/loanLive';
-import { readPositionOwnerOn } from '../contracts/positionNft';
 
 const REFRESH_MS = 60_000;
 
@@ -68,7 +67,12 @@ export interface AutoExtendState {
  *  extension would charge (`getExtendFunding`), all in `asset`. */
 export interface ExtendFunding {
   asset: Address;
-  /** The wallet's reserve for this loan. */
+  /** #3808 — what this loan's next extension may draw now from the wallet's
+   *  reserve for the loan's borrowing (`extensionReserveRoom`): the reserve
+   *  above what the standing instructions set aside for due payments, and
+   *  only for the borrowing's earliest-due loan inside its window; 0 for any
+   *  other loan, a loan in no borrowing, or a wallet that is not its owner.
+   *  Not the reserve's balance: read that with {@link readBorrowingReserve}. */
   reserved: bigint;
   /** The wallet's other free vault balance of the asset. */
   otherFree: bigint;
@@ -190,12 +194,15 @@ export function capsArgs(
   loanId: number,
   next: { enabled: boolean; rateBps: number; latestEnd: number; maxExtensionFee?: bigint },
   maxInterestBps: number,
-): readonly [bigint, boolean, number, number, bigint] | readonly [bigint, boolean, number, number, bigint, bigint] {
+): readonly [bigint, boolean, number, number, bigint] | readonly [bigint, bigint, boolean, number, number, bigint, bigint] {
   // #3649 — the borrower's setter also takes the largest added initiation
   // fee an extension may charge; the lender's does not.
-  if (!next.enabled) return side === 'borrower' ? [BigInt(loanId), false, 0, 0, 0n, 0n] : [BigInt(loanId), false, 0, 0, 0n];
+  // #3808 — the borrower's limits are the borrowing's: the setter names the
+  // borrowing or a loan (0n, loanId: the loan's borrowing, or one opened for
+  // it), as the reserve deposit does.
+  if (!next.enabled) return side === 'borrower' ? [0n, BigInt(loanId), false, 0, 0, 0n, 0n] : [BigInt(loanId), false, 0, 0, 0n];
   return side === 'borrower'
-    ? [BigInt(loanId), true, 0, next.rateBps, BigInt(next.latestEnd), next.maxExtensionFee ?? 0n]
+    ? [0n, BigInt(loanId), true, 0, next.rateBps, BigInt(next.latestEnd), next.maxExtensionFee ?? 0n]
     : [BigInt(loanId), true, next.rateBps, maxInterestBps, BigInt(next.latestEnd)];
 }
 
@@ -371,19 +378,25 @@ export function keeperVerdict(
 
 const OUTCOME_ROOT = 'extendReserveOutcome';
 
+/** #3808 — a reserve is one owner's for one borrowing and one kind, so an
+ *  outcome is keyed by both (`${borrowingId}:${kind}`). */
+export function reserveKey(borrowingId: bigint | number | string, kind: number): string {
+  return `${String(borrowingId)}:${kind}`;
+}
+
 /**
- * What each of this wallet's reserve withdrawals did, by loan, for this
- * session. Kept in the query cache under its own root, never fetched and never
- * invalidated by the reserve rails, so the outcome (including a protected
- * account's queued or held payout) outlives the surface that sent it: a whole
- * withdrawal clears the reserve, and every reserve surface unmounts when it
- * reads zero.
+ * What each of this wallet's reserve withdrawals did, by reserve
+ * ({@link reserveKey}), for this session. Kept in the query cache under its
+ * own root, never fetched and never invalidated by the reserve rails, so the
+ * outcome (including a protected account's queued or held payout) outlives
+ * the surface that sent it: a whole withdrawal clears the reserve, and every
+ * reserve surface unmounts when it reads zero.
  */
-export function useReserveOutcomes(): Readonly<Record<number, string>> {
+export function useReserveOutcomes(): Readonly<Record<string, string>> {
   const { readChain, address } = useActiveChain();
   const q = useQuery({
     queryKey: [OUTCOME_ROOT, readChain.chainId, address?.toLowerCase()],
-    queryFn: () => ({}) as Record<number, string>,
+    queryFn: () => ({}) as Record<string, string>,
     enabled: false,
     staleTime: Infinity,
     gcTime: Infinity,
@@ -394,112 +407,219 @@ export function useReserveOutcomes(): Readonly<Record<number, string>> {
 /** Records a withdrawal's outcome where {@link useReserveOutcomes} reads it.
  *  `null` clears it: a later deposit makes an earlier withdrawal's outcome
  *  stale, and only the latest reserve action is shown. */
-export function useRecordReserveOutcome(): (loanId: number, text: string | null) => void {
+export function useRecordReserveOutcome(): (key: string, text: string | null) => void {
   const { readChain, address } = useActiveChain();
   const queryClient = useQueryClient();
-  return (loanId, text) =>
-    queryClient.setQueryData<Record<number, string>>(
+  return (key, text) =>
+    queryClient.setQueryData<Record<string, string>>(
       [OUTCOME_ROOT, readChain.chainId, address?.toLowerCase()],
       (prev) => {
         const next = { ...(prev ?? {}) };
-        if (text === null) delete next[loanId];
-        else next[loanId] = text;
+        if (text === null) delete next[key];
+        else next[key] = text;
         return next;
       },
     );
 }
 
+// ─── The borrowing reserve (#3808) ───────────────────────────────────────
+
+/** `StandingInstructionFacet`'s reserve kinds: the payment reserve (the
+ *  lending asset), which an auto-extension draws, and the collateral
+ *  reserve, which an extension never draws. */
+export const PAYMENT_RESERVE = 0;
+export const COLLATERAL_RESERVE = 1;
+export type ReserveKind = typeof PAYMENT_RESERVE | typeof COLLATERAL_RESERVE;
+
+/** One owner's reserve for one borrowing (a group of that owner's loans
+ *  that share reserves and standing instructions), read at one block. */
+export interface BorrowingReserve {
+  borrowingId: bigint;
+  /** The borrowing's owner. Only the owner funds it, and only the owner's
+   *  reserve pays its loans. */
+  owner: Address;
+  payment: { asset: Address; amount: bigint };
+  collateral: { asset: Address; amount: bigint };
+  /** The loans that count in the borrowing now. */
+  loans: bigint[];
+}
+
+/** The borrowing `loanId` counts in now; `0n` = none. */
+export async function readLoanBorrowing(ctx: Ctx, loanId: number, blockNumber?: bigint): Promise<bigint> {
+  return (await ctx.client.readContract({
+    address: ctx.diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'borrowingOf',
+    args: [BigInt(loanId)],
+    blockNumber,
+  })) as bigint;
+}
+
+/** `holder`'s reserve for `borrowingId` and the loans counting in it, at
+ *  one block. Throws when a read fails. */
+export async function readBorrowingReserve(
+  ctx: Ctx,
+  borrowingId: bigint,
+  holder: Address,
+  blockNumber?: bigint,
+): Promise<BorrowingReserve> {
+  const block = blockNumber ?? (await ctx.client.getBlockNumber());
+  const [view, loans] = await Promise.all([
+    ctx.client.readContract({
+      address: ctx.diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getBorrowingReserve',
+      args: [borrowingId, holder],
+      blockNumber: block,
+    }) as Promise<{
+      owner: Address;
+      paymentAsset: Address;
+      paymentReserve: bigint;
+      collateralAsset: Address;
+      collateralReserve: bigint;
+    }>,
+    ctx.client.readContract({
+      address: ctx.diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getBorrowingLoans',
+      args: [borrowingId],
+      blockNumber: block,
+    }) as Promise<readonly bigint[]>,
+  ]);
+  return {
+    borrowingId,
+    owner: view.owner,
+    payment: { asset: view.paymentAsset, amount: view.paymentReserve },
+    collateral: { asset: view.collateralAsset, amount: view.collateralReserve },
+    loans: [...loans],
+  };
+}
+
+/** The connected wallet's reserve for the borrowing `loanId` counts in;
+ *  `null` when the loan counts in none. */
+export function useLoanBorrowingReserve(loanId: number) {
+  const { readChain, address } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  const q = useQuery({
+    queryKey: ['extendReserve', readChain.chainId, 'borrowing', loanId, address?.toLowerCase()],
+    enabled: Boolean(address) && Boolean(client),
+    refetchInterval: signalAware(REFRESH_MS),
+    queryFn: async (): Promise<BorrowingReserve | null> => {
+      const ctx: Ctx = { client: client as PublicClient, diamond: readChain.diamondAddress as Address };
+      const block = await ctx.client.getBlockNumber();
+      const b = await readLoanBorrowing(ctx, loanId, block);
+      if (b === 0n) return null;
+      return readBorrowingReserve(ctx, b, address as Address, block);
+    },
+  });
+  return { ...q, data: freshData(q) };
+}
+
 // ─── Unused reserves, for the Claims page ────────────────────────────────
 
-/** Every reserve starts with a funding, so the funding rows name every loan
- *  a wallet may hold a reserve on. */
-export const RESERVE_DISCOVERY_KINDS = ['LoanReserveFunded'] as const;
-
-/** #3681 — `StandingInstructionFacet`'s reserve kinds: the payment reserve
- *  (the lending asset) is the one an auto-extension draws first. A
- *  collateral reserve (kind 1) is never drawn by an extension. */
-export const PAYMENT_RESERVE = 0;
+/** Every reserve starts with a funding, so the funding rows name every
+ *  borrowing a wallet may hold a reserve on. */
+export const RESERVE_DISCOVERY_KINDS = ['BorrowingReserveFunded'] as const;
 const PAGE = 200;
 const MAX_PAGES = 5;
 
-/** Why nothing, something, or the holder's next extension can draw a
- *  reserve. */
+/** What, if anything, can still draw a reserve. */
 export type ReserveUse =
-  /** The loan is still active and the wallet holds its borrower position:
-   *  its extensions draw this reserve. */
+  /** Loans still count in the borrowing and the wallet owns it: their
+   *  standing instructions and extensions draw this reserve. */
   | 'kept'
-  /** The loan has ended: nothing will draw it. */
+  /** No loan counts in the borrowing any more: nothing will draw it. */
   | 'ended'
-  /** The wallet no longer holds the borrower position: an extension draws
-   *  only the current holder's reserve. */
+  /** The wallet is not the borrowing's owner, and only the owner's reserve
+   *  pays its loans. */
   | 'notHolder';
 
 export interface ReserveRow {
-  loanId: number;
+  borrowingId: bigint;
+  kind: ReserveKind;
   asset: Address;
   reserved: bigint;
   use: ReserveUse;
+  /** The loans that count in the borrowing now. */
+  loans: bigint[];
 }
 
 export interface UnusedReserves {
   rows: ReserveRow[];
-  /** Loans found but not read, named rather than dropped. */
-  unread: number[];
-  /** The funding records ran past the pages read, so older loans were not
-   *  checked. */
+  /** Borrowings found but not read, named rather than dropped. */
+  unread: bigint[];
+  /** The funding records ran past the pages read, so older borrowings were
+   *  not checked. */
   truncated: boolean;
 }
 
-/** The loans a wallet funded a reserve on, newest first. `null` when the
- *  indexer could not answer. */
-export async function reserveLoanIds(
+/** The borrowing named by an indexer row's arguments, or `null`. */
+function borrowingIdOf(args: Record<string, unknown> | string): bigint | null {
+  let a: unknown = args;
+  if (typeof a === 'string') {
+    try {
+      a = JSON.parse(a);
+    } catch {
+      return null;
+    }
+  }
+  const raw = (a as { borrowingId?: unknown } | null)?.borrowingId;
+  if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'bigint') return null;
+  try {
+    const id = BigInt(raw);
+    return id > 0n ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The borrowings a wallet funded a reserve on, newest first. `null` when
+ *  the indexer could not answer. */
+export async function reserveBorrowingIds(
   chainId: number,
   holder: string,
-): Promise<{ loanIds: number[]; truncated: boolean } | null> {
-  const seen = new Set<number>();
+): Promise<{ borrowingIds: bigint[]; truncated: boolean } | null> {
+  const seen = new Map<string, bigint>();
   let before: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const res = await fetchActivity(chainId, { actor: holder, kinds: RESERVE_DISCOVERY_KINDS, limit: PAGE, before });
     if (!res) return null;
-    for (const e of res.events) if (typeof e.loanId === 'number') seen.add(e.loanId);
-    if (!res.nextBefore) return { loanIds: [...seen], truncated: false };
+    for (const e of res.events) {
+      const id = borrowingIdOf(e.args);
+      if (id !== null) seen.set(id.toString(), id);
+    }
+    if (!res.nextBefore) return { borrowingIds: [...seen.values()], truncated: false };
     before = res.nextBefore;
   }
-  return { loanIds: [...seen], truncated: true };
+  return { borrowingIds: [...seen.values()], truncated: true };
 }
 
-/** One loan's reserve for `holder`, read at one block; `null` when nothing
- *  is reserved. Throws when a read fails. */
-export async function readReserveRow(ctx: Ctx, loanId: number, holder: Address): Promise<ReserveRow | null> {
-  const block = await ctx.client.getBlockNumber();
-  const id = BigInt(loanId);
-  const [funding, details] = await Promise.all([
-    readExtendFunding(ctx, loanId, holder, block),
-    ctx.client.readContract({
-      address: ctx.diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getLoanDetails',
-      args: [id],
-      blockNumber: block,
-    }) as Promise<{ status: number; borrowerTokenId: bigint }>,
-  ]);
-  if (funding.reserved === 0n) return null;
-  let use: ReserveUse = 'ended';
-  if (Number(details.status) === 0) {
-    // A burned position reads as no holder.
-    const owner = await (
-      readPositionOwnerOn(ctx.client, ctx.diamond, details.borrowerTokenId, block) as Promise<Address>
-    ).catch((err: unknown) => {
-      if (isRevert(err)) return null;
-      throw err;
-    });
-    use = owner && owner.toLowerCase() === holder.toLowerCase() ? 'kept' : 'notHolder';
+/** A borrowing's reserves for `holder` (payment, then collateral), read at
+ *  one block; only the kinds with something reserved. Throws when a read
+ *  fails. */
+export async function readReserveRows(ctx: Ctx, borrowingId: bigint, holder: Address): Promise<ReserveRow[]> {
+  const r = await readBorrowingReserve(ctx, borrowingId, holder);
+  const use: ReserveUse =
+    r.owner.toLowerCase() !== holder.toLowerCase() ? 'notHolder' : r.loans.length > 0 ? 'kept' : 'ended';
+  const rows: ReserveRow[] = [];
+  if (r.payment.amount > 0n) {
+    rows.push({ borrowingId, kind: PAYMENT_RESERVE, asset: r.payment.asset, reserved: r.payment.amount, use, loans: r.loans });
   }
-  return { loanId, asset: funding.asset, reserved: funding.reserved, use };
+  if (r.collateral.amount > 0n) {
+    rows.push({
+      borrowingId,
+      kind: COLLATERAL_RESERVE,
+      asset: r.collateral.asset,
+      reserved: r.collateral.amount,
+      use,
+      loans: r.loans,
+    });
+  }
+  return rows;
 }
 
-/** Every loan the connected wallet has an extension reserve on. `null` =
- *  the indexer could not list them. */
+/** Every borrowing reserve the connected wallet holds. `null` = the indexer
+ *  could not list them. */
 export function useMyExtendReserves() {
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
@@ -510,49 +630,47 @@ export function useMyExtendReserves() {
     refetchInterval: signalAware(REFRESH_MS),
     queryFn: async (): Promise<UnusedReserves | null> => {
       if (!address || !client) return null;
-      const found = await reserveLoanIds(readChain.chainId, address);
+      const found = await reserveBorrowingIds(readChain.chainId, address);
       if (!found) return null;
       const ctx: Ctx = { client: client as PublicClient, diamond };
       const rows: ReserveRow[] = [];
-      const unread: number[] = [];
+      const unread: bigint[] = [];
       await Promise.all(
-        found.loanIds.map(async (loanId) => {
+        found.borrowingIds.map(async (id) => {
           try {
-            const row = await readReserveRow(ctx, loanId, address as Address);
-            if (row) rows.push(row);
+            rows.push(...(await readReserveRows(ctx, id, address as Address)));
           } catch {
-            unread.push(loanId);
+            unread.push(id);
           }
         }),
       );
-      rows.sort((a, b) => b.loanId - a.loanId);
-      unread.sort((a, b) => b - a);
+      const desc = (a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1);
+      rows.sort((a, b) => desc(a.borrowingId, b.borrowingId) || a.kind - b.kind);
+      unread.sort(desc);
       return { rows, unread, truncated: found.truncated };
     },
   });
   return { ...q, data: freshData(q) };
 }
 
-/** Withdraw the whole of `account`'s unused reserve for the loan, read live
- *  just before signing (an extension may have drawn it since the card's
- *  read). Tier-1: the wallet is re-screened first. Returns the receipt's
- *  logs, for where the payment went, or `null` when nothing is left. */
+/** Withdraw the whole of `account`'s unused reserve of `kind` for the
+ *  borrowing, read live just before signing (a standing instruction or an
+ *  extension may have drawn it since the card's read). Tier-1: the wallet is
+ *  re-screened first. Returns the receipt's logs, for where the payment
+ *  went, or `null` when nothing is left. */
 export async function withdrawWholeReserve(opts: {
   client: PublicClient;
   diamond: Address;
   account: Address;
-  loanId: number;
+  borrowingId: bigint;
+  kind: ReserveKind;
   write: (fn: string, args: readonly unknown[]) => Promise<{ receipt: { logs: readonly unknown[] } }>;
   screen: () => Promise<void>;
 }): Promise<readonly unknown[] | null> {
   await opts.screen();
-  const live = await readExtendFunding({ client: opts.client, diamond: opts.diamond }, opts.loanId, opts.account);
-  if (live.reserved === 0n) return null;
-  const { receipt } = await opts.write('withdrawLoanReserve', [
-    opts.account,
-    BigInt(opts.loanId),
-    PAYMENT_RESERVE,
-    live.reserved,
-  ]);
+  const live = await readBorrowingReserve({ client: opts.client, diamond: opts.diamond }, opts.borrowingId, opts.account);
+  const amount = opts.kind === PAYMENT_RESERVE ? live.payment.amount : live.collateral.amount;
+  if (amount === 0n) return null;
+  const { receipt } = await opts.write('withdrawBorrowingReserve', [opts.account, opts.borrowingId, opts.kind, amount]);
   return receipt.logs;
 }

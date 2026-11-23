@@ -32,6 +32,13 @@
 #       `permissionless-steps.json` (keeper-backed, user-driven, a recorded
 #       gap, ...), read from the same AST artifacts as 1c.
 #
+#   1f. Error raisers (#3916) — `packages/contracts/src/errorRaisers.json`,
+#       the "raised by" half of the error catalogue, matches what the same
+#       AST artifacts say: every entry function whose reachable code can
+#       raise each error.
+#   1g. Signer seam guard (#3891) — every operator script signs and starts a
+#       broadcast only through script/lib/Signers.sol.
+#
 #   2. Forge test suite:
 #        • default            — the deploy-sanity suite (test/deploy/*),
 #            in chunks of DEPLOY_CHUNK_SIZE suites (default 16, #2712) so
@@ -331,6 +338,97 @@ else
   FAIL=1
 fi
 
+# ── 1e2. Refactor reports (#3914) ─────────────────────────────────────
+# The five refactor reports (silent functions, swallowed failures, ambiguous
+# errors, write-only storage, event categories) compared with the committed
+# results in contracts/refactor-reports/. Until the refactor pass ends a new
+# finding is a warning (refactor-reports/config.json "blocking": false); a
+# malformed ledger fails. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1e2/4] refactor reports (#3914)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/refactor-reports.mjs" check; then
+  : # the script prints its own lines
+else
+  echo "  ✗ refactor reports failed — fix the ledger, or the new finding while" >&2
+  echo "    contracts/refactor-reports/config.json says blocking (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1e3. Review coverage (#3936) ──────────────────────────────────────
+# The review coverage pass's ledger (contracts/review-coverage/ledger.json):
+# every hash must be a declaration at the commit its entry names, carry only
+# the allowed fields, and keep a reader's thread apart from the thread that
+# wrote the fix (ReviewCoveragePassDesign §10). A bad entry fails. The
+# coverage report itself is printed as a warning until the audit freeze.
+# Parses contracts/src on its own (solc stopAfter parsing), so it needs no
+# build artifacts.
+echo
+echo "[predeploy 1e3/4] review coverage ledger (#3936)"
+if node "$SCRIPT_DIR/review-coverage.mjs" check; then
+  node "$SCRIPT_DIR/review-coverage.mjs" report || true
+else
+  echo "  ✗ review-coverage ledger refused an entry (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1e4. Entry gates (#3944) ─────────────────────────────────────────
+# Each entry point's checks (modifiers, and the gate calls reached before it
+# first changes state) compared with the cross-cutting rules file. The rules
+# stay in the private review repository until the check reports nothing; with
+# no contracts/entry-gate-rules.json this step says so and passes. Once the
+# file is here, a finding fails. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1e4/4] entry gates (#3944)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-entry-gates.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ an entry point lacks a check its kind requires, or the rules file is malformed (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1f. Error raisers ─────────────────────────────────────────────────
+# The error catalogue's "raised by" lists come from the same AST artifacts
+# as 1d/1e (#3916). The catalogue itself (names, values, meanings) is checked
+# by the @vaipakam/contracts package test; this is the half that needs forge.
+echo
+echo "[predeploy 1f/4] error raisers (#3916)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/error-raisers.mjs" --check; then
+  : # the script prints its own lines
+else
+  echo "  ✗ error raisers are stale — run node contracts/script/error-raisers.mjs," >&2
+  echo "    then node packages/contracts/scripts/build-error-catalogue.mjs (or the ABI export)" >&2
+  FAIL=1
+fi
+
+# ── 1g. Signer seam guard (#3891) ─────────────────────────────────────
+# Every operator script reads a signing key and starts a broadcast only
+# through script/lib/Signers.sol, and the deploy scripts send from the shell
+# only through lib/rehearsal.sh. That seam is what lets a deploy rehearsal run
+# the real scripts on a fork with no key. It reads the parser's AST of
+# script/ with the solc forge installed (step 1 put it there), so it does not
+# depend on step 1c's artifacts.
+echo
+echo "[predeploy 1g/4] signer seam guard (#3891)"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-signer-seam.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ signer seam guard failed — sign through script/lib/Signers.sol" >&2
+  echo "    (see above), or exempt a test-actor script with its reason" >&2
+  FAIL=1
+fi
+
 # ── 2. Forge test suite ───────────────────────────────────────────────
 echo
 if [ "$MODE_FULL" -eq 1 ]; then
@@ -359,6 +457,9 @@ if [ "$MODE_FULL" -eq 1 ]; then
   # and every OTHER step runs in full, so each shard is a complete preflight
   # over 1/N of the regression. A green shard is not a green regression:
   # `run-regression.sh --verify-shards` over every shard's `--manifest` is.
+  # The gas suite (test/gas/, #3915) writes its measurements during this run;
+  # a leftover from an earlier run must not stand in for one this run skipped.
+  (( ${#REGRESSION_ARGS[@]} )) || rm -rf "$CONTRACTS_DIR/out-gas-suite"
   if bash "$SCRIPT_DIR/run-regression.sh" ${REGRESSION_ARGS[@]+"${REGRESSION_ARGS[@]}"}; then
     if (( ${#REGRESSION_ARGS[@]} )); then
       echo "  ✓ this shard of the full regression passes (verify every shard before relying on it)"
@@ -368,6 +469,46 @@ if [ "$MODE_FULL" -eq 1 ]; then
   else
     echo "  ✗ regression failed — do not deploy red contracts" >&2
     FAIL=1
+  fi
+
+  echo
+  echo "[predeploy 2a/4] gas budgets per user action (#3915)"
+  # A warning until the refactor pass ends (gas-suite/budgets.json
+  # "blocking": false); a raised budget with an unchanged reason fails always.
+  # A shard holds only some of the suite's chunks, so a sharded run cannot
+  # say whether every action is within budget: it says so and checks nothing.
+  #
+  # The raise rule needs the budgets as they stood before this change: the
+  # file at GAS_BUDGETS_BASE_REF (default: where HEAD left origin/main). CI
+  # checks it on every pull request too; here it covers a deploy from a
+  # branch, and an uncommitted edit to the file on main. A base that cannot
+  # be resolved fails the step: the rule is never skipped silently.
+  if (( ${#REGRESSION_ARGS[@]} )); then
+    echo "  · sharded run: the gas budgets are checked by an unsharded --full run"
+  else
+    gas_base_ref="${GAS_BUDGETS_BASE_REF:-}"
+    if [[ -z "$gas_base_ref" ]]; then
+      gas_base_ref="$(git -C "$CONTRACTS_DIR" merge-base HEAD origin/main 2>/dev/null || true)"
+    fi
+    gas_base_file="$(mktemp)"
+    if [[ -z "$gas_base_ref" ]]; then
+      echo "  ✗ no base for the gas budgets: fetch origin/main or set GAS_BUDGETS_BASE_REF" >&2
+      FAIL=1
+    elif ! git -C "$CONTRACTS_DIR" cat-file -e "$gas_base_ref:contracts/gas-suite/budgets.json" 2>/dev/null; then
+      # The file is new since the base: there is no earlier budget to raise.
+      echo "  · gas-suite/budgets.json is new since $gas_base_ref: no earlier budgets to compare"
+      if ! node "$SCRIPT_DIR/check-gas-budgets.mjs" --dir "$CONTRACTS_DIR/out-gas-suite"; then
+        echo "  ✗ gas budget check failed" >&2
+        FAIL=1
+      fi
+    elif ! git -C "$CONTRACTS_DIR" show "$gas_base_ref:contracts/gas-suite/budgets.json" > "$gas_base_file"; then
+      echo "  ✗ could not read the base gas budgets at $gas_base_ref" >&2
+      FAIL=1
+    elif ! node "$SCRIPT_DIR/check-gas-budgets.mjs" --dir "$CONTRACTS_DIR/out-gas-suite" --base "$gas_base_file"; then
+      echo "  ✗ gas budget check failed" >&2
+      FAIL=1
+    fi
+    rm -f "$gas_base_file"
   fi
 else
   echo "[predeploy 2/4] deploy-sanity forge suite (test/deploy/*)"

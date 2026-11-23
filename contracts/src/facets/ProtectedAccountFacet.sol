@@ -8,6 +8,8 @@ import {VaultBeacon} from "../VaultBeacon.sol";
 import {LibProtectedAccount, IVaultProtectionRead} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT, IPositionNFTCore} from "../libraries/LibPositionNFT.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 
@@ -138,6 +140,13 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
             if (handover) LibProtectedAccount.cancelAllRows(account, address(this));
             else LibProtectedAccount.cancelRowsBeforeLock(account, c.lockCount, address(this));
             if (handover || a.cosignOffLockGen < c.lockCount) a.pendingCosignOffAt = 0;
+            // Borrowing A — what the owner's borrowings will act on is held
+            // too: every gather and every exit-instruction change waiting a
+            // delay is cancelled, due or not (a lock ends any change that
+            // waited but did not apply). Bounded per owner. The index key is
+            // the account itself, which a replacement never changes.
+            LibBorrowing.cancelPendingGathers(s, account, address(this));
+            LibStandingInstructions.cancelExitChangesOnLock(s, account, address(this));
             changed = true;
         }
         if (handover) {

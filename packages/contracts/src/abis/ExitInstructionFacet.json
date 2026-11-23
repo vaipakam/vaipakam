@@ -1,218 +1,6 @@
 [
   {
     "type": "function",
-    "name": "clearExitInstruction",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "getExitInstruction",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "v",
-        "type": "tuple",
-        "internalType": "struct ExitInstructionFacet.ExitInstructionView",
-        "components": [
-          {
-            "name": "record",
-            "type": "tuple",
-            "internalType": "struct LibVaipakam.ExitInstruction",
-            "components": [
-              {
-                "name": "owner",
-                "type": "address",
-                "internalType": "address"
-              },
-              {
-                "name": "lastReduceAt",
-                "type": "uint64",
-                "internalType": "uint64"
-              },
-              {
-                "name": "pendingAt",
-                "type": "uint64",
-                "internalType": "uint64"
-              },
-              {
-                "name": "live",
-                "type": "tuple",
-                "internalType": "struct LibVaipakam.ExitSettings",
-                "components": [
-                  {
-                    "name": "form",
-                    "type": "uint8",
-                    "internalType": "uint8"
-                  },
-                  {
-                    "name": "actInFastMarket",
-                    "type": "bool",
-                    "internalType": "bool"
-                  },
-                  {
-                    "name": "toleranceBps",
-                    "type": "uint16",
-                    "internalType": "uint16"
-                  },
-                  {
-                    "name": "levelHf",
-                    "type": "uint64",
-                    "internalType": "uint64"
-                  },
-                  {
-                    "name": "targetHf",
-                    "type": "uint64",
-                    "internalType": "uint64"
-                  }
-                ]
-              },
-              {
-                "name": "pending",
-                "type": "tuple",
-                "internalType": "struct LibVaipakam.ExitSettings",
-                "components": [
-                  {
-                    "name": "form",
-                    "type": "uint8",
-                    "internalType": "uint8"
-                  },
-                  {
-                    "name": "actInFastMarket",
-                    "type": "bool",
-                    "internalType": "bool"
-                  },
-                  {
-                    "name": "toleranceBps",
-                    "type": "uint16",
-                    "internalType": "uint16"
-                  },
-                  {
-                    "name": "levelHf",
-                    "type": "uint64",
-                    "internalType": "uint64"
-                  },
-                  {
-                    "name": "targetHf",
-                    "type": "uint64",
-                    "internalType": "uint64"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "name": "inForce",
-            "type": "tuple",
-            "internalType": "struct LibVaipakam.ExitSettings",
-            "components": [
-              {
-                "name": "form",
-                "type": "uint8",
-                "internalType": "uint8"
-              },
-              {
-                "name": "actInFastMarket",
-                "type": "bool",
-                "internalType": "bool"
-              },
-              {
-                "name": "toleranceBps",
-                "type": "uint16",
-                "internalType": "uint16"
-              },
-              {
-                "name": "levelHf",
-                "type": "uint64",
-                "internalType": "uint64"
-              },
-              {
-                "name": "targetHf",
-                "type": "uint64",
-                "internalType": "uint64"
-              }
-            ]
-          },
-          {
-            "name": "ownerHoldsPosition",
-            "type": "bool",
-            "internalType": "bool"
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "getExitInstructionConfig",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "c",
-        "type": "tuple",
-        "internalType": "struct ExitInstructionFacet.ExitConfigView",
-        "components": [
-          {
-            "name": "levelMinHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "levelMaxHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "toleranceMinBps",
-            "type": "uint16",
-            "internalType": "uint16"
-          },
-          {
-            "name": "toleranceMaxBps",
-            "type": "uint16",
-            "internalType": "uint16"
-          },
-          {
-            "name": "toleranceDefaultBps",
-            "type": "uint16",
-            "internalType": "uint16"
-          },
-          {
-            "name": "targetMaxHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "minMarginHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "reduceIntervalSeconds",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "previewExit",
     "inputs": [
       {
@@ -304,6 +92,74 @@
   },
   {
     "type": "function",
+    "name": "requireExitCarriable",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireExitSettingsCarriable",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "n",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.ExitSettings",
+        "components": [
+          {
+            "name": "form",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "actInFastMarket",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "toleranceBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "levelHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "targetHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "runExit",
     "inputs": [
       {
@@ -373,18 +229,26 @@
     "stateMutability": "nonpayable"
   },
   {
-    "type": "function",
-    "name": "setExitInstruction",
+    "type": "event",
+    "name": "ExitInstructionChangeApplied",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
+        "indexed": true,
         "internalType": "uint256"
       },
       {
-        "name": "cfg",
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "settings",
         "type": "tuple",
-        "internalType": "struct ExitInstructionFacet.ExitInput",
+        "indexed": false,
+        "internalType": "struct LibVaipakam.ExitSettings",
         "components": [
           {
             "name": "form",
@@ -412,47 +276,22 @@
             "internalType": "uint64"
           }
         ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setExitInstructionConfig",
-    "inputs": [
+      },
       {
-        "name": "c",
-        "type": "tuple",
-        "internalType": "struct LibVaipakam.ExitInstructionConfig",
-        "components": [
-          {
-            "name": "levelMinHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "levelMaxHf",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "toleranceMinBps",
-            "type": "uint16",
-            "internalType": "uint16"
-          }
-        ]
+        "name": "settingsVersion",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    "anonymous": false
   },
   {
     "type": "event",
     "name": "ExitInstructionChangeQueued",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
         "indexed": true,
         "internalType": "uint256"
@@ -507,6 +346,12 @@
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
+      },
+      {
+        "name": "settingsVersion",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -516,7 +361,7 @@
     "name": "ExitInstructionCleared",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
         "indexed": true,
         "internalType": "uint256"
@@ -532,6 +377,12 @@
         "type": "address",
         "indexed": false,
         "internalType": "address"
+      },
+      {
+        "name": "settingsVersion",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -645,7 +496,7 @@
     "name": "ExitInstructionSet",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
         "indexed": true,
         "internalType": "uint256"
@@ -694,6 +545,12 @@
             "internalType": "uint64"
           }
         ]
+      },
+      {
+        "name": "settingsVersion",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -822,22 +679,6 @@
   },
   {
     "type": "error",
-    "name": "AccessControlUnauthorizedAccount",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "neededRole",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "ERC721NonexistentToken",
     "inputs": [
       {
@@ -846,11 +687,6 @@
         "internalType": "uint256"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "EnforcedPause",
-    "inputs": []
   },
   {
     "type": "error",
@@ -938,22 +774,6 @@
       },
       {
         "name": "levelHf",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "ExitLevelNotBelowTopUp",
-    "inputs": [
-      {
-        "name": "exitLevelHf",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "topUpTriggerHf",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -1077,11 +897,6 @@
   },
   {
     "type": "error",
-    "name": "NotNFTOwner",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "NumeraireScaleUnsupported",
     "inputs": [
       {
@@ -1136,17 +951,6 @@
     "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "SanctionedAddress",
-    "inputs": [
-      {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
   },
   {
     "type": "error",

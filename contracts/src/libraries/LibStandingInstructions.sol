@@ -9,6 +9,7 @@ import {LibFacet} from "./LibFacet.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
  * @title LibStandingInstructions — the one-plan rule for a loan's due date (#3681).
@@ -22,6 +23,27 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         refinance limits already apply on read.
  */
 library LibStandingInstructions {
+    using EnumerableSet for EnumerableSet.UintSet;
+
+    // ─── The exit instruction's waiting change: events ───────────────
+
+    /// @notice A waiting exit-instruction change of `borrowingId` was
+    ///         written as the live settings (its protected delay had ended
+    ///         and the owner's vault was not locked). It counts from its due
+    ///         time; this marks when the record caught up.
+    /// @custom:event-category state-change/loan-mutation
+    event ExitInstructionChangeApplied(
+        uint256 indexed borrowingId, address indexed owner, LibVaipakam.ExitSettings settings, uint64 settingsVersion
+    );
+
+    /// @notice A waiting exit-instruction change of `borrowingId` was
+    ///         cancelled by a lock or a replacement of `owner`'s protected
+    ///         vault (`by` = the Diamond), whether or not its delay had
+    ///         ended. The live settings stay as they were.
+    /// @custom:event-category state-change/loan-mutation
+    event ExitInstructionChangeCancelled(
+        uint256 indexed borrowingId, address indexed owner, address by, uint64 settingsVersion
+    );
     // ─── The instruction numbers ─────────────────────────────────────
     // As `StandingInstructionSkipped` reports them (the exit instruction,
     // `ExitInstructionFacet`, is 4).
@@ -212,20 +234,75 @@ library LibStandingInstructions {
 
     // ─── The exit instruction's waiting change ───────────────────────
 
-    /// @notice Applies a waiting exit change whose time has come (the
-    ///         protected delay ended): it becomes the live settings.
-    function promoteExit(LibVaipakam.Borrowing storage br) internal {
-        if (br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt) {
-            br.exitLive = br.exitPending;
-            delete br.exitPending;
-            br.exitPendingAt = 0;
+    /// @notice Record a change of `b`'s exit instruction that waits until
+    ///         `at` (the owner's protected delay). Refused while the owner's
+    ///         vault is locked: a lock holds the settings where they are.
+    function queueExitChange(
+        LibVaipakam.Storage storage s,
+        uint256 b,
+        LibVaipakam.Borrowing storage br,
+        LibVaipakam.ExitSettings memory next,
+        uint64 at
+    ) internal {
+        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
+        EnumerableSet.UintSet storage set = s.pendingExitChangesOf[br.owner];
+        if (!set.contains(b)) {
+            if (set.length() >= LibBorrowing.MAX_PENDING_PER_OWNER) {
+                revert LibBorrowing.TooManyPendingChanges(br.owner, LibBorrowing.MAX_PENDING_PER_OWNER);
+            }
+            set.add(b);
         }
+        br.exitPending = next;
+        br.exitPendingAt = at;
+    }
+
+    /// @notice Drop `b`'s waiting exit change, if any (no event: the caller
+    ///         states what replaced it).
+    function dropExitChange(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
+        delete br.exitPending;
+        br.exitPendingAt = 0;
+        s.pendingExitChangesOf[br.owner].remove(b);
+    }
+
+    /// @notice Applies a waiting exit change whose time has come (the
+    ///         protected delay ended): it becomes the live settings. Never
+    ///         while the owner's vault is locked (a lock cancels every
+    ///         waiting change, {cancelExitChangesOnLock}).
+    function promoteExit(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
+        if (br.exitPendingAt == 0 || block.timestamp < br.exitPendingAt) return;
+        if (LibProtectedAccount.core(br.owner).locked) return;
+        _applyExitChange(s, b, br);
     }
 
     /// @notice The exit settings in force now: a waiting change whose time
-    ///         has come counts.
+    ///         has come counts, unless the owner's vault is locked.
     function exitInForce(LibVaipakam.Borrowing storage br) internal view returns (LibVaipakam.ExitSettings memory) {
-        if (br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt) return br.exitPending;
+        if (
+            br.exitPendingAt != 0 && block.timestamp >= br.exitPendingAt
+                && !LibProtectedAccount.core(br.owner).locked
+        ) return br.exitPending;
         return br.exitLive;
+    }
+
+    /// @notice A lock or a replacement of `account`'s protected vault, in
+    ///         the transaction that takes it: every waiting exit change is
+    ///         cancelled, whether or not its delay has ended, unless it was
+    ///         already applied. A lock ends any change that waited but did
+    ///         not apply; the live settings stay, and an unlock revives
+    ///         nothing. Bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
+    function cancelExitChangesOnLock(LibVaipakam.Storage storage s, address account, address by) internal {
+        EnumerableSet.UintSet storage set = s.pendingExitChangesOf[account];
+        while (set.length() != 0) {
+            uint256 b = set.at(set.length() - 1);
+            LibVaipakam.Borrowing storage br = s.borrowings[b];
+            dropExitChange(s, b, br);
+            emit ExitInstructionChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
+        }
+    }
+
+    function _applyExitChange(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) private {
+        br.exitLive = br.exitPending;
+        dropExitChange(s, b, br);
+        emit ExitInstructionChangeApplied(b, br.owner, br.exitLive, br.settingsVersion);
     }
 }

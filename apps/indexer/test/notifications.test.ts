@@ -952,3 +952,67 @@ describe('#3719 — terms and protection rows', () => {
     expect(rows[0].createdAt).toBe(1_700);
   });
 });
+
+// ─── #3808 — a queued gather's row, updated in place ─────────────────────────
+
+describe('#3808 — the queued gather row', () => {
+  const setup = () => createSqliteD1(ALL_MIGRATIONS);
+  const OTHER = '0x00000000000000000000000000000000000000ee';
+  const gatherLog = (
+    eventName: string,
+    args: Record<string, unknown>,
+    blockNumber: bigint,
+    logIndex = 0,
+  ): NotifSourceLog => ({ eventName, args: { loanId: 7n, borrowingId: 3n, ...args }, blockNumber, logIndex });
+  const queued = (blockNumber: bigint, borrowingId = 3n) =>
+    gatherLog('BorrowingGatherQueued', { borrowingId, setBy: OTHER, effectiveAt: 9_000n }, blockNumber);
+  const rowsOf = (h: SqliteD1) =>
+    (
+      h.db
+        .prepare("SELECT recipient, block_number, data_json FROM notifications WHERE kind = 'borrowing_gather' ORDER BY block_number")
+        .all() as Array<{ recipient: string; block_number: number; data_json: string }>
+    ).map((r) => ({ recipient: r.recipient, block: r.block_number, data: JSON.parse(r.data_json) }));
+
+  it('writes a pending row to the borrower-position holder, naming the borrowing, the time it takes effect and who queued it', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    expect(rowsOf(h)).toEqual([
+      { recipient: BORROWER, block: 100, data: { state: 'pending', borrowingId: '3', effectiveAt: 9000, setBy: OTHER } },
+    ]);
+  });
+
+  it('closes the row on join, and only the matching waiting row', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    // An immediate gather into another borrowing changes nothing here.
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', { borrowingId: 4n }, 110n)], new Map(), 999);
+    expect(rowsOf(h)[0].data.state).toBe('pending');
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', {}, 120n)], new Map([[120n, 700]]), 999);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'joined', closedAt: 700 });
+  });
+
+  it('closes the row on cancel, naming who cancelled, and a replay changes nothing twice', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    const logs = [queued(100n), gatherLog('BorrowingGatherCancelled', { by: BORROWER }, 101n)];
+    await materializeNotifications(h.d1 as never, 84532, logs, new Map([[101n, 600]]), 999);
+    expect(rowsOf(h)).toHaveLength(1);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'cancelled', closedAt: 600, closedBy: BORROWER });
+    // A later join of the same pair does not reopen or relabel it.
+    await materializeNotifications(h.d1 as never, 84532, [...logs, gatherLog('BorrowingLoanAdded', {}, 130n)], new Map(), 999);
+    expect(rowsOf(h)).toHaveLength(1);
+    expect(rowsOf(h)[0].data.state).toBe('cancelled');
+  });
+
+  it('marks an earlier waiting row replaced when the loan is queued again', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n), queued(140n, 5n)], new Map(), 999);
+    expect(rowsOf(h).map((r) => [r.block, r.data.state, r.data.borrowingId])).toEqual([
+      [100, 'replaced', '3'],
+      [140, 'pending', '5'],
+    ]);
+  });
+});

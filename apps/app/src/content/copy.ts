@@ -1085,6 +1085,8 @@ const copySource = {
       slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
       protection_lowered: 'A step on your account lowered its protection.',
       protection_changed: 'Who controls your protected account changed.',
+      // #3808 — a protected account's delayed gather into a borrowing.
+      borrowing_gather: 'A loan of yours is scheduled to join a borrowing.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
@@ -1118,6 +1120,42 @@ const copySource = {
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
       nft: tmpl('NFT {{addr}}', ['addr']),
       notYou: 'Not you? Review your account in Settings now.',
+    },
+    // #3808 — the delayed gather's row: which loan, which borrowing, what it
+    // switches on, when it takes effect, and its cancel while it waits.
+    gather: {
+      gloss: 'A borrowing is your loans on one pair, managed as one.',
+      borrowing: tmpl('It joins borrowing #{{id}}.', ['id']),
+      effective: tmpl(
+        'It can take effect from {{when}}, once the change is completed. Until it joins, you can cancel it.',
+        ['when'],
+      ),
+      joined: tmpl('It joined the borrowing on {{when}}.', ['when']),
+      cancelled: tmpl('It was cancelled on {{when}}.', ['when']),
+      cancelledBy: tmpl('Cancelled by {{addr}}.', ['addr']),
+      cancelledByLock: tmpl(
+        'It was cancelled on {{when}}, when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
+        ['when'],
+      ),
+      cancelledByLockUndated:
+        'It was cancelled when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
+      replaced: 'A later change for this loan replaced it.',
+      setBy: tmpl('Scheduled by {{addr}}.', ['addr']),
+      switchesOn: 'When it joins, these settings of the borrowing act on this loan:',
+      exit: 'its exit instruction, which sells collateral to repay before liquidation',
+      topUp: 'collateral top-ups from the reserve',
+      payInterest: 'interest paid from the reserve',
+      repayAtDue: 'repayment from the reserve when the loan falls due',
+      extend: 'automatic extension within the borrowing’s limits',
+      noSettings: 'The borrowing carries no settings now.',
+      settingsLoading: 'Reading the borrowing’s settings…',
+      settingsUnread: 'We couldn’t read the borrowing’s settings right now.',
+      stillWaiting: 'Still waiting on chain.',
+      notWaiting: 'It is no longer waiting on chain; this record updates once the indexer reads the change.',
+      waitUnread: 'We couldn’t check on chain whether it is still waiting.',
+      cancel: 'Cancel this change',
+      cancelling: 'Cancelling…',
+      cancelledNow: 'Cancelled. The loan will not join the borrowing.',
     },
     // #3719 — each protection-lowering step, as the row's detail line.
     protection: {
@@ -5158,10 +5196,17 @@ const copySource = {
     reserve: {
       title: 'Extension reserve',
       lede: tmpl(
-        'Each extension charges the borrower position’s vault: your reserve for this loan first, then any other free {{symbol}} in your vault. If the two do not cover the charge, the extension is refused and takes nothing. It never draws on your wallet.',
+        'Each extension charges the borrower position’s vault: your reserve for this loan’s borrowing first, as far as the extension may draw on it, then any other free {{symbol}} in your vault. If the two do not cover the charge, the extension is refused and takes nothing. It never draws on your wallet.',
         ['symbol'],
       ),
-      reserved: tmpl('Reserved for this loan: {{amount}}', ['amount']),
+      balance: tmpl('Your reserve for this loan’s borrowing: {{amount}}', ['amount']),
+      reserved: tmpl('This loan’s next extension may draw from it now: {{amount}}', ['amount']),
+      shared: tmpl(
+        'The reserve is shared by the {{count}} loans in this borrowing. Payments your standing instructions owe now are kept back first, and only the loan due earliest draws on it for an extension.',
+        ['count'],
+      ),
+      noBorrowing:
+        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.',
       otherFree: tmpl('Other free balance in your vault: {{amount}}', ['amount']),
       chargeNow: tmpl('An extension now would charge: {{amount}}', ['amount']),
       chargeAtEnd: tmpl('At the end of the window it would charge: {{amount}}', ['amount']),
@@ -5178,7 +5223,7 @@ const copySource = {
       eachTime:
         'Each extension charges again, for the interest of the term it closes, so a reserve that covers this one may not cover the next.',
       ownership:
-        'The reserve is yours. Only an extension’s charge and your own withdrawal take it out; repayment, default and liquidation leave it in place. If the borrower position moves to someone else, it no longer pays their extensions, and you can withdraw it.',
+        'The reserve is yours. Only your standing instructions, an extension’s charge and your own withdrawal take it out; repayment, default and liquidation leave it in place. If the borrower position moves to someone else, the loan leaves your borrowing and your reserve no longer pays it, and you can withdraw what is unused.',
       amount: tmpl('Amount to add ({{symbol}})', ['symbol']),
       add: 'Add to reserve',
       adding: 'Adding…',
@@ -5194,13 +5239,13 @@ const copySource = {
         'We couldn’t read this token’s details, so the amount can’t be stated exactly and the withdrawal is off until we can.',
       review: 'Review deposit',
       receiptAdd: {
-        youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s extensions.', ['amount']),
+        youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s borrowing.', ['amount']),
         youLock: tmpl(
-          '{{amount}} moves from your wallet into your vault, reserved for this loan. It stays yours, and you can withdraw what is unused at any time.',
+          '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing (opened for this loan if it is in none). It stays yours, and you can withdraw what is unused at any time.',
           ['amount'],
         ),
         youMayOwe: tmpl(
-          'Nothing more. Each extension charges this reserve first, then other free {{symbol}} in your vault, never your wallet.',
+          'Nothing more. Each extension charges this reserve first, as far as it may draw on it, then other free {{symbol}} in your vault, never your wallet.',
           ['symbol'],
         ),
         youCanLose:
@@ -5214,17 +5259,17 @@ const copySource = {
       reviewWithdraw: 'Review withdrawal',
       receiptWithdraw: {
         youReceive: tmpl(
-          'Your whole unused reserve for this loan, read again just before signing. At the last read it was {{amount}}. Where the payment goes is stated above.',
+          'Your whole unused reserve for this borrowing, read again just before signing. At the last read it was {{amount}}. Where the payment goes is stated above.',
           ['amount'],
         ),
         youLock: 'Nothing.',
         youMayOwe: 'Nothing.',
         youCanLose:
-          'Nothing from the withdrawal. If you hold the borrower position, a later extension can draw only your other free vault balance, and is refused if that does not cover it.',
+          'Nothing from the withdrawal. While you own the borrowing, a later extension or standing instruction can draw only your other free vault balance, and does not go through if that does not cover it.',
         fees: 'No protocol fee.',
-        whenThisEnds: 'Once it is withdrawn, nothing is reserved for this loan.',
+        whenThisEnds: 'Once it is withdrawn, nothing is reserved for this borrowing.',
       },
-      unreadLeftover: 'We couldn’t check whether you have an unused extension reserve on this loan. Try again shortly.',
+      unreadLeftover: 'We couldn’t check whether you have an unused reserve for this loan’s borrowing. Try again shortly.',
       retired: tmpl(
         'This account was moved to a new wallet, now managed by {{controller}}, so this wallet can no longer add to or withdraw a reserve.',
         ['controller'],
@@ -5234,21 +5279,24 @@ const copySource = {
       unavailable:
         'We couldn’t read your extension reserve right now, so we can’t say whether an extension would be covered. Try again shortly.',
       leftoverTitle: 'Unused extension reserve',
-      leftover: tmpl('You have {{amount}} reserved for this loan’s extensions.', ['amount']),
-      ended: 'The loan has ended, so nothing will draw it.',
-      notHolder: 'You no longer hold the borrower position, and an extension draws only the current holder’s reserve.',
+      leftover: tmpl('You have {{amount}} reserved for this borrowing.', ['amount']),
+      ended: 'No loan is in this borrowing any more, so nothing will draw it.',
+      notHolder: 'You are not this borrowing’s owner, and only the owner’s reserve pays its loans.',
       ownershipUnknown:
         'We couldn’t check which positions on this loan you hold, so only withdrawing this reserve is offered here. A withdrawal needs no position.',
-      kept: 'It pays this loan’s extensions while you hold the borrower position.',
+      kept: 'It pays its loans’ standing instructions and extensions while you own the borrowing.',
     },
     claims: {
-      title: 'Extension reserves',
-      lede: 'Money you set aside in your vault for a loan’s automatic extensions. It is yours and you can withdraw it at any time.',
-      rowTitle: tmpl('Loan #{{id}}', ['id']),
-      unavailable: 'We couldn’t check for extension reserves right now. Try again shortly.',
-      unread: tmpl('We couldn’t read your reserve on loan #{{id}} right now.', ['id']),
+      title: 'Borrowing reserves',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      rowTitle: tmpl('Borrowing #{{id}}', ['id']),
+      payment: 'Payment reserve',
+      collateral: 'Collateral reserve',
+      loans: 'Loans in it now:',
+      unavailable: 'We couldn’t check for borrowing reserves right now. Try again shortly.',
+      unread: tmpl('We couldn’t read your reserve on borrowing #{{id}} right now.', ['id']),
       truncated:
-        'Only the loans named by your most recent reserve deposits are checked here, so a reserve on an older loan may not be listed.',
+        'Only the borrowings named by your most recent reserve deposits are checked here, so an older reserve may not be listed.',
     },
   },
 
@@ -7054,8 +7102,14 @@ const copySource = {
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoRefinanceCapsChanged: 'Automatic refinance limits updated',
-      LoanReserveFunded: 'Loan reserve funded',
-      LoanReserveWithdrawn: 'Loan reserve withdrawn',
+      BorrowingReserveFunded: 'Borrowing reserve funded',
+      BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
+      BorrowingOpened: 'Borrowing opened',
+      BorrowingLoanAdded: 'Loan added to a borrowing',
+      BorrowingLoanDropped: 'Loan left a borrowing',
+      BorrowingLoanSeparated: 'Loan separated from its borrowing',
+      BorrowingGatherQueued: 'Loan scheduled to join a borrowing',
+      BorrowingGatherCancelled: 'Scheduled join to a borrowing cancelled',
       ExtendChargeDrawn: 'Extension charge paid',
       InterestPaidFromReserve: 'Interest paid from loan reserve',
       InterestPaidFromWallet: 'Interest paid',
@@ -7067,12 +7121,14 @@ const copySource = {
       ExitInstructionSet: 'Exit instruction set',
       ExitInstructionChangeQueued: 'Exit instruction change scheduled',
       ExitInstructionCleared: 'Exit instruction cleared',
+      ExitInstructionChangeApplied: 'Scheduled exit instruction change now in force',
+      ExitInstructionChangeCancelled: 'Scheduled exit instruction change cancelled',
       ExitInstructionRun: 'Loan closed by exit instruction',
       ExitReductionRun: 'Loan reduced by exit instruction',
       InterestPaymentBooked: 'Interest payment booked',
       HolderWalletPaymentToVault: 'Payment credited to vault',
       RepaymentLegsFromReserve: 'Repayment paid from loan reserve',
-      InterestPaymentAttemptFailed: 'Interest payment from reserve did not go through',
+      StandingInstructionAttemptFailed: 'Standing instruction did not go through',
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
@@ -7186,8 +7242,6 @@ const copySource = {
       VPFIDiscountConsentChanged: 'VPFI fee discount setting updated',
       NotificationFeeConsentSet: 'Paid notification billing consent updated',
       LenderIntentSet: 'Standing lending intent set',
-      LenderIntentFunded: 'Standing lending intent funded',
-      LenderIntentCapitalWithdrawn: 'Capital withdrawn from a standing lending intent',
       LenderIntentCancelled: 'Standing lending intent cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
       LendingBalanceAdded: 'Added to Auto-lend balance',

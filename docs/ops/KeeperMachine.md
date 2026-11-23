@@ -20,6 +20,13 @@ before it does anything. Read §2 before starting anything.
 | `vaipakam.slice` | (a slice, not a process) | the keeper's own top-level slice, so the keeper's memory protection takes effect |
 | `vaipakam-keeper-update.timer` → `.service` | root, verifying in a throwaway sandbox | every 5 minutes: deploy main's latest keeper build if it is not running (`update.sh`) |
 
+Two other services share the machine and none of the keeper's state: the
+sanctions adder and delister (`ops/sanctions/`), and the failed transaction
+pass (`apps/failed-tx-pass/`, #3919: read-only, no key, writes only through the
+indexer). Each has its own dynamic user, env file and memory cap, is deployed
+by its own `install.sh` from a named commit, and cannot read the keeper's env
+file.
+
 A merge to `main` is the deploy. This machine never builds the keeper: CI
 does ([`keeper-host-release.yml`](../../.github/workflows/keeper-host-release.yml)),
 and the machine downloads what CI published and checks it. Each run of
@@ -521,6 +528,10 @@ journalctl -u vaipakam-keeper -f
    interval before the next run; while it is unarmed every series goes stale
    three intervals after its last update and every rate link is refused,
    #3337),
+   `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
+   exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
+   due with no skip; while it is unarmed an instruction does nothing and the
+   loan drifts on to the liquidation it was set to avoid, #3752),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

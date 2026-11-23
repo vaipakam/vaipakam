@@ -322,6 +322,13 @@ interface BaseEnv {
    *  next run. Permissionless; the reference forms the value from its own
    *  sources, moves no value and the keeper pays only gas. */
   RATE_REFERENCE_UPDATE_ENABLED?: string;
+  /** #3752 — arms the exit-runner pass: every minute, per chain, for each
+   *  active loan whose borrower set an exit instruction, reads
+   *  `previewExit` and, when the run is due with no skip, sends
+   *  `runExit` (close) or `runReduce` (reduce) with a quoted route. The
+   *  holder's instruction fixes the sale; the caller chooses only the route,
+   *  receives nothing and pays only gas. */
+  EXIT_RUNNER_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's reads and holder notices. */
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
@@ -643,6 +650,7 @@ export const PLAIN_VAR_KEYS = [
   'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
+  'EXIT_RUNNER_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
@@ -855,6 +863,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
+    EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
