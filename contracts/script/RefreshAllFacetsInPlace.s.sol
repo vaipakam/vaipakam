@@ -81,6 +81,7 @@ import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
+import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -110,7 +111,6 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";

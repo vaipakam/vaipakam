@@ -106,6 +106,9 @@ export const ACCEPT_ERRORS = [
   'RateRangeEmpty',
   // #3864 — the network is closing: no new position may open on it.
   'NetworkClosing',
+  // #3744 — the wallet holding the offer's position token (the creator
+  // side, once the token moved) is flagged by the sanctions screen.
+  'SanctionedOfferHolder',
 ] as const;
 export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
 

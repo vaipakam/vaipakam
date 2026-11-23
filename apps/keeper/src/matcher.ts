@@ -54,7 +54,6 @@ import {
   OfferMatchFacetABI,
   OfferMatchIntentFacetABI,
   RiskAccessFacetABI,
-  IntentPreviewFacetABI,
   AdminFacetABI,
   LenderIntentFacetABI,
   LenderIntentViewFacetABI,
@@ -96,10 +95,15 @@ import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 // relevant facet ABIs so viem can resolve every selector against the
 // Diamond.
 // The intent feed (`getFundedBalances` + `getOwnerAssetSlots`, #3811) lives
-// on LenderIntentViewFacet; `previewIntent` on
-// IntentPreviewFacet (moved off RiskPreviewFacet in #3843); `matchIntent` on OfferMatchIntentFacet (split out of
+// on LenderIntentViewFacet; `matchIntent` on OfferMatchIntentFacet (split out of
 // OfferMatchFacet in the #1219 host split) — added for the #625
 // WI-2c auto-lend intent-fill pass alongside the Range-Orders selectors.
+// `previewIntent` is taken from the combined Diamond ABI rather than from its
+// host facet's ABI: its host has moved twice (RiskAccessFacet, then
+// RiskPreviewFacet in #1104, then IntentPreviewFacet in #3843), and a host's
+// ABI that no longer carries it left the intent-fill confirmation unable to
+// encode the call at runtime, hidden by the `as Abi` casts.
+export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewIntent');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -108,7 +112,7 @@ const MATCHER_ABI: Abi = [
   ...(OfferMatchFacetABI as Abi),
   ...(OfferMatchIntentFacetABI as Abi), // matchIntent — its own host since #1219
   ...(RiskAccessFacetABI as Abi),
-  ...(IntentPreviewFacetABI as Abi), // previewIntent: its own host since #3843
+  ...PREVIEW_INTENT_ABI,
   ...(AdminFacetABI as Abi), // keepersPaused() self-gate (Codex #748 r3)
   ...(LenderIntentFacetABI as Abi), // rollIntentLoan — #625 WI-2c part 2b
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot

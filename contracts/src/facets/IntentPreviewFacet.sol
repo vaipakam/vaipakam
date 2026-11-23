@@ -7,7 +7,8 @@ import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
+import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 
@@ -173,14 +174,14 @@ contract IntentPreviewFacet {
         // the lender slice as acceptor, which can still reject on gates a
         // borrower newly trips AFTER posting. Reproduce the gates that can fail
         // on this deploy:
-        //   - sanctions on the borrower (offer creator);
+        //   - sanctions on the borrower (offer creator and token holder);
         //   - `offerConsumedBySale` — the terminal bit a Scenario-A parallel
         //     sale sets, which `_acceptOffer` rejects with `OfferConsumedBySale`
         //     even while the row still looks matchable (Codex r2);
         //   - KYC, when governance has enabled enforcement (Codex r3). Reuse the
         //     SAME value + predicate the accept path applies: the #627 public
         //     `calculateTransactionValueNumeraire` (effectivePrincipal for a
-        //     match == the matched amount) and `ProfileFacet.meetsKYCRequirement`
+        //     match == the matched amount) and `LibCompliance.offerPartiesMeetKYC`
         //     for BOTH the borrower (offer creator) and the lender (acceptor).
         //     Gated on the flag so retail (enforcement off) pays no oracle read;
         //     `meetsKYCRequirement` itself also short-circuits true when off.
@@ -189,22 +190,23 @@ contract IntentPreviewFacet {
         // on the retail deploy — the gated variant is a separate industrial-fork
         // function — so it can never block here. Already-accepted / expired are
         // covered by the match core.)
+        // #3744 — the holder of the borrower offer's token owns the borrower
+        // side, so the accept screens it and applies its KYC tier beside the
+        // creator's and the lender's; the preview asks the same.
+        address boHolder = LibOfferRefund.holder(s.offers[counterpartyOfferId]);
         bool kycBlocked;
         if (s.kycEnforcementEnabled) {
             uint256 valueNumeraire = OfferAcceptFacet(address(this))
                 .calculateTransactionValueNumeraire(
                     counterpartyOfferId, res.matchAmount
                 );
-            kycBlocked =
-                !ProfileFacet(address(this)).meetsKYCRequirement(
-                    s.offers[counterpartyOfferId].creator, valueNumeraire
-                )
-                || !ProfileFacet(address(this)).meetsKYCRequirement(
-                    lender, valueNumeraire
-                );
+            kycBlocked = !LibCompliance.offerPartiesMeetKYC(
+                s.offers[counterpartyOfferId].creator, boHolder, lender, valueNumeraire
+            );
         }
         if (
             LibVaipakam.isSanctionedAddress(s.offers[counterpartyOfferId].creator)
+            || LibVaipakam.isSanctionedAddress(boHolder)
             || s.offerConsumedBySale[counterpartyOfferId]
             || kycBlocked
         ) {
@@ -225,6 +227,8 @@ contract IntentPreviewFacet {
                     ? LibOfferMatch.MatchError.CadenceNotAdmitted
                     : refusal == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted
                         ? LibOfferMatch.MatchError.TermsNotAccepted
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged
+                            ? LibOfferMatch.MatchError.OfferHolderFlagged
                         : refusal == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
                             ? LibOfferMatch.MatchError.NetworkClosing
                             : LibOfferMatch.MatchError.PriceGuardRefused;

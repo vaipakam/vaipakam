@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
+import {LibOfferRefund} from "./LibOfferRefund.sol";
 
 /// @dev Minimal diamond-routed view the risk gate needs. `getEffectiveLiquidityTier`
 ///      lives on `OracleFacet`; calling it through `address(this)` (the Diamond)
@@ -420,7 +421,8 @@ library LibRiskAccess {
         }
         LibVaipakam.Offer storage bo = s.offers[borrowerOfferId];
         actorA = lenderCreator;
-        actorB = bo.creator;
+        // #3744 — the owner of each side is the holder of its offer's token.
+        actorB = LibOfferRefund.holder(bo);
         pair = PairId({
             lendAsset: bo.lendingAsset,
             lendType: bo.assetType,

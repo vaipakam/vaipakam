@@ -2272,11 +2272,6 @@
   },
   {
     "type": "error",
-    "name": "NotOfferCreator",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "NotOfferExecutor",
     "inputs": [
       {
@@ -2290,6 +2285,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "NotOfferHolder",
+    "inputs": []
   },
   {
     "type": "error",
@@ -3141,6 +3141,22 @@
   {
     "type": "error",
     "name": "RefinanceRequestOpen",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "RefinanceRequestTokenMoved",
     "inputs": [
       {
         "name": "loanId",

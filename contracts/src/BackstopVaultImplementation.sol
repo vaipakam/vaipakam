@@ -11,7 +11,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IPositionNFTSource} from "./interfaces/IPositionNFTSource.sol";
 import {LibVaipakam} from "./libraries/LibVaipakam.sol";
 import {LibSwap} from "./libraries/LibSwap.sol";
-import {LibHolderClaim} from "./libraries/LibHolderClaim.sol";
+import {LibHolderClaim, IHolderClaimDiamond} from "./libraries/LibHolderClaim.sol";
 import {LibDelivery} from "./libraries/LibDelivery.sol";
 
 /**
@@ -278,8 +278,9 @@ contract BackstopVaultImplementation is
      *      loan's lender (this vault), and `claimInteractionRewards` only ever pays
      *      `msg.sender` — so without this owner-only forwarder those protocol-owned
      *      rewards would be unclaimable yet still counted in the emission
-     *      denominators, diluting every other lender. The Diamond pays the VPFI to
-     *      this vault as a raw balance; we forward the delta on. `vpfi` is supplied
+     *      denominators, diluting every other lender. The Diamond credits the
+     *      VPFI to this contract's Vaipakam vault; it is withdrawn here and the
+     *      delta forwarded on. `vpfi` is supplied
      *      by the facet (which reads `s.vpfiToken`). Returns the forwarded amount.
      */
     function claimInteractionRewardsToDiamond(address vpfi)
@@ -288,14 +289,15 @@ contract BackstopVaultImplementation is
         returns (uint256 recovered)
     {
         uint256 before = IERC20(vpfi).balanceOf(address(this));
-        // RL-1 — HARDWIRED Wallet delivery: this forwarder reads its own raw
-        // balance delta and ships it to the Diamond/treasury; a vault
-        // delivery would strand the VPFI in this vault's per-user vault
-        // where the delta never shows. Explicit rather than relying on the
-        // contract-caller default so the behaviour can't drift.
+        // A reward is always paid into the claimant's Vaipakam vault (payout
+        // rule, 2026-11-19): withdraw exactly what the claim credited to
+        // this contract, then forward the measured delta.
+        IHolderClaimDiamond d = IHolderClaimDiamond(diamond);
+        uint256 held0 = d.getDepositoryHolding(address(this), vpfi, 0);
         IBackstopDiamond(diamond).claimInteractionRewardsTo(
-            uint8(LibVaipakam.RewardDelivery.Wallet)
+            uint8(LibVaipakam.RewardDelivery.Vault)
         );
+        LibHolderClaim.withdrawCredit(d, uint8(LibVaipakam.AssetType.ERC20), vpfi, 0, held0);
         recovered = IERC20(vpfi).balanceOf(address(this)) - before;
         if (recovered > 0) IERC20(vpfi).safeTransfer(diamond, recovered);
     }
