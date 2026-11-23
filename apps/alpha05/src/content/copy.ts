@@ -3007,6 +3007,8 @@ export const copy = {
       DefaultAutoRefinanceCapsChanged: B('Default automatic refinance limits changed.'),
       DueRepaymentRun: B('A loan was repaid from the borrower’s reserve, as their standing instruction asked.'),
       EscapeWithdrawal: B('An emergency withdrawal was made from a vault.'),
+      ExitInstructionChangeApplied: B('A waiting change to a borrowing’s sell-and-repay instruction took effect after its delay.'),
+      ExitInstructionChangeCancelled: B('A waiting change to a borrowing’s sell-and-repay instruction was cancelled by a lock or replacement of the account.'),
       ExitInstructionChangeQueued: B('A change to a loan’s sell-and-repay instruction was queued behind the account’s delay.'),
       ExitInstructionCleared: B('A loan’s sell-and-repay instruction was removed.'),
       ExitInstructionRun: B('A loan’s sell-and-repay instruction ran and repaid the loan from its collateral.'),
