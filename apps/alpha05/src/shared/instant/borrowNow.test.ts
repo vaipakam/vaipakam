@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
 import type { StoredOffer } from '../offers/acceptTerms';
-import type { IntentSummary } from '../offers/intents';
+import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
   borrowNowLogs,
@@ -44,7 +44,7 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   minFillAmount: 10n,
   requiresKeeperAuth: false,
   livePrincipal: 0n,
-  availableCapital: 800n,
+  couldFill: 800n,
   lendUntil: 0n,
   acceptsProRata: true,
   ...p,
@@ -88,10 +88,20 @@ describe('slotCandidates', () => {
       intent({ acceptsProRata: false }),
       intent({ minRateBps: 900n }),
       intent({ maxDurationDays: 20 }),
-      intent({ availableCapital: 5n }),
+      intent({ couldFill: 5n }),
       intent({ collateralAsset: USDC }),
     ];
     expect(slotCandidates(out, USDC, WETH, 0n, ME, 30, 800n)).toEqual([]);
+  });
+  it('takes an owner’s slots against their one shared balance, cheapest first (#3811)', () => {
+    // Two slots of one owner over a balance of 100, each reading 100: the
+    // cheaper takes it all and the other is left out, never 200 between them.
+    const two = [intent({ slot: 1, minRateBps: 600n, couldFill: 100n }), intent({ slot: 0, minRateBps: 500n, couldFill: 100n })];
+    const balances = new Map([[balanceKey(L1, USDC), 100n]]);
+    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, balances)).toEqual([{ source: { kind: 0, owner: L1, slot: 0, offerId: 0n }, rateBps: 500n, room: 100n }]);
+    // A balance of 150 leaves 50 for the dearer slot, above its smallest fill.
+    const more = new Map([[balanceKey(L1, USDC), 150n]]);
+    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, more).map((c) => c.room)).toEqual([100n, 50n]);
   });
 });
 

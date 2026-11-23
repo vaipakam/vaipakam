@@ -71,50 +71,6 @@
     "stateMutability": "view"
   },
   {
-    "type": "function",
-    "name": "getExtendFunding",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "holder",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "reserved",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "otherFree",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "chargeNow",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "chargeAtGraceEnd",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
     "type": "event",
     "name": "ExtendChargeDrawn",
     "inputs": [
@@ -527,7 +483,7 @@
     "name": "LoanReserveInsufficient",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
         "internalType": "uint256"
       },

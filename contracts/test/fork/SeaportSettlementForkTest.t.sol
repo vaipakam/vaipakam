@@ -254,7 +254,8 @@ contract SeaportSettlementForkTest is SetupTest {
             CollateralListingExecutor.initialize.selector,
             SEAPORT_ADDR,
             address(diamond),
-            owner
+            owner,
+            forkConduit
         );
         forkExecutor = CollateralListingExecutor(
             address(new ERC1967Proxy(address(impl), initCall))

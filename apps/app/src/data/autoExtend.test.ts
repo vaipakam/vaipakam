@@ -9,7 +9,7 @@ import { BaseError, ContractFunctionRevertedError, type Address, type PublicClie
 
 const pages = vi.hoisted(() => ({
   calls: [] as { actor?: string; kinds?: readonly string[]; limit?: number; before?: string }[],
-  responses: [] as ({ events: { loanId: number | null }[]; nextBefore: string | null } | null)[],
+  responses: [] as ({ events: { loanId?: number | null; args?: Record<string, unknown> | string }[]; nextBefore: string | null } | null)[],
 }));
 
 vi.mock('./indexer', () => ({
@@ -36,8 +36,9 @@ import {
   fundingCover,
   keeperVerdict,
   readAutoExtendState,
-  readReserveRow,
-  reserveLoanIds,
+  readBorrowingReserve,
+  readReserveRows,
+  reserveBorrowingIds,
   setByEarlierHolder,
   windowPhase,
   withdrawWholeReserve,
@@ -48,6 +49,7 @@ const DIAMOND = DEPLOYMENTS[84532]!.diamond as Address; // a recorded Diamond (#
 const ME = '0x00000000000000000000000000000000000000aA' as Address;
 const OTHER = '0x00000000000000000000000000000000000000bb' as Address;
 const USDC = '0x0000000000000000000000000000000000000001' as Address;
+const WETH = '0x0000000000000000000000000000000000000002' as Address;
 const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 
 const on = (over: Partial<ExtendCaps> = {}): ExtendCaps => ({
@@ -128,12 +130,14 @@ describe('windowPhase', () => {
 
 describe('capsArgs', () => {
   it('bounds the borrower’s rate from above and the lender’s from below', () => {
-    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([7n, true, 0, 900, 123n, 0n]);
-    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123, maxExtensionFee: 55n }, 10_000)).toEqual([7n, true, 0, 900, 123n, 55n]);
+    // #3808 — the borrower's limits name the loan's borrowing through the loan.
+    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 0n]);
+    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123, maxExtensionFee: 55n }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 55n]);
     expect(capsArgs('lender', 7, { enabled: true, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, true, 500, 10_000, 123n]);
   });
   it('turns a side off with nothing else set', () => {
     expect(capsArgs('lender', 7, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, false, 0, 0, 0n]);
+    expect(capsArgs('borrower', 7, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, false, 0, 0, 0n, 0n]);
   });
 });
 
@@ -187,6 +191,11 @@ function clientFor(over: {
   status?: number;
   owner?: unknown;
   reserved?: bigint;
+  borrowingOwner?: Address;
+  payment?: bigint;
+  collateral?: bigint;
+  loans?: bigint[];
+  reserveRead?: Error;
 } = {}) {
   const blocks: unknown[] = [];
   const client = {
@@ -217,6 +226,19 @@ function clientFor(over: {
           return over.owner ?? ME;
         case 'isPositionRetired':
           return false;
+        case 'borrowingOf':
+          return 8n;
+        case 'getBorrowingReserve':
+          if (over.reserveRead) throw over.reserveRead;
+          return {
+            owner: over.borrowingOwner ?? ME,
+            paymentAsset: USDC,
+            paymentReserve: over.payment ?? 9n,
+            collateralAsset: WETH,
+            collateralReserve: over.collateral ?? 0n,
+          };
+        case 'getBorrowingLoans':
+          return over.loans ?? [4n, 6n];
       }
       throw new Error(`unexpected ${functionName}`);
     }),
@@ -258,57 +280,75 @@ describe('reserve discovery', () => {
     pages.responses = [];
   });
 
-  it('asks for this wallet’s reserve deposits and follows the pages', async () => {
+  it('asks for this wallet’s reserve deposits, reads each borrowing once and follows the pages', async () => {
     pages.responses = [
-      { events: [{ loanId: 5 }, { loanId: 5 }], nextBefore: 'c1' },
-      { events: [{ loanId: 2 }], nextBefore: null },
+      { events: [{ args: { borrowingId: '5' } }, { args: JSON.stringify({ borrowingId: '5' }) }], nextBefore: 'c1' },
+      { events: [{ args: { borrowingId: '2' } }, { args: { borrowingId: '0' } }, { args: 'not json' }], nextBefore: null },
     ];
-    expect(await reserveLoanIds(84532, ME)).toEqual({ loanIds: [5, 2], truncated: false });
-    expect(pages.calls[0]).toMatchObject({ actor: ME, kinds: ['LoanReserveFunded'], limit: 200 });
+    expect(await reserveBorrowingIds(84532, ME)).toEqual({ borrowingIds: [5n, 2n], truncated: false });
+    expect(pages.calls[0]).toMatchObject({ actor: ME, kinds: ['BorrowingReserveFunded'], limit: 200 });
     expect(pages.calls[1].before).toBe('c1');
   });
 
   it('is null when the indexer cannot answer', async () => {
     pages.responses = [null];
-    expect(await reserveLoanIds(84532, ME)).toBeNull();
+    expect(await reserveBorrowingIds(84532, ME)).toBeNull();
   });
 });
 
-describe('readReserveRow', () => {
+describe('readBorrowingReserve', () => {
+  it('reads the reserve and the counted loans at one block', async () => {
+    const { client, blocks } = clientFor({ collateral: 3n });
+    expect(await readBorrowingReserve({ client, diamond: DIAMOND }, 8n, ME)).toEqual({
+      borrowingId: 8n,
+      owner: ME,
+      payment: { asset: USDC, amount: 9n },
+      collateral: { asset: WETH, amount: 3n },
+      loans: [4n, 6n],
+    });
+    expect(blocks).toEqual([42n, 42n]);
+  });
+});
+
+describe('readReserveRows', () => {
   const ctx = (c: PublicClient) => ({ client: c, diamond: DIAMOND });
 
-  it('says the reserve is kept while this wallet holds the active loan’s borrower position', async () => {
-    expect(await readReserveRow(ctx(clientFor().client), 4, ME)).toEqual({ loanId: 4, asset: USDC, reserved: 7n, use: 'kept' });
+  it('lists each kind with something reserved, kept while the wallet owns a borrowing with loans', async () => {
+    expect(await readReserveRows(ctx(clientFor({ collateral: 3n }).client), 8n, ME)).toEqual([
+      { borrowingId: 8n, kind: 0, asset: USDC, reserved: 9n, use: 'kept', loans: [4n, 6n] },
+      { borrowingId: 8n, kind: 1, asset: WETH, reserved: 3n, use: 'kept', loans: [4n, 6n] },
+    ]);
   });
 
-  it('says nothing draws it once the position moved on or the loan ended', async () => {
-    expect((await readReserveRow(ctx(clientFor({ owner: OTHER }).client), 4, ME))?.use).toBe('notHolder');
-    expect((await readReserveRow(ctx(clientFor({ owner: revert() }).client), 4, ME))?.use).toBe('notHolder');
-    expect((await readReserveRow(ctx(clientFor({ status: 1 }).client), 4, ME))?.use).toBe('ended');
+  it('says nothing draws it once no loan counts, or the wallet is not the owner', async () => {
+    expect((await readReserveRows(ctx(clientFor({ loans: [] }).client), 8n, ME))[0]?.use).toBe('ended');
+    expect((await readReserveRows(ctx(clientFor({ borrowingOwner: OTHER }).client), 8n, ME))[0]?.use).toBe('notHolder');
   });
 
-  it('is null when nothing is reserved, and throws when a read fails', async () => {
-    expect(await readReserveRow(ctx(clientFor({ reserved: 0n }).client), 4, ME)).toBeNull();
-    await expect(readReserveRow(ctx(clientFor({ owner: new Error('rpc down') }).client), 4, ME)).rejects.toThrow('rpc down');
+  it('is empty when nothing is reserved, and throws when a read fails', async () => {
+    expect(await readReserveRows(ctx(clientFor({ payment: 0n }).client), 8n, ME)).toEqual([]);
+    await expect(readReserveRows(ctx(clientFor({ reserveRead: new Error('rpc down') }).client), 8n, ME)).rejects.toThrow('rpc down');
   });
 });
 
 describe('withdrawWholeReserve', () => {
   it('screens, reads the reserve live and withdraws all of it for the account', async () => {
-    const { client } = clientFor({ reserved: 9n });
+    const { client } = clientFor({ payment: 9n, collateral: 2n });
     const write = vi.fn(async () => ({ receipt: { logs: ['l'] } }));
     const screen = vi.fn(async () => {});
-    const logs = await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, loanId: 6, write, screen });
+    const logs = await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, borrowingId: 6n, kind: 0, write, screen });
     expect(screen).toHaveBeenCalled();
-    expect(write).toHaveBeenCalledWith('withdrawLoanReserve', [ME, 6n, 0, 9n]);
+    expect(write).toHaveBeenCalledWith('withdrawBorrowingReserve', [ME, 6n, 0, 9n]);
     expect(logs).toEqual(['l']);
+    await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, borrowingId: 6n, kind: 1, write, screen });
+    expect(write).toHaveBeenLastCalledWith('withdrawBorrowingReserve', [ME, 6n, 1, 2n]);
   });
 
   it('sends nothing when the reserve is already gone', async () => {
-    const { client } = clientFor({ reserved: 0n });
+    const { client } = clientFor({ payment: 0n });
     const write = vi.fn();
     expect(
-      await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, loanId: 6, write, screen: async () => {} }),
+      await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, borrowingId: 6n, kind: 0, write, screen: async () => {} }),
     ).toBeNull();
     expect(write).not.toHaveBeenCalled();
   });

@@ -29,7 +29,7 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   minFillAmount: 10n,
   requiresKeeperAuth: false,
   livePrincipal: 0n,
-  availableCapital: 2000n,
+  couldFill: 2000n,
   lendUntil: 0n,
   acceptsProRata: true,
   ...p,
@@ -83,7 +83,7 @@ describe('handoverCandidates', () => {
     expect(handoverCandidates([intent()], loan, ME)).toHaveLength(1);
   });
   it('leaves out the lender’s own, the borrower’s, a dearer slot, one short of capital and another pair', () => {
-    const out = [intent({ owner: ME }), intent({ owner: BORROWER }), intent({ minRateBps: 900n }), intent({ availableCapital: 999n }), intent({ collateralAsset: USDC })];
+    const out = [intent({ owner: ME }), intent({ owner: BORROWER }), intent({ minRateBps: 900n }), intent({ couldFill: 999n }), intent({ collateralAsset: USDC })];
     expect(handoverCandidates(out, loan, ME)).toEqual([]);
   });
 });

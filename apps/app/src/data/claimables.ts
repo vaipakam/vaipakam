@@ -127,10 +127,15 @@ export async function readOwedAtDefault(
   }
 }
 
-/** #2427 — what internal matching cleared from a loan it closed, and what
- *  the matches paid the lender side, as the protocol recorded them step by
- *  step (`getOwedAtInternalMatch`). Read only for an internally matched
- *  lender claim on an ERC-20 loan. `incomplete`: the protocol has a record
+/** #2427 / #3819 — what internal matching cleared from a loan it closed, and
+ *  what the matches paid the lender side, as the protocol recorded them step
+ *  by step (`getOwedAtInternalMatch`). Each step charged interest, then the
+ *  late fee, then principal; `lenderProceeds` is what the lender side
+ *  received for them (the protocol's ordinary interest share aside);
+ *  `matcherFee` was paid on top out of the other loan's collateral;
+ *  `principalUnpaid` is principal a close that used up the loan's collateral
+ *  left unpaid (zero on an ordinary full match). Read only for an internally
+ *  matched lender claim on an ERC-20 loan. `incomplete`: the protocol has a record
  *  but it is not the whole of it (matched in the fallback, or the lender had
  *  been paid in part before the record saw the loan). `none`: no record (a
  *  close before the record existed, a deployment without the view).
@@ -142,6 +147,8 @@ export type OwedAtInternalMatchRead =
       interest: bigint;
       lateFee: bigint;
       lenderProceeds: bigint;
+      matcherFee: bigint;
+      principalUnpaid: bigint;
     }
   | { kind: 'incomplete' }
   | { kind: 'none' }
@@ -157,16 +164,32 @@ export async function readOwedAtInternalMatch(
   loanId: string | number,
 ): Promise<OwedAtInternalMatchRead> {
   try {
-    const [principal, interest, lateFee, lenderProceeds, recordedAt, incomplete] =
-      (await publicClient.readContract({
-        address: diamond,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'getOwedAtInternalMatch',
-        args: [BigInt(loanId)],
-      })) as readonly [bigint, bigint, bigint, bigint, bigint | number, boolean];
+    const [
+      principal,
+      interest,
+      lateFee,
+      lenderProceeds,
+      recordedAt,
+      incomplete,
+      matcherFee,
+      principalUnpaid,
+    ] = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getOwedAtInternalMatch',
+      args: [BigInt(loanId)],
+    })) as readonly [bigint, bigint, bigint, bigint, bigint | number, boolean, bigint, bigint];
     if (incomplete) return { kind: 'incomplete' };
     if (BigInt(recordedAt) === 0n) return MATCH_NONE;
-    return { kind: 'recorded', principal, interest, lateFee, lenderProceeds };
+    return {
+      kind: 'recorded',
+      principal,
+      interest,
+      lateFee,
+      lenderProceeds,
+      matcherFee,
+      principalUnpaid,
+    };
   } catch (e) {
     // A deployment without the view reverts: it keeps no record.
     return isRevert(e) ? MATCH_NONE : { kind: 'unreadable' };

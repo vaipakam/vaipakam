@@ -44,10 +44,10 @@ describe('activityActor', () => {
     }
   });
 
-  it('files every step of an extension reserve under its depositor (#2814)', () => {
+  it('files every step of an extension reserve under its depositor (#2814, #3808)', () => {
     for (const kind of [
-      'LoanReserveFunded',
-      'LoanReserveWithdrawn',
+      'BorrowingReserveFunded',
+      'BorrowingReserveWithdrawn',
       'InterestPaidFromReserve',
       'DueRepaymentRun',
       'CollateralTopUpRun',

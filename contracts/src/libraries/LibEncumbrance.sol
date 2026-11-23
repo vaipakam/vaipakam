@@ -7,6 +7,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
+import {LibLendingBalance} from "./LibLendingBalance.sol";
 
 /**
  * @title  LibEncumbrance
@@ -64,32 +65,23 @@ library LibEncumbrance {
     ///         lifecycles each create at most once per key in practice.
     error EncumbranceAlreadyExists(uint256 key);
 
-    /// @notice #393 v1-d — raised when a fill slice or an intent-capital
-    ///         withdraw exceeds the un-lent capital the lender has funded for
-    ///         that `(owner, lend, coll)` intent. A solver can never fill more
-    ///         than was funded, and a lender can never withdraw more un-lent
-    ///         capital than remains liened.
-    error IntentCapitalInsufficient(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 requested,
-        uint256 available
-    );
+    /// @notice #3811 — a fill, a takeover or a withdrawal asked for more than
+    ///         `owner`'s lending balance in `lendingAsset`. Nothing can draw
+    ///         more than was set aside.
+    error LendingBalanceInsufficient(address owner, address lendingAsset, uint256 requested, uint256 available);
 
     /// @notice #2814 / #3681 — raised when a withdrawal or a draw exceeds what
-    ///         `holder` has in its loan reserve of `kind` for `loanId`
-    ///         (0 payment, 1 collateral).
+    ///         `holder` has in its reserve of `kind` for borrowing
+    ///         `borrowingId` (0 payment, 1 collateral).
     error LoanReserveInsufficient(
-        uint256 loanId,
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         uint256 requested,
         uint256 available
     );
 
-    /// @notice #3681 — a loan reserve kind other than payment (0) or
+    /// @notice #3681 — a reserve kind other than payment (0) or
     ///         collateral (1).
     error LoanReserveKindUnknown(uint8 kind);
 
@@ -433,51 +425,53 @@ library LibEncumbrance {
         _decrementAggregate(creator, asset, tokenId, amount);
     }
 
-    // ─── #2814 / #3681 — the loan reserve, in the depositor's own vault ───
+    // ─── #2814 / #3681 / Borrowing A — the borrowing reserve ───────────
 
     /// @notice Reserve `amount` of `asset` that `holder` just placed in their
-    ///         own vault for `loanId`: kind 0 the PAYMENT reserve (the lending
-    ///         asset, drawn by an automatic extension's charge and by the
-    ///         interest and due-date standing instructions), kind 1 the
-    ///         COLLATERAL reserve (the collateral asset, moved into the
+    ///         own vault for borrowing `borrowingId`: kind 0 the PAYMENT
+    ///         reserve (the lending asset, drawn by an automatic extension's
+    ///         charge and by the interest and due-date standing instructions
+    ///         of any loan that counts in the borrowing), kind 1 the
+    ///         COLLATERAL reserve (the collateral asset, moved into a loan's
     ///         collateral lien by the top-up instruction). Not free balance:
     ///         no other withdrawal reaches it, and it leaves only through those
-    ///         draws or {unlienLoanReserve} for the depositor's own withdrawal.
-    ///         The tokens are the depositor's own, so this is no fee-tier
-    ///         exclusion, and the collateral reserve is NOT pledged: it counts
-    ///         in no lien and no pledged total until the top-up moves it.
+    ///         draws or {unlienBorrowingReserve} for the depositor's own
+    ///         withdrawal. The tokens are the depositor's own, so this is no
+    ///         fee-tier exclusion, and the collateral reserve is NOT pledged:
+    ///         it counts in no lien and no pledged total until a top-up moves
+    ///         it. One reserve per borrowing (BorrowingDesign §5).
     /// @return reserved What the holder has in that reserve after it.
-    function lienLoanReserve(
-        uint256 loanId,
+    function lienBorrowingReserve(
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         address asset,
         uint256 amount
     ) internal returns (uint256 reserved) {
-        mapping(address => uint256) storage row = _reserveRow(loanId, kind);
+        mapping(address => uint256) storage row = _reserveRow(borrowingId, kind);
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
         _lien(holder, asset, 0, amount);
     }
 
-    /// @notice Release `amount` of `holder`'s reserve of `kind` for `loanId`
-    ///         back to free balance, for a draw or the depositor's withdrawal,
-    ///         which run straight after (a collateral top-up re-encumbers it
-    ///         at once as collateral). Reverts {LoanReserveInsufficient} past
-    ///         what is reserved.
+    /// @notice Release `amount` of `holder`'s reserve of `kind` for
+    ///         `borrowingId` back to free balance, for a draw or the
+    ///         depositor's withdrawal, which run straight after (a collateral
+    ///         top-up re-encumbers it at once as collateral). Reverts
+    ///         {LoanReserveInsufficient} past what is reserved.
     /// @return left What is left in that reserve.
-    function unlienLoanReserve(
-        uint256 loanId,
+    function unlienBorrowingReserve(
+        uint256 borrowingId,
         address holder,
         uint8 kind,
         address asset,
         uint256 amount
     ) internal returns (uint256 left) {
-        mapping(address => uint256) storage row = _reserveRow(loanId, kind);
+        mapping(address => uint256) storage row = _reserveRow(borrowingId, kind);
         uint256 reserved = row[holder];
         if (amount > reserved) {
-            revert LoanReserveInsufficient(loanId, holder, kind, amount, reserved);
+            revert LoanReserveInsufficient(borrowingId, holder, kind, amount, reserved);
         }
         if (amount == 0) return reserved;
         unchecked {
@@ -487,14 +481,14 @@ library LibEncumbrance {
         _decrementAggregate(holder, asset, 0, amount);
     }
 
-    function _reserveRow(uint256 loanId, uint8 kind)
+    function _reserveRow(uint256 borrowingId, uint8 kind)
         private
         view
         returns (mapping(address => uint256) storage)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (kind == 0) return s.paymentReserve[loanId];
-        if (kind == 1) return s.collateralReserve[loanId];
+        if (kind == 0) return s.borrowingPaymentReserve[borrowingId];
+        if (kind == 1) return s.borrowingCollateralReserve[borrowingId];
         revert LoanReserveKindUnknown(kind);
     }
 
@@ -732,62 +726,45 @@ library LibEncumbrance {
         _decrementAggregate(payer, asset, 0, amount);
     }
 
-    // ─── Intent working-capital lien — #393 v1-d ────────────────────────
+    // ─── Lending balance lien — #3811 ─────────────────────────────────────
 
-    /// @notice Lien `amount` of `owner`'s just-deposited intent working
-    ///         capital for the `(lend, coll)` pair. Mirrors an offer's
-    ///         principal lock ({createOfferPrincipalLien}): the amount is held
-    ///         BOTH in the per-intent capital counter (`lenderIntentCapital`)
-    ///         AND the shared `encumbered` aggregate (tokenId 0, ERC20) under
-    ///         `owner`. So it is NOT free balance and no vault-withdraw door
-    ///         can drain it except the intent's own exit
-    ///         ({unlienIntentCapital}). The caller MUST have already deposited
-    ///         `amount` into `owner`'s vault. This is what makes the
-    ///         repaid-proceeds double-spend structurally impossible: funded
-    ///         capital lives here (encumbered), repaid proceeds return as
-    ///         separate free balance + a Position-NFT claim — two disjoint
-    ///         buckets the exit door and the claim path each touch exactly one
-    ///         of.
-    function lienIntentCapital(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 amount
-    ) internal {
+    /// @notice Lien `amount` of `owner`'s just-deposited (or already free)
+    ///         `lendingAsset` as the owner's lending balance: the one amount,
+    ///         per owner and lending asset, that only the owner's Auto-lend
+    ///         slots on that asset may lend. Held both in the balance and in
+    ///         the shared `encumbered` aggregate (tokenId 0), so it is not free
+    ///         balance and only a fill or {unlienLendingBalance} releases it.
+    ///         Also moves the asset's Set aside total and keeps the keeper
+    ///         feed of funded balances. One of the two writers of the
+    ///         balance; nothing else writes it. The caller MUST already
+    ///         hold `amount` free in `owner`'s vault, and then reconciles the
+    ///         ledger (`MarketLedgerFacet.syncBalance`).
+    function lienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lenderIntentCapital[owner][lend][coll][slot] += amount;
-        _lien(owner, lend, 0, amount);
+        s.lendingBalance[owner][lendingAsset] += amount;
+        s.setAsideByAsset[lendingAsset] += amount;
+        _lien(owner, lendingAsset, 0, amount);
+        LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
-    /// @notice Release `amount` of `owner`'s un-lent intent capital for the
-    ///         `(lend, coll)` pair from the lien back to FREE balance. Two
-    ///         callers: (1) `OfferMatchIntentFacet.matchIntent` releases each fill
-    ///         slice so the existing materialize path (which asserts free
-    ///         balance) can consume it; (2)
-    ///         `LenderIntentFacet.withdrawLenderIntentCapital` releases the
-    ///         remainder so it can be withdrawn to the lender's wallet — the
-    ///         cancel-offer exit. Reverts {IntentCapitalInsufficient} if
-    ///         `amount` exceeds the liened capital; a fill or withdraw can
-    ///         never exceed what was funded.
-    function unlienIntentCapital(
-        address owner,
-        address lend,
-        address coll,
-        uint8 slot,
-        uint256 amount
-    ) internal {
+    /// @notice Release `amount` of `owner`'s lending balance to free balance:
+    ///         a fill drawing its principal (the slice offer then liens it as
+    ///         its own principal), a takeover paying the outgoing holder, or
+    ///         the owner's withdrawal. Reverts {LendingBalanceInsufficient}
+    ///         past the balance, so nothing can draw more than was set aside.
+    function unlienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 liened = s.lenderIntentCapital[owner][lend][coll][slot];
-        if (amount > liened) {
-            revert IntentCapitalInsufficient(owner, lend, coll, slot, amount, liened);
-        }
+        uint256 balance = s.lendingBalance[owner][lendingAsset];
+        if (amount > balance) revert LendingBalanceInsufficient(owner, lendingAsset, amount, balance);
         unchecked {
-            s.lenderIntentCapital[owner][lend][coll][slot] = liened - amount;
+            s.lendingBalance[owner][lendingAsset] = balance - amount;
         }
-        _decrementAggregate(owner, lend, 0, amount);
+        uint256 setAside = s.setAsideByAsset[lendingAsset];
+        s.setAsideByAsset[lendingAsset] = setAside > amount ? setAside - amount : 0;
+        _decrementAggregate(owner, lendingAsset, 0, amount);
+        LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
     /// @notice Re-create a collateral lien from the loan row's

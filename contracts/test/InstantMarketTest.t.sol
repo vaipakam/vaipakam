@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
@@ -18,6 +19,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 
 /**
  * @title  InstantMarketBase
@@ -33,7 +35,7 @@ abstract contract InstantMarketBase is SetupTest {
     uint32 internal constant TERM = 30;
     uint256 internal constant MIN_FILL = 100 ether;
 
-    function setUp() public {
+    function setUp() public virtual {
         setupHelper();
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
@@ -81,7 +83,7 @@ abstract contract InstantMarketBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), maxExposure);
         vm.prank(who);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, maxExposure);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, maxExposure);
         if (consent) {
             vm.prank(who);
             InstantMarketFacet(address(diamond)).setInstantSlot(
@@ -122,7 +124,8 @@ abstract contract InstantMarketBase is SetupTest {
             minTotal: least,
             validUntil: uint64(vm.getBlockTimestamp() + 1 hours),
             riskAndTermsConsent: true,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            borrowingId: 0
         });
     }
 
@@ -178,14 +181,50 @@ contract InstantMarketTest is InstantMarketBase {
         assertFalse(l0.useFullTermInterest, "interest by time");
         assertEq(l0.matcher, address(0), "no matcher");
 
-        assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[0].loanId), groupId);
-        assertEq(InstantMarketFacet(address(diamond)).getInstantGroup(fills[1].loanId), groupId);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(fills[0].loanId), groupId, "first fill joins the borrowing");
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(fills[1].loanId), groupId, "second fill joins it too");
+        assertEq(BorrowingFacet(address(diamond)).getBorrowing(groupId).owner, taker, "the borrower owns it");
 
-        (, , uint256 lent, uint256 fromSlots, uint256 instant) =
+        (uint256 lent, uint256 fromSlots, uint256 instant) =
             MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);
         assertEq(lent, 1500 ether, "lent");
         assertEq(fromSlots, 1500 ether, "from slots");
         assertEq(instant, 1500 ether, "instant");
+    }
+
+    /// @dev #3811 §12.2: one borrow names two slots of ONE lender over one
+    ///      lending balance. The second fill is sized from what the first left,
+    ///      never from the balance as it stood before the call.
+    function test_twoSlotsOfOneLender_secondSizedFromWhatTheFirstLeft() public {
+        for (uint8 i; i < 2; ++i) {
+            vm.prank(lender);
+            LenderIntentFacet(address(diamond)).setLenderIntent(
+                mockERC20, mockCollateralERC20, i, 1000 ether, 500 + 50 * uint256(i), MAX_INIT_LTV_BPS,
+                TERM, MIN_FILL, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+            );
+            vm.prank(lender);
+            InstantMarketFacet(address(diamond)).setInstantSlot(
+                mockERC20, mockCollateralERC20, i, true, true, true, true, type(uint64).max
+            );
+        }
+        ERC20Mock(mockERC20).mint(lender, 1200 ether);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), 1200 ether);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1200 ether);
+        _age();
+
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
+        srcs[0] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 0, offerId: 0});
+        srcs[1] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 1, offerId: 0});
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(_req(2000 ether, 4000 ether, 700, 1200 ether), srcs);
+
+        assertEq(fills.length, 2, "both slots filled");
+        assertEq(fills[0].amount, 1000 ether, "first slot up to its exposure");
+        assertEq(fills[1].amount, 200 ether, "second slot only what the balance had left");
+        assertEq(
+            LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20), 0, "the one balance is spent"
+        );
     }
 
     /// @dev No match share is paid: the borrower's vault receives exactly the
@@ -383,7 +422,7 @@ contract InstantMarketTest is InstantMarketBase {
         LibVaipakam.Loan memory l = _loan(fills[0].loanId);
         assertEq(l.lender, lender);
         assertEq(l.interestRateBps, 550);
-        (, , , uint256 fromSlots, uint256 instant) =
+        (, uint256 fromSlots, uint256 instant) =
             MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, mockCollateralERC20);
         assertEq(fromSlots, 0, "an offer is not a slot");
         assertEq(instant, 500 ether);
@@ -509,6 +548,57 @@ contract InstantMarketTest is InstantMarketBase {
     }
 
     /// @dev The fill entry is Diamond-internal.
+    /// @dev The fill bound is worked out per network from the measured
+    ///      costs, and governance may lower it, never raise it past the limit.
+    function test_fillLimitPerNetwork_setterRefusesAboveIt() public {
+        uint256[3] memory ids = [uint256(1), 8453, 42161];
+        for (uint256 k; k < ids.length; ++k) {
+            vm.chainId(ids[k]);
+            (uint256 limit, uint256 txLimit, uint256 baseGas, uint256 perFillGas) =
+                InstantMarketFacet(address(diamond)).getInstantFillLimit();
+            assertEq(txLimit, ids[k] == 42161 ? 32_000_000 : 16_777_216, "network limit");
+            assertLe(baseGas + limit * perFillGas, txLimit * 8000 / 10_000, "the limit fits");
+            assertGt(baseGas + (limit + 1) * perFillGas, txLimit * 8000 / 10_000, "one more would not");
+
+            vm.startPrank(owner);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), limit + 1, 2, limit
+                )
+            );
+            // forge-lint: disable-next-line(unsafe-typecast)
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit + 1));
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), 1, 2, limit
+                )
+            );
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(1);
+            // forge-lint: disable-next-line(unsafe-typecast)
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit));
+            InstantMarketFacet(address(diamond)).setInstantMaxFills(0);
+            vm.stopPrank();
+            (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
+            assertEq(maxFills, limit, "0 restores the limit");
+        }
+    }
+
+    /// @dev A bound set on a network is read down to the limit where the
+    ///      limit is lower (the same storage read under another limit, as
+    ///      after a refresh that raised the measured cost).
+    function test_boundAboveTheLimitIsReadDown() public {
+        vm.chainId(42161);
+        (uint256 limit32,,,) = InstantMarketFacet(address(diamond)).getInstantFillLimit();
+        vm.prank(owner);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit32));
+        vm.chainId(8453);
+        (uint256 limit7825,,,) = InstantMarketFacet(address(diamond)).getInstantFillLimit();
+        (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
+        assertLt(limit7825, limit32, "the two limits differ");
+        assertEq(maxFills, limit7825, "read down to this network's limit");
+    }
+
     function test_fillIsDiamondInternal() public {
         InstantFillFacet.FillRequest memory r;
         vm.expectRevert(InstantFillFacet.OnlyDiamondInternal.selector);

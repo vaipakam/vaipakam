@@ -50,6 +50,9 @@ const LEAD_LINE = /^\*\*(Who|When):\*\*\s*(.*)$/;
 const linesOf = (text) => text.split('\n').map((t, i) => ({ t, n: i + 1 }));
 
 /** A Markdown table starting at `i` (header, separator, rows). Returns {header, rows, end}. */
+/** A table cell, empty when the row is short (the short row itself is a parse error). */
+const cell = (r, i) => r.cells[i] ?? '';
+
 export function readTable(lines, i) {
   const cells = (t) => t.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
   const header = cells(lines[i].t);
@@ -142,7 +145,7 @@ function parseStatement(file, lines, start, end) {
 function parseModel(file, lines, start, end) {
   const errors = [];
   const name = MODEL_HEADING.exec(lines[start].t)[1].trim();
-  const m = { name, file, line: lines[start].n, states: [], start: null, ends: [], steps: [], refusals: [], dimensions: [], accounts: [] };
+  const m = { name, file, line: lines[start].n, states: [], start: null, ends: [], steps: [], refusals: [], dimensions: [], accounts: [], texts: [] };
   const err = (line, message) => errors.push({ file, line, message: `model "${name}": ${message}` });
   let section = null;
   for (let i = start + 1; i < end; i++) {
@@ -159,6 +162,7 @@ function parseModel(file, lines, start, end) {
         err(n, `cannot read "${t}" under ${section} (a list item "- …")`);
         continue;
       }
+      m.texts.push({ line: n, text: item[1] });
       if (section === 'Accounts') m.accounts.push(item[1].trim());
       else {
         const st = /^([^:(]+?)(?: \((start|end)\))?:\s*(.+)$/.exec(item[1]);
@@ -167,6 +171,8 @@ function parseModel(file, lines, start, end) {
           continue;
         }
         const state = st[1].trim();
+        // Two states sharing a name would merge in the route check.
+        if (m.states.includes(state)) err(n, `the state "${state}" is defined twice`);
         m.states.push(state);
         if (st[2] === 'start') {
           if (m.start) err(n, `two start states, ${m.start} and ${state}`);
@@ -189,8 +195,16 @@ function parseModel(file, lines, start, end) {
       const want = { Steps: ['From', 'Step', 'Who', 'Guarded by', 'To'], 'Refusals out of state': ['Step', 'Refused by'], Dimensions: ['Dimension', 'Values', 'Named by'] }[section];
       if (want.join('|') !== table.header.join('|')) err(n, `the ${section} table's columns must be ${want.join(' | ')}`);
       for (const r of table.rows) {
-        const row = Object.fromEntries(want.map((k, j) => [k, r.cells[j] ?? '']));
+        const row = Object.fromEntries(want.map((k, j) => [k, cell(r, j)]));
+        // Every cell of a model row says something: a step names its party
+        // ("nobody" for a step no one takes), its guard and both states.
+        for (const k of want) if (!row[k].trim()) err(r.line, `the ${section} row's ${k} cell is empty`);
         row.line = r.line;
+        // Every cell is text the figure, parameter and reference checks read,
+        // citation cells included: a citation cell may carry a short prose
+        // reason beside its ids, and a condition written there must not escape.
+        const prose = want.map((k) => row[k]).join(' ');
+        m.texts.push({ line: r.line, text: prose });
         if (section === 'Steps') m.steps.push(row);
         else if (section === 'Refusals out of state') m.refusals.push(row);
         else m.dimensions.push(row);
@@ -228,8 +242,33 @@ function parseMistake(file, lines, start, end) {
 export function parseFile(file, text) {
   const lines = linesOf(text);
   const out = { file, lines, statements: [], models: [], mistakes: [], tables: [], errors: [] };
+  // Lines inside a fenced code region (``` or ~~~) are an example, not a
+  // block: no heading, wrong-level heading or table is discovered there.
+  const fenced = [];
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i].t);
+    if (fence === null && f) {
+      fence = f[1];
+      fenced[i] = true;
+    } else if (fence !== null) {
+      fenced[i] = true;
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !lines[i].t.trim().slice(f[1].length).trim()) fence = null;
+    } else fenced[i] = false;
+  }
   const headingAt = [];
-  for (let i = 0; i < lines.length; i++) if (/^#{1,3} /.test(lines[i].t)) headingAt.push(i);
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced[i]) continue;
+    if (/^#{1,3} /.test(lines[i].t)) headingAt.push(i);
+    // One rule for every heading shaped like a statement, mistake or model, at
+    // any level, indented or not, however its punctuation slipped: it is read
+    // only in the exact form "### <id> · …" or "### Model: <name>" at the first
+    // column. Anything else so shaped is an error, never prose a block vanishes into.
+    const t = lines[i].t;
+    if (/^ {0,3}#{1,6}[ \t]*(?:[A-Z]{2,4}-[MT]?\d+\b|[Mm]odel\b)/.test(t) && !(MISTAKE_HEADING.test(t) || STATEMENT_SHAPED.test(t) || MODEL_HEADING.test(t))) {
+      out.errors.push({ file, line: lines[i].n, message: `cannot read the heading "${t.trim()}"; a statement, mistake or model is a level-3 heading at the first column ("### VLT-012 · rule", "### VLT-M04 · …", "### Model: a vault")` });
+    }
+  }
   headingAt.push(lines.length);
   for (let k = 0; k < headingAt.length - 1; k++) {
     const i = headingAt[k];
@@ -248,9 +287,15 @@ export function parseFile(file, text) {
     }
   }
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i].t.trim().startsWith('|') && (i === 0 || !lines[i - 1].t.trim().startsWith('|'))) {
+    if (fenced[i]) continue;
+    if (lines[i].t.trim().startsWith('|') && (i === 0 || fenced[i - 1] || !lines[i - 1].t.trim().startsWith('|'))) {
       const table = readTable(lines, i);
-      if (table) out.tables.push({ ...table, line: lines[i].n });
+      if (table) {
+        out.tables.push({ ...table, line: lines[i].n });
+        // A row with more or fewer cells than its header drops or shifts a
+        // value silently; every table read is held to its header.
+        for (const r of table.rows) if (r.cells.length !== table.header.length) out.errors.push({ file, line: r.line, message: `a table row has ${r.cells.length} cells; its header has ${table.header.length}` });
+      }
     }
   }
   return out;
@@ -266,12 +311,12 @@ export function recordEntries(parsed) {
     if (hdr[0] === 'id' && hdr[1] === 'mark' && hdr[2] === 'sources') {
       const approvedCol = hdr.indexOf('approved');
       for (const r of tbl.rows) {
-        entries.push({ id: r.cells[0], mark: r.cells[1], sources: r.cells[2] ?? '', approved: approvedCol >= 0 ? r.cells[approvedCol] ?? '' : '', file: parsed.file, line: r.line });
+        entries.push({ id: cell(r, 0), mark: cell(r, 1), sources: cell(r, 2), approved: approvedCol >= 0 ? cell(r, approvedCol) : '', file: parsed.file, line: r.line });
       }
     } else if (hdr[0] === 'id' && hdr[1] === 'retired by') {
-      for (const r of tbl.rows) retired.push({ id: r.cells[0], by: r.cells[1] ?? '', file: parsed.file, line: r.line });
+      for (const r of tbl.rows) retired.push({ id: cell(r, 0), by: cell(r, 1), file: parsed.file, line: r.line });
     } else if (hdr[0] === 'owed' && hdr[1] === 'cited by') {
-      for (const r of tbl.rows) owed.push({ ref: r.cells[0], by: r.cells[1] ?? '', file: parsed.file, line: r.line });
+      for (const r of tbl.rows) owed.push({ ref: cell(r, 0), by: cell(r, 1), file: parsed.file, line: r.line });
     }
   }
   return { entries, retired, owed };
@@ -283,7 +328,7 @@ export function parameterRows(parsed) {
   for (const tbl of parsed.tables) {
     const hdr = tbl.header.map((h) => h.toLowerCase());
     if (hdr[0] === 'id' && hdr[1] === 'name' && hdr[2] === 'value') {
-      for (const r of tbl.rows) out.push({ id: r.cells[0], name: r.cells[1], file: parsed.file, line: r.line });
+      for (const r of tbl.rows) out.push({ id: cell(r, 0), name: cell(r, 1), value: cell(r, 2), file: parsed.file, line: r.line });
     }
   }
   return out;
@@ -297,8 +342,8 @@ export function glossaryRows(parsed) {
     if (hdr[0] === 'term' && hdr[1] === 'meaning') {
       const insteadCol = hdr.indexOf('instead of');
       for (const r of tbl.rows) {
-        const instead = insteadCol >= 0 ? (r.cells[insteadCol] ?? '').split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean) : [];
-        out.push({ term: r.cells[0], instead, file: parsed.file, line: r.line });
+        const instead = insteadCol >= 0 ? (cell(r, insteadCol)).split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean) : [];
+        out.push({ term: cell(r, 0), instead, file: parsed.file, line: r.line });
       }
     }
   }

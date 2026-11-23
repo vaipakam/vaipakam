@@ -5,7 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
-import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {LegalFacet} from "../../src/facets/LegalFacet.sol";
 
 /**
@@ -128,7 +128,7 @@ library NetworkWindDown {
 
     /// @notice The exit paths that must stay routed with no end date (design
     ///         section 7): withdrawing, claiming, cancelling an offer and
-    ///         taking capital out of an Auto-lend slot. Returns the ones the
+    ///         taking money out of a lending balance (#3811). Returns the ones the
     ///         Diamond does not route.
     function unroutedExits(address diamond) internal view returns (string[] memory missing) {
         // Selectors are taken from the facets themselves, so a signature
@@ -138,10 +138,10 @@ library NetworkWindDown {
             ClaimFacet.claimAsLender.selector,
             ClaimFacet.claimAsBorrower.selector,
             OfferCancelFacet.cancelOffer.selector,
-            LenderIntentFacet.withdrawLenderIntentCapital.selector
+            LendingBalanceFacet.withdrawLendingBalance.selector
         ];
         string[5] memory names =
-            ["withdrawFromVault", "claimAsLender", "claimAsBorrower", "cancelOffer", "withdrawLenderIntentCapital"];
+            ["withdrawFromVault", "claimAsLender", "claimAsBorrower", "cancelOffer", "withdrawLendingBalance"];
         string[] memory buf = new string[](sels.length);
         uint256 n;
         for (uint256 i; i < sels.length; ++i) {

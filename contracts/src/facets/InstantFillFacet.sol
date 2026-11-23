@@ -33,7 +33,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *         names no matcher, so no match share is paid: the borrower is never
  *         paid out of their own fee. Principal arrives in the borrower's
  *         vault as free balance, less the fee, as every loan's principal does.
- *         A slot fill draws from the slot's capital lien and runs the one
+ *         A slot fill draws from its owner's lending balance and runs the one
  *         slot rule (`LibIntentFill`) the solver route runs.
  *
  *         Its own facet: the fill rules are most of its size, and the
@@ -211,7 +211,9 @@ contract InstantFillFacet {
     }
 
     /// @dev The most this slot can lend now: what is still wanted, capped at
-    ///      the slot's exposure room and its funded capital. A result below
+    ///      the slot's exposure room and its owner's lending balance in the
+    ///      asset (#3811, read live, so an earlier fill of another slot of the
+    ///      same owner in this borrow is already out of it). A result below
     ///      the slot's smallest fill is refused by the slot rule.
     function _slotRoom(
         LibVaipakam.Storage storage s,
@@ -224,8 +226,8 @@ contract InstantFillFacet {
         amount = r.remaining;
         uint256 room = intent.maxExposure > live ? intent.maxExposure - live : 0;
         if (room < amount) amount = room;
-        uint256 capital = s.lenderIntentCapital[owner][r.lendingAsset][r.collateralAsset][slot];
-        if (capital < amount) amount = capital;
+        uint256 balance = s.lendingBalance[owner][r.lendingAsset];
+        if (balance < amount) amount = balance;
     }
 
     /// @dev An offer source: an ERC-20 lender offer on this pair with

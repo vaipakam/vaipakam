@@ -49,7 +49,7 @@ export function WhyIntentPanel({ intent, chain, own }: { intent: IntentSummary; 
   const i = intent;
   const keeper = networkKeeper(chain.chainId);
   const solver = keeper ?? own.account;
-  const terms = [i.minRateBps, i.maxDurationDays, i.availableCapital, i.maxExposure, i.livePrincipal].map(String).join(',');
+  const terms = [i.minRateBps, i.maxDurationDays, i.couldFill, i.maxExposure, i.livePrincipal].map(String).join(',');
   const index = useQuery({
     queryKey: worldKey(world.chainId, 'intentNearest', i.owner.toLowerCase(), i.lendingAsset.toLowerCase(), i.collateralAsset.toLowerCase(), String(i.slot), terms),
     queryFn: () => readIntentNearest(world.indexer, world.chainId, i),

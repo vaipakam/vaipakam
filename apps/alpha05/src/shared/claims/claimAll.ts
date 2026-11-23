@@ -27,7 +27,7 @@
  * Everything here is pure, so the rules are tested once.
  */
 import { decodeErrorResult, encodeFunctionData, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { ClaimFacetABI, DIAMOND_ABI_VIEM, LenderIntentFacetABI, PayrollFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
+import { ClaimFacetABI, DIAMOND_ABI_VIEM, LendingBalanceFacetABI, PayrollFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { claimVerdict } from '../eligibility/claim';
@@ -50,7 +50,7 @@ type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 const CLAIM = ClaimFacetABI as Abi;
-const INTENT = LenderIntentFacetABI as Abi;
+const BALANCE = LendingBalanceFacetABI as Abi;
 const DISCOUNT = VPFIDiscountFacetABI as Abi;
 const PAYROLL = PayrollFacetABI as Abi;
 
@@ -81,7 +81,7 @@ export type LegSubject =
   /** `tier`: the offer lends VPFI, and its capital counts toward the
    *  fee-discount tier (`LibVPFIDiscount.tierVpfiBalance`); null when the
    *  VPFI token could not be read, so that is not known. */
-  | { kind: 'intent'; lendingAsset: Hex; collateralAsset: Hex; slot: number; active: boolean; tier: boolean | null }
+  | { kind: 'intent'; lendingAsset: Hex; active: boolean; tier: boolean | null }
   | { kind: 'vpfi' }
   | { kind: 'payroll'; streamId: bigint };
 
@@ -121,7 +121,9 @@ export interface ClaimAllInputs {
   held: HeldRewards | null;
   /** The protocol's VPFI token (null: unread; the zero address: none set). */
   vpfiToken: Hex | null;
-  intents: { rows: { lendingAsset: Hex; collateralAsset: Hex; slot: number; available: bigint; active: boolean }[]; complete: boolean } | null;
+  /** #3811 — one row per lending asset: the account's lending balance in
+   *  it and whether any of its Auto-lend offers on it is still running. */
+  intents: { rows: { lendingAsset: Hex; available: bigint; active: boolean }[]; complete: boolean } | null;
   /** Free VPFI in the wallet's vault (null: unread). */
   vpfiFree: bigint | null;
   payroll: { rows: { streamId: bigint; asset: Hex; withdrawable: bigint }[]; complete: boolean } | null;
@@ -139,13 +141,14 @@ const ZERO = '0x0000000000000000000000000000000000000000';
 
 const lower = (a: Hex) => a.toLowerCase();
 
-/** The leg's key: one per loan side, intent (pair and slot, #3626) and stream. */
+/** The leg's key: one per loan side, lending balance (per lending asset,
+ *  #3811) and stream. */
 export function legKey(s: LegSubject): string {
   switch (s.kind) {
     case 'loan':
       return `loan:${s.side}:${s.loanId.toString()}`;
     case 'intent':
-      return `intent:${lower(s.lendingAsset)}:${lower(s.collateralAsset)}:${s.slot}`;
+      return `intent:${lower(s.lendingAsset)}`;
     case 'payroll':
       return `payroll:${s.streamId.toString()}`;
     default:
@@ -243,7 +246,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       const tier = i.vpfiToken === null ? null : vpfi !== null && lower(r.lendingAsset) === lower(vpfi);
       legs.push(
         leg(
-          { kind: 'intent', lendingAsset: r.lendingAsset, collateralAsset: r.collateralAsset, slot: r.slot, active: r.active, tier },
+          { kind: 'intent', lendingAsset: r.lendingAsset, active: r.active, tier },
           [erc20(r.lendingAsset, r.available)],
           self(),
           r.active || tier !== false,
@@ -290,7 +293,7 @@ export function legCall(l: ClaimAllLeg, account: Hex): { abi: Abi; functionName:
     case 'held':
       return { abi: REWARD_CLAIM_ABI, functionName: 'claimHeldInteractionRewards', args: [VENUE_VAULT] };
     case 'intent':
-      return { abi: INTENT, functionName: 'withdrawLenderIntentCapital', args: [account, s.lendingAsset, s.collateralAsset, s.slot, l.payouts[0]!.amount] };
+      return { abi: BALANCE, functionName: 'withdrawLendingBalance', args: [account, s.lendingAsset, l.payouts[0]!.amount] };
     case 'vpfi':
       return { abi: DISCOUNT, functionName: 'withdrawVPFIFromVault', args: [l.payouts[0]!.amount] };
     case 'payroll':
@@ -355,7 +358,7 @@ export function legTitle(l: Pick<ClaimAllLeg, 'subject'>, copy: Copy, symbol: (a
     case 'held':
       return text('claimAll.held');
     case 'intent':
-      return format('claimAll.intent', { n: String(s.slot + 1), lend: symbol(s.lendingAsset), collateral: symbol(s.collateralAsset) });
+      return format('claimAll.intent', { lend: symbol(s.lendingAsset) });
     case 'vpfi':
       return text('claimAll.vpfi');
     case 'payroll':
@@ -537,11 +540,15 @@ export function claimAllReceipt(r: ClaimAllReview, copy: Copy, describe: { symbo
 
 // ─── The transaction's own record ─────────────────────────────────────────
 
-const LEG_EVENTS = parseAbi([
-  'event LenderIntentCapitalWithdrawn(address indexed owner, address indexed lendingAsset, address indexed collateralAsset, uint8 slot, uint256 amount, uint256 remainingCapital)',
-  'event VPFIWithdrawnFromVault(address indexed user, uint256 amount, uint256 newVaultBalance)',
-  'event SalaryWithdrawn(uint256 indexed streamId, address indexed beneficiary, uint256 amount)',
-]);
+// The lending balance's event comes from the compiled ABI (#3811), so its
+// argument names cannot drift from the contract's.
+const LEG_EVENTS = [
+  ...(BALANCE as readonly { type: string; name?: string }[]).filter((x) => x.type === 'event' && x.name === 'LendingBalanceWithdrawn'),
+  ...parseAbi([
+    'event VPFIWithdrawnFromVault(address indexed user, uint256 amount, uint256 newVaultBalance)',
+    'event SalaryWithdrawn(uint256 indexed streamId, address indexed beneficiary, uint256 amount)',
+  ]),
+] as Abi;
 
 type LegArgs = Record<string, unknown>;
 
@@ -577,11 +584,9 @@ export function legRecord(l: ClaimAllLeg, logs: readonly Log[], diamond: Hex, ac
   if (s.kind === 'intent') {
     const hit = events.find(
       (e) =>
-        e.eventName === 'LenderIntentCapitalWithdrawn' &&
+        e.eventName === 'LendingBalanceWithdrawn' &&
         same(e.args.owner, account) &&
-        same(e.args.lendingAsset, s.lendingAsset) &&
-        same(e.args.collateralAsset, s.collateralAsset) &&
-        Number(e.args.slot) === s.slot,
+        same(e.args.lendingAsset, s.lendingAsset),
     );
     return hit ? { paid: [{ asset: s.lendingAsset, amount: BigInt(String(hit.args.amount)) }] } : null;
   }

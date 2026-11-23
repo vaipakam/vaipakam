@@ -1,7 +1,9 @@
 /**
  * #3319 — the lenders standing ready for a pair: the protocol's own list of
- * active, funded lender intents (`LenderIntentFacet.getActiveLenderIntents`, on that facet since #3618),
- * read through the wallet's connection and narrowed to the pair. A standing
+ * funded lending balances (`LenderIntentViewFacet.getFundedBalances`, #3811)
+ * and, for each, the owner's active intents on that lending asset with what
+ * each could fill now (`getOwnerAssetSlots`), read through the wallet's
+ * connection and narrowed to the pair. A standing
  * intent is not an offer the borrower can take: a matching service fills a
  * request against it when the request's terms fit the lender's limits, so
  * the page states what is ready and never promises a fill.
@@ -25,7 +27,8 @@ export interface IntentSummary {
   lendingAsset: Hex;
   collateralAsset: Hex;
   /** #3626 — which of the owner's intents on the pair this is (0-7). A
-   *  lender may hold several, each with its own capital and terms. */
+   *  lender may hold several, each with its own terms; all of an owner's
+   *  slots on a lending asset lend from one balance (#3811). */
   slot: number;
   maxExposure: bigint;
   minRateBps: bigint;
@@ -34,28 +37,47 @@ export interface IntentSummary {
   minFillAmount: bigint;
   requiresKeeperAuth: boolean;
   livePrincipal: bigint;
-  availableCapital: bigint;
+  /** #3811 — what this slot could lend now: the lesser of its unused
+   *  exposure and its owner's lending balance in the asset (which every
+   *  slot of the owner on the asset shares), 0 below its smallest fill. */
+  couldFill: bigint;
   /** #3618 — the lend-until time (unix seconds; 0 = none). */
   lendUntil: bigint;
   /** #3619 — the intent also fills pro-rata requests. */
   acceptsProRata: boolean;
 }
 
-/** How many intents one call reads, and how many calls one view makes. */
+/** One row of `LibMetricsTypes.FundedBalance` (#3811): a lending balance
+ *  the keeper feed lists, which every active intent of its owner on the
+ *  asset draws on. */
+export interface FundedBalance {
+  owner: Hex;
+  lendingAsset: Hex;
+  balance: bigint;
+  activeSlots: bigint;
+}
+
+/** How many funded balances one call reads, and how many calls one view makes. */
 export const INTENT_PAGE = 50;
 export const INTENT_PAGES = 4;
 
 export interface IntentsRead {
   intents: IntentSummary[];
-  /** Every active intent on the network, on every pair. */
+  /** Every funded lending balance the network lists, on every asset (#3811):
+   *  each one backs one or more intents. */
   total: bigint;
   /** The read block's time (unix seconds): each lender's end date is
    *  counted from it, so the terms shown are as of this reading. */
   at: bigint;
-  /** How many of them were read: fewer than `total` when the list is longer
-   *  than this view reads, which the page states. Counts positions read, so an
-   *  intent the feed leaves out (its lend-until time has closed) still counts. */
+  /** How many of those balances were read with their intents: fewer than
+   *  `total` when the list is longer than this view reads, or when one
+   *  balance's intents could not be read, which the page states. Counts
+   *  balances read, so one whose intents could fill nothing now still counts. */
   scanned: number;
+  /** Each read balance (key {@link balanceKey}): every intent of the owner on
+   *  the asset lends from it, so what they can lend together is at most
+   *  this, however many there are (#3811). */
+  balances: ReadonlyMap<string, bigint>;
   /** Each network gate below, read at the same block as the list: true when
    *  it is closed, null when it could not be read. */
   closed: Record<IntentGate, boolean | null>;
@@ -136,18 +158,27 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
   const gatesRead = readIntentGates(client, diamond, blockNumber);
   const intents: IntentSummary[] = [];
+  const balances = new Map<string, bigint>();
   let total = 0n;
   let scanned = 0;
   for (let page = 0; page < INTENT_PAGES; page++) {
     const offset = BigInt(page * INTENT_PAGE);
-    const [rows, all] = await read<readonly [readonly IntentSummary[], bigint]>(INTENT_VIEW, 'getActiveLenderIntents', [offset, BigInt(INTENT_PAGE)]);
+    const [rows, all] = await read<readonly [readonly FundedBalance[], bigint]>(INTENT_VIEW, 'getFundedBalances', [offset, BigInt(INTENT_PAGE)]);
     total = all;
-    intents.push(...rows);
-    // Count registry positions read, not rows returned: the feed leaves out an
-    // intent whose lend-until time has closed (#3618), so a page can come back
-    // short while later pages still hold intents.
-    scanned = Number(all < offset + BigInt(INTENT_PAGE) ? all : offset + BigInt(INTENT_PAGE));
-    if (BigInt(scanned) >= all) break;
+    // Each listed balance, then the owner's intents on that asset, at the
+    // same block. A slot whose lend-until time has closed, or whose share of
+    // the balance is below its smallest fill, could fill nothing now and is
+    // left out. A balance whose intents could not be read is not counted as
+    // read, so the list reads as incomplete rather than as fewer lenders.
+    const slots = await Promise.allSettled(rows.map((b) => read<readonly IntentSummary[]>(INTENT_VIEW, 'getOwnerAssetSlots', [b.owner, b.lendingAsset])));
+    slots.forEach((r, k) => {
+      if (r.status !== 'fulfilled') return;
+      const b = rows[k]!;
+      balances.set(balanceKey(b.owner, b.lendingAsset), b.balance);
+      intents.push(...r.value.filter((i) => i.couldFill > 0n));
+      scanned += 1;
+    });
+    if (offset + BigInt(INTENT_PAGE) >= all) break;
   }
   const closed = await gatesRead;
   let pausedOwners: string[] | null = [];
@@ -161,7 +192,12 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
     }
   }
   const at = await atRead;
-  return { intents, total, at, scanned, closed, pausedOwners };
+  return { intents, total, at, scanned, balances, closed, pausedOwners };
+}
+
+/** The key of one owner's lending balance in one asset (#3811). */
+export function balanceKey(owner: string, lendingAsset: string): string {
+  return `${owner.toLowerCase()}:${lendingAsset.toLowerCase()}`;
 }
 
 /** What lenders hold ready for one pair, from their intents on it. */
@@ -233,7 +269,7 @@ export function standingReady(
     const days = intentTermDays(i, at);
     if (days === 0) continue;
     const room = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
-    const ready = room < i.availableCapital ? room : i.availableCapital;
+    const ready = room < i.couldFill ? room : i.couldFill;
     // Less than the lender's smallest fill cannot be lent at all.
     if (ready === 0n || ready < i.minFillAmount) continue;
     if (out === null) out = { lenders: 0, largest: 0n, minRateBps: i.minRateBps, maxDays: 0, maxLtvBps: 0 };

@@ -205,12 +205,17 @@ export function loansProgress(goal: Goal, rows: readonly LiveLoanRow[], complete
   return { kind: 'loans', counted, countedLoans, notFound, complete, reached: complete && counted >= BigInt(goal.targetAmount) };
 }
 
-export function slotProgress(goal: Goal, slots: readonly MyAutoLend[], complete: boolean): GoalProgress | null {
+/** A slot goal counts the slot's live principal and the wallet's lending
+ *  balance of the slot's lending token (`balances`, keyed by lower-case
+ *  address, a missing asset meaning none). That balance waits for every slot
+ *  on the token, not for this one alone, and the copy says so. */
+export function slotProgress(goal: Goal, slots: readonly MyAutoLend[], complete: boolean, balances: ReadonlyMap<string, bigint>): GoalProgress | null {
   const a = goal.attachTo;
   if (a.kind !== 'slot') return null;
   const want = slotKey({ lendingAsset: a.lendingAsset as Hex, collateralAsset: a.collateralAsset as Hex, slot: a.slot });
   const hit = slots.find((r) => slotKey(r.intent) === want);
   if (!hit) return { kind: 'slot-missing', complete };
-  const { availableCapital: waiting, livePrincipal: lent } = hit.intent;
+  const lent = hit.intent.livePrincipal;
+  const waiting = balances.get(a.lendingAsset.toLowerCase()) ?? 0n;
   return { kind: 'slot', waiting, lent, active: hit.active, reached: waiting + lent >= BigInt(goal.targetAmount) };
 }

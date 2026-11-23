@@ -422,12 +422,16 @@ contract CustodyHandler is Test {
     }
 
     /// @notice The explicit two-way internal match of a FallbackPending forward-WETH loan A against a
-    ///         fresh reverse loan B. Each leg moves `min(debt, opposing collateral)`, so B's USDC
-    ///         collateral decides A's outcome: `rescueFully` sizes it past A's whole principal
-    ///         (A -> InternalMatched, the full rescue); otherwise to 30-80% of it (A stays
-    ///         FallbackPending with its snapshot scaled -- the partial leg). B's WETH principal is the
-    ///         most the protocol's own create-time floor admits against that collateral, scaled down by
-    ///         the open margin, and kept below A's custody row so A keeps a residual either way.
+    ///         fresh reverse loan B. #3819: both legs clear the same value, the smaller of each
+    ///         loan's debt and its matchable collateral net of the matcher's fee (taken on top), so
+    ///         B's USDC collateral decides A's outcome: `rescueFully` sizes it at three times A's
+    ///         whole lender due (frozen interest and the fallback bonus included), so B both owes and
+    ///         can pay that due and A -> InternalMatched, the full rescue; otherwise it is 30-80% of
+    ///         A's principal (A stays FallbackPending with its snapshot scaled -- the partial leg).
+    ///         B's WETH principal is the most the protocol's own create-time floor admits against
+    ///         that collateral, scaled down by the open margin. On the partial path it is kept below
+    ///         A's custody row; on the rescue A's row pays only A's due's worth plus the fee, so A
+    ///         keeps a residual either way.
     /// @dev    Counted only on the observed effect: InternalMatched for the rescue; still
     ///         FallbackPending with an active snapshot strictly smaller than before for the partial leg.
     function internalMatch(uint256 seed, bool rescueFully) external {
@@ -437,11 +441,12 @@ contract CustodyHandler is Test {
         uint256 aPrincipal = _loan(a).principal;
         uint256 aCustodyRow = _snapshotTotal(a);
         if (aCustodyRow < 4 || aPrincipal < 4) return;
+        (,,, uint256 aDue,,,) = ClaimViewFacet(diamond).getFallbackSnapshot(a);
         uint256 bCollateral = rescueFully
-            ? aPrincipal + 1e18
+            ? 3 * aDue + 1e18
             : (aPrincipal * (3_000 + (_mix(seed, "bCollateral") % 5_001))) / 10_000;
         uint256 bPrincipal = _maxPrincipalFor(bCollateral, weth, usdc, seed);
-        if (bPrincipal >= aCustodyRow) bPrincipal = aCustodyRow / 2;
+        if (!rescueFully && bPrincipal >= aCustodyRow) bPrincipal = aCustodyRow / 2;
         if (bPrincipal == 0 || bCollateral == 0) return;
         uint256 b = _openLoanExplicit(Kind.Reverse, seed, bPrincipal, bCollateral, LOAN_DAYS);
         if (b == 0) return;

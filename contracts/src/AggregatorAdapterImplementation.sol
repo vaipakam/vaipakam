@@ -42,27 +42,11 @@ interface IVaipakamIntentSurface {
     function cancelLenderIntent(address lendingAsset, address collateralAsset, uint8 slot)
         external;
 
-    function fundLenderIntent(
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
-        uint256 amount
-    ) external;
+    function addLendingBalance(address lendingAsset, uint256 amount) external;
 
-    function withdrawLenderIntentCapital(
-        address account,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
-        uint256 amount
-    ) external;
+    function withdrawLendingBalance(address account, address lendingAsset, uint256 amount) external;
 
-    function getLenderIntentCapital(
-        address owner,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot
-    ) external view returns (uint256);
+    function getLendingBalance(address owner, address lendingAsset) external view returns (uint256);
 
     function getLenderIntentLivePrincipal(
         address owner,
@@ -162,10 +146,11 @@ interface IVaipakamIntentSurface {
  *         as an `ERC1967Proxy` over this shared UUPS implementation). The
  *         adapter *is itself a Vaipakam lender*: a yield aggregator deposits the
  *         lending asset through the standard ERC-4626 face, and the adapter
- *         routes that capital into its own standing `LenderIntent`
- *         (`fundLenderIntent`) where keepers match (`matchIntent`) and auto-roll
+ *         routes that capital into its own lending balance in the asset
+ *         (`addLendingBalance`, #3811), which its one standing `LenderIntent`
+ *         lends from: keepers match (`matchIntent`) and auto-roll
  *         (`rollIntentLoan`) it. Withdrawals pull un-lent capital back
- *         (`withdrawLenderIntentCapital`).
+ *         (`withdrawLendingBalance`).
  *
  * @dev    E1 single-principal, enforced at BOTH layers:
  *           - `deposit`/`mint` are restricted to the one `authorizedPrincipal`
@@ -176,7 +161,7 @@ interface IVaipakamIntentSurface {
  *         The aggregator's retail depositors commingle *inside the aggregator*,
  *         off-Vaipakam. We adopt the ERC-4626 interface, never pooled custody.
  *
- *         NAV (`totalAssets`) is conservative: idle intent capital (which
+ *         NAV (`totalAssets`) is conservative: the idle lending balance (which
  *         already reflects collected + auto-rolled interest) + live principal
  *         marked at FACE minus a per-asset `haircutBps`; accrued-but-unpaid
  *         interest is excluded until a roll realizes it into idle.
@@ -280,7 +265,7 @@ contract AggregatorAdapterImplementation is
     /// @notice The principal wound the standing intent down (cancel + keeper off).
     event IntentWoundDown(address indexed principal);
     /// @notice A resolved-but-non-rollable loan's proceeds were claimed back into
-    ///         the adapter and re-funded into the intent (re-entering idle/NAV).
+    ///         the adapter and added back to the lending balance (re-entering idle/NAV).
     event LoanClaimedAndCompounded(uint256 indexed loanId, uint256 amount);
 
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -382,7 +367,7 @@ contract AggregatorAdapterImplementation is
     // ─── NAV (conservative-haircut mark) ────────────────────────────────────
 
     /// @inheritdoc ERC4626Upgradeable
-    /// @dev idle (un-lent intent capital, incl. realized/auto-rolled interest)
+    /// @dev idle (the un-lent lending balance, incl. realized/auto-rolled interest)
     ///      + live principal marked at FACE − `haircutBps`. Unrealized interest
     ///      is excluded (live counts original principal only; a roll realizes
     ///      interest into idle). See design §5.
@@ -396,7 +381,7 @@ contract AggregatorAdapterImplementation is
     function totalAssets() public view override returns (uint256) {
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         address lend = asset();
-        uint256 idle = d.getLenderIntentCapital(address(this), lend, collateralAsset, LibVaipakam.PROTOCOL_INTENT_SLOT);
+        uint256 idle = d.getLendingBalance(address(this), lend);
         uint256 live = d.getLenderIntentLivePrincipal(
             address(this),
             lend,
@@ -408,15 +393,10 @@ contract AggregatorAdapterImplementation is
         return idle + riskAdjustedLive;
     }
 
-    /// @notice Idle (immediately withdrawable) intent capital.
+    /// @notice Idle (immediately withdrawable) capital: the adapter's lending
+    ///         balance in its asset (#3811), which only its one slot lends.
     function idleAssets() public view returns (uint256) {
-        return
-            IVaipakamIntentSurface(diamond).getLenderIntentCapital(
-                address(this),
-                asset(),
-                collateralAsset,
-                LibVaipakam.PROTOCOL_INTENT_SLOT
-            );
+        return IVaipakamIntentSurface(diamond).getLendingBalance(address(this), asset());
     }
 
     /// @inheritdoc ERC4626Upgradeable
@@ -430,7 +410,7 @@ contract AggregatorAdapterImplementation is
     {
         // #626 round-5/6 P2 — mirror the conditions under which `_withdraw`
         // reverts (sanctioned principal funds-out screen; global Diamond pause
-        // freezing `withdrawLenderIntentCapital`), so routers don't read a
+        // freezing `withdrawLendingBalance`), so routers don't read a
         // non-zero availability that would then revert.
         if (_withdrawalsBlocked()) return 0;
         uint256 byShares = super.maxWithdraw(owner);
@@ -500,28 +480,41 @@ contract AggregatorAdapterImplementation is
             revert NotAuthorizedPrincipal();
         }
         // #626 round-1 P1 — Tier-1 sanctions screen on the REAL principal. The
-        // Diamond's `fundLenderIntent` gate only sees `msg.sender == this`
+        // Diamond's `addLendingBalance` gate only sees `msg.sender == this`
         // (always clean), so a sanctioned aggregator could otherwise fund new
         // capital through its clean adapter. (Withdraw stays open — Tier-2.)
         _screenPrincipal();
         // #626 round-2 P1 — enforce the mandatory upgrade floor on new deposits
-        // (upgrade-or-halt). `fundLenderIntent` doesn't know the adapter version,
-        // so check it here; the intent-active + asset-pause cases are enforced
-        // downstream by `fundLenderIntent` itself.
+        // (upgrade-or-halt). `addLendingBalance` doesn't know the adapter version,
+        // so check it here; the asset-pause case is enforced downstream by
+        // `addLendingBalance` itself, and `maxDeposit` advertises 0 while the
+        // adapter's slot is wound down.
         _requireUpToDate();
         // OZ: safeTransferFrom(caller -> this, assets) + _mint(receiver, shares).
         super._deposit(caller, receiver, assets, shares);
-        // Deploy the just-pulled assets into the intent: approve the Diamond's
-        // chokepoint allowance, then fund (Diamond pulls this -> our vault, liens
-        // as idle intent capital).
-        address lend = asset();
-        IERC20(lend).forceApprove(diamond, assets);
-        IVaipakamIntentSurface(diamond).fundLenderIntent(
-            lend,
-            collateralAsset,
-            LibVaipakam.PROTOCOL_INTENT_SLOT,
-            assets
-        );
+        // Deploy the just-pulled assets into the adapter's lending balance
+        // (Diamond pulls this -> our vault, liens it as idle capital).
+        _addToBalance(asset(), assets);
+    }
+
+    /// @dev Add `amount` held by this adapter to its lending balance (#3811).
+    ///      The Diamond takes any free balance already in the adapter's vault
+    ///      first and pulls only the rest; whatever that left here is added in
+    ///      a second call (the vault's free balance is spent by then, so it is
+    ///      pulled), so every token the adapter holds for NAV ends up in the
+    ///      balance. The allowance is cleared after.
+    function _addToBalance(address lend, uint256 amount) private {
+        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
+        uint256 before = IERC20(lend).balanceOf(address(this));
+        IERC20(lend).forceApprove(diamond, amount);
+        d.addLendingBalance(lend, amount);
+        uint256 pulled = before - IERC20(lend).balanceOf(address(this));
+        if (pulled < amount) {
+            uint256 left = amount - pulled;
+            IERC20(lend).forceApprove(diamond, left);
+            d.addLendingBalance(lend, left);
+        }
+        IERC20(lend).forceApprove(diamond, 0);
     }
 
     /// @dev Pull the un-lent capital back from the intent (Diamond -> this),
@@ -547,25 +540,13 @@ contract AggregatorAdapterImplementation is
         }
         // #626 round-3 P1 — funds-OUT to a sanctioned principal is a Tier-1
         // violation (same as `claimAsLender`). The Diamond-side
-        // `withdrawLenderIntentCapital` gate only sees the clean adapter, so
+        // `withdrawLendingBalance` gate only sees the clean adapter, so
         // screen the REAL principal here. Funds stay locked (not released to an
         // OFAC-listed wallet) until the screen clears.
         _screenPrincipal();
-        // The adapter is the intent's own account, so it takes back its own
-        // capital (`account` = this adapter, which manages itself). The
-        // capital is released into the adapter's vault as free balance
-        // (payout rule, 2026-11-19), and the adapter withdraws exactly that
-        // to itself through its own Withdraw before the OZ transfer.
-        IHolderClaimDiamond d = IHolderClaimDiamond(diamond);
-        uint256 before = d.getDepositoryHolding(address(this), asset(), 0);
-        IVaipakamIntentSurface(diamond).withdrawLenderIntentCapital(
-            address(this),
-            asset(),
-            collateralAsset,
-            LibVaipakam.PROTOCOL_INTENT_SLOT,
-            assets
-        );
-        LibHolderClaim.withdrawCredit(d, uint8(LibVaipakam.AssetType.ERC20), asset(), 0, before);
+        // The adapter is its balance's own account, so it withdraws its own
+        // capital (`account` = this adapter, which manages itself).
+        IVaipakamIntentSurface(diamond).withdrawLendingBalance(address(this), asset(), assets);
         super._withdraw(caller, receiver, owner, assets, shares);
     }
 
@@ -669,15 +650,7 @@ contract AggregatorAdapterImplementation is
             fillAmount
         );
         uint256 kickback = IERC20(lend).balanceOf(address(this)) - before;
-        if (kickback > 0) {
-            IERC20(lend).forceApprove(diamond, kickback);
-            IVaipakamIntentSurface(diamond).fundLenderIntent(
-                lend,
-                collateralAsset,
-                LibVaipakam.PROTOCOL_INTENT_SLOT,
-                kickback
-            );
-        }
+        if (kickback > 0) _addToBalance(lend, kickback);
     }
 
     /// @notice Keeper/principal: auto-roll a repaid adapter loan (re-lien its
@@ -766,18 +739,15 @@ contract AggregatorAdapterImplementation is
                 // network open and the principal current on the Terms; the
                 // claim itself never does.
                 IVaipakamIntentSurface(diamond).mayOpen(address(this));
-            if (gatesOpen) {
+            // The adapter's slot must still be active: a wound-down adapter
+            // keeps its proceeds here for {sweepToPrincipal}.
+            // The claim just moved the vault's free balance here, so the
+            // add pulls it all back from this adapter; anything left stays
+            // sweepable.
+            if (gatesOpen && _fundingOpen()) {
                 IERC20(lend).forceApprove(diamond, recovered);
-                try
-                    IVaipakamIntentSurface(diamond).fundLenderIntent(
-                        lend,
-                        collateralAsset,
-                        LibVaipakam.PROTOCOL_INTENT_SLOT,
-                        recovered
-                    )
-                {} catch {
-                    IERC20(lend).forceApprove(diamond, 0); // clear approval
-                }
+                try IVaipakamIntentSurface(diamond).addLendingBalance(lend, recovered) {} catch {}
+                IERC20(lend).forceApprove(diamond, 0); // clear approval
             }
         }
         emit LoanClaimedAndCompounded(loanId, recovered);
@@ -900,7 +870,7 @@ contract AggregatorAdapterImplementation is
     function _fundingOpen() private view returns (bool) {
         if (_belowMandatoryFloor()) return false;
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
-        // #626 round-5 P2 — a global Diamond pause makes `fundLenderIntent`
+        // #626 round-5 P2 — a global Diamond pause makes `addLendingBalance`
         // (`whenNotPaused`) revert, so advertise 0 during an incident pause.
         if (d.paused()) return false;
         // #626 round-4 P2 — a sanctioned principal can't deposit (`_deposit`
@@ -946,7 +916,7 @@ contract AggregatorAdapterImplementation is
     /// @dev True when a withdraw/redeem would revert on the Diamond side, so
     ///      `maxWithdraw`/`maxRedeem` advertise 0 (#626 round-5/6 P2):
     ///      - principal sanctioned (`_withdraw` runs the funds-out screen), or
-    ///      - Diamond globally paused (`withdrawLenderIntentCapital` is
+    ///      - Diamond globally paused (`withdrawLendingBalance` is
     ///        `whenNotPaused`). Idle capital is still illiquid until unpause.
     function _withdrawalsBlocked() private view returns (bool) {
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);

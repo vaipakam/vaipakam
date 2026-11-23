@@ -30,8 +30,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         smallest fill, its exposure, its longest term and its lend-until
  *         time, its lifecycle terms admitted, the pair calm unless the slot's
  *         owner switched that check off, its loan-to-value limit
- *         resolvable), draw the fill from the slot's capital lien the same
- *         way, materialize the lender slice the same way, and record the
+ *         resolvable), draw the fill from the owner's lending balance the
+ *         same way, materialize the lender slice the same way, and record the
  *         loan's slot origin the same way. A route adds only what is its own:
  *         the solver route its keeper-authorization check and service-capacity
  *         charge, the instant route its instant-market consent.
@@ -84,13 +84,13 @@ library LibIntentFill {
 
     function requireSlotLive(LibVaipakam.LenderIntent memory intent, address lender) internal view {
         // The standing-intent fill switch stops every route that draws a
-        // slot's capital (a match, an instant borrow, a takeover), here, once.
+        // lending balance through a slot (a match, an instant borrow, a takeover), here, once.
         if (!LibVaipakam.storageSlot().protocolCfg.lenderIntentEnabled) {
             revert LibOfferMatchExecute.FunctionDisabled(4);
         }
         if (!intent.active) revert LenderIntentInactive();
         LibTiming.requireIntentAged(lender, intent.termsSetAt);
-        // A slot's capital becomes a new loan commitment of its owner, so an
+        // A slot fill becomes a new loan commitment of its owner, so an
         // owner who may not open one (a locked, retired or recovered
         // account) has no live slot, on every route that draws one.
         LibProtectedAccount.requireCanOpen(lender);
@@ -141,10 +141,11 @@ library LibIntentFill {
         if (reqColl == 0 || reqColl == type(uint256).max) revert LenderIntentCollateralUnresolvable();
     }
 
-    /// @dev Draw the fill from the slot's capital lien (reverts
-    ///      `IntentCapitalInsufficient` past the funded capital), re-sync the
-    ///      discovery registry, and materialize the single-fill lender slice
-    ///      (creator = lender) at the slot's minimum rate.
+    /// @dev Draw the fill from the owner's lending balance in the asset
+    ///      (#3811; reverts `LendingBalanceInsufficient` past it; the keeper
+    ///      feed is kept by the writer), and materialize the single-fill
+    ///      lender slice (creator = lender) at the slot's minimum rate. The
+    ///      ledger follows in {recordSlotLoan}.
     function drawAndMaterialize(
         address lender,
         address lendingAsset,
@@ -157,8 +158,7 @@ library LibIntentFill {
         bool useFullTermInterest,
         bool allowsPartialRepay
     ) internal returns (uint256 sliceOfferId) {
-        LibEncumbrance.unlienIntentCapital(lender, lendingAsset, collateralAsset, slot, fillAmount);
-        LibVaipakam.syncIntentRegistry(lender, lendingAsset, collateralAsset, slot);
+        LibEncumbrance.unlienLendingBalance(lender, lendingAsset, fillAmount);
         LibVaipakam.CreateOfferParams memory p;
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = lendingAsset;

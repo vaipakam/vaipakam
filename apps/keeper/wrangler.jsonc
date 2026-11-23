@@ -488,6 +488,12 @@
   //     intervals after its last update and every rate link is refused.
   //     Simulated first. Permissionless; moves no value and pays only gas.
   //     Ships unset.
+  //   - EXIT_RUNNER_ENABLED — 'true' arms the #3752 exit-runner pass, every
+  //     minute: for each active loan whose borrower set an exit instruction,
+  //     previewExit and, when the run is due with no skip, runExit (close) or
+  //     runReduce (reduce) with a quoted swap route. The holder's instruction
+  //     sizes the sale; the caller receives nothing. Simulated first.
+  //     Permissionless; pays only gas. Ships unset.
   //   - FALLBACK_END_ENABLED — 'true' arms the #3865 fallback-end pass, hourly
   //     at :36 after positionUpkeep: for each loan left in the fallback state (getFallbackEnd), a
   //     notice to both position holders when the end date is set, a week

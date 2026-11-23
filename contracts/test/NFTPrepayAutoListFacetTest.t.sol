@@ -29,6 +29,7 @@ import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
 import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 
 /**
  * @notice T-086 Round-7 (Issue #355) — facet-level integration tests
@@ -98,6 +99,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
 
         mockExecutor.setApprovedConduit(conduit, true);
 
+        LibTestListingExecutor.bindTo(address(mockExecutor), address(diamond));
         vm.startPrank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(mockExecutor));
@@ -846,6 +848,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         MockListingExecutorRecorder newExecutor = new MockListingExecutorRecorder();
         newExecutor.setSeaport(address(mockSeaport));
         newExecutor.setApprovedConduit(conduit, true);
+        LibTestListingExecutor.bindTo(address(newExecutor), address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(newExecutor));

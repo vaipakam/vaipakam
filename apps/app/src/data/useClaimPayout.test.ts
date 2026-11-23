@@ -400,27 +400,80 @@ describe('receiptPayout', () => {
   });
 });
 
-describe('internalMatchNote (#2427)', () => {
+describe('internalMatchNote (#2427, #3819)', () => {
   const fmt = (amount: bigint) => `${amount} USDC`;
-  const recorded = (over: Partial<{ interest: bigint; lateFee: bigint; lenderProceeds: bigint }> = {}) =>
-    ({ kind: 'recorded', principal: 1000n, interest: 30n, lateFee: 20n, lenderProceeds: 990n, ...over }) as const;
+  type Over = Partial<{
+    interest: bigint;
+    lateFee: bigint;
+    lenderProceeds: bigint;
+    matcherFee: bigint;
+    principalUnpaid: bigint;
+  }>;
+  // 1000 principal, 50 in interest and late fees, the protocol's 2% share of
+  // the 50 aside: the lender side received 1049; the matcher's 10 on top.
+  const recorded = (over: Over = {}) =>
+    ({
+      kind: 'recorded',
+      principal: 1000n,
+      interest: 30n,
+      lateFee: 20n,
+      lenderProceeds: 1049n,
+      matcherFee: 10n,
+      principalUnpaid: 0n,
+      ...over,
+    }) as const;
   const base = { owed: recorded(), format: fmt, formatUnreadable: false, labels } as const;
 
-  it('states what matching cleared and the matcher fee as the whole principal gap', () => {
+  it('states the charges first, what the lender side received and the fee paid on top', () => {
     expect(internalMatchNote(base)).toBe(
-      `${labels.matchCleared('1000 USDC', '50 USDC')} ${labels.matchPaidShort('990 USDC', '10 USDC')}`,
+      [
+        labels.matchCleared('1000 USDC', '50 USDC'),
+        labels.matchProceeds('1049 USDC'),
+        labels.matchFeeOnTop('10 USDC'),
+        labels.matchPaidFull,
+      ].join(' '),
     );
   });
 
-  it('says the principal was paid in full when no fee was taken', () => {
-    expect(internalMatchNote({ ...base, owed: recorded({ lenderProceeds: 1000n }) })).toBe(
-      `${labels.matchCleared('1000 USDC', '50 USDC')} ${labels.matchPaidFull}`,
+  it('never says the charges were waived or the fee came out of the lender side', () => {
+    const note = internalMatchNote(base) ?? '';
+    expect(note).not.toMatch(/not charged/i);
+    expect(note).not.toMatch(/difference went to the matcher/i);
+    expect(note).not.toMatch(/you lent/i);
+  });
+
+  it('omits the fee when the matcher took none', () => {
+    expect(internalMatchNote({ ...base, owed: recorded({ matcherFee: 0n }) })).toBe(
+      [labels.matchCleared('1000 USDC', '50 USDC'), labels.matchProceeds('1049 USDC'), labels.matchPaidFull].join(' '),
     );
   });
 
   it('drops the interest clause when nothing had accrued', () => {
-    expect(internalMatchNote({ ...base, owed: recorded({ interest: 0n, lateFee: 0n }) })).toBe(
-      `${labels.matchClearedNoCharges('1000 USDC')} ${labels.matchPaidShort('990 USDC', '10 USDC')}`,
+    expect(
+      internalMatchNote({ ...base, owed: recorded({ interest: 0n, lateFee: 0n, lenderProceeds: 1000n }) }),
+    ).toBe(
+      [
+        labels.matchClearedNoCharges('1000 USDC'),
+        labels.matchProceeds('1000 USDC'),
+        labels.matchFeeOnTop('10 USDC'),
+        labels.matchPaidFull,
+      ].join(' '),
+    );
+  });
+
+  it('states principal the close left unpaid when the matches used up the collateral', () => {
+    expect(
+      internalMatchNote({
+        ...base,
+        owed: recorded({ lenderProceeds: 749n, principalUnpaid: 300n }),
+      }),
+    ).toBe(
+      [
+        labels.matchCleared('1000 USDC', '50 USDC'),
+        labels.matchProceeds('749 USDC'),
+        labels.matchFeeOnTop('10 USDC'),
+        labels.matchPrincipalUnpaid('300 USDC'),
+      ].join(' '),
     );
   });
 
@@ -433,13 +486,18 @@ describe('internalMatchNote (#2427)', () => {
     }
   });
 
-  it('keeps the comparison, without amounts, when the token details failed', () => {
+  it('keeps the fee and unpaid facts, without amounts, when the token details failed', () => {
     expect(internalMatchNote({ ...base, format: null, formatUnreadable: true })).toBe(
-      `${labels.matchAmountsUnreadable} ${labels.matchPaidShortNoAmount}`,
+      `${labels.matchAmountsUnreadable} ${labels.matchFeeOnTopNoAmount} ${labels.matchPaidFull}`,
     );
     expect(
-      internalMatchNote({ ...base, owed: recorded({ lenderProceeds: 1000n }), format: null, formatUnreadable: true }),
-    ).toBe(`${labels.matchAmountsUnreadable} ${labels.matchPaidFull}`);
+      internalMatchNote({
+        ...base,
+        owed: recorded({ matcherFee: 0n, principalUnpaid: 300n }),
+        format: null,
+        formatUnreadable: true,
+      }),
+    ).toBe(`${labels.matchAmountsUnreadable} ${labels.matchPrincipalUnpaidNoAmount}`);
   });
 
   it('says nothing while the token details are still loading', () => {

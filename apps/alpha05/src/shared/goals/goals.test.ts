@@ -15,8 +15,8 @@ function row(id: bigint, asset: `0x${string}`, principal: bigint, borrowerSide =
   return { loan: { id, assetType, principalAsset: asset, principal } as unknown as LiveLoanRow['loan'], healthFactor: 0n, borrowerSide };
 }
 
-function slot(lendingAsset: `0x${string}`, n: number, waiting: bigint, lent: bigint, active = true): MyAutoLend {
-  return { intent: { lendingAsset, collateralAsset: WETH, slot: n, availableCapital: waiting, livePrincipal: lent } as unknown as MyAutoLend['intent'], active };
+function slot(lendingAsset: `0x${string}`, n: number, lent: bigint, active = true): MyAutoLend {
+  return { intent: { lendingAsset, collateralAsset: WETH, slot: n, livePrincipal: lent } as unknown as MyAutoLend['intent'], active };
 }
 
 const NOW = 1_800_000_000;
@@ -96,10 +96,13 @@ describe('progress', () => {
   it('never calls a goal reached from a partial read', () => {
     expect(loansProgress(goal({}), rows, false)).toMatchObject({ counted: 150n, reached: false, complete: false });
   });
-  it('counts a slot as waiting plus lent', () => {
+  it('counts a slot as its live principal plus the lending balance of its token', () => {
     const g = goal({ attachTo: { kind: 'slot', lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), slot: 2 } });
-    expect(slotProgress(g, [slot(USDC, 2, 50n, 60n)], true)).toEqual({ kind: 'slot', waiting: 50n, lent: 60n, active: true, reached: false });
-    expect(slotProgress(g, [slot(USDC, 3, 500n, 0n)], false)).toEqual({ kind: 'slot-missing', complete: false });
+    const balances = new Map([[USDC.toLowerCase(), 50n]]);
+    expect(slotProgress(g, [slot(USDC, 2, 60n)], true, balances)).toEqual({ kind: 'slot', waiting: 50n, lent: 60n, active: true, reached: false });
+    // No balance of the token listed: none waits.
+    expect(slotProgress(g, [slot(USDC, 2, 60n)], true, new Map())).toEqual({ kind: 'slot', waiting: 0n, lent: 60n, active: true, reached: false });
+    expect(slotProgress(g, [slot(USDC, 3, 0n)], false, balances)).toEqual({ kind: 'slot-missing', complete: false });
     expect(loansProgress(g, rows, true)).toBeNull();
   });
 });

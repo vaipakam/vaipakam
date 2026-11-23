@@ -222,6 +222,8 @@ source "$SCRIPT_DIR/lib/artifact-code-check.sh"
 source "$SCRIPT_DIR/lib/handover-proof.sh"
 # shellcheck source=lib/launch-list.sh
 source "$SCRIPT_DIR/lib/launch-list.sh"
+# shellcheck source=lib/rehearsal.sh
+source "$SCRIPT_DIR/lib/rehearsal.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
 
 # ── Provenance snapshot — MUST be taken BEFORE this script writes anything ──
@@ -359,8 +361,12 @@ fi
 #
 # Placed after the usage guard so `--help` and a no-argument run still exit
 # without requiring a `.env`.
+# A rehearsal (#3891) is decided before the load, so the loader can leave
+# every key variable out of this shell.
+rehearsal_prescan "$@"
 if [ -f "$CONTRACTS_DIR/.env" ]; then
-  load_env_file "$CONTRACTS_DIR/.env"
+  # shellcheck disable=SC2046 # zero or one option, never with spaces
+  load_env_file "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags)
 else
   echo "Error: $CONTRACTS_DIR/.env not found." >&2
   exit 1
@@ -385,6 +391,9 @@ while [ $# -gt 0 ]; do
       ;;
     --confirm-i-have-multisig-ready) CONFIRM_MULTISIG=1 ;;
     --fresh)                         FRESH=1 ;;
+    # #3891 — a deploy rehearsal on a local fork of the mainnet chain. Set
+    # already by rehearsal_prescan; entered (or refused) once the RPC is known.
+    --rehearse)                      REHEARSE=1 ;;
     # #884 — per-RUN opt-in to pricing VPFI. Deliberately a flag rather
     # than an env var: the wrappers source a shared .env, so an exported
     # CONFIGURE_VPFI_PEG=1 from another deploy would otherwise change this
@@ -467,9 +476,46 @@ esac
 
 
 RPC="${!RPC_VAR:-}"
+# A rehearsal reaches the chain's fork on loopback, never the chain's RPC.
+if [ "$REHEARSE" = 1 ]; then
+  RPC="${VAIPAKAM_REHEARSAL_RPC_URL:-}"
+  if [ -z "$RPC" ]; then
+    echo "Error: --rehearse needs VAIPAKAM_REHEARSAL_RPC_URL (the fork script/rehearse.sh started)." >&2
+    exit 1
+  fi
+fi
 if [ -z "$RPC" ]; then
   echo "Error: \$$RPC_VAR not set in .env." >&2
   exit 1
+fi
+
+# ── Rehearsal or real run (#3891, design §11-§13) ─────────────────────
+rehearsal_set_roots "$CONTRACTS_DIR"
+rehearsal_enter "$RPC" "$CONTRACTS_DIR" "$CONTRACTS_DIR/.env" || exit 1
+rehearsal_refuse_marker_node "$RPC" || exit 1
+
+# ── Whether this chain carries the platform token (deploy step 4, #3824) ──
+# The launch list decides it, not a flag: its `platform-token-and-transport`
+# row for this chain (`not-installed` on every main network at launch).
+# Read once here and used by every phase, so the contracts phase never
+# deploys the token and its transport where the list says not installed,
+# and the later phases never ask for settings that only exist with it.
+# `--skip-vpfi` is the testnet wrappers' flag; here the list is the only
+# source, so there is nothing to keep in agreement with it.
+TOKEN_ROW=$(launch_list_value "$CHAIN_ID" 1 platform-token-and-transport) || exit 1
+case "$TOKEN_ROW" in
+  not-installed) SKIP_VPFI=1 ;;
+  on|off)        SKIP_VPFI=0 ;;
+  *)
+    echo "Error: the launch list does not answer platform-token-and-transport for chain $CHAIN_ID ($TOKEN_ROW)." >&2
+    echo "       Answer it in contracts/script/launch/launch-list.json before deploying a main network." >&2
+    exit 1
+    ;;
+esac
+if [ "$SKIP_VPFI" = "1" ]; then
+  TOKEN_NOTE="the launch list says not-installed: no platform token, transport or rewards on this chain"
+else
+  TOKEN_NOTE="the launch list says $TOKEN_ROW: the platform token and its transport are deployed"
 fi
 
 # Per-chain CCIP infrastructure dispatch. The CCIP scripts read a
@@ -500,6 +546,14 @@ for _ccip_var in CCIP_ROUTER CCIP_RMN_PROXY \
   # If neither is set, $_ccip_var stays unset — the env preflight / the
   # phase's own checks report it as a plain missing var.
 done
+# Deploy step 4: a chain without the platform token declares no CCIP router,
+# registry or lane, whatever the shared .env holds. The launch check reads an
+# unset registry and an empty lane list as "nothing declared" (met as not
+# applicable); a value left over from a token chain would instead declare a
+# pool this chain does not have.
+if [ "$SKIP_VPFI" = "1" ]; then
+  unset CCIP_ROUTER CCIP_RMN_PROXY CCIP_TOKEN_ADMIN_REGISTRY CCIP_REGISTRY_MODULE_OWNER_CUSTOM CCIP_LANE_CHAIN_IDS
+fi
 
 # ── Phase markers + history sidecar ───────────────────────────────────
 # Mainnet runs each phase as a deliberate operator action — no auto-
@@ -509,7 +563,7 @@ done
 # landed prints a loud notice (instead of silently re-broadcasting
 # txs that would mint a duplicate Diamond etc.).
 
-DEPLOY_DIR="$CONTRACTS_DIR/deployments/$CHAIN_SLUG"
+DEPLOY_DIR="$RECORDS_ROOT/$CHAIN_SLUG"
 MARKERS_DIR="$DEPLOY_DIR/.markers"
 HISTORY_DIR="$DEPLOY_DIR/.history"
 mkdir -p "$DEPLOY_DIR" "$MARKERS_DIR" "$HISTORY_DIR"
@@ -600,7 +654,13 @@ _assert_review_findings_closed() {
 # The critical gate every broadcasting phase runs first.
 _preflight_gate() {
   _assert_rpc_chain
-  _assert_mainnet_hw_signer
+  # A rehearsal holds no key, so there is no signing path to attest; the
+  # real run that follows it still must.
+  if [ "$REHEARSE" = 1 ]; then
+    echo "  · rehearsal: no key is loaded, so the hardware-signer attestation is the real run's"
+  else
+    _assert_mainnet_hw_signer
+  fi
   _assert_review_findings_closed
 }
 
@@ -616,9 +676,19 @@ phase_preflight() {
 
   # 2. Required env vars
   MISSING=()
-  for v in DEPLOYER_PRIVATE_KEY ADMIN_PRIVATE_KEY ADMIN_ADDRESS TREASURY_ADDRESS \
-           VPFI_OWNER VPFI_TREASURY VPFI_INITIAL_MINTER \
-           TIMELOCK_PROPOSER PAUSER_ADDRESS CCIP_ROUTER CCIP_RMN_PROXY; do
+  echo "  platform token: $TOKEN_NOTE"
+  # A rehearsal holds no key; it needs the role ADDRESSES instead (Signers).
+  if [ "$REHEARSE" = 1 ]; then _signer_vars="DEPLOYER_ADDRESS ADMIN_ADDRESS"
+  else _signer_vars="DEPLOYER_PRIVATE_KEY DEPLOYER_ADDRESS ADMIN_PRIVATE_KEY ADMIN_ADDRESS"; fi
+  # shellcheck disable=SC2086 # a fixed list of names
+  for v in $_signer_vars TREASURY_ADDRESS \
+           TIMELOCK_PROPOSER PAUSER_ADDRESS; do
+    if [ -z "${!v:-}" ]; then MISSING+=("$v"); fi
+  done
+  # Everything below belongs to the platform token, its transport and the
+  # rewards, so a chain without them (deploy step 4) needs none of it.
+  if [ "$SKIP_VPFI" = "0" ]; then
+  for v in VPFI_OWNER VPFI_TREASURY VPFI_INITIAL_MINTER CCIP_ROUTER CCIP_RMN_PROXY; do
     if [ -z "${!v:-}" ]; then MISSING+=("$v"); fi
   done
   # Mirror chains need BASE_CHAIN_ID — canonical Base's EVM chain id —
@@ -626,22 +696,15 @@ phase_preflight() {
   if [ "$IS_CANONICAL" = "0" ] && [ -z "${BASE_CHAIN_ID:-}" ]; then
     MISSING+=("BASE_CHAIN_ID  (REQUIRED on mirror chains — canonical Base chain id, 8453)")
   fi
-  # #1434 P2-w1 (Codex #1632 r2) — mirror chains also need canonical
-  # Base's DIAMOND address: the V3 broadcast era ground truth
-  # (ConfigureRewardReporter → setBaseRewardDeployment). HARD-FAIL on
-  # mainnet (testnet warns): a mirror deployed without it has the
-  # kind-10 ingress fail-closed dark, and the P2 lapse machinery can
-  # never arm on that chain.
-  if [ "$IS_CANONICAL" = "0" ] && [ -z "${BASE_REWARD_DEPLOYMENT:-}" ]; then
-    MISSING+=("BASE_REWARD_DEPLOYMENT  (REQUIRED on mirror chains — canonical Base DIAMOND address, the V3 broadcast era ground truth)")
+  # #3891, design ruling 2026-11-22 — BASE_REWARD_DEPLOYMENT and
+  # MIRROR_REWARD_DEPLOYMENTS are no longer operator inputs: the new
+  # Diamonds do not exist at preflight, and configure takes them from the
+  # chains' own records (refusing on mainnet when a record is missing).
+  # Canonical Base still needs its expected source set, which configure's
+  # coverage check reads.
+  if [ "$IS_CANONICAL" = "1" ] && [ -z "${REWARD_EXPECTED_SOURCE_CHAIN_IDS:-}" ]; then
+    MISSING+=("REWARD_EXPECTED_SOURCE_CHAIN_IDS  (REQUIRED on canonical Base — every reward source chain id, Base included)")
   fi
-  # #1434 P2-w3 (#1636 r4) — the reciprocal on CANONICAL Base: the
-  # per-mirror Diamond registry the kind-11 compensation-quote ingress
-  # is fail-closed against. HARD-FAIL on mainnet: a canonical deploy
-  # without it leaves zeroed-day compensation unreachable on every lane
-  # until a post-handover governance transaction repairs each one.
-  if [ "$IS_CANONICAL" = "1" ] && [ -z "${MIRROR_REWARD_DEPLOYMENTS:-}" ]; then
-    MISSING+=("MIRROR_REWARD_DEPLOYMENTS  (REQUIRED on canonical Base — per-mirror Diamond registry, format \"42161:0x...,10:0x...\"; the kind-11 quote-ingress era ground truth)")
   fi
   if [ ${#MISSING[@]} -ne 0 ]; then
     echo "FAIL: required env vars missing in .env:"
@@ -651,7 +714,7 @@ phase_preflight() {
   echo "  ✓ Required env vars present"
 
   # 3. Deployer balance
-  DEPLOYER_ADDR=$(cast wallet address --private-key "$DEPLOYER_PRIVATE_KEY" 2>/dev/null || echo "?")
+  DEPLOYER_ADDR=$(vk_role_address DEPLOYER 2>/dev/null || echo "?")
   BAL=$(cast balance "$DEPLOYER_ADDR" --rpc-url "$RPC" 2>/dev/null || echo "?")
   echo "  ✓ Deployer:  $DEPLOYER_ADDR    balance: $BAL wei"
 
@@ -688,7 +751,7 @@ phase_preflight() {
 # the archive before anything is moved.
 append_archive_manifest() {
   local chain_slug="$1" stamp="$2" addr="$3"
-  local manifest="$CONTRACTS_DIR/deployments/archive-manifest.json"
+  local manifest="$RECORDS_ROOT/archive-manifest.json"
   local writer="$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs"
   [ -f "$addr" ] || { echo "  (no addresses.json to record)"; return 0; }
   command -v node >/dev/null 2>&1 || { echo "ERROR: node is required to record the archived deployment in $manifest" >&2; return 1; }
@@ -704,7 +767,7 @@ append_archive_manifest() {
 # retired Diamond unrecorded forever (Codex #2070 r9 P1). Idempotent.
 reconcile_unrecorded_archives() {
   local chain_slug="$1"
-  local deploy_dir="$CONTRACTS_DIR/deployments/$chain_slug"
+  local deploy_dir="$RECORDS_ROOT/$chain_slug"
   [ -d "$deploy_dir/.archive" ] || return 0
   local d
   for d in "$deploy_dir"/.archive/*/; do
@@ -716,7 +779,7 @@ reconcile_unrecorded_archives() {
 
 archive_chain_state() {
   local chain_slug="$1"
-  local deploy_dir="$CONTRACTS_DIR/deployments/$chain_slug"
+  local deploy_dir="$RECORDS_ROOT/$chain_slug"
   local stamp
   stamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
   local archive="$deploy_dir/.archive/$stamp"
@@ -749,18 +812,17 @@ archive_chain_state() {
 
 phase_contracts() {
   _preflight_gate
-  # #3824 — this phase always deploys the platform token and its transport;
-  # the launch list must expect them on this chain.
-  if ! require_skip_vpfi_agrees "$CHAIN_ID" 1 0 "$DEPLOY_DIR/addresses.json"; then
-    echo "       deploy-mainnet.sh deploys the platform token and its transport on every run" >&2
-    echo "       and has no --skip-vpfi yet; that path is deploy step 4." >&2
-    exit 1
-  fi
+  # #3824 — SKIP_VPFI comes from the launch list (above). The same check the
+  # testnet wrappers run still refuses a chain whose artifact disagrees: one
+  # that already records the token where the list now says not installed.
+  require_skip_vpfi_agrees "$CHAIN_ID" 1 "$SKIP_VPFI" "$DEPLOY_DIR/addresses.json" || exit 1
+  echo "  platform token: $TOKEN_NOTE"
   if [ "$CONFIRM_MULTISIG" != "1" ]; then
     cat >&2 <<EOF
 Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
 
-This phase deploys Diamond + Timelock + VPFI lane + reward messenger on $CHAIN_SLUG.
+This phase deploys the Diamond and the Timelock on $CHAIN_SLUG, and the platform
+token's lane and reward messenger where the launch list installs them ($TOKEN_NOTE).
 Once landed, the role-rotation ceremony (DeploymentRunbook §6) must run on
 the same day to renounce DEPLOYER_ROLE / DEFAULT_ADMIN_ROLE / etc.
 
@@ -778,7 +840,7 @@ EOF
   # after Diamond + Timelock already landed → partial deploy). No-op on mirror
   # chains. This replaces the former jq/cast preflight duplicated across the
   # three deploy scripts.
-  if [ "$IS_CANONICAL" = "1" ]; then
+  if [ "$IS_CANONICAL" = "1" ] && [ "$SKIP_VPFI" = "0" ]; then
     echo "[1c] VPFI token preflight (mode validation, no broadcast)"
     # Pass $FRESH through as VPFI_TOKEN_FRESH so _resolveMode() knows a --fresh
     # redeploy is about to archive the recorded .vpfiToken — otherwise it would
@@ -971,7 +1033,14 @@ EOF
   # shell-script lint + committed-ABI sync. `--full` additionally runs
   # the entire regression suite — a mainnet deploy must not ship red
   # contracts. A failure aborts the deploy before any broadcast.
-  bash "$SCRIPT_DIR/predeploy-check.sh" --full
+  # A rehearsal (#3891) runs the check once per tree, in its driver, before
+  # the first step; running it again per chain would repeat a gate whose
+  # verdict is a property of the tree, not of the chain.
+  if [ "$REHEARSE" = 1 ]; then
+    echo "  · rehearsal: the driver ran the pre-deploy check for this tree"
+  else
+    bash "$SCRIPT_DIR/predeploy-check.sh" --full
+  fi
 
   # Arbitrum L2-block override (#853 Codex P2): forge sim can't emulate
   # `ArbSys(0x64)`, so `Deployments.currentL2Block()` reverts on Arbitrum unless
@@ -1050,7 +1119,7 @@ EOF
     echo "ERROR: DEPLOY_SKIP_ARTIFACTS=${DEPLOY_SKIP_ARTIFACTS} is set — a live deploy MUST publish its artifact (the census inventory is built from it); unset it" >&2; exit 1
   fi
   LIVE_PUB_TOKEN="$$-$(date +%s)-$RANDOM"   # durable per-deploy token: only THIS deploy can end what it began (Codex #2070 r25 P1)
-  node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-begin "$CONTRACTS_DIR/deployments/archive-manifest.json" "$CHAIN_SLUG" "$LIVE_PUB_TOKEN" "$$" \
+  node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-begin "$RECORDS_ROOT/archive-manifest.json" "$CHAIN_SLUG" "$LIVE_PUB_TOKEN" "$$" \
     || { echo "ERROR: could not mark the live publication in archive-manifest.json (another deploy on $CHAIN_SLUG may be in progress — check for a live forge child before live-begin --force)" >&2; exit 1; }
   export VAIPAKAM_LIVE_PUBLICATION_TOKEN="$LIVE_PUB_TOKEN"
   echo "[2] DeployDiamond.s.sol"
@@ -1090,7 +1159,7 @@ EOF
   # survives a --fresh; without FRESH here run() would revert AFTER Diamond +
   # Timelock already broadcast (#857 P1). Rotate/reuse stay driven by their own
   # env vars (FRESH only relaxes the mint-path no-overwrite guard).
-  if [ "$IS_CANONICAL" = "1" ]; then
+  if [ "$IS_CANONICAL" = "1" ] && [ "$SKIP_VPFI" = "0" ]; then
     echo
     echo "[3b] DeployVPFIToken.s.sol  (canonical VPFI — before crosschain)"
     VPFI_TOKEN_FRESH="$FRESH" \
@@ -1109,9 +1178,16 @@ EOF
   # CCIP rate limits are a per-lane TokenPool concern, set via the
   # bounds-checked VpfiPoolRateGovernor in the `ccip-wire` phase — there
   # is no per-adapter setRateLimits step any more.
+  # Deploy step 4: a chain the launch list leaves without the platform token
+  # gets no cross-chain stack at all. Every contract in it carries the token
+  # or the rewards it pays.
   echo
-  echo "[4] DeployCrosschain.s.sol  (CCIP cross-chain stack)"
-  forge script script/DeployCrosschain.s.sol --rpc-url "$RPC" --ffi --broadcast --slow
+  if [ "$SKIP_VPFI" = "0" ]; then
+    echo "[4] DeployCrosschain.s.sol  (CCIP cross-chain stack)"
+    forge script script/DeployCrosschain.s.sol --rpc-url "$RPC" --ffi --broadcast --slow
+  else
+    echo "[3b]/[4] skipped: $TOKEN_NOTE."
+  fi
 
   # #3824 — the chain's "not installed" declaration, from the launch list
   # and the live chain together (read-only; refuses a chain that disagrees).
@@ -1130,13 +1206,13 @@ EOF
   # written; this only fails to RECORD it, which the operator must fix before
   # committing (the manifest must be committed with the deploy either way).
   if command -v node >/dev/null 2>&1 && [ -f "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" ]; then
-    node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-end "$CONTRACTS_DIR/deployments/archive-manifest.json" "$CHAIN_SLUG" "${LIVE_PUB_TOKEN:-none}" "$DEPLOY_DIR/addresses.json" \
+    node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-end "$RECORDS_ROOT/archive-manifest.json" "$CHAIN_SLUG" "${LIVE_PUB_TOKEN:-none}" "$DEPLOY_DIR/addresses.json" \
       || echo "WARNING: could not record the live artifact publication in archive-manifest.json — record it before committing (node packages/contracts/scripts/archive-manifest.mjs live-end ...)" >&2
   fi
   # Write deployment_source.json (commit + deployer + timestamp) —
   # same shape as deploy-chain.sh writes, so the operator can see
   # at a glance which monorepo commit is live on this chain.
-  DEPLOYER_ADDR=$(cast wallet address --private-key "$DEPLOYER_PRIVATE_KEY" 2>/dev/null || echo "?")
+  DEPLOYER_ADDR=$(vk_role_address DEPLOYER 2>/dev/null || echo "?")
   # Records the hash pinned WITH the opening snapshot, not a fresh read
   # (Codex #1495 r2 P2). A late `rev-parse` would name whatever HEAD is by
   # the time the deploy finishes, which is not necessarily the commit whose
@@ -1242,7 +1318,11 @@ EOF
   echo
   echo "Next:"
   echo "  1. --phase abi-sync   (sync the freshly-written addresses.json)"
-  echo "  2. --phase ccip-wire   (after EVERY chain's contracts phase lands)"
+  if [ "$SKIP_VPFI" = "0" ]; then
+    echo "  2. --phase ccip-wire   (after EVERY chain's contracts phase lands)"
+  else
+    echo "  2. (no ccip-wire: $TOKEN_NOTE)"
+  fi
   echo "  3. --phase verify   (sentinel reads + facet count + rate-limit check)"
   echo "  4. Role rotation ceremony per DeploymentRunbook §6"
 }
@@ -1264,6 +1344,12 @@ EOF
 
 phase_ccip_wire() {
   _preflight_gate
+  # Deploy step 4: with no platform token there is no pool, no messenger and
+  # no channel to wire, so the phase has nothing to do on this chain.
+  if [ "$SKIP_VPFI" = "1" ]; then
+    echo "ccip-wire: nothing to wire on $CHAIN_SLUG ($TOKEN_NOTE)."
+    return 0
+  fi
   # The lane list is per chain (lib/ccip-lanes.sh, #2548): prefer
   # CCIP_LANE_CHAIN_IDS_<SLUG> from .env, refuse when it disagrees with a
   # bare CCIP_LANE_CHAIN_IDS given for this run.
@@ -1427,68 +1513,22 @@ EOF
   # chain is the canonical itself or a mirror. Derived here so the
   # .env needs no per-chain entry.
   export BASE_CHAIN_ID=8453
-  # #1434 P2-w1 (Codex #1632 r3) — the era ground truth must be enforced
-  # on the TRANSACTION-PRODUCING path, not only in the separately
-  # invokable preflight phase: an operator can run --phase configure
-  # directly, or the env can be lost between phases, and the spell
-  # itself only WARNS — after which the phase marker would land and the
-  # deploy could proceed to handover with the V3 broadcast ingress
-  # permanently dark on this mirror. Mirror chains only; canonical Base
-  # never receives broadcasts.
-  if [ "$IS_CANONICAL" = "0" ] && [ -z "${BASE_REWARD_DEPLOYMENT:-}" ]; then
-    cat >&2 <<'EOF'
-FAIL: BASE_REWARD_DEPLOYMENT is required on mirror chains before the
-configure phase. It is canonical Base's DIAMOND address — the era
-ground truth every V3 (kind-10) reward broadcast must name
-(ConfigureRewardReporter → setBaseRewardDeployment). Without it the V3
-ingress stays fail-closed dark on this mirror and the P2 lapse
-machinery can never arm. Set it in .env (or export it) and re-run.
-EOF
+  # Deploy step 4: the reward settings below exist only with the platform
+  # token. A chain without it runs no rewards, so none of them is asked for,
+  # and pricing a token that is not there is refused outright.
+  echo "  platform token: $TOKEN_NOTE"
+  if [ "$SKIP_VPFI" = "1" ] && [ "$CONFIGURE_VPFI_PEG_OPT" = "1" ]; then
+    echo "FAIL: --configure-vpfi-peg prices the platform token, which $CHAIN_SLUG does not carry ($TOKEN_NOTE)." >&2
     exit 1
   fi
-  # #1434 P2-w3 (#1636 r4) — the reciprocal gate on CANONICAL Base,
-  # enforced on the same transaction-producing path for the same reason
-  # (the spell itself only warns; a phase marker landing over the warn
-  # would carry the deploy to handover with every lane's zeroed-day
-  # compensation unreachable).
-  if [ "$IS_CANONICAL" = "1" ] && [ -z "${MIRROR_REWARD_DEPLOYMENTS:-}" ]; then
-    cat >&2 <<'EOF'
-FAIL: MIRROR_REWARD_DEPLOYMENTS is required on canonical Base before
-the configure phase. It is the per-mirror Diamond registry (format
-"42161:0xMirrorDiamond,10:0xMirrorDiamond") — the era ground truth the
-kind-11 compensation-quote ingress authenticates every arrival against
-(ConfigureRewardReporter → setMirrorRewardDeployment). Without it every
-mirror's quotes revert CompQuoteMirrorEraUnset and zeroed-day
-compensation is unreachable. Set it in .env (or export it) and re-run.
-EOF
+  # #3891, design ruling 2026-11-22 — the reward identities come from the
+  # records inside ConfigureRewardReporter, which refuses on mainnet when
+  # Base's record (on a mirror) or any expected mirror's record (on Base) is
+  # missing, and refuses an .env value that disagrees with a record or has
+  # none behind it. The readback after the spell checks what landed.
+  if [ "$SKIP_VPFI" = "0" ] && [ "$IS_CANONICAL" = "1" ] && [ -z "${REWARD_EXPECTED_SOURCE_CHAIN_IDS:-}" ]; then
+    echo "FAIL: REWARD_EXPECTED_SOURCE_CHAIN_IDS is required on canonical Base (the mirror-registry coverage reference)." >&2
     exit 1
-  fi
-  # #1636 r5 — nonemptiness is not coverage: the registry must name
-  # EXACTLY the expected mirror set (REWARD_EXPECTED_SOURCE_CHAIN_IDS
-  # minus canonical Base itself), with no omissions and no duplicates —
-  # an omitted lane's quotes revert CompQuoteMirrorEraUnset forever while
-  # the phase marker reads success.
-  if [ "$IS_CANONICAL" = "1" ]; then
-    if [ -z "${REWARD_EXPECTED_SOURCE_CHAIN_IDS:-}" ]; then
-      echo "FAIL: REWARD_EXPECTED_SOURCE_CHAIN_IDS is required on canonical Base (the mirror-registry coverage reference)." >&2
-      exit 1
-    fi
-    MIRROR_IDS=$(echo "$MIRROR_REWARD_DEPLOYMENTS" | tr ',' '\n' | cut -d: -f1 | sort -n)
-    DUP_IDS=$(echo "$MIRROR_IDS" | uniq -d)
-    if [ -n "$DUP_IDS" ]; then
-      echo "FAIL: MIRROR_REWARD_DEPLOYMENTS contains duplicate chain id(s): $(echo "$DUP_IDS" | tr '\n' ' ')" >&2
-      exit 1
-    fi
-    EXPECTED_MIRROR_IDS=$(echo "$REWARD_EXPECTED_SOURCE_CHAIN_IDS" | tr ',' '\n' | grep -v "^${BASE_CHAIN_ID}\$" | sort -n)
-    if [ "$MIRROR_IDS" != "$EXPECTED_MIRROR_IDS" ]; then
-      {
-        echo "FAIL: MIRROR_REWARD_DEPLOYMENTS chain set does not match the expected mirror set"
-        echo "  registry ids: $(echo "$MIRROR_IDS" | tr '\n' ' ')"
-        echo "  expected ids: $(echo "$EXPECTED_MIRROR_IDS" | tr '\n' ' ')  (REWARD_EXPECTED_SOURCE_CHAIN_IDS minus ${BASE_CHAIN_ID})"
-      } >&2
-      exit 1
-    fi
-    echo "  ✓ Mirror-registry coverage matches the expected source set"
   fi
   # DeployCrosschain records the reward contract under `.rewardMessenger`.
   # Hand ConfigureRewardReporter that address explicitly via the legacy
@@ -1506,9 +1546,12 @@ EOF
   # set would let a stale .env value beat the artifact resolved here.
   unset REWARD_MESSENGER_PROXY
   unset REWARD_OAPP_PROXY
-  REWARD_MSGR=$(jq -r '.rewardMessenger // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null || echo "")
-  if [ -z "$REWARD_MSGR" ]; then
-    REWARD_MSGR=$(jq -r '.rewardOApp // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null || echo "")
+  REWARD_MSGR=""
+  if [ "$SKIP_VPFI" = "0" ]; then
+    REWARD_MSGR=$(jq -r '.rewardMessenger // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null || echo "")
+    if [ -z "$REWARD_MSGR" ]; then
+      REWARD_MSGR=$(jq -r '.rewardOApp // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null || echo "")
+    fi
   fi
   if [ -n "$REWARD_MSGR" ]; then
     export REWARD_MESSENGER_PROXY="$REWARD_MSGR"
@@ -1517,20 +1560,25 @@ EOF
   # then falls through to `Deployments.readRewardMessenger()` which has
   # its own library-level fallback (and reverts loudly if it also misses).
 
-  # #857 — a full mainnet deploy ALWAYS configures VPFI (there is no
-  # `--skip-vpfi` here). Force SKIP_VPFI=0 for the spell so a stale
-  # SKIP_VPFI=1 left in the shared .env / a prior --skip-vpfi run can't
-  # silently skip ConfigureVPFIToken/RewardReporter/VPFIBuy while the
-  # configure phase still reports success.
+  # #857, deploy step 4 — the spell's SKIP_VPFI is the launch list's answer
+  # for this chain (set at the top), never a value left in the shared .env:
+  # a stale SKIP_VPFI=1 cannot skip the token's configure where the list
+  # installs it, and a stale 0 cannot configure a token that is not there.
   # #884 — force CONFIGURE_VPFI_PEG=0 for the same shared-.env reason
   # SKIP_VPFI is forced above. The peg changes the PRODUCT (it moves the
   # lender hold discount from direct reduction to VPFI-payment-authoritative),
   # so a stale CONFIGURE_VPFI_PEG=1 left over from another deploy must never
   # price VPFI on this one. Opting in is per-run and explicit, via
   # --configure-vpfi-peg.
-  SKIP_VPFI=0 CONFIGURE_VPFI_PEG="${CONFIGURE_VPFI_PEG_OPT:-0}" \
+  SKIP_VPFI="$SKIP_VPFI" CONFIGURE_VPFI_PEG="${CONFIGURE_VPFI_PEG_OPT:-0}" \
     forge script script/DiamondConfigSpell.s.sol \
     --rpc-url "$RPC" --broadcast --slow
+
+  # #3891, design ruling 2026-11-22 item 4 — read the reward identities back
+  # before the marker. The spell warns and skips, so a rerun can leave an old
+  # value in force; the Diamond must name exactly what the records name.
+  forge script script/ConfigureRewardReporter.s.sol --sig 'verifyIdentities()' --rpc-url "$RPC" \
+    || { echo "FAIL: the reward identities on this Diamond do not match the records (see above)." >&2; exit 1; }
 
   mark_phase_done "configure"
 }
@@ -1797,8 +1845,11 @@ EOF
   echo "═══════════════════════════════════════════════════════════════"
 
   # The launch declares the lane set the VPFI pool must carry EXACTLY
-  # (Codex #2686 r7): the same per-chain list the ccip-wire phase wired.
-  resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  # (Codex #2686 r7): the same per-chain list the ccip-wire phase wired. A
+  # chain without the platform token declares none (deploy step 4).
+  if [ "$SKIP_VPFI" = "0" ]; then
+    resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  fi
 
   # What the handover gate proved (the role epoch and the Timelock's call
   # count): the Timelock call is bound to both, and Launch.s.sol refuses a
@@ -1855,6 +1906,20 @@ phase_abi_sync() {
   # positions) can't recur because every Worker now imports the
   # Solidity-compiler-emitted JSON instead of hand-typed `as const`
   # arrays.
+  # A rehearsal (#3891) builds the bundle in its scratch folder, from a copy
+  # of the package, and publishes nothing outside it.
+  if [ "$REHEARSE" = 1 ]; then
+    local pkg="$RECORDS_ROOT/.bundle/contracts-pkg"
+    rm -rf "$pkg"
+    mkdir -p "$pkg"
+    cp -R "$REPO_ROOT/packages/contracts/src" "$REPO_ROOT/packages/contracts/scripts" \
+      "$REPO_ROOT/packages/contracts/package.json" "$pkg/"
+    CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendAbis.sh"
+    CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendDeployments.sh"
+    echo "  · rehearsal: bundle built at ${pkg#"$CONTRACTS_DIR/"}; the keeper-bot and tenderly exports are skipped"
+    mark_phase_done "abi-sync"
+    return 0
+  fi
   bash "$SCRIPT_DIR/exportFrontendAbis.sh"
   bash "$SCRIPT_DIR/exportFrontendDeployments.sh"
 
@@ -2116,7 +2181,7 @@ phase_verify() {
   echo "deploy-mainnet.sh — verify  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
 
-  DIAMOND=$(jq -r '.diamond // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
+  DIAMOND=$(jq -r '.diamond // empty' "$RECORDS_ROOT/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
   if [ -z "$DIAMOND" ]; then
     echo "FAIL: no diamond address in deployments/$CHAIN_SLUG/addresses.json — was --phase contracts run?"
     exit 1
@@ -2176,41 +2241,52 @@ phase_verify() {
   # one CCIP lane must be configured (per-lane limits cannot exist
   # without a lane). A missing or wrong wiring means `--phase ccip-wire`
   # has not run — fail-hard and refuse to mark verify done.
-  POOL=$(jq -r '.vpfiTokenPool // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
-  GOVERNOR=$(jq -r '.vpfiPoolRateGovernor // empty' "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
-  echo
-  echo "[4] CCIP TokenPool rate-limit wiring"
-  # The contracts phase deploys the TokenPool + governor on EVERY chain,
-  # so a missing key is not "n/a" — it means the phase did not land (or a
-  # stale pre-CCIP artifact is in place). Fail hard rather than skip the
-  # checks and still print a green verify.
-  if [ -z "$POOL" ] || [ -z "$GOVERNOR" ]; then
-    echo "  ✗ FAIL: vpfiTokenPool / vpfiPoolRateGovernor missing from"
-    echo "          deployments/$CHAIN_SLUG/addresses.json — the contracts phase"
-    echo "          did not land. Re-run --phase contracts before verify."
-    exit 1
+  if [ "$SKIP_VPFI" = "1" ]; then
+    echo
+    echo "[4] CCIP TokenPool rate-limit wiring: not applicable ($TOKEN_NOTE)."
+    # Deploy step 4: a pool or governor recorded here would contradict the
+    # launch list, which the contracts phase's record step already refuses.
+    if [ -n "$(jq -r '.vpfiTokenPool // empty' "$RECORDS_ROOT/$CHAIN_SLUG/addresses.json" 2>/dev/null)" ]; then
+      echo "  ✗ FAIL: the artifact records a vpfiTokenPool, but the launch list says the token is not installed." >&2
+      exit 1
+    fi
+  else
+    POOL=$(jq -r '.vpfiTokenPool // empty' "$RECORDS_ROOT/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
+    GOVERNOR=$(jq -r '.vpfiPoolRateGovernor // empty' "$RECORDS_ROOT/$CHAIN_SLUG/addresses.json" 2>/dev/null || echo "")
+    echo
+    echo "[4] CCIP TokenPool rate-limit wiring"
+    # The contracts phase deploys the TokenPool + governor on EVERY chain,
+    # so a missing key is not "n/a" — it means the phase did not land (or a
+    # stale pre-CCIP artifact is in place). Fail hard rather than skip the
+    # checks and still print a green verify.
+    if [ -z "$POOL" ] || [ -z "$GOVERNOR" ]; then
+      echo "  ✗ FAIL: vpfiTokenPool / vpfiPoolRateGovernor missing from"
+      echo "          deployments/$CHAIN_SLUG/addresses.json — the contracts phase"
+      echo "          did not land. Re-run --phase contracts before verify."
+      exit 1
+    fi
+    RL_ADMIN=$(cast call "$POOL" 'getRateLimitAdmin()(address)' --rpc-url "$RPC" 2>/dev/null || echo "")
+    SUPPORTED=$(cast call "$POOL" 'getSupportedChains()(uint64[])' --rpc-url "$RPC" 2>/dev/null || echo "")
+    echo "  rateLimitAdmin   = $RL_ADMIN"
+    echo "  supported lanes  = $SUPPORTED"
+    if [ -z "$RL_ADMIN" ]; then
+      echo "  ✗ getRateLimitAdmin() call failed — pool may not be deployed at $POOL."
+      exit 1
+    fi
+    # cast returns checksummed addresses — lowercase both sides to compare.
+    if [ "$(echo "$RL_ADMIN" | tr 'A-F' 'a-f')" != "$(echo "$GOVERNOR" | tr 'A-F' 'a-f')" ]; then
+      echo "  ✗ FAIL: the pool's rateLimitAdmin is not the VpfiPoolRateGovernor."
+      echo "          The bounded rate-limit path is not wired — run --phase"
+      echo "          ccip-wire before declaring the deploy ready."
+      exit 1
+    fi
+    if [ -z "$SUPPORTED" ] || [ "$SUPPORTED" = "[]" ]; then
+      echo "  ✗ FAIL: the pool has no CCIP lanes configured. Per-lane rate"
+      echo "          limits cannot exist without a lane — run --phase ccip-wire."
+      exit 1
+    fi
+    echo "  ✓ governor is rateLimitAdmin + lanes present — rate limits enforced."
   fi
-  RL_ADMIN=$(cast call "$POOL" 'getRateLimitAdmin()(address)' --rpc-url "$RPC" 2>/dev/null || echo "")
-  SUPPORTED=$(cast call "$POOL" 'getSupportedChains()(uint64[])' --rpc-url "$RPC" 2>/dev/null || echo "")
-  echo "  rateLimitAdmin   = $RL_ADMIN"
-  echo "  supported lanes  = $SUPPORTED"
-  if [ -z "$RL_ADMIN" ]; then
-    echo "  ✗ getRateLimitAdmin() call failed — pool may not be deployed at $POOL."
-    exit 1
-  fi
-  # cast returns checksummed addresses — lowercase both sides to compare.
-  if [ "$(echo "$RL_ADMIN" | tr 'A-F' 'a-f')" != "$(echo "$GOVERNOR" | tr 'A-F' 'a-f')" ]; then
-    echo "  ✗ FAIL: the pool's rateLimitAdmin is not the VpfiPoolRateGovernor."
-    echo "          The bounded rate-limit path is not wired — run --phase"
-    echo "          ccip-wire before declaring the deploy ready."
-    exit 1
-  fi
-  if [ -z "$SUPPORTED" ] || [ "$SUPPORTED" = "[]" ]; then
-    echo "  ✗ FAIL: the pool has no CCIP lanes configured. Per-lane rate"
-    echo "          limits cannot exist without a lane — run --phase ccip-wire."
-    exit 1
-  fi
-  echo "  ✓ governor is rateLimitAdmin + lanes present — rate limits enforced."
 
   echo
   echo
@@ -2234,7 +2310,9 @@ phase_verify() {
     echo "  ✓ paused, as it must be until --phase launch"
   fi
   # The lane set the launch declares, resolved as --phase launch does.
-  resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  if [ "$SKIP_VPFI" = "0" ]; then
+    resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
+  fi
   # And the handover proof it binds, loaded as --phase launch does (Codex
   # #2686 r14): without it the report and the verdict below judge a launch
   # the launch phase would never propose. Absent before the handover gate
@@ -2278,6 +2356,16 @@ phase_verify() {
 }
 
 # ── Dispatch ──────────────────────────────────────────────────────────
+
+# A rehearsal (#3891) never runs a Cloudflare phase: those publish to the
+# real account. Its own runners stand in for them.
+if [ "$REHEARSE" = 1 ]; then
+  case "$PHASE" in
+    cf-*)
+      echo "Error: --phase $PHASE publishes to the real Cloudflare account; a rehearsal runs the off-chain stack locally (script/rehearse.sh)." >&2
+      exit 1 ;;
+  esac
+fi
 
 case "$PHASE" in
   preflight)     phase_preflight ;;

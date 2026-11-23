@@ -42,6 +42,7 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 
 /// @title VPFIDiscountFacetTest
 /// @notice Exercises the borrower VPFI discount mechanism end-to-end
@@ -1191,6 +1192,7 @@ contract VPFIDiscountFacetTest is SetupTest {
 
     function _setSaleExecutor() internal returns (address executor) {
         executor = address(0xE9EC);
+        LibTestListingExecutor.bindTo(executor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(executor);
     }
@@ -1214,6 +1216,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
 
         address executor = address(0xE9EC);
+        LibTestListingExecutor.bindTo(executor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(executor);
 
@@ -1582,6 +1585,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         vm.warp(ln.startTime + ln.durationDays * 1 days); // due; full interest, within grace
 
         address executor = address(0xE9EC);
+        LibTestListingExecutor.bindTo(executor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(executor);
         uint256 proceeds = _saleFloor(loanId) + _SALE_EXTRA;
@@ -1665,6 +1669,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         vm.warp(ln.startTime + ln.durationDays * 1 days);
 
         address executor = address(0xE9EC);
+        LibTestListingExecutor.bindTo(executor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(executor);
         IVaipakamPrepayContext.PrepayContext memory pctx =
@@ -1695,6 +1700,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         vm.warp(ln.startTime + ln.durationDays * 1 days);
 
         address executor = address(0xE9EC);
+        LibTestListingExecutor.bindTo(executor, address(diamond));
         vm.prank(owner);
         PrepayListingFacet(address(diamond)).setCollateralListingExecutor(executor);
         uint256 floor = _saleFloor(loanId);

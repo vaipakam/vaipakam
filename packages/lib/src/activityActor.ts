@@ -133,16 +133,18 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['SellerInterestPaid', arg('seller')],
   ['SellerInterestWithdrawn', arg('seller')],
   ['SellerInterestClaimClosed', arg('seller')],
-  // #2814 / #3681 — a loan reserve (the payment reserve an extension draws
-  // first, or the collateral reserve) is its depositor's own money, and they may
-  // no longer be a party to the loan (the borrower position moved on, or the
-  // loan ended). Every step of it is filed under them, so the Claims page can
-  // find the loans they hold a reserve on (`/activity?actor=…&kind=…`).
-  ['LoanReserveFunded', arg('holder')],
-  ['LoanReserveWithdrawn', arg('holder')],
+  // #2814 / #3681 / #3808 — a borrowing's reserve (the payment reserve an
+  // extension draws first, or the collateral reserve) is its depositor's own
+  // money, and they may no longer own the borrowing (its loans moved on or
+  // ended). Every step of it is filed under them, so the Claims page can find
+  // the borrowings they hold a reserve on (`/activity?actor=…&kind=…`).
+  ['BorrowingReserveFunded', arg('holder')],
+  ['BorrowingReserveWithdrawn', arg('holder')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
   ['InterestPaidFromReserve', arg('holder')],
+  // #3779 — a wallet payment is filed under whoever paid it.
+  ['InterestPaidFromWallet', arg('payer')],
   ['DueRepaymentRun', arg('holder')],
   ['CollateralTopUpRun', arg('holder')],
   ['ExtendChargeDrawn', arg('holder')],

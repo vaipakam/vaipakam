@@ -182,7 +182,7 @@ library LibOfferMatch {
         FullTermRequired,        // LenderIntentFullTermRequired
         PartialRepayNotAllowed,  // LenderIntentPartialRepayNotAllowed
         CollateralUnresolvable,  // LenderIntentCollateralUnresolvable
-        CapitalInsufficient,     // funded capital < fillAmount (IntentCapitalInsufficient)
+        CapitalInsufficient,     // owner's lending balance < fillAmount (LendingBalanceInsufficient, #3811)
         // ── #747 Codex r1: the slice the fill MATERIALIZES (createSignedOfferVault)
         //    can itself trip create-time validators a controlled slice still
         //    reaches; mirror them so Ok can't precede a guaranteed materialize
@@ -226,7 +226,13 @@ library LibOfferMatch {
         // it. APPENDED.
         PairNoCheckpoint,
         PairNotCalm,
-        PairUnpriced
+        PairUnpriced,
+        // #3849 — the fill is the backstop's (its vault lending from the
+        // protocol slot) and would take the backstop's lending in the asset
+        // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
+        // last, after the capacity charge, where the fill records the slot
+        // loan. APPENDED.
+        BackstopDailyLimit
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -246,7 +252,7 @@ library LibOfferMatch {
         uint256 matchAmount;      // principal the fill would draw (== fillAmount on Ok)
         uint256 matchRateBps;     // midpoint rate the resulting loan would carry
         uint256 reqCollateral;    // collateral the borrower must post
-        uint256 availableCapital; // un-lent funded capital this intent can still deploy
+        uint256 lendingBalance;   // #3811 — the owner's lending balance in the asset, which every slot of the owner on it draws
         /// @dev #2559 (Codex #2563 r4) — WHICH clear case an Ok preview is: false =
         ///      the solver's service capacity covers the fill (or the limiter is
         ///      dark) and it will be charged; true = capacity would refuse it and the
@@ -1018,13 +1024,13 @@ library LibOfferMatch {
             return _intentFail(res, IntentError.CollateralUnresolvable);
         }
 
-        // Funded-capital sufficiency: matchIntent's `unlienIntentCapital`
-        // reverts `IntentCapitalInsufficient` when the fill exceeds funded
-        // capital — the hard funding guard (distinct from `maxExposure`).
-        uint256 capital =
-            s.lenderIntentCapital[lender][lendingAsset][collateralAsset][slot];
-        res.availableCapital = capital;
-        if (fillAmount > capital) {
+        // Lending-balance sufficiency (#3811): matchIntent's
+        // `unlienLendingBalance` reverts `LendingBalanceInsufficient` when the
+        // fill exceeds the owner's balance in the asset — the hard funding
+        // guard (distinct from `maxExposure`).
+        uint256 balance = s.lendingBalance[lender][lendingAsset];
+        res.lendingBalance = balance;
+        if (fillAmount > balance) {
             return _intentFail(res, IntentError.CapitalInsufficient);
         }
 

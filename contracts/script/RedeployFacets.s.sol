@@ -30,6 +30,7 @@ import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {SwapAttemptFacet} from "../src/facets/SwapAttemptFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -46,6 +47,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {PayoutRuleCrossing} from "./lib/PayoutRuleCrossing.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {RefinanceRecordRollout} from "./lib/RefinanceRecordRollout.sol";
@@ -129,6 +131,9 @@ contract RedeployFacets is Script {
     /// @notice #3685 - the target Diamond predates the collateral pledged
     ///         total; see {_requireCollateralConcentration}.
     error PredatesCollateralConcentration(address diamond);
+    /// @notice #3864 - the target Diamond predates the network closing
+    ///         switch; see {_requireNetworkClosingHost}.
+    error PredatesNetworkClosing(address diamond);
     /// @notice #1558 - the target Diamond predates the refinance payoff
     ///         permit; see {_requireRefinancePayoffPermit}.
     error PredatesRefinancePayoffPermit(address diamond);
@@ -146,12 +151,11 @@ contract RedeployFacets is Script {
     error PredatesValidUntilEntries(address diamond);
 
     function run() external {
-        uint256 deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
         // Read from deployments/<chain>/addresses.json with chain-prefixed
         // env fallback. Replaces the previous unprefixed `DIAMOND_ADDRESS`
         // env which was inconsistent with sibling scripts and risked
         // broadcasting against the wrong Diamond if env state was stale.
-        runWith(Deployments.readDiamond(), deployerKey);
+        _redeployWith(Deployments.readDiamond(), Signers.role("DEPLOYER"));
     }
 
     /**
@@ -169,6 +173,13 @@ contract RedeployFacets is Script {
      *         than a copy of it.
      */
     function runWith(address diamond, uint256 deployerKey) public {
+        _redeployWith(diamond, Signers.fromKey("DEPLOYER", deployerKey));
+    }
+
+    /// @dev The body of {run} and {runWith}: every broadcast goes through
+    ///      `Signers` (#3891), so a rehearsal signs as the impersonated
+    ///      deployer address and a real run with the key.
+    function _redeployWith(address diamond, Signer memory deployer) internal {
         console.log("Diamond:", diamond);
         // #2092 item 1 — refuse code that drops a storage-layout fact this
         // chain records, before anything is broadcast (needs `--ffi`); the
@@ -224,6 +235,9 @@ contract RedeployFacets is Script {
         // #3685 - and one from before the collateral pledged total; see
         // {_requireCollateralConcentration}.
         _requireCollateralConcentration(diamond);
+        // #3864 - and one from before the network closing switch; see
+        // {_requireNetworkClosingHost}.
+        _requireNetworkClosingHost(diamond);
         // #1209 / #1808 - and one from before the interest ledger; see
         // {_requireInterestLedger}.
         _requireInterestLedger(diamond);
@@ -236,7 +250,7 @@ contract RedeployFacets is Script {
         _requireTreasuryFeeFloor(diamond);
         _requireVaultOutflowPolicy(diamond);
 
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployer);
 
         RiskFacet riskFacet = RiskFacet(ArtifactDeploy.deploy(type(RiskFacet).name));
         // #658 — the split liquidation path (triggerLiquidationSplit) got the
@@ -422,10 +436,13 @@ contract RedeployFacets is Script {
         // selector changed: the new one is partitioned with the Add set above
         // (an Add on a pre-#2696 Diamond, a Replace after), and the old one is
         // Removed wherever it is still routed (empty on a fresh or migrated
-        // Diamond, so the step is idempotent).
-        bytes4[] memory retiredRiskSetter = new bytes4[](1);
-        retiredRiskSetter[0] = FacetSelectors.retiredUpdateRiskParamsSelector();
-        (, bytes4[] memory riskToRemove) = _partitionByRouting(diamond, retiredRiskSetter);
+        // Diamond, so the step is idempotent). K1 retired the external
+        // `completeOffset` recovery entry the same way: removed wherever it
+        // is still routed, so it never stays on the old offset bytecode.
+        bytes4[] memory retiredSelectors = new bytes4[](2);
+        retiredSelectors[0] = FacetSelectors.retiredUpdateRiskParamsSelector();
+        retiredSelectors[1] = FacetSelectors.retiredCompleteOffsetSelector();
+        (, bytes4[] memory retiredToRemove) = _partitionByRouting(diamond, retiredSelectors);
         // #658 — same Add/Replace-by-routing split for the ConsolidationFacet
         // selector set: on a current-version diamond the two #594 standalone
         // entries are already routed (Replace) and the three #658 entries are
@@ -598,7 +615,7 @@ contract RedeployFacets is Script {
 
         uint256 nExtra = sellCuts.length + verdictCuts.length +
             (hfToAdd.length > 0 ? 1 : 0) + (hfToReplace.length > 0 ? 1 : 0) +
-            (riskToRemove.length > 0 ? 1 : 0) +
+            (retiredToRemove.length > 0 ? 1 : 0) +
             (consToAdd.length > 0 ? 1 : 0) + (consToReplace.length > 0 ? 1 : 0) +
             (ewToAdd.length > 0 ? 1 : 0) +
             (ewdToAdd.length > 0 ? 1 : 0) +
@@ -668,8 +685,8 @@ contract RedeployFacets is Script {
         for (uint256 i = 0; i < verdictCuts.length; i++) {
             cuts[idx++] = verdictCuts[i];
         }
-        if (riskToRemove.length > 0) {
-            cuts[idx++] = _remove(riskToRemove);
+        if (retiredToRemove.length > 0) {
+            cuts[idx++] = _remove(retiredToRemove);
         }
         if (hfToReplace.length > 0) {
             cuts[idx++] = _replace(address(riskFacet), hfToReplace);
@@ -876,7 +893,7 @@ contract RedeployFacets is Script {
         console.log("  RiskPreview selectors added: ", rpToAdd.length);
         console.log("  RiskPreview selectors repl.: ", rpToReplace.length);
         console.log("  Retired previewIntent removed:", rpToRemove.length);
-        console.log("  Retired 4-arg updateRiskParams removed:", riskToRemove.length);
+        console.log("  Retired updateRiskParams/completeOffset removed:", retiredToRemove.length);
         console.log("  RepayPeriodic selectors repl.:", rpsToReplace.length);
         console.log("  EncumbranceMutate repl.:      ", encToReplace.length);
         console.log("  EncumbranceMutate added:      ", encToAdd.length);
@@ -1140,6 +1157,26 @@ contract RedeployFacets is Script {
             IDiamondLoupe(diamond).facetAddress(VPFIDiscountAccumulatorFacet.syncTierRecord.selector)
                 == address(0)
         ) revert PredatesTierRecordSeam(diamond);
+    }
+
+    /// @dev #3864 (Codex #3842) - refuse a Diamond from before the network
+    ///      closing switch. Every opening step (loan creation, the offer
+    ///      book's entry, the position migrations inlined from LibLoan, the
+    ///      Auto-lend slot writes, the in-place extension) now self-calls
+    ///      `LegalFacet.requireMayOpen`, and the previews ask
+    ///      `LegalFacet.openingBlocker`. This curated set refreshes some of
+    ///      those callers but not LegalFacet, so on an older Diamond every
+    ///      refreshed opening step would revert `FunctionDoesNotExist`.
+    ///      Crossing the boundary is a fresh deploy or
+    ///      `RefreshAllFacetsInPlace`, never this refresh. The markers are
+    ///      the routing of both selectors. Called before the broadcast
+    ///      starts, so a refused run sends nothing.
+    function _requireNetworkClosingHost(address diamond) internal view {
+        IDiamondLoupe loupe = IDiamondLoupe(diamond);
+        if (
+            loupe.facetAddress(LegalFacet.requireMayOpen.selector) == address(0)
+                || loupe.facetAddress(LegalFacet.openingBlocker.selector) == address(0)
+        ) revert PredatesNetworkClosing(diamond);
     }
 
     /// @dev #3685 - refuse a Diamond from before the collateral pledged
@@ -1527,10 +1564,9 @@ contract RedeployFacets is Script {
     ///      `address(this)`-gated `completeOffsetInternal` the accept path
     ///      reaches, so no offset selector stays on the pre-split bytecode.
     function _precloseOffsetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         s[0] = PrecloseOffsetFacet.offsetWithNewOffer.selector;
-        s[1] = PrecloseOffsetFacet.completeOffset.selector;
-        s[2] = PrecloseOffsetFacet.completeOffsetInternal.selector;
+        s[1] = PrecloseOffsetFacet.completeOffsetInternal.selector;
     }
 
     function _earlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {

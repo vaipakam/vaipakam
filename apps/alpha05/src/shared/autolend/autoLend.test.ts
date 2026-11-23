@@ -8,6 +8,7 @@ import {
   earliestLendUntil,
   fillPosture,
   inputFromIntent,
+  BALANCE,
   INTENT,
   ltvCapBlock,
   lendUntilSeconds,
@@ -82,6 +83,7 @@ function facts(over: Partial<SetupFacts> = {}): SetupFacts {
     gates: { protocolPaused: false, matching: false, intents: false, keepers: false, aggregators: false },
     balance: 5000n * E6,
     allowance: 0n,
+    vaultSpendable: 0n,
     ...over,
   };
 }
@@ -197,8 +199,8 @@ describe('the setup call', () => {
     const set = decodeFunctionData({ abi: INTENT, data: steps[0]!.callData });
     expect(set.functionName).toBe('setLenderIntent');
     expect(set.args).toEqual([USDC, WETH, 0, 1000n * E6, 800n, 6000, 30, 100n * E6, false, d.lendUntil, true, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, 99n]);
-    const fund = decodeFunctionData({ abi: INTENT, data: steps[1]!.callData });
-    expect(fund).toEqual({ functionName: 'fundLenderIntent', args: [USDC, WETH, 0, 1000n * E6] });
+    const fund = decodeFunctionData({ abi: BALANCE, data: steps[1]!.callData });
+    expect(fund).toEqual({ functionName: 'addLendingBalance', args: [USDC, 1000n * E6] });
     // The batch ABI names the steps' errors, so a step's revert decodes.
     expect((call.abi as Abi).some((i) => i.type === 'error' && i.name === 'LenderIntentInvalidBounds')).toBe(true);
     expect((call.abi as Abi).some((i) => i.type === 'function' && i.name === 'multicall')).toBe(true);
@@ -275,10 +277,16 @@ describe('a change of an Auto-lend', () => {
 });
 
 describe('what a setup’s logs record', () => {
-  const log = (name: 'LenderIntentSet' | 'LenderIntentFunded', owner: Hex, data: Hex): Log =>
+  const log = (name: 'LenderIntentSet', owner: Hex, data: Hex): Log =>
     ({
       address: DIAMOND,
       topics: encodeEventTopics({ abi: INTENT, eventName: name, args: { owner, lendingAsset: USDC, collateralAsset: WETH } as never }),
+      data,
+    }) as unknown as Log;
+  const added = (owner: Hex, lendingAsset: Hex, data: Hex): Log =>
+    ({
+      address: DIAMOND,
+      topics: encodeEventTopics({ abi: BALANCE, eventName: 'LendingBalanceAdded', args: { owner, lendingAsset } as never }),
       data,
     }) as unknown as Log;
   const setData = encodeAbiParameters(
@@ -295,11 +303,12 @@ describe('what a setup’s logs record', () => {
     ],
     [0, 1n, 1n, 1, 1, 1n, false, 0n, false],
   );
-  const fundData = encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }], [0, 700n, 700n]);
-  const otherSlot = encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }], [1, 900n, 900n]);
+  // LendingBalanceAdded's data: amount, fromWallet, newBalance.
+  const fundData = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [700n, 700n, 700n]);
+  const otherAsset = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [900n, 900n, 900n]);
 
-  it('reads the terms set and the amount funded, for this wallet, pair and slot only', () => {
-    expect(setupLogs([log('LenderIntentSet', ME, setData), log('LenderIntentFunded', ME, otherSlot), log('LenderIntentFunded', ME, fundData)], DIAMOND, ME, USDC, WETH, 0)).toEqual(
+  it('reads the terms set on this pair and slot and the amount added in this asset, for this wallet only', () => {
+    expect(setupLogs([log('LenderIntentSet', ME, setData), added(ME, WETH, otherAsset), added(ME, USDC, fundData)], DIAMOND, ME, USDC, WETH, 0)).toEqual(
       {
         set: true,
         funded: 700n,
@@ -345,7 +354,7 @@ describe('the Auto-lend cards on Positions', () => {
       minFillAmount: 100n,
       requiresKeeperAuth: false,
       livePrincipal: 0n,
-      availableCapital: 1000n,
+      couldFill: 1000n,
       lendUntil: 0n,
       acceptsProRata: false,
       ...over,
@@ -359,22 +368,33 @@ describe('the Auto-lend cards on Positions', () => {
     expect(autoLendState(row({}, false), NOW)).toBe('stopped');
   });
 
-  it('lists lending first, then ended, then stopped, the most waiting money first', () => {
-    const rows = [row({ availableCapital: 5n }, false), row({ availableCapital: 1n }), row({ availableCapital: 9n, lendUntil: NOW }), row({ availableCapital: 3n })];
-    expect(sortMyAutoLend(rows, NOW).map((r) => r.intent.availableCapital)).toEqual([3n, 1n, 9n, 5n]);
+  it('lists lending first, then ended, then stopped, the one that could lend most first', () => {
+    const rows = [row({ couldFill: 5n }, false), row({ couldFill: 1n }), row({ couldFill: 9n, lendUntil: NOW }), row({ couldFill: 3n })];
+    expect(sortMyAutoLend(rows, NOW).map((r) => r.intent.couldFill)).toEqual([3n, 1n, 9n, 5n]);
   });
 
-  it('sums lent and waiting per lending asset, never across assets, and names waiting money that will not be lent', () => {
+  it('counts each lending balance once per asset, never across assets, and names a balance no setting will lend', () => {
     const rows = [
-      row({ livePrincipal: 300n, availableCapital: 700n }),
-      row({ collateralAsset: ME, livePrincipal: 200n, availableCapital: 0n }),
-      row({ collateralAsset: USDC, livePrincipal: 0n, availableCapital: 100n }, false),
-      row({ lendingAsset: WETH, livePrincipal: 1n, availableCapital: 2n, lendUntil: NOW }),
-      row({ lendingAsset: ME, livePrincipal: 0n, availableCapital: 0n }, false),
+      row({ livePrincipal: 300n, couldFill: 700n }),
+      row({ collateralAsset: ME, livePrincipal: 200n, couldFill: 0n }),
+      row({ collateralAsset: USDC, livePrincipal: 0n, couldFill: 100n }, false),
+      row({ lendingAsset: WETH, livePrincipal: 1n, couldFill: 2n, lendUntil: NOW }),
+      row({ lendingAsset: ME, livePrincipal: 0n, couldFill: 0n }, false),
     ];
-    expect(shareLentByAsset(rows, NOW)).toEqual([
-      { lendingAsset: USDC, lent: 500n, waiting: 800n, idle: 100n, shareBps: 3846, settings: 3 },
+    // One balance per asset (#3811): three USDC settings share 800, it is not
+    // counted three times; WETH's only setting has ended, so its 2 is idle.
+    const balances = new Map([
+      [USDC.toLowerCase(), 800n],
+      [WETH.toLowerCase(), 2n],
+    ]);
+    expect(shareLentByAsset(rows, NOW, balances)).toEqual([
+      { lendingAsset: USDC, lent: 500n, waiting: 800n, idle: 0n, shareBps: 3846, settings: 3 },
       { lendingAsset: WETH, lent: 1n, waiting: 2n, idle: 2n, shareBps: 3333, settings: 1 },
     ]);
+  });
+
+  it('shows a balance in an asset with no listed setting as waiting and idle', () => {
+    const balances = new Map([[ME.toLowerCase(), 50n]]);
+    expect(shareLentByAsset([], NOW, balances)).toEqual([{ lendingAsset: ME.toLowerCase(), lent: 0n, waiting: 50n, idle: 50n, shareBps: 0, settings: 0 }]);
   });
 });

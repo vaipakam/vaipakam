@@ -38,6 +38,10 @@ vaults read.
 - The status split: **Priced**, **Unavailable** (missing) and **Divergent**
   (distrusted). The existing rules keep their meaning: a missing price takes
   the lender-first in-kind path, and a distrusted price refuses (#666).
+  Unavailable means the guard has no source for the asset. An answer that is
+  too old, zero or less, or a source whose read fails, is distrusted (owner
+  decision 2026-11-22). The freshness rule itself is stated in
+  `OraclePolicy.md`.
 - The one freshness rule for a Chainlink answer. The liquidity probe still
   needs it for pool-implied reserves, so the guard exposes it as a
   non-reverting view instead of the facet keeping a second copy.
@@ -45,7 +49,12 @@ vaults read.
 **Stays in the Diamond.**
 
 - The liquidity classification: pool depth probes, tiers and the tier LTV
-  cache.
+  cache. The four settings that say where its market data is read (the
+  venues, the fee cap of a pool that counts, the list of quote assets and
+  the averaging window) are kept on the guard's side, in a record of their
+  own, and change under the guard's delay (owner decision 2026-11-22,
+  `LiquidityTiersAndExposureDesign.md` section 7). They are no part of a
+  price version.
 - The daily price snapshots and the numeraire value rule
   (`LibNumeraireValue`).
 - Every numeraire-denominated threshold.
@@ -68,11 +77,40 @@ and EIP-170 room comes back to `OracleFacet`.
 - **Delay.** On a production chain the delay is 7 to 14 days, 7 by default,
   matching the vault code delay (owner decision 2026-11-10). A testnet may set
   0, as the feed registry allows.
-- **One fast lever.** The guardian may disable a secondary source (Tellor,
-  API3 or DIA) at once. This is stop-only: the quorum runs on fewer sources,
-  and no price can be introduced. Re-enabling a source waits the delay, and a
+- **Two fast levers, both stop-only.** The first: the guardian may disable a
+  secondary source (Tellor, API3 or DIA) at once. The quorum runs on fewer
+  sources, and no price can be introduced. A disabled source still counts as
+  a source that has a reading, so an answer that needed a confirming reading
+  still needs one, and a stop never turns a refused answer into an accepted
+  one. Re-enabling a source waits the delay, and a
   stop cancels any re-enable already waiting or due for that source, so an
   approval given before the stop cannot undo it.
+- **The second: a bounded stop of one asset's price** (owner decision
+  2026-11-22). The guardian may stop one asset's price at once. While the
+  stop holds, the guard gives a distrusted price for that asset at every
+  price version, so every step that needs the price waits: a liquidation on
+  every route, a default by time, a sale of collateral to repay, a
+  refinance, a cure that needs a health reading, and every claim or sharing
+  of collateral that prices the asset. No step that waits falls to the route
+  for an asset with no price: a default during a stop never hands the
+  collateral over whole, and no claim reads a stop as a missing price. A
+  repayment and a top-up of collateral need no price and stay open, with
+  every close-out that needs none: a repayment in full, which cures, and an
+  early close the borrower pays. A cure by top-up waits beside the close-out
+  it would prevent, so a stop takes nothing from a borrower, and a top-up
+  made during it counts when the price returns. The stop names no figure and
+  changes no setting, and it is published with its reason. It lapses by
+  itself after the stop time (24 hours proposed), and the guardian or
+  governance can lift it sooner. Only governance can make it hold longer:
+  its extension acts at once, lasts at most one stop time and may be
+  renewed. The guardian alone cannot stop the same asset again until one
+  stop time has passed since its stop lapsed, and at most a few assets (3
+  proposed) are stopped at one time. A stop never gives a price, never
+  counts as silence, and never moves a loan onto the route for an asset with
+  no price. It is a second line for a price that goes wrong after its entry
+  passed the registry's checks (`FeedRegistryDesign.md`, section 4). A wrong
+  price that liquidates is worse than a short halt, and the bounds keep the
+  stop from becoming a freeze.
 - **Not configurable by the Diamond.** The Diamond holds no write path into
   the guard.
 - **First settings** (owner decision 2026-11-09, "Set at deploy, checked
@@ -86,6 +124,12 @@ and EIP-170 room comes back to `OracleFacet`.
   in the guard and thresholds in the Diamond, a live switch would be a race
   between two contracts. The feeds behind the identity stay replaceable under
   the delay, so a Chainlink deprecation is a delayed replace, not a new guard.
+  The owner replaced this decision on 2026-11-22: a change of unit on a live
+  deployment is designed in
+  [`UnitOfAccountChangeDesign.md`](UnitOfAccountChangeDesign.md). That design
+  also puts every replacement of the guard, with the unit kept or changed,
+  through one guarded step on the Diamond. Until it is built, the rules here
+  are the ones in force.
 
 ## Where the deploy builds it
 

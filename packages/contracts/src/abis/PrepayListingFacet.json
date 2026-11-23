@@ -852,6 +852,17 @@
   },
   {
     "type": "error",
+    "name": "CollateralListingExecutorInvalid",
+    "inputs": [
+      {
+        "name": "executor",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CollectionParentNotFillable",
     "inputs": [
       {
@@ -1563,6 +1574,22 @@
     "type": "error",
     "name": "ExecutorNotSet",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ExitLevelNotBelowTopUp",
+    "inputs": [
+      {
+        "name": "exitLevelHf",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "topUpTriggerHf",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
   },
   {
     "type": "error",

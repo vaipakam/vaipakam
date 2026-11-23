@@ -705,13 +705,25 @@ contract LaunchTest is Test {
         e.conduitKey = key;
         e.conduit = makeAddr("otherConduit");
         LibTestVaultBeacon.setEndpoints(diamond, e);
+        _executorFollows(e);
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
 
         e.conduit = makeAddr("resolvedConduit");
         LibTestVaultBeacon.setEndpoints(diamond, e);
+        _executorFollows(e);
         Launch.Outcome o = launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
         assertEq(uint8(o), uint8(Launch.Outcome.Unpaused), "a key that resolves to the conduit passes");
+    }
+
+    /// @dev Deploy step 4: the deploy now creates the listing executor for
+    ///      the vault code's Seaport and conduit. A test that swaps those
+    ///      endpoints afterwards makes the executor answer for the new ones,
+    ///      so only the check under test (the conduit key) can refuse.
+    function _executorFollows(VaultOutflowTypes.VaultEndpoints memory e) internal {
+        address executor = PrepayListingExecutorView(diamond).getCollateralListingExecutor();
+        vm.mockCall(executor, abi.encodeWithSignature("seaport()"), abi.encode(e.seaport));
+        vm.mockCall(executor, abi.encodeWithSignature("approvedConduits(address)", e.conduit), abi.encode(true));
     }
 
     function test_Testnet_RefusesALaneLessPool() public {
@@ -2733,4 +2745,8 @@ contract LaunchTest is Test {
         );
         _gate().assertReady(diamond, d, _h());
     }
+}
+
+interface PrepayListingExecutorView {
+    function getCollateralListingExecutor() external view returns (address);
 }

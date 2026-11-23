@@ -27,7 +27,7 @@ import { InstantMarketFacetABI } from '@vaipakam/contracts/abis';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
-import { intentTermDays, type IntentSummary } from '../offers/intents';
+import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intents';
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
 
 type Hex = `0x${string}`;
@@ -64,17 +64,48 @@ const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
  * instant-market consent is read: not the borrower's own, open to any
  * filler, taking interest by time, at or under the rate limit, with a term
  * long enough and room at or above their smallest fill.
+ *
+ * An owner's slots on the asset all lend from one balance (#3811), so they
+ * are taken cheapest first against that balance's running remainder
+ * (`balances`, keyed by {@link balanceKey}): two slots over a balance of 100
+ * offer 100 between them, never 200, and a slot the remainder no longer
+ * covers to its smallest fill is left out rather than handed to the protocol
+ * to skip. An owner whose balance was not read is taken at each slot's own
+ * figure, which the protocol still bounds.
  */
-export function slotCandidates(intents: readonly IntentSummary[], lending: Hex, collateral: Hex, at: bigint, borrower: Hex, termDays: number, maxRateBps: bigint): Candidate[] {
+export function slotCandidates(
+  intents: readonly IntentSummary[],
+  lending: Hex,
+  collateral: Hex,
+  at: bigint,
+  borrower: Hex,
+  termDays: number,
+  maxRateBps: bigint,
+  balances: ReadonlyMap<string, bigint> = new Map(),
+): Candidate[] {
+  const eligible = intents.filter(
+    (i) =>
+      same(i.lendingAsset, lending) &&
+      same(i.collateralAsset, collateral) &&
+      !same(i.owner, borrower) &&
+      !i.requiresKeeperAuth &&
+      i.acceptsProRata &&
+      i.minRateBps <= maxRateBps &&
+      intentTermDays(i, at) >= termDays &&
+      termDays <= i.maxDurationDays,
+  );
+  // Cheapest first, so the shared balance goes to the slot the borrower pays least.
+  eligible.sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
+  const left = new Map<string, bigint>();
   const out: Candidate[] = [];
-  for (const i of intents) {
-    if (!same(i.lendingAsset, lending) || !same(i.collateralAsset, collateral)) continue;
-    if (same(i.owner, borrower) || i.requiresKeeperAuth || !i.acceptsProRata) continue;
-    if (i.minRateBps > maxRateBps) continue;
-    if (intentTermDays(i, at) < termDays || termDays > i.maxDurationDays) continue;
+  for (const i of eligible) {
+    const key = balanceKey(i.owner, i.lendingAsset);
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
-    const room = exposureRoom < i.availableCapital ? exposureRoom : i.availableCapital;
+    let room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
+    const remaining = left.get(key) ?? balances.get(key);
+    if (remaining !== undefined && remaining < room) room = remaining;
     if (room === 0n || room < i.minFillAmount) continue;
+    if (remaining !== undefined) left.set(key, remaining - room);
     out.push({ source: { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n }, rateBps: i.minRateBps, room });
   }
   return out;
