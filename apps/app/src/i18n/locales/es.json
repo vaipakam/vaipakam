@@ -4404,7 +4404,7 @@
     "RefinanceBlockedByOffset": "Hay una compensación abierta en este préstamo, así que la refinanciación no puede seguir adelante. El prestatario debe cancelar primero la compensación.",
     "RefinanceRequestNotLive": "Esta solicitud de refinanciación ya no se puede aceptar: ya se tomó, se canceló o caducó, o el préstamo ya no encaja con ella.",
     "InsufficientAllowance": "Asignación insuficiente",
-    "OfferEscrowRaiseByCreatorOnly": "Solo la billetera que creó esta oferta puede aumentar su importe, porque la diferencia se toma del vault de esa billetera. Puedes reducirlo, cambiar sus condiciones o cancelarla. No se cambió nada.",
+    "OfferSetAsideRaiseByCreatorOnly": "Solo la billetera que creó esta oferta puede aumentar su importe, porque la diferencia se toma del vault de esa billetera. Puedes reducirlo, cambiar sus condiciones o cancelarla. No se cambió nada.",
     "LiquidityMismatch": "Desajuste de liquidez — uno de los activos es ilíquido y no has aceptado la ruta de activo ilíquido.",
     "CountriesNotCompatible": "Los países de las contrapartes no son compatibles (sanciones/cumplimiento).",
     "KYCRequired": "KYC requerido — completa la verificación para este tamaño de transacción antes de continuar.",

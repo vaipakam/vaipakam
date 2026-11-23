@@ -4404,7 +4404,7 @@
     "RefinanceBlockedByOffset": "इस लोन पर एक ऑफ़सेट खुला है, इसलिए रीफ़ाइनेंस आगे नहीं बढ़ सकता। उधारकर्ता को पहले ऑफ़सेट रद्द करना होगा।",
     "RefinanceRequestNotLive": "यह रीफ़ाइनेंस अनुरोध अब स्वीकार नहीं किया जा सकता: इसे लिया जा चुका है, रद्द किया जा चुका है या यह समाप्त हो गया है, या लोन अब इसके अनुरूप नहीं है।",
     "InsufficientAllowance": "Allowance अपर्याप्त है",
-    "OfferEscrowRaiseByCreatorOnly": "इस offer की राशि केवल वही wallet बढ़ा सकता है जिसने इसे बनाया है, क्योंकि अतिरिक्त राशि उसी wallet के vault से ली जाती है। आप इसे घटा सकते हैं, इसकी शर्तें बदल सकते हैं या इसे रद्द कर सकते हैं। कुछ भी नहीं बदला गया।",
+    "OfferSetAsideRaiseByCreatorOnly": "इस offer की राशि केवल वही wallet बढ़ा सकता है जिसने इसे बनाया है, क्योंकि अतिरिक्त राशि उसी wallet के vault से ली जाती है। आप इसे घटा सकते हैं, इसकी शर्तें बदल सकते हैं या इसे रद्द कर सकते हैं। कुछ भी नहीं बदला गया।",
     "LiquidityMismatch": "Liquidity mismatch — assets में से एक illiquid है और आपने illiquid-asset path पर consent नहीं दिया है।",
     "CountriesNotCompatible": "Counterparty देशों में compatibility नहीं है (sanctions/compliance)।",
     "KYCRequired": "KYC required — इस transaction size के लिए जारी रखने से पहले verification complete करें।",

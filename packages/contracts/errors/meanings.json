@@ -513,7 +513,7 @@
       "actor": "user",
       "message": "Nothing is held for this offer's position token in that asset, so there is nothing to collect."
     },
-    "OfferEscrowRaiseByCreatorOnly": {
+    "OfferSetAsideRaiseByCreatorOnly": {
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
     },

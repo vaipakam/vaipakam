@@ -4404,7 +4404,7 @@
     "RefinanceBlockedByOffset": "Für diesen Kredit ist eine Verrechnung offen, daher kann keine Refinanzierung erfolgen. Der Kreditnehmer muss die Verrechnung zuerst stornieren.",
     "RefinanceRequestNotLive": "Dieser Refinanzierungsantrag kann nicht mehr angenommen werden: Er wurde bereits angenommen, storniert oder ist abgelaufen, oder der Kredit passt nicht mehr zu ihm.",
     "InsufficientAllowance": "Unzureichende Freigabe",
-    "OfferEscrowRaiseByCreatorOnly": "Nur die Wallet, die dieses Angebot erstellt hat, kann seinen Betrag erhöhen, weil der zusätzliche Betrag aus dem Vault dieser Wallet genommen wird. Sie können ihn senken, die Bedingungen ändern oder das Angebot stornieren. Es wurde nichts geändert.",
+    "OfferSetAsideRaiseByCreatorOnly": "Nur die Wallet, die dieses Angebot erstellt hat, kann seinen Betrag erhöhen, weil der zusätzliche Betrag aus dem Vault dieser Wallet genommen wird. Sie können ihn senken, die Bedingungen ändern oder das Angebot stornieren. Es wurde nichts geändert.",
     "LiquidityMismatch": "Liquiditätskonflikt — einer der Vermögenswerte ist illiquide und Sie haben dem Pfad für illiquide Vermögenswerte nicht zugestimmt.",
     "CountriesNotCompatible": "Die Länder der Gegenparteien sind nicht kompatibel (Sanktionen/Compliance).",
     "KYCRequired": "KYC erforderlich — schließen Sie die Verifizierung für diese Transaktionsgröße ab, bevor Sie fortfahren.",

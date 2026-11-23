@@ -4404,7 +4404,7 @@
     "RefinanceBlockedByOffset": "这笔贷款有一个进行中的抵消，因此无法进行再融资。借款人需要先取消抵消。",
     "RefinanceRequestNotLive": "此再融资请求已无法被接受：它已被成交、取消或已过期，或贷款已不再符合它。",
     "InsufficientAllowance": "授权额度不足",
-    "OfferEscrowRaiseByCreatorOnly": "只有创建此报价的钱包才能提高其金额，因为增加的部分从该钱包的 vault 中扣取。你可以降低金额、修改条款或取消报价。未做任何更改。",
+    "OfferSetAsideRaiseByCreatorOnly": "只有创建此报价的钱包才能提高其金额，因为增加的部分从该钱包的 vault 中扣取。你可以降低金额、修改条款或取消报价。未做任何更改。",
     "LiquidityMismatch": "流动性不匹配 — 其中一个资产流动性不足，并且你未同意非流动资产路径。",
     "CountriesNotCompatible": "交易对手国家不兼容（制裁/合规）。",
     "KYCRequired": "需要 KYC — 此交易规模继续前必须完成验证。",
