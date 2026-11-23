@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
@@ -309,6 +310,7 @@ contract MeshThreeChainE2ETest is Test {
     {
         vm.chainId(chainId);
         d = address(new VaipakamDiamond(address(this), ArtifactDeploy.deploy(type(DiamondCutFacet).name)));
+        cuts = LibTestSplit3902Cut.withRewardStagingView(cuts); // #3902 split
         IDiamondCut(d).diamondCut(cuts, address(0), "");
 
         AccessControlFacet(d).initializeAccessControl();

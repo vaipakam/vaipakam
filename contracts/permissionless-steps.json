@@ -100,13 +100,13 @@
       "class": "user",
       "why": "the lender sells its own loan"
     },
-    "EarlyWithdrawalFacet.completeLoanSale(uint256)": {
-      "class": "user",
-      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
-    },
     "EarlyWithdrawalFacet.createLoanSaleOffer(uint256,uint256,bool,uint64,uint256,uint256,uint64)": {
       "class": "user",
       "why": "the lender lists its own loan"
+    },
+    "EarlyWithdrawalSettleFacet.completeLoanSale(uint256)": {
+      "class": "user",
+      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
     },
     "EncumbranceMutateFacet.refreshTierExclusion(uint256[])": {
       "class": "keeper",

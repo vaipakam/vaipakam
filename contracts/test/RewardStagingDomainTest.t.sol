@@ -13,6 +13,7 @@ import {RewardRemittanceFacet} from "../src/facets/RewardRemittanceFacet.sol";
 import {RewardStagingFacet} from "../src/facets/RewardStagingFacet.sol";
 import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -72,7 +73,7 @@ contract RewardStagingDomainTest is SetupTest, IVaipakamErrors {
 
     // ───────────────────────── fixtures ─────────────────────────
 
-    function _view() internal view returns (RewardStagingDomainFacet) { return RewardStagingDomainFacet(address(diamond)); }
+    function _view() internal view returns (RewardStagingViewFacet) { return RewardStagingViewFacet(address(diamond)); }
     function _staging() internal view returns (RewardStagingFacet) { return RewardStagingFacet(address(diamond)); }
     function _settle() internal view returns (RewardStagingSettleFacet) { return RewardStagingSettleFacet(address(diamond)); }
     function _domain() internal view returns (RewardStagingDomainFacet) { return RewardStagingDomainFacet(address(diamond)); }
@@ -150,7 +151,7 @@ contract RewardStagingDomainTest is SetupTest, IVaipakamErrors {
     }
 
     function _dom() internal view returns (uint8 phase, uint64 preparedThrough, uint64 lastDay, uint32 live, uint64 deadline) {
-        (, phase, , lastDay, preparedThrough, , , , live, , deadline, , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, phase, , lastDay, preparedThrough, , , , live, , deadline, , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     function _reserveAll() internal returns (uint256 calls) {
@@ -506,7 +507,7 @@ contract RewardStagingDomainTest is SetupTest, IVaipakamErrors {
     }
 
     function _resolveCursor() internal view returns (uint64 c) {
-        (, , , , , , c, , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, , , , , , c, , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev #1566 PR 1 review (P3) — a resolution call's WORK is bounded: a record that walks batches

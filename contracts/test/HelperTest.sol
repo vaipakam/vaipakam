@@ -17,6 +17,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -2006,13 +2007,19 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](1);
         // #1810 / #3412 — the one quote-bound listing entry.
         selectors[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        selectors[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
-        // #951 (Codex #959) — cross-facet completion entry.
-        selectors[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
         return selectors;
+    }
+
+    /// @dev #3902 — the listed sale's settlement, split off EarlyWithdrawalFacet.
+    function getEarlyWithdrawalSettleFacetSelectors()
+        public
+        pure
+        returns (bytes4[] memory selectors)
+    {
+        return LibTestSplit3902Cut.earlyWithdrawalSettleSelectors();
     }
 
     /// @dev #1780 — the direct lender-exit route's own facet surface.
@@ -3195,25 +3202,21 @@ contract HelperTest {
     /// 3b-ii-A2-ii (#2305) — the domain lifecycle entries. Mirrors
     /// `DeployDiamond._getRewardStagingDomainSelectors`.
     function getRewardStagingDomainFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](17);
+        selectors = new bytes4[](8);
         selectors[0] = RewardStagingDomainFacet.reserveDomainPage.selector;
         selectors[1] = RewardStagingDomainFacet.resolveDomainPage.selector;
         selectors[2] = RewardStagingDomainFacet.unwindDomainPage.selector;
         selectors[3] = RewardStagingDomainFacet.setDomainVenue.selector;
-        selectors[4] = RewardStagingDomainFacet.getStagingDomain.selector;
-        selectors[5] = RewardStagingDomainFacet.stepLegacySlice.selector; // A2-ii (c)
-        selectors[6] = RewardStagingDomainFacet.getLegacySliceDomain.selector; // A2-ii (c)
-        selectors[7] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
-        selectors[8] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
-        // The staging records' reads, hosted here since the #1566 sanctions slice.
-        selectors[9] = RewardStagingDomainFacet.getStagingRecord.selector;
-        selectors[10] = RewardStagingDomainFacet.getStagingRecordBatches.selector;
-        selectors[11] = RewardStagingDomainFacet.getStagingRecordEntries.selector;
-        selectors[12] = RewardStagingDomainFacet.getStagingRecordPending.selector;
-        selectors[13] = RewardStagingDomainFacet.getTransportBatchWindow.selector; // A2-ii
-        selectors[14] = RewardStagingDomainFacet.isTransportBatchPriorityUsed.selector; // A2-ii
-        selectors[15] = RewardStagingDomainFacet.getStagingEncumberedCount.selector;
-        selectors[16] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+        selectors[4] = RewardStagingDomainFacet.stepLegacySlice.selector; // A2-ii (c)
+        selectors[5] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
+        selectors[6] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
+        selectors[7] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+    }
+
+    /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors
+    /// `DeployDiamond._getRewardStagingViewSelectors`.
+    function getRewardStagingViewFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        return LibTestSplit3902Cut.rewardStagingViewSelectors();
     }
 
     function getRewardStagingSettleFacetSelectors()

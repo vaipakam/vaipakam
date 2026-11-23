@@ -35,6 +35,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -3867,7 +3868,7 @@ contract OfferFacetTest is Test {
         // the mock must target that selector.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(42)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(42)),
             ""
         );
         vm.mockCall(
@@ -3947,7 +3948,7 @@ contract OfferFacetTest is Test {
         // revert mock must target that selector (see the success-path test).
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(42)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(42)),
             "sale fail"
         );
         vm.mockCall(
@@ -4184,7 +4185,7 @@ contract OfferFacetTest is Test {
         // #951 (Codex #959) — routes through `completeLoanSaleInternal` now.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(77)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(77)),
             ""
         );
         vm.mockCall(

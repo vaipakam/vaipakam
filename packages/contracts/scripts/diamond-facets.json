@@ -73,6 +73,8 @@
     "BorrowingFacet",
     "StandingInstructionPlanFacet",
     "ExitInstructionSettingsFacet",
+    "EarlyWithdrawalSettleFacet",
+    "RewardStagingViewFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",
