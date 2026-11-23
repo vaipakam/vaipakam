@@ -2209,12 +2209,12 @@
   },
   {
     "type": "error",
-    "name": "OfferEscrowRaiseByCreatorOnly",
+    "name": "OfferLockedByParallelSale",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "OfferLockedByParallelSale",
+    "name": "OfferSetAsideRaiseByCreatorOnly",
     "inputs": []
   },
   {

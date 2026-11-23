@@ -253,7 +253,7 @@ contract PayoutDestinationRuleTest is SetupTest {
         uint256 offerId = _createLenderOffer(0);
         LibTestPositionNFT.move(address(diamond), _token(offerId), newHolder);
         vm.prank(newHolder);
-        vm.expectRevert(OfferMutateFacet.OfferEscrowRaiseByCreatorOnly.selector);
+        vm.expectRevert(OfferMutateFacet.OfferSetAsideRaiseByCreatorOnly.selector);
         OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 1500 ether, 1500 ether, type(uint64).max);
         vm.prank(lender);
         vm.expectRevert(IVaipakamErrors.NotOfferHolder.selector);
