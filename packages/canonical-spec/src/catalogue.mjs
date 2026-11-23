@@ -1,0 +1,265 @@
+/**
+ * The test catalogue (#3948, CanonicalSpecDesign §10).
+ *
+ * Generated from the statements and the lifecycle models, and from nothing
+ * else. Every test a statement owes is one OBLIGATION with an id of its own:
+ *
+ *     <statement id> <kind of test> <key>        e.g.  VLT-125 functional lien.bind
+ *
+ * The key is made from the content of the specification (a model, a step, a
+ * state, a bound, a threat), so it is stable while the statement and the
+ * model are, and a changed model shows as obligations added and removed, by
+ * name. A statement that owes one test of a kind has an empty key.
+ *
+ * What each kind owes is §10.1's table, read as follows (the rules are
+ * written out in the package README, "The catalogue"):
+ *
+ *   rule             unit · functional · process <model>.<step> for each model
+ *                    step it guards (or one process obligation on some path)
+ *   refusal          functional <model>.<step> for each refusal out of state it
+ *                    gives (or one functional obligation)
+ *   fund movement    unit limits · unit rounding · functional · example ·
+ *                    balance <model>.<step> for each model step it guards
+ *   authority        functional holder · functional other-caller
+ *   setting          unit at-low · unit past-low · unit at-high · unit past-high ·
+ *                    functional delay · deploy value
+ *   never            invariant · abuse <threat> for each threat it is against
+ *   always possible  path · functional · walk
+ *
+ * A statement cited by the rows of two models also owes a joint path
+ * (`process joint.<a>+<b>`), since neither model's own paths reach it. Text in
+ * **Tests owed** beyond "the defaults for a <kind>" is one more obligation,
+ * `extra`, carrying that text; a **Tests owed** that does not name the
+ * defaults owes that text alone.
+ *
+ * Each lifecycle model owes its paths (§10.3, items 1 to 6): every step from
+ * every state that allows it, every step from every state that does not,
+ * every pair of steps that may follow one another, every route to an end
+ * state that repeats no state, every value of every dimension on every step
+ * that moves funds, and every pair of values of two dimensions on the other
+ * steps. Those are the path runner's, and carry the model's name in place of
+ * a statement id.
+ */
+import { ID_RE, THREAT_ID_RE } from './parse.mjs';
+
+/** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
+export function slug(text) {
+  return String(text)
+    .toLowerCase()
+    .replace(/['’]s\b/g, 's')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/^(a|an|the) /, '')
+    .replace(/ /g, '-');
+}
+
+const ids = (text) => [...String(text).matchAll(ID_RE)].map((m) => m[0]);
+const threats = (text) => [...String(text).matchAll(THREAT_ID_RE)].map((m) => m[0]);
+
+/** The extra text of a **Tests owed** part, and whether it names the defaults. */
+export function testsOwed(s) {
+  const text = (s.parts['Tests owed'] ?? '').replace(/\s+/g, ' ').trim();
+  const m = /^the defaults for an? ([a-z ]+?)(?=[,.;]|$)[,;]?\s*(?:and\s+)?(.*)$/i.exec(text);
+  if (!m) return { defaults: false, extra: text.replace(/\.$/, '') };
+  return { defaults: true, extra: m[2].replace(/\.$/, '').trim() };
+}
+
+/**
+ * Split a dimension's values: by semicolons where there are any, else by
+ * commas. The values are prose ("An open offer's, a loan's collateral, …").
+ */
+export function dimensionValues(cell) {
+  const sep = cell.includes(';') ? ';' : ',';
+  return cell.split(sep).map((v) => v.trim().replace(/^(or|and) /, '').replace(/\.$/, '')).filter(Boolean);
+}
+
+const modelKey = (m) => slug(m.name);
+
+/** Where each statement is cited in the models: steps it guards, refusals it gives, dimensions it names. */
+function citations(models) {
+  const at = new Map();
+  const add = (id, entry) => {
+    if (!at.has(id)) at.set(id, []);
+    at.get(id).push(entry);
+  };
+  for (const m of models) {
+    for (const r of m.steps) for (const id of ids(r['Guarded by'])) add(id, { model: m, kind: 'step', row: r });
+    for (const r of m.refusals) for (const id of ids(r['Refused by'])) add(id, { model: m, kind: 'refusal', row: r });
+    for (const r of m.dimensions) for (const id of ids(r['Named by'])) add(id, { model: m, kind: 'dimension', row: r });
+  }
+  return at;
+}
+
+const uniq = (xs) => [...new Set(xs)];
+
+/** The obligations one statement owes. */
+export function statementObligations(s, cited = []) {
+  const out = [];
+  const owe = (kind, key = '', note = '') => out.push({ id: s.id, kind, key, note, file: s.file, line: s.line });
+  const stepKeys = uniq(cited.filter((c) => c.kind === 'step').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
+  const refusalKeys = uniq(cited.filter((c) => c.kind === 'refusal').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
+  const { defaults, extra } = testsOwed(s);
+  if (defaults) {
+    switch (s.kind) {
+      case 'rule':
+        owe('unit');
+        owe('functional');
+        if (stepKeys.length) for (const k of stepKeys) owe('process', k);
+        else owe('process', '', 'on at least one path');
+        break;
+      case 'refusal':
+        if (refusalKeys.length) for (const k of refusalKeys) owe('functional', k, 'refused, and nothing changed');
+        else owe('functional', '', 'refused, and nothing changed');
+        break;
+      case 'fund movement':
+        owe('unit', 'limits');
+        owe('unit', 'rounding');
+        owe('functional');
+        owe('example', '', 'the worked examples');
+        if (stepKeys.length) for (const k of stepKeys) owe('balance', k, 'every balance, every step of every path that takes it');
+        else owe('balance', '', 'every balance, every step of every path that takes it');
+        break;
+      case 'authority':
+        owe('functional', 'holder');
+        owe('functional', 'other-caller', 'each other kind of caller, refused');
+        break;
+      case 'setting':
+        for (const k of ['at-low', 'past-low', 'at-high', 'past-high']) owe('unit', k);
+        owe('functional', 'delay');
+        owe('deploy', 'value', 'the deployed value is the table\'s');
+        break;
+      case 'never':
+        owe('invariant', '', 'held through random walks');
+        for (const t of uniq(threats(s.parts.Against ?? ''))) owe('abuse', t);
+        break;
+      case 'always possible':
+        owe('path', '', 'from every state it names to the outcome it promises');
+        owe('functional', '', 'from each of those states under every condition it holds through');
+        owe('walk', '', 'after every step of the random walks, the promised step would still succeed');
+        break;
+      default:
+        break;
+    }
+  }
+  if (extra) owe('extra', '', extra);
+  const models = uniq(cited.filter((c) => c.kind !== 'dimension').map((c) => modelKey(c.model))).sort();
+  if (models.length > 1) owe('process', `joint.${models.join('+')}`, 'one path through both lives');
+  return out;
+}
+
+/** Every simple route from the start state to an end state, as step-key lists. */
+function routes(m, limit = 2000) {
+  const out = [];
+  const walk = (state, seen, path) => {
+    if (out.length >= limit) return;
+    if (m.ends.includes(state) && path.length) out.push(path);
+    for (const r of m.steps) {
+      if (r.From !== state || seen.has(r.To)) continue;
+      walk(r.To, new Set([...seen, r.To]), [...path, `${slug(r.From)}.${slug(r.Step)}`]);
+    }
+  };
+  if (m.start) walk(m.start, new Set([m.start]), []);
+  return out;
+}
+
+/** The paths a lifecycle model owes the runner (§10.3 items 1 to 6). */
+export function modelObligations(m, fundIds = new Set()) {
+  const name = `model:${modelKey(m)}`;
+  const out = [];
+  const owe = (kind, key, note = '') => out.push({ id: name, kind, key, note, file: m.file, line: m.line });
+  const rowKey = (r) => `${slug(r.From)}.${slug(r.Step)}`;
+  const seen = new Set();
+  // 1. Every step from every state that allows it.
+  for (const r of m.steps) {
+    let k = rowKey(r);
+    if (seen.has(k)) k = `${k}.${slug(r.Who)}`;
+    seen.add(k);
+    owe('step', k);
+  }
+  // 2. Every step from every state that does not.
+  const stepNames = uniq(m.steps.map((r) => r.Step));
+  for (const step of stepNames) {
+    for (const state of m.states) {
+      if (m.steps.some((r) => r.Step === step && r.From === state)) continue;
+      owe('refused', `${slug(state)}.${slug(step)}`);
+    }
+  }
+  // 3. Every pair of steps that may follow one another.
+  for (const a of m.steps) for (const b of m.steps) if (b.From === a.To) owe('pair', `${rowKey(a)}>${rowKey(b)}`);
+  // 4. Every end state by every route that repeats no state.
+  for (const route of routes(m)) owe('route', route.join('>'));
+  // 5. Every value of every dimension on every step that moves funds.
+  const moves = m.steps.filter((r) => ids(r['Guarded by']).some((id) => fundIds.has(id)));
+  for (const r of moves) for (const d of m.dimensions) for (const v of dimensionValues(d.Values)) owe('dimension', `${rowKey(r)}.${slug(d.Dimension)}=${slug(v)}`);
+  // 6. On the other steps, every pair of values of two dimensions at least once.
+  if (m.steps.length > moves.length) {
+    for (let i = 0; i < m.dimensions.length; i++) {
+      for (let j = i + 1; j < m.dimensions.length; j++) {
+        const a = m.dimensions[i];
+        const b = m.dimensions[j];
+        for (const va of dimensionValues(a.Values)) for (const vb of dimensionValues(b.Values)) owe('dimension-pair', `${slug(a.Dimension)}=${slug(va)},${slug(b.Dimension)}=${slug(vb)}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** The full obligation id, as a tag names it: "VLT-125 functional lien.bind". */
+export const obligationId = (o) => [o.id, o.kind, o.key].filter(Boolean).join(' ');
+
+/**
+ * Every obligation of the parsed files, grouped by domain code. Held
+ * statements are left out: they are kept in the private records, and so are
+ * the tests that answer them.
+ */
+export function catalogue(parsed) {
+  const statements = parsed.flatMap((p) => p.statements).filter((s) => !s.held);
+  const models = parsed.flatMap((p) => p.models);
+  const at = citations(models);
+  const fundIds = new Set(statements.filter((s) => s.kind === 'fund movement').map((s) => s.id));
+  const domains = new Map();
+  const into = (code, file) => {
+    if (!domains.has(code)) domains.set(code, { code, file, statements: [], models: [] });
+    return domains.get(code);
+  };
+  for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? []) });
+  // A model belongs to the domain of the file it is in.
+  const fileCode = new Map(statements.map((s) => [s.file, s.code]));
+  for (const m of models) {
+    const d = into(fileCode.get(m.file) ?? 'UNKNOWN', m.file);
+    d.models.push({ model: m, obligations: modelObligations(m, fundIds) });
+  }
+  return domains;
+}
+
+const esc = (t) => String(t).replace(/\|/g, '\\|');
+
+/** One domain's catalogue page. Deterministic: same specification, same bytes. */
+export function renderDomain(d, sourceName) {
+  const all = [...d.statements.flatMap((x) => x.obligations), ...d.models.flatMap((x) => x.obligations)];
+  const byKind = new Map();
+  for (const o of all) byKind.set(o.kind, (byKind.get(o.kind) ?? 0) + 1);
+  const lines = [
+    `# Test catalogue: ${sourceName}`,
+    '',
+    '<!-- Generated by packages/canonical-spec/bin/catalogue.mjs from the statements and the models. Do not edit: run it with --write. -->',
+    '',
+    `Every test the ${d.code} statements and models owe, one row per obligation. A test names the`,
+    'obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the',
+    'start of a test title elsewhere. The design is CanonicalSpecDesign section 10.',
+    '',
+    `${d.statements.length} statements and ${d.models.length} models owe ${all.length} obligations:`,
+    [...byKind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => `${n} ${k}`).join(', ') + '.',
+    '',
+    '## Statements',
+    '',
+    '| Obligation | Note |',
+    '| --- | --- |',
+  ];
+  for (const { obligations } of d.statements) for (const o of obligations) lines.push(`| \`${obligationId(o)}\` | ${esc(o.note)} |`);
+  for (const { model, obligations } of d.models) {
+    lines.push('', `## Model: ${model.name}`, '', `Owed to the path runner: ${obligations.length} obligations.`, '', '| Obligation |', '| --- |');
+    for (const o of obligations) lines.push(`| \`${obligationId(o)}\` |`);
+  }
+  return `${lines.join('\n')}\n`;
+}

@@ -1,6 +1,6 @@
 # @vaipakam/canonical-spec
 
-The folder check for `docs/CanonicalSpec/` (#3948). The design is
+The tools of `docs/CanonicalSpec/` (#3948): the folder check, the test catalogue, and the tags with their gap report. The design is
 `docs/DesignsAndPlans/CanonicalSpecDesign.md`, §3 (the blocks) and §4 (what
 the check refuses). This package has no dependencies.
 
@@ -180,3 +180,75 @@ or table inside a fenced code region is an example and is never read.
 
 A model's states, step names, who, dimension values and accounts carry no
 figure or date either: a limit lives in the parameters table.
+
+## The catalogue
+
+```bash
+node packages/canonical-spec/bin/catalogue.mjs           # refuse a stale catalogue (CI)
+node packages/canonical-spec/bin/catalogue.mjs --write   # write docs/CanonicalSpec/catalogue/
+node packages/canonical-spec/bin/catalogue.mjs --list    # every obligation id
+```
+
+`docs/CanonicalSpec/catalogue/<domain>.md` is generated from the statements and the models,
+and from nothing else (design §10). Each test owed is one **obligation**, with an id made from
+the content of the specification:
+
+    <statement id> <kind of test> <key>        VLT-125 functional lien.bind
+
+A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What each kind owes:
+
+| Kind | Obligations |
+| --- | --- |
+| rule | `unit` · `functional` · `process <model>.<step>` for each model step it guards (or one `process`, on some path) |
+| refusal | `functional <model>.<step>` for each refusal out of state it gives (or one `functional`) |
+| fund movement | `unit limits` · `unit rounding` · `functional` · `example` · `balance <model>.<step>` for each step it guards (or one `balance`) |
+| authority | `functional holder` · `functional other-caller` |
+| setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
+| never | `invariant` · `abuse <threat id>` for each threat in **Against** |
+| always possible | `path` · `functional` · `walk` |
+
+- **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
+  **Tests owed** that does not name the defaults owes that text alone.
+- A statement cited by the rows of two models owes `process joint.<a>+<b>`.
+- Each model owes the path runner (§10.3 items 1 to 6), under the id `model:<name>`:
+  `step <from>.<step>` for each row, `refused <state>.<step>` for each step from each state
+  with no row for it, `pair <row>><row>` for each two steps that may follow one another,
+  `route <row>>…` for each route from the start state to an end state that repeats no state,
+  `dimension <row>.<dimension>=<value>` for every value on every step guarded by a fund
+  movement, and `dimension-pair <a>=<x>,<b>=<y>` for every pair of values of two dimensions.
+  A dimension's values are split by semicolons where it has any, else by commas.
+- Held statements are left out: their tests carry their tags in the private records.
+
+Keys are slugs: lower case, words joined by hyphens, a leading article dropped
+(`a lien` → `lien`, `Pay the other side` → `pay-the-other-side`).
+
+## The tags and the gap report
+
+```bash
+node packages/canonical-spec/bin/tags.mjs                         # refuse a tag that names nothing
+node packages/canonical-spec/bin/tags.mjs --report gap.md         # and write the gap report
+node packages/canonical-spec/bin/tags.mjs --json tags.json        # and every tag read
+```
+
+| Where | The tag |
+| --- | --- |
+| A contract test or invariant | `/// @custom:spec VLT-014 functional locked.owner` on the test function, one per obligation |
+| Contract code | `/// @custom:spec VLT-014` on the function or error that implements the statement |
+| Any other test | the obligation first in its title: `it('[VLT-014 functional locked.owner] …')` |
+
+The Solidity tags are read from the compiler's syntax tree, by solc 0.8.29 stopped after parsing
+(no imports resolved, no build). It is `$SOLC`, or forge's own copy. Only tracked files under
+`contracts/src` and `contracts/test` that mention the tag are parsed. The other tests are the
+tracked `*.test.*` and `*.spec.*` files, read from their text.
+
+A tag is refused when:
+
+- it names an id that does not exist, is retired, or is held (900 to 999);
+- in a test, it names no kind, or a kind and key that match no obligation in the catalogue. A tag
+  with no key counts only where that kind's obligation has an empty key;
+- in code, it names a kind (code names the statement alone);
+- it is a `@custom:spec` outside the documentation of a function or an error, or a `[XXX-NNN`
+  in a test file that does not open an `it(` or `test(` title.
+
+The gap report lists, for each obligation, the tests that carry it, and every obligation with
+none. CI writes it and keeps it with the run; it is never committed.

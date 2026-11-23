@@ -1,0 +1,246 @@
+/**
+ * The tags that tie tests and code to the specification (#3948,
+ * CanonicalSpecDesign §10.4), and the gap report built from them.
+ *
+ *   Contract tests and invariants   a documentation tag on the test function,
+ *                                   one for each obligation it satisfies:
+ *                                   `@custom:spec VLT-014 functional locked.owner`
+ *   Contract code                   the same tag with the statement id alone,
+ *                                   on a function or an error: `@custom:spec VLT-014`
+ *   Other tests                     the obligation first in the test's title:
+ *                                   `[VLT-014 functional locked.owner]`
+ *
+ * The Solidity tags are read from the compiler's syntax tree (a parse-only
+ * run, which needs no import resolved and no build). The other tests are read
+ * from their source text. Both readers FAIL CLOSED: a tag the reader finds in a
+ * file but cannot attach to a function, an error or a test title is refused
+ * by file and line, so a tag cannot drop out of the count unseen.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { obligationId } from './catalogue.mjs';
+
+export const SOLC_VERSION = '0.8.29';
+const STATEMENT_ID = /^[A-Z]{3}-\d{3}$/;
+const MODEL_ID = /^model:[a-z0-9-]+$/;
+const TAG_TEXT = /@custom:spec\b/g;
+
+/** The solc binary: $SOLC, else forge's own copy of the pinned version. */
+export function findSolc(env = process.env) {
+  const candidates = [env.SOLC, join(homedir(), `.local/share/svm/${SOLC_VERSION}/solc-${SOLC_VERSION}`), join(homedir(), `.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}`)];
+  return candidates.find((p) => p && existsSync(p)) ?? null;
+}
+
+/** Line number (1-based) of a byte offset in a text. */
+function lineAt(text, offset) {
+  let n = 1;
+  for (let i = 0; i < offset && i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
+  return n;
+}
+
+/** Split one tag's text into its words: "VLT-014 functional locked.owner". */
+export function parseTagWords(text) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return { id: words[0] ?? '', kind: words[1] ?? '', key: words.slice(2).join(' '), extra: words.length > 3 };
+}
+
+/**
+ * Read the `@custom:spec` tags of Solidity files from a parse-only syntax tree.
+ * `files` are paths relative to `root`. Returns {tags, errors}. A tag is
+ * {file, line, on: 'function'|'error', name, contract, words, test}.
+ */
+export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}) {
+  const tags = [];
+  const errors = [];
+  if (!files.length) return { tags, errors };
+  if (!solc) {
+    errors.push({ file: '', line: 0, message: `no solc ${SOLC_VERSION} found: set SOLC, or run forge once so its copy is installed` });
+    return { tags, errors };
+  }
+  for (let i = 0; i < files.length; i += batch) {
+    const chunk = files.slice(i, i + batch);
+    const texts = Object.fromEntries(chunk.map((f) => [f, readFileSync(join(root, f), 'utf8')]));
+    const input = {
+      language: 'Solidity',
+      sources: Object.fromEntries(chunk.map((f) => [f, { content: texts[f] }])),
+      settings: { stopAfter: 'parsing', outputSelection: { '*': { '': ['ast'] } } },
+    };
+    const out = JSON.parse(execFileSync(solc, ['--standard-json'], { input: JSON.stringify(input), maxBuffer: 1 << 30 }));
+    for (const e of out.errors ?? []) {
+      if (e.severity === 'error') errors.push({ file: e.sourceLocation?.file ?? '', line: e.sourceLocation ? lineAt(texts[e.sourceLocation.file] ?? '', e.sourceLocation.start) : 0, message: `solc could not parse it: ${e.message}` });
+    }
+    for (const f of chunk) {
+      const ast = out.sources?.[f]?.ast;
+      const text = texts[f];
+      const found = [...text.matchAll(TAG_TEXT)].length;
+      if (!ast) continue;
+      let attached = 0;
+      const visit = (node, contract) => {
+        if (!node || typeof node !== 'object') return;
+        if (node.nodeType === 'ContractDefinition') contract = node.name;
+        if ((node.nodeType === 'FunctionDefinition' || node.nodeType === 'ErrorDefinition') && node.documentation?.text) {
+          // The tag's words come from the comment as the compiler read it;
+          // its line from the same span of the source, so a /** */ block
+          // and a run of /// lines place it alike.
+          const [docStart, docLength] = String(node.documentation.src).split(':').map(Number);
+          const span = text.slice(docStart, docStart + docLength);
+          const at = [...span.matchAll(TAG_TEXT)].map((m) => docStart + m.index);
+          const doc = node.documentation.text;
+          for (const [k, m] of [...doc.matchAll(/@custom:spec\b([^\n@]*)/g)].entries()) {
+            attached++;
+            tags.push({
+              file: f,
+              line: lineAt(text, at[k] ?? docStart),
+              on: node.nodeType === 'ErrorDefinition' ? 'error' : 'function',
+              name: node.name || node.kind,
+              contract,
+              words: parseTagWords(m[1]),
+            });
+          }
+        }
+        for (const v of Object.values(node)) {
+          if (Array.isArray(v)) v.forEach((c) => visit(c, contract));
+          else if (v && typeof v === 'object' && v.nodeType) visit(v, contract);
+        }
+      };
+      visit(ast, null);
+      if (found !== attached) {
+        for (const m of text.matchAll(TAG_TEXT)) {
+          const line = lineAt(text, m.index);
+          if (!tags.some((t) => t.file === f && t.line === line)) errors.push({ file: f, line, message: 'a @custom:spec tag that is not in the documentation of a function or an error' });
+        }
+      }
+    }
+  }
+  return { tags, errors };
+}
+
+/** A test's title, opened by it( / test( (with any .only, .skip, .concurrent …) and a string. */
+const TITLE = /\b(?:it|test)(?:\.[a-zA-Z]+)*\(\s*(['"`])((?:\[[^\]\n]*\]\s*)+)/g;
+const BRACKET = /\[([^\]\n]*)\]/g;
+const BRACKET_ID = /\[(?:[A-Z]{3}-\d{3}|model:)/g;
+
+/**
+ * Read `[<obligation>]` tags at the start of test titles in script tests.
+ * Returns {tags, errors}. Every "[XXX-NNN" or "[model:" in a test file must
+ * open such a title, or it is refused.
+ */
+export function readScripts(root, files) {
+  const tags = [];
+  const errors = [];
+  for (const f of files) {
+    const text = readFileSync(join(root, f), 'utf8');
+    const placed = new Set();
+    for (const m of text.matchAll(TITLE)) {
+      const start = m.index + m[0].length - m[2].length;
+      for (const b of m[2].matchAll(BRACKET)) {
+        placed.add(start + b.index);
+        tags.push({ file: f, line: lineAt(text, start + b.index), on: 'test', name: '', contract: null, words: parseTagWords(b[1]) });
+      }
+    }
+    for (const m of text.matchAll(BRACKET_ID)) {
+      if (!placed.has(m.index)) errors.push({ file: f, line: lineAt(text, m.index), message: 'a specification tag that does not open a test title (it( or test( with the tag first)' });
+    }
+  }
+  return { tags, errors };
+}
+
+/** Whether a Solidity file is a test, by where it lives. */
+export const isSolidityTest = (file) => /(^|\/)test\//.test(file);
+
+/**
+ * Check every tag against the catalogue. `known` is the set of statement ids
+ * in the specification (held ones included when read), `retired` the retired
+ * ids, `obligations` every obligation the catalogue lists.
+ *
+ *   - a test tag names an obligation: <id> <kind> [<key>];
+ *   - a code tag names a statement: <id> alone;
+ *   - the id exists and is not retired, and is not a held id (900 to 999),
+ *     whose tests carry their tags in the private records;
+ *   - the kind and key match an obligation the catalogue lists. A tag with no
+ *     key counts only where that kind's obligation has an empty key, so
+ *     several tests of one case never stand in for a case nobody wrote.
+ */
+export function checkTags(tags, { known, retired, obligations }) {
+  const errors = [];
+  const byId = new Set(obligations.map(obligationId));
+  const statementsWithObligations = new Set(obligations.map((o) => o.id));
+  for (const t of tags) {
+    const { id, kind, key, extra } = t.words;
+    const where = { file: t.file, line: t.line };
+    if (!id) {
+      errors.push({ ...where, message: 'an empty tag' });
+      continue;
+    }
+    const isModel = MODEL_ID.test(id);
+    if (!isModel && !STATEMENT_ID.test(id)) {
+      errors.push({ ...where, message: `"${id}" is not a statement id (XXX-NNN) or a model's (model:<name>)` });
+      continue;
+    }
+    if (!isModel && Number(id.slice(4)) >= 900) {
+      errors.push({ ...where, message: `${id} is a held statement; its tests carry their tags in the private records` });
+      continue;
+    }
+    if (retired.has(id)) {
+      errors.push({ ...where, message: `${id} is retired` });
+      continue;
+    }
+    if (isModel ? !statementsWithObligations.has(id) : !known.has(id)) {
+      errors.push({ ...where, message: `${id} does not exist in the specification` });
+      continue;
+    }
+    const code = t.on !== 'test' && !isSolidityTest(t.file);
+    if (code) {
+      if (kind) errors.push({ ...where, message: `code names the statement it implements by its id alone ("@custom:spec ${id}"); the kind of test belongs on a test` });
+      continue;
+    }
+    if (!kind) {
+      errors.push({ ...where, message: `a test names the obligation it satisfies: "${id} <kind of test> [<key>]"; see the catalogue` });
+      continue;
+    }
+    const oid = [id, kind, key].filter(Boolean).join(' ');
+    if (!byId.has(oid)) {
+      const near = obligations.filter((o) => o.id === id && o.kind === kind).map(obligationId);
+      const hint = near.length ? ` (${id} owes: ${near.slice(0, 6).join('; ')}${near.length > 6 ? '; …' : ''})` : ` (${id} owes no ${kind} test)`;
+      errors.push({ ...where, message: `"${oid}" matches no obligation in the catalogue${extra && !key ? '' : ''}${hint}` });
+    }
+  }
+  return errors;
+}
+
+/**
+ * The gap report: for each statement, each obligation and the tests that carry
+ * it, with every obligation that has none listed by its id. Markdown.
+ */
+export function gapReport(obligations, tags, { title = 'Specification gap report' } = {}) {
+  const carried = new Map();
+  for (const t of tags) {
+    if (t.on !== 'test' && !isSolidityTest(t.file)) continue;
+    const oid = [t.words.id, t.words.kind, t.words.key].filter(Boolean).join(' ');
+    if (!carried.has(oid)) carried.set(oid, []);
+    carried.get(oid).push(t.name ? `${t.file}:${t.line} ${t.contract ? `${t.contract}.` : ''}${t.name}` : `${t.file}:${t.line}`);
+  }
+  const groups = new Map();
+  for (const o of obligations) {
+    const g = o.id.startsWith('model:') ? o.id : o.id.slice(0, 3);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(o);
+  }
+  const total = obligations.length;
+  const met = obligations.filter((o) => carried.has(obligationId(o))).length;
+  const lines = [`# ${title}`, '', `${met} of ${total} obligations carry at least one test. Generated from the catalogue and the tags; not committed.`, '', '| Group | Obligations | Carried | Open |', '| --- | --- | --- | --- |'];
+  for (const [g, os] of groups) {
+    const c = os.filter((o) => carried.has(obligationId(o))).length;
+    lines.push(`| ${g} | ${os.length} | ${c} | ${os.length - c} |`);
+  }
+  for (const [g, os] of groups) {
+    lines.push('', `## ${g}`, '', '| Obligation | Tests |', '| --- | --- |');
+    for (const o of os) {
+      const tests = carried.get(obligationId(o));
+      lines.push(`| \`${obligationId(o)}\` | ${tests ? tests.join('<br>') : '**none**'} |`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}

@@ -1,0 +1,242 @@
+// The test catalogue and the tags (#3948, CanonicalSpecDesign §10).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseFile } from '../src/parse.mjs';
+import { catalogue, dimensionValues, obligationId, renderDomain, slug, testsOwed } from '../src/catalogue.mjs';
+import { checkTags, findSolc, gapReport, readScripts, readSolidity } from '../src/tags.mjs';
+import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
+import { specIndex } from '../bin/tags.mjs';
+
+const STMT = (id, kind, parts, owed = `the defaults for a ${kind}.`) => `### ${id} · ${kind}
+
+**Who:** the vault's owner.
+**When:** it applies.
+
+The outcome.
+
+${parts}- **Tests owed:** ${owed}
+`;
+
+const MODEL = `### Model: a lien
+
+**States:**
+
+- None (start): nothing.
+- Bound: bound.
+- Released (end): ended.
+
+**Steps:**
+
+| From | Step | Who | Guarded by | To |
+| --- | --- | --- | --- | --- |
+| None | Bind | The owner | VLT-001 | Bound |
+| Bound | Pay the other side | A repayment | VLT-001, VLT-003 | Bound |
+| Bound | Release | The owner | VLT-001 | Released |
+
+**Refusals out of state:**
+
+| Step | Refused by |
+| --- | --- |
+| Bind | A second binding, VLT-002 |
+| Pay the other side | Beyond the lien, VLT-002 |
+| Release | By anyone else, VLT-002 |
+
+**Dimensions:**
+
+| Dimension | Values | Named by |
+| --- | --- | --- |
+| The kind of lien | An offer's; a loan's | VLT-001 |
+| The price | Vouched for; none | VLT-001 |
+`;
+
+const SPEC = [
+  STMT('VLT-001', 'rule', ''),
+  STMT('VLT-002', 'refusal', '- **Refused as:** a second binding.\n'),
+  STMT('VLT-003', 'fund movement', '- **From:** a.\n- **To:** b.\n- **Comes to rest in:** the vault.\n- **Amount:** all.\n- **Rounding:** down.\n'),
+  STMT('VLT-004', 'never', '- **Against:** VLT-T01, VLT-T02.\n- **Watch:** an event.\n', 'the defaults for a never, on every step.'),
+  STMT('VLT-005', 'setting', '- **Parameter:** PRM-001.\n'),
+  STMT('VLT-006', 'rule', '', 'one functional test for each way a loan opens.'),
+  MODEL,
+].join('\n');
+
+const parsed = () => [parseFile('docs/CanonicalSpec/vault.md', SPEC)];
+const ids = () => [...catalogue(parsed()).values()].flatMap((d) => [...d.statements, ...d.models].flatMap((x) => x.obligations)).map(obligationId);
+
+test('helpers: slug, Tests owed, dimension values', () => {
+  assert.equal(slug('Pay the other side'), 'pay-the-other-side');
+  assert.equal(slug("A lien's state"), 'liens-state');
+  assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'the defaults for a rule, and a path where the amount is not returned.' } }), { defaults: true, extra: 'a path where the amount is not returned' });
+  assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'the defaults for an always possible.' } }), { defaults: true, extra: '' });
+  assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'one functional test for each way a loan opens.' } }), { defaults: false, extra: 'one functional test for each way a loan opens' });
+  assert.deepEqual(dimensionValues("An open offer's, a loan's collateral, a rental's prepayment"), ["An open offer's", "a loan's collateral", "a rental's prepayment"]);
+  assert.deepEqual(dimensionValues('Vouched for by the guard; not vouched for; none'), ['Vouched for by the guard', 'not vouched for', 'none']);
+});
+
+test('[test 7] each kind owes its defaults, keyed by the model steps that cite it', () => {
+  const all = ids();
+  // A rule owes a unit and a functional test, and a process step for each model step it guards.
+  for (const o of ['VLT-001 unit', 'VLT-001 functional', 'VLT-001 process lien.bind', 'VLT-001 process lien.pay-the-other-side', 'VLT-001 process lien.release']) assert.ok(all.includes(o), o);
+  // A refusal owes one functional test for each refusal out of state it gives.
+  for (const o of ['VLT-002 functional lien.bind', 'VLT-002 functional lien.release']) assert.ok(all.includes(o), o);
+  assert.ok(!all.includes('VLT-002 functional'), 'a refusal cited by the model owes its steps, not a bare test');
+  // A fund movement owes limits, rounding, a worked example and a balance check on each step.
+  for (const o of ['VLT-003 unit limits', 'VLT-003 unit rounding', 'VLT-003 example', 'VLT-003 balance lien.pay-the-other-side']) assert.ok(all.includes(o), o);
+  // A never owes an invariant and one abuse case for each threat; the extra text is one more obligation.
+  for (const o of ['VLT-004 invariant', 'VLT-004 abuse VLT-T01', 'VLT-004 abuse VLT-T02', 'VLT-004 extra']) assert.ok(all.includes(o), o);
+  // A setting owes each bound and one step past it, the delay and the deployed value.
+  for (const o of ['VLT-005 unit at-low', 'VLT-005 unit past-high', 'VLT-005 functional delay', 'VLT-005 deploy value']) assert.ok(all.includes(o), o);
+  // Tests owed that does not name the defaults owes its own text alone.
+  assert.deepEqual(all.filter((o) => o.startsWith('VLT-006')), ['VLT-006 extra']);
+});
+
+test('[test 8] a model owes every step, every refusal out of state, every pair, every route and its dimensions', () => {
+  const all = ids();
+  assert.ok(all.includes('model:lien step none.bind'));
+  assert.ok(all.includes('model:lien refused released.bind'), 'a step from a state that does not allow it');
+  assert.ok(all.includes('model:lien refused none.release'));
+  assert.ok(!all.includes('model:lien refused none.bind'), 'an allowed step is not a refusal');
+  assert.ok(all.includes('model:lien pair none.bind>bound.release'));
+  assert.ok(all.includes('model:lien route none.bind>bound.release'));
+  // The repayment moves funds (VLT-003 is a fund movement): every value of every dimension on it.
+  assert.ok(all.includes('model:lien dimension bound.pay-the-other-side.kind-of-lien=offers'));
+  assert.ok(all.includes('model:lien dimension bound.pay-the-other-side.price=none'));
+  // The other steps: every pair of values of two dimensions, at least once.
+  assert.ok(all.includes('model:lien dimension-pair kind-of-lien=loans,price=vouched-for'));
+});
+
+test('obligation ids are unique and stable: same specification, same page, byte for byte', () => {
+  const all = ids();
+  assert.equal(new Set(all).size, all.length);
+  const [d] = [...catalogue(parsed()).values()];
+  assert.equal(renderDomain(d, 'vault'), renderDomain([...catalogue(parsed()).values()][0], 'vault'));
+});
+
+test('a statement cited by two models owes a joint path', () => {
+  const second = MODEL.replace('### Model: a lien', '### Model: a vault').replaceAll('VLT-002', 'VLT-001');
+  const all = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', `${SPEC}\n${second}`)]).values()]
+    .flatMap((d) => d.statements.flatMap((x) => x.obligations))
+    .map(obligationId);
+  assert.ok(all.includes('VLT-001 process joint.lien+vault'));
+  assert.ok(!all.some((o) => o.startsWith('VLT-002') && o.includes('joint')), 'one model, no joint path');
+});
+
+test('[test 9] the committed catalogue is refused when stale, and accepted once written', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'catalogue-'));
+  const folder = join(dir, 'spec');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'vault.md'), SPEC);
+  const out = join(folder, 'catalogue');
+  const quiet = (fn) => {
+    const e = console.error;
+    const l = console.log;
+    console.error = () => {};
+    console.log = () => {};
+    try {
+      return fn();
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+  };
+  assert.equal(quiet(() => catalogueMain([], { folder, out })), 1, 'no catalogue yet');
+  assert.equal(quiet(() => catalogueMain(['--write'], { folder, out })), 0);
+  assert.equal(quiet(() => catalogueMain([], { folder, out })), 0);
+  writeFileSync(join(folder, 'vault.md'), SPEC.replace('| Bound | Release | The owner | VLT-001 | Released |', '| Bound | Release | The owner | VLT-001, VLT-003 | Released |'));
+  assert.equal(quiet(() => catalogueMain([], { folder, out })), 1, 'a model change makes it stale');
+  writeFileSync(join(out, 'old.md'), 'x');
+  assert.equal(quiet(() => catalogueMain(['--write'], { folder, out })), 0);
+  assert.equal(quiet(() => catalogueMain([], { folder, out })), 1, 'a page no domain makes is stale');
+});
+
+test('[test 17] tags: a tag must name an obligation the catalogue lists, or in code a statement', () => {
+  const index = specIndex(parsed());
+  index.retired.add('VLT-010');
+  const tag = (words, file = 'contracts/test/X.t.sol', on = 'function') => ({ file, line: 1, on, name: 'test_x', contract: 'X', words: (() => { const w = words.split(' '); return { id: w[0] ?? '', kind: w[1] ?? '', key: w.slice(2).join(' '), extra: w.length > 3 }; })() });
+  const errs = (t) => checkTags([t], index).map((e) => e.message);
+  assert.deepEqual(errs(tag('VLT-002 functional lien.bind')), []);
+  assert.deepEqual(errs(tag('VLT-001 unit')), [], 'an empty key where the kind owes one test');
+  assert.match(errs(tag('VLT-002 functional'))[0], /matches no obligation/, 'no key where the kind owes several');
+  assert.match(errs(tag('VLT-002 functional lien.nothing'))[0], /matches no obligation/);
+  assert.match(errs(tag('VLT-099 unit'))[0], /does not exist/);
+  assert.match(errs(tag('VLT-010 unit'))[0], /retired/);
+  assert.match(errs(tag('VLT-950 unit'))[0], /held statement/);
+  assert.match(errs(tag('VLT-001'))[0], /a test names the obligation/);
+  assert.deepEqual(errs(tag('model:lien refused released.bind')), []);
+  assert.match(errs(tag('model:pin step x'))[0], /does not exist/);
+  // In code a tag names the statement alone.
+  assert.deepEqual(errs(tag('VLT-001', 'contracts/src/facets/X.sol')), []);
+  assert.match(errs(tag('VLT-001 unit', 'contracts/src/facets/X.sol'))[0], /by its id alone/);
+  // A script test's title.
+  assert.deepEqual(errs(tag('VLT-003 unit rounding', 'apps/app/src/x.test.ts', 'test')), []);
+});
+
+test('the script reader takes tags at the start of test titles and refuses a stray one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tags-'));
+  writeFileSync(join(dir, 'a.test.ts'), [
+    "it('[VLT-001 unit] [VLT-003 unit rounding] rounds down', () => {});",
+    'test.skip(`[VLT-002 functional lien.bind] refuses`, () => {});',
+    "describe('[VLT-001 unit] a group', () => {});",
+    "const x = '[VLT-001 unit]';",
+  ].join('\n'));
+  const { tags, errors } = readScripts(dir, ['a.test.ts']);
+  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.bind']]);
+  assert.deepEqual(errors.map((e) => e.line), [3, 4]);
+});
+
+test('the Solidity reader takes tags from the syntax tree and refuses one on nothing', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tags-sol-'));
+  mkdirSync(join(dir, 'contracts/test'), { recursive: true });
+  writeFileSync(join(dir, 'contracts/test/X.t.sol'), `// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+import {Test} from "forge-std/Test.sol";
+/// @custom:spec VLT-001 unit
+contract X is Test {
+    /// @notice Binds.
+    /// @custom:spec VLT-002 functional lien.bind
+    /// @custom:spec VLT-001 functional
+    function test_bind() public {}
+
+    /**
+     * @custom:spec VLT-003 unit rounding
+     */
+    function test_round() public {}
+
+    /// @custom:spec VLT-001
+    error Nope();
+
+    function test_plain() public {}
+}
+`);
+  const { tags, errors } = readSolidity(dir, ['contracts/test/X.t.sol']);
+  assert.deepEqual(tags.map((t) => [t.line, t.on, t.name, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [
+    [7, 'function', 'test_bind', 'VLT-002 functional lien.bind'],
+    [8, 'function', 'test_bind', 'VLT-001 functional'],
+    [12, 'function', 'test_round', 'VLT-003 unit rounding'],
+    [16, 'error', 'Nope', 'VLT-001'],
+  ]);
+  assert.deepEqual(errors.map((e) => e.line), [4], 'the tag on the contract is on no function');
+});
+
+test('the gap report lists every obligation with the tests that carry it, and the open ones', () => {
+  const index = specIndex(parsed());
+  const tags = [{ file: 'contracts/test/X.t.sol', line: 7, on: 'function', name: 'test_bind', contract: 'X', words: { id: 'VLT-002', kind: 'functional', key: 'lien.bind' } }];
+  const r = gapReport(index.obligations, tags);
+  assert.match(r, /1 of \d+ obligations carry at least one test/);
+  assert.match(r, /\| `VLT-002 functional lien.bind` \| contracts\/test\/X.t.sol:7 X.test_bind \|/);
+  assert.match(r, /\| `VLT-002 functional lien.release` \| \*\*none\*\* \|/);
+});
+
+test('the folder as committed: its catalogue is current', () => {
+  const quiet = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(catalogueMain([]), 0, 'run node packages/canonical-spec/bin/catalogue.mjs --write');
+  } finally {
+    console.log = quiet;
+  }
+  assert.ok(readFolder().length > 0);
+  assert.ok(readFileSync(new URL('../../../docs/CanonicalSpec/catalogue/vault.md', import.meta.url), 'utf8').includes('Generated by packages/canonical-spec/bin/catalogue.mjs'));
+});

@@ -1191,6 +1191,7 @@ jobs:
         run: |
           if [ -d docs/CanonicalSpec ]; then
             node packages/canonical-spec/bin/check.mjs
+            node packages/canonical-spec/bin/catalogue.mjs
           else
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
@@ -1638,6 +1639,55 @@ jobs:
       # side (input digest, override, records). Needs node and git only.
       - name: The rehearsal gate on a real deploy
         run: bash contracts/script/lib/rehearsal-gate.test.sh
+
+  # The specification's tags and gap report (#3948, CanonicalSpecDesign
+  # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
+  # test, a contract, an app or a package test, and the job is seconds (only
+  # tagged Solidity files are parsed, by a pinned solc stopped after parsing).
+  # It refuses a tag that names no obligation of the committed catalogue and
+  # keeps the gap report, generated here and never committed.
+  spec-tags:
+    name: specification tags (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      # solc 0.8.29, the version the contracts pin, checked against the
+      # checksum the Solidity project publishes for this build.
+      - name: Install solc 0.8.29 (parse only)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/solc" \
+            https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.29+commit.ab55807c
+          echo "18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+
+      - name: The catalogue, the tag readers and the gap report
+        run: node --test packages/canonical-spec/test/catalogue.test.mjs
+
+      - name: Every tag names an obligation of the catalogue
+        run: |
+          node packages/canonical-spec/bin/tags.mjs --report "$RUNNER_TEMP/spec-gap-report.md"
+          head -n 40 "$RUNNER_TEMP/spec-gap-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the gap report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: spec-gap-report
+          path: ${{ runner.temp }}/spec-gap-report.md
+          if-no-files-found: ignore
 
   offchain-data-warm:
     name: ops/offchain-data-warm (typecheck + tests)
