@@ -289,6 +289,10 @@ export interface DeploymentFacets {
   standingInstructionPlanFacet?: HexAddress;
   /** Borrowing A — the exit instruction's settings (split off exitInstructionFacet). */
   exitInstructionSettingsFacet?: HexAddress;
+  /** #3902 — the listed sale's settlement, split off earlyWithdrawalFacet. */
+  earlyWithdrawalSettleFacet?: HexAddress;
+  /** #3902 — the reward staging reads, split off rewardStagingDomainFacet. */
+  rewardStagingViewFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */

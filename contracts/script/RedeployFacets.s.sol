@@ -14,6 +14,7 @@ import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -608,7 +609,12 @@ contract RedeployFacets is Script {
         // RiskPreviewFacet (cut above). Joined into one list so `runWith`
         // gains no local.
         IDiamondCut.FacetCut[] memory verdictCuts =
-            _concatCuts(_saleExitVerdictCuts(diamond), _intentPreviewCuts(diamond));
+            _concatCuts(
+                _concatCuts(_saleExitVerdictCuts(diamond), _intentPreviewCuts(diamond)),
+                // #3902 - the listed sale's settlement left EarlyWithdrawalFacet;
+                // its two routed selectors move to the new host by Replace.
+                _earlyWithdrawalSettleCuts(diamond)
+            );
 
         uint256 nExtra = sellCuts.length + verdictCuts.length +
             (hfToAdd.length > 0 ? 1 : 0) + (hfToReplace.length > 0 ? 1 : 0) +
@@ -1530,6 +1536,28 @@ contract RedeployFacets is Script {
         if (toAdd.length > 0) out[i++] = _add(host, toAdd);
     }
 
+    /// @dev #3902 - the listed sale's settlement host, split off
+    ///      EarlyWithdrawalFacet. On a Diamond from before the split both
+    ///      selectors are routed to the old EarlyWithdrawalFacet, so they
+    ///      partition to a Replace that moves them here; neither may be left
+    ///      behind, or `acceptOffer`'s auto-link would complete a sale on the
+    ///      pre-split bytecode beside a refreshed listing.
+    function _earlyWithdrawalSettleCuts(address diamond)
+        internal
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        address host = ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name);
+        console.log("EarlyWithdrawalSettle:", host);
+        bytes4[] memory sels = new bytes4[](2);
+        sels[0] = EarlyWithdrawalSettleFacet.completeLoanSale.selector;
+        sels[1] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
+        (bytes4[] memory toAdd, bytes4[] memory toReplace) = _partitionByRouting(diamond, sels);
+        out = new IDiamondCut.FacetCut[]((toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0));
+        uint256 i;
+        if (toReplace.length > 0) out[i++] = _replace(host, toReplace);
+        if (toAdd.length > 0) out[i++] = _add(host, toAdd);
+    }
+
     /// @dev `a` followed by `b`, in order.
     function _concatCuts(IDiamondCut.FacetCut[] memory a, IDiamondCut.FacetCut[] memory b)
         internal
@@ -1567,32 +1595,15 @@ contract RedeployFacets is Script {
     }
 
     function _earlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](1);
+        // #3412 — the one quote- and deadline-bound listing entry. This script
+        // refuses a Diamond from before #3412 ({_requireValidUntilEntries}),
+        // so it is routed.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        s[1] = EarlyWithdrawalFacet.completeLoanSale.selector;
-        // #1123 (Codex #1126 r4 P1) — `completeLoanSaleInternal` (the
-        // address(this)-gated auto-complete entry OfferAcceptFacet drives) MUST be
-        // carried here too. #1123 wires the fail-closed sale-move gate inside
-        // `_completeLoanSaleImpl`, which the accepted-sale completion path reaches
-        // ONLY via this selector — so omitting it would leave flagged sellers
-        // un-blocked / flagged buyers un-registered on auto-completions even after
-        // the manual-recovery entry is upgraded.
-        //
-        // The old omission (Codex #959 r7) was correct WHEN #951 was still a
-        // pending fresh-deploy change: the selector wasn't yet routed, so a
-        // `_replace` here would have failed the diamond library's `removeFunction`
-        // AND left `acceptOffer` on stale bytecode. But #951 is now MERGED — on any
-        // current diamond `completeLoanSaleInternal` is already routed to this
-        // facet (`DeployDiamond._getEarlyWithdrawalSelectors` s[3]) and
-        // `acceptOffer` already calls it, so a plain Replace simply repoints it to
-        // the #1123-gated bytecode with no staleness. A Replace cut must carry the
-        // facet's WHOLE routed surface (#778/#779) — which, since the #1780
-        // split moved `sellLoanViaBuyOffer` to its own facet, is these 3.
-        s[2] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
-        // #3412 — `createLoanSaleOffer` (s[0]) is now the one quote- and
-        // deadline-bound listing entry; the separate bound entry is retired.
-        // This script refuses a Diamond from before #3412
-        // ({_requireValidUntilEntries}), so every selector here is routed.
+        // #3902 — `completeLoanSale` and `completeLoanSaleInternal` (#951 /
+        // #1123: the auto-complete entry OfferAcceptFacet drives, which must
+        // move with the manual one) left this facet for
+        // EarlyWithdrawalSettleFacet; {_earlyWithdrawalSettleCuts} moves them.
     }
 
     /// @dev #1780 — the direct lender-exit route's whole routed surface.

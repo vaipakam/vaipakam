@@ -111,6 +111,8 @@ import LendingBalanceFacetABI from './LendingBalanceFacet.json';
 import BorrowingFacetABI from './BorrowingFacet.json';
 import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json';
 import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
+import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
+import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -336,6 +338,8 @@ export {
   BorrowingFacetABI,
   StandingInstructionPlanFacetABI,
   ExitInstructionSettingsFacetABI,
+  EarlyWithdrawalSettleFacetABI,
+  RewardStagingViewFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

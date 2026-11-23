@@ -7182,7 +7182,7 @@ library LibVaipakam {
         mapping(uint256 => bool) strandedReturnTerminalized;
         // #1659 — sale proceeds held in Diamond custody by `OfferAcceptFacet`
         //   on the resting-listing accept, consumed by
-        //   `EarlyWithdrawalFacet._completeLoanSaleImpl`'s net settlement so the
+        //   `EarlyWithdrawalSettleFacet._completeLoanSaleImpl`'s net settlement so the
         //   rate shortfall is deducted from the INCOMING proceeds rather than pulled from the
         //   seller's wallet (which cannot work when the buyer is the caller).
         //   Keyed by the UNDERLYING loan id, not the sale offer id. Written and

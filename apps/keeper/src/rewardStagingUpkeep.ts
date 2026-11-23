@@ -74,6 +74,7 @@ import {
   DIAMOND_ABI_VIEM,
   ProfileFacetABI,
   RewardStagingDomainFacetABI,
+  RewardStagingViewFacetABI,
   RewardStagingFacetABI,
   RewardStagingSettleFacetABI,
 } from '@vaipakam/contracts/abis';
@@ -101,15 +102,18 @@ export const ABI = [
     'resolveDomainPage',
     'unwindDomainPage',
     'stepLegacySlice',
+    // The events a page's preview is read for (`pageEffect`).
+    'StagingRecordStale',
+    'StagingDomainPhase',
+    'StagingDomainReserveStopped',
+  ]),
+  // #3902 — the staging reads moved to RewardStagingViewFacet.
+  ...pick(RewardStagingViewFacetABI, [
     'getStagingRecord',
     'getStagingDomain',
     'getLegacySliceDomain',
     'getTransportBatchWindow',
     'isTransportBatchPriorityUsed',
-    // The events a page's preview is read for (`pageEffect`).
-    'StagingRecordStale',
-    'StagingDomainPhase',
-    'StagingDomainReserveStopped',
   ]),
   ...pick(ProfileFacetABI, ['isSanctionedAddress']),
   // Every error the Diamond can revert with, so a refusal from deep in a page

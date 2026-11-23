@@ -117,6 +117,8 @@ import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -407,7 +409,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // ExitInstructionFacet along their plan and settings seams. Their
     // selectors move from those facets (Replaces onto the new hosts) plus
     // the new `extensionReserveRoom` and `requireExitSettingsCarriable`.
-    uint256 public constant EXPECTED_FACETS = 145;
+    // 145 -> 147: #3902 splits two near-full facets along a seam:
+    // EarlyWithdrawalSettleFacet (the listed sale's settlement, off
+    // EarlyWithdrawalFacet) and RewardStagingViewFacet (the staging reads,
+    // off RewardStagingDomainFacet). Their selectors move hosts by Replace;
+    // none is new.
+    uint256 public constant EXPECTED_FACETS = 147;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1585,6 +1592,17 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "exitInstructionSettingsFacet",
             ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
             _getExitInstructionSettingsSelectors()
+        );
+        // #3902 — the two split-off facets (selectors move by Replace).
+        items[145] = Item(
+            "earlyWithdrawalSettleFacet",
+            ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
+            _getEarlyWithdrawalSettleSelectors()
+        );
+        items[146] = Item(
+            "rewardStagingViewFacet",
+            ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
+            _getRewardStagingViewSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

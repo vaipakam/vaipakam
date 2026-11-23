@@ -28,7 +28,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {LoanFacet} from "./LoanFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
-import {EarlyWithdrawalFacet} from "./EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "./EarlyWithdrawalSettleFacet.sol";
 import {PrecloseOffsetFacet} from "./PrecloseOffsetFacet.sol";
 import {FeeEntitlementFacet} from "./FeeEntitlementFacet.sol";
 import {LibFeeEntitlement} from "../libraries/LibFeeEntitlement.sol";
@@ -73,7 +73,7 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
  *
  *      On accept, initiates the loan via cross-facet call to
  *      {LoanFacet.initiateLoan} and auto-completes any linked lender-sale
- *      vehicle ({EarlyWithdrawalFacet.completeLoanSale}) or borrower-offset
+ *      vehicle ({EarlyWithdrawalSettleFacet.completeLoanSale}) or borrower-offset
  *      offer ({PrecloseOffsetFacet.completeOffset}) atomically.
  */
 contract OfferAcceptFacet is
@@ -1619,7 +1619,7 @@ contract OfferAcceptFacet is
                 // `msg.sender == address(this)`.
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
-                        EarlyWithdrawalFacet.completeLoanSaleInternal.selector,
+                        EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector,
                         saleLoanId
                     ),
                     OfferAcceptFailed.selector
