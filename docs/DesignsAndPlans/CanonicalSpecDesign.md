@@ -795,7 +795,9 @@ each function, the statements its comment names, with every callable
 function that names none listed. The review's verdict (section 12) is
 joined in only on a private copy while findings are open. The public page
 says only whether the statement has been reviewed, and nothing of what the
-review found. Nothing on either page is kept by hand.
+review found. A held statement (section 3.6) has its page only on the
+private copy, and the public reverse view leaves its id out. Nothing on
+either page is kept by hand.
 
 **The pull request check.** For a pull request that changes contract code,
 a check reads the code the change touches from the compiler's syntax tree,
@@ -812,7 +814,11 @@ behaviour. A missing one fails the check by its id, and a reached function
 that names no statement is reported by name. The same check runs the tests
 tagged with those statements, so a change to a rule's code runs the rule's
 own tests on that pull request. It sits beside the drift check of section
-15, which reads the description alone.
+15, which reads the description alone. Held statements are outside the
+public part of the check: the description never names one, and the public
+check never prints, counts or fails on one. The same matching runs for them
+on the private copy, against the private records, and its result is kept
+there.
 
 **In the refactor.** Statement ids go into the comments of the refactored
 code as each facet is written (section 13), and not into the code it
@@ -1171,6 +1177,10 @@ running report.
     the statements of every function that uses the modifier, and runs
     their tagged tests. A change to a library function does the same for
     every function that reaches it.
+53. A pull request whose change reaches a function traced to a held
+    statement passes the public check with a description that names no
+    held id, and no held id appears in the check's public output. The
+    private run matches it against the private records.
 
 ## 17. Alternatives considered
 
