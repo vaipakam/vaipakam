@@ -448,9 +448,9 @@ export function readHoldsThrough(text, glossary, slugger = (e) => e.toLowerCase(
  * catalogue and the check share. Entries are separated by semicolons:
  *
  * - "anyone" alone: a refusal that does not turn on who asks (no party keys);
- * - "anyone but A, B": every party whose "Role on" is that of a party it
- *   names, with each one's waiting and former forms (where the qualifier is
- *   used with it), and a stranger, less the parties it names;
+ * - "anyone but A, B": every party whose "Role on" is that of A, the first
+ *   party named, with each one's waiting and former forms (where the
+ *   qualifier is used with it), and a stranger, less the parties it names;
  * - "<short name>" or "<qualifier> <short name>": that party.
  *
  * Returns { anyone, keys, errors }; keys in order, each once.
@@ -483,11 +483,14 @@ export function readRefusedFor(text, glossary, slugger = (e) => e.toLowerCase().
       errors.push(glossary.parties.length ? `"anyone but" names ${unknown.map((n) => `"${n}"`).join(', ')}, not a party in the glossary` : '"anyone but" needs the glossary\'s party list');
       continue;
     }
-    const roles = new Set(named.map((n) => byShort.get(n).roleOn).filter((r) => r && r !== ANY_ROLE));
-    if (!roles.size) {
-      errors.push(`"anyone but ${named.join(', ')}" names no party with a role on something`);
+    // The first party named is the one whose role the step acts on: its "Role
+    // on" sets the group; the parties named after it are only left out.
+    const first = byShort.get(named[0]).roleOn;
+    if (!first || first === ANY_ROLE) {
+      errors.push(`"anyone but ${named.join(', ')}": its first party, ${named[0]}, has no role on something`);
       continue;
     }
+    const roles = new Set([first]);
     const ofRole = glossary.parties.filter((p) => roles.has(p.roleOn));
     for (const p of ofRole) if (!named.includes(p.short)) put(p.short);
     for (const p of ofRole) for (const f of ROLE_FORMS) {

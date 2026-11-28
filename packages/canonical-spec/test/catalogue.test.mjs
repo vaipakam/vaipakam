@@ -504,9 +504,10 @@ test('glossary draft 4: "anyone but" expands from Role on, qualifiers keep to th
   const { glossaryOf } = await import('../src/parse.mjs');
   Object.assign(g, glossaryOf([parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY_4)]));
   assert.deepEqual(readRefusedFor('anyone but owner; owner.', g).keys, ['signer', 'waiting-owner', 'former-owner', 'former-signer', 'stranger', 'owner']);
-  assert.deepEqual(readRefusedFor('anyone but owner, genuine-vault; other genuine-vault.', g).keys, ['signer', 'keeper', 'waiting-owner', 'former-owner', 'former-signer', 'stranger', 'other-genuine-vault']);
+  assert.deepEqual(readRefusedFor('anyone but owner, genuine-vault; other genuine-vault.', g).keys, ['signer', 'waiting-owner', 'former-owner', 'former-signer', 'stranger', 'other-genuine-vault']);
   assert.match(readRefusedFor('waiting signer.', g).errors[0], /"waiting" is not used with signer/);
   assert.match(readRefusedFor('anyone but alien.', g).errors[0], /"alien"/);
+  assert.match(readRefusedFor('anyone but caller, owner.', g).errors[0], /first party, caller, has no role/);
   assert.match(readRefusedFor('anyone; owner.', g).errors[0], /sole entry/);
   // Holds through, on an always possible statement.
   const always = `### VLT-050 · always possible

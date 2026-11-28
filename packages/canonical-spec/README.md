@@ -82,8 +82,8 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   its guardian", the bare word may follow) and "waiting signer" (write "nominee"). A refusal
   that does not turn on who asks says "**Refused for:** anyone." as its sole entry: no party
   split, and not marked "parties not split".
-  An entry "anyone but A, B" stands for every party whose "Role on" is that of a party it
-  names, with each one's waiting and former forms, and a stranger, less the parties it names;
+  An entry "anyone but A, B" stands for every party whose "Role on" is that of A, the first
+  party it names, with each one's waiting and former forms, and a stranger, less the parties it names;
   other entries beside it add parties. A qualifier's "Used with" column lists the parties it
   may qualify ("any party" for all). **Holds through** is optional on an always possible: the
   glossary conditions (a "Short name | Condition | Means" table) the statement holds through,
