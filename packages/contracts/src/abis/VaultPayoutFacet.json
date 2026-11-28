@@ -32,6 +32,11 @@
         "name": "recipient",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "allowlisted",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "outputs": [
