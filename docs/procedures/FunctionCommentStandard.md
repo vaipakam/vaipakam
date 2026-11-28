@@ -9,11 +9,11 @@ A party who calls the contracts without the app has a function's comment and lit
 | Before calling | `@custom:requires` | What must already be true: an approval, the Terms accepted, a vault, a consent. `nothing` when nothing must be |
 | Result | `@return`, `@custom:emits` | Each output, and the event that confirms the call (`none` when it emits nothing) |
 | Refusals | `@custom:refusals` | The error catalogue's names, separated by spaces: only errors this function can raise |
-| Preview | `@custom:preview` | The read-only function that says whether the call would succeed, and why not. `none: <why>` puts the action on the gap list |
+| Preview | `@custom:preview` | The read-only function that says whether the call would succeed, and why not, by name or by full ABI signature. `none: <why>` puts the action on the gap list |
 | Statement | `@custom:statement` | The id of the statement it implements, or the owed form `(OFR owed: what is missing)`. Never a held id |
 | Example | `@custom:example` | Placed by a tool from the specification's worked example. Write `owed` until that section has its examples, and never type figures |
 
-A read-only function owes its purpose, inputs, result and statement. A function only the platform itself may call (its gate is one that `contracts/function-comments.json` names) owes its purpose, and its statement where one applies.
+A read-only function owes its purpose, inputs, result and statement. A public variable's getter owes its purpose and statement. A function only the platform itself may call owes its purpose, and its statement where one applies. That is a function whose gate tests `msg.sender` against `address(this)` and nothing else, or whose gate `contracts/function-comments.json` names.
 
 ## An action's comment
 

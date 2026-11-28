@@ -13,7 +13,8 @@
  *   Result          @return for each output, and @custom:emits naming the event
  *                   that confirms it ("none" for a call that emits nothing)
  *   Refusals        @custom:refusals   the error catalogue's names, space-separated
- *   Preview         @custom:preview    the read-only function to call first, or
+ *   Preview         @custom:preview    the read-only function to call first, by
+ *                   name (any overload) or by full ABI signature (that one), or
  *                   "none: <why>" (the action is then on the gap list)
  *   Statement       @custom:statement  the id(s) it implements, or the owed form
  *                   "(OFR owed: what is missing)"
@@ -23,11 +24,15 @@
  * Three kinds of function, by who can call them:
  *   - an ACTION: state-changing and callable by some party (anyone, a holder,
  *     a role). All eight parts.
- *   - a VIEW: read-only. Purpose, inputs, result (@return) and statement.
- *   - PLATFORM-ONLY: state-changing, and its gate is one of the gates the
- *     standard's file names as admitting only the platform itself (the
- *     Diamond calling itself, or a contract the platform deploys called only
- *     by the Diamond). Purpose only, plus a statement where one applies.
+ *   - a VIEW: read-only. Purpose, inputs, result (@return) and statement. A
+ *     public variable's getter owes its purpose and statement (its inputs are
+ *     unnamed, so they cannot carry @param).
+ *   - PLATFORM-ONLY: state-changing, and its gate admits only the platform
+ *     itself: a test of `msg.sender` against `address(this)` and nothing else,
+ *     read from the AST wherever the gate reader found the caller test, or a
+ *     gate the standard's file names (a contract the platform deploys, called
+ *     only by the Diamond's address). Purpose only, plus a statement where
+ *     one applies.
  *
  * ── What it refuses ──────────────────────────────────────────────────────
  *
@@ -104,18 +109,84 @@ function canonicalType(ts) {
     .replace(/ payable$/, '');
 }
 
+const unwrapTuple = (e) => (e?.nodeType === 'TupleExpression' && e.components?.length === 1 ? unwrapTuple(e.components[0]) : e);
+const isMsgSender = (e) => {
+  e = unwrapTuple(e);
+  return e?.nodeType === 'MemberAccess' && e.memberName === 'sender' && e.expression?.nodeType === 'Identifier' && e.expression.name === 'msg';
+};
+const isThis = (e) => {
+  e = unwrapTuple(e);
+  if (e?.nodeType === 'Identifier' && e.name === 'this') return true;
+  return e?.nodeType === 'FunctionCall' && e.kind === 'typeConversion' && e.arguments?.length === 1 && isThis(e.arguments[0]);
+};
+/** `msg.sender <op> address(this)`, either way round, and nothing else in the condition. */
+const selfCompare = (cond, op) => {
+  cond = unwrapTuple(cond);
+  return (
+    cond?.nodeType === 'BinaryOperation' &&
+    cond.operator === op &&
+    ((isMsgSender(cond.leftExpression) && isThis(cond.rightExpression)) || (isMsgSender(cond.rightExpression) && isThis(cond.leftExpression)))
+  );
+};
+const revertsAt = (b) =>
+  b?.nodeType === 'RevertStatement' ||
+  (b?.nodeType === 'ExpressionStatement' && b.expression?.nodeType === 'FunctionCall' && b.expression.expression?.name === 'revert') ||
+  (b?.nodeType === 'Block' && revertsAt(b.statements?.[0]));
+
+/**
+ * Whether a function or modifier body holds a gate that admits ONLY the
+ * contract itself: `if (msg.sender != address(this)) revert ...` or
+ * `require(msg.sender == address(this), ...)`, with no other caller admitted
+ * in the same condition. A test that also admits someone else (`... && msg.sender
+ * != owner`) is not self-only.
+ */
+export function holdsSelfTest(def) {
+  let hit = false;
+  const visit = (n) => {
+    if (hit || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    if (n.nodeType === 'IfStatement' && !n.falseBody && revertsAt(n.trueBody) && selfCompare(n.condition, '!=')) hit = true;
+    if (n.nodeType === 'FunctionCall' && n.expression?.name === 'require' && selfCompare(n.arguments?.[0], '==')) hit = true;
+    for (const [k, v] of Object.entries(n)) if (k !== 'nodeType' && v && typeof v === 'object') visit(v);
+  };
+  visit(def?.body);
+  return hit;
+}
+
+/**
+ * Whether a function's gate admits only the contract itself, read from where
+ * its caller test sits: the last named step of the gate chain the gate reader
+ * gives (`modifier onlyX → _checkX → caller test` names `_checkX`), or the
+ * function itself when the test is inline. Every definition of that name must
+ * hold the self test, so a shared name never lends one its meaning.
+ */
+export function selfOnlyGate(fn, gate, defsByName) {
+  if (!gate || !gate.endsWith('caller test')) return false;
+  const steps = gate.split(' → ').slice(0, -1).map((st) => st.replace(/^modifier /, ''));
+  if (!steps.length) return holdsSelfTest(fn);
+  const defs = defsByName.get(steps[steps.length - 1]) ?? [];
+  return defs.length > 0 && defs.every(holdsSelfTest);
+}
+
 /**
  * Every external or public function of each named contract, views included,
- * inherited ones too (an override hides what it overrides). Pure over the
- * ASTs. `receive` / `fallback` carry no comment of this kind and are left out.
+ * and every public state variable's getter, inherited ones too (an override
+ * hides what it overrides). Pure over the ASTs. `receive` / `fallback` carry
+ * no comment of this kind and are left out.
  *
- * @returns {{contract, name, selector, key, view, params: string[], returns: string[], gate?: string, file}[]}
+ * @returns {{contract, name, selector, key, view, getter, params: string[], returns: string[], gate?: string, selfOnly: boolean, file}[]}
  */
 export function callableFunctions(units, names, byId = indexNodes(units)) {
   const contracts = new Map();
   for (const u of units) {
     if (typeof u.absolutePath !== 'string' || !u.absolutePath.startsWith('src/')) continue;
     for (const n of u.nodes ?? []) if (n.nodeType === 'ContractDefinition') contracts.set(n.name, { node: n, file: u.absolutePath });
+  }
+  const defsByName = new Map();
+  for (const n of byId.values()) {
+    if (n.nodeType !== 'FunctionDefinition' && n.nodeType !== 'ModifierDefinition') continue;
+    if (!defsByName.has(n.name)) defsByName.set(n.name, []);
+    defsByName.get(n.name).push(n);
   }
   const out = [];
   const missing = [];
@@ -129,23 +200,36 @@ export function callableFunctions(units, names, byId = indexNodes(units)) {
     const bySelector = new Map();
     for (const baseId of c.linearizedBaseContracts ?? [c.id]) {
       for (const n of byId.get(baseId)?.nodes ?? []) {
-        if (n.nodeType !== 'FunctionDefinition' || n.kind !== 'function' || !n.implemented) continue;
-        if (n.visibility !== 'external' && n.visibility !== 'public') continue;
+        // A public state variable is a getter anyone can call.
+        const getter = n.nodeType === 'VariableDeclaration' && n.stateVariable && n.visibility === 'public' && n.functionSelector;
+        if (!getter) {
+          if (n.nodeType !== 'FunctionDefinition' || n.kind !== 'function' || !n.implemented) continue;
+          if (n.visibility !== 'external' && n.visibility !== 'public') continue;
+        }
         if (!bySelector.has(n.functionSelector)) bySelector.set(n.functionSelector, n);
       }
     }
     for (const fn of bySelector.values()) {
+      if (fn.nodeType === 'VariableDeclaration') {
+        // A getter's inputs (mapping keys, array indexes) are unnamed and
+        // cannot carry @param; its comment owes its purpose and statement.
+        out.push({ contract: name, name: fn.name, selector: fn.functionSelector, key: `${name}.${fn.name}`, view: true, getter: true, params: [], returns: [], gate: undefined, selfOnly: false, file: found.file });
+        continue;
+      }
       const view = fn.stateMutability === 'view' || fn.stateMutability === 'pure';
       const types = (fn.parameters?.parameters ?? []).map((p) => canonicalType(p.typeDescriptions?.typeString ?? '?'));
+      const gate = view ? undefined : gateOf(fn, byId, c.linearizedBaseContracts);
       out.push({
         contract: name,
         name: fn.name,
         selector: fn.functionSelector,
         key: `${name}.${fn.name}(${types.join(',')})`,
         view,
+        getter: false,
         params: (fn.parameters?.parameters ?? []).map((p) => p.name),
         returns: (fn.returnParameters?.parameters ?? []).map((p, i) => p.name || `_${i}`),
-        gate: view ? undefined : gateOf(fn, byId, c.linearizedBaseContracts),
+        gate,
+        selfOnly: selfOnlyGate(fn, gate, defsByName),
         file: found.file,
       });
     }
@@ -153,16 +237,22 @@ export function callableFunctions(units, names, byId = indexNodes(units)) {
   return { functions: out, missing };
 }
 
-/** The devdoc and userdoc of one contract's artifact, keyed by selector. */
+/**
+ * The devdoc and userdoc of one contract's artifact, keyed by selector, with
+ * each selector's ABI signature. A public variable's dev tags sit under the
+ * devdoc's `stateVariables`, by name; its notice under the userdoc's methods.
+ */
 export function readDocs(outDir, file, contract) {
   const path = join(outDir, basename(file), `${contract}.json`);
   const art = JSON.parse(readFileSync(path, 'utf8'));
   const ids = art.methodIdentifiers ?? {};
   const dev = art.metadata?.output?.devdoc?.methods ?? {};
+  const vars = art.metadata?.output?.devdoc?.stateVariables ?? {};
   const user = art.metadata?.output?.userdoc?.methods ?? {};
   const bySelector = new Map();
   for (const [sig, sel] of Object.entries(ids)) {
-    bySelector.set(sel, { dev: dev[sig] ?? {}, user: user[sig] ?? {} });
+    const fnName = sig.slice(0, sig.indexOf('('));
+    bySelector.set(sel, { sig, dev: dev[sig] ?? vars[fnName] ?? {}, user: user[sig] ?? {} });
   }
   const events = new Set((art.abi ?? []).filter((e) => e.type === 'event').map((e) => e.name));
   return { bySelector, events };
@@ -186,6 +276,7 @@ export function tagsOf(doc = { dev: {}, user: {} }) {
 /** A function's kind: action, view or platform-only. */
 export function kindOf(fn, platformOnlyGates) {
   if (fn.view) return 'view';
+  if (fn.selfOnly) return 'platform';
   if (fn.gate && platformOnlyGates.some((g) => fn.gate.split(' → ').some((step) => step === g || step === `modifier ${g}`))) return 'platform';
   return 'action';
 }
@@ -195,6 +286,10 @@ export function missingParts(fn, kind, tags) {
   const missing = [];
   if (!tags.notice) missing.push('purpose');
   if (kind === 'platform') return missing;
+  if (fn.getter) {
+    if (!tags.statement) missing.push('statement');
+    return missing;
+  }
   for (const p of fn.params) if (p && !tags.params[p]) missing.push(`input ${p}`);
   for (const [i, r] of fn.returns.entries()) {
     // devdoc keys an unnamed output by position.
@@ -241,8 +336,9 @@ export function wrongParts(fn, tags, ctx) {
   if (tags.preview) {
     if (tags.preview.startsWith('none:')) {
       if (tags.preview.slice(5).trim().length < MIN_REASON) wrong.push(`preview "none:" needs its reason (at least ${MIN_REASON} characters)`);
-    } else if (!ctx.views.has(tags.preview.replace(/\(.*$/, ''))) {
-      wrong.push(`preview ${tags.preview} is not a read-only function a caller can reach`);
+    } else if (!ctx.views.has(tags.preview)) {
+      // A bare name matches any read-only overload; a signature must match one exactly.
+      wrong.push(`preview ${tags.preview} is not a read-only function a caller can reach${tags.preview.includes('(') ? ' (by that signature)' : ''}`);
     }
   }
   if (tags.emits && tags.emits !== 'none') {
@@ -327,10 +423,19 @@ export function evaluate({ functions, docsOf, standard, folder, catalogue, raise
       raisableBy.get(k).add(sel);
     }
   }
-  // A facet's preview is any view the Diamond routes; a standalone contract's is its own.
-  const facetViews = new Set(functions.filter((f) => f.view && standard.facets.has(f.contract)).map((f) => f.name));
+  // A facet's preview is any view the Diamond routes; a standalone contract's is
+  // its own. Each is named by its bare name or by its full ABI signature.
+  const viewNames = (f) => {
+    const sig = docsOf(f.contract)?.bySelector.get(f.selector)?.sig;
+    return sig ? [f.name, sig] : [f.name];
+  };
+  const facetViews = new Set(functions.filter((f) => f.view && standard.facets.has(f.contract)).flatMap(viewNames));
   const ownViews = new Map();
-  for (const f of functions) if (f.view) (ownViews.get(f.contract) ?? ownViews.set(f.contract, new Set()).get(f.contract)).add(f.name);
+  for (const f of functions) {
+    if (!f.view) continue;
+    if (!ownViews.has(f.contract)) ownViews.set(f.contract, new Set());
+    for (const v of viewNames(f)) ownViews.get(f.contract).add(v);
+  }
   const facetEvents = new Set();
   for (const c of standard.facets) for (const e of docsOf(c)?.events ?? []) facetEvents.add(e);
 

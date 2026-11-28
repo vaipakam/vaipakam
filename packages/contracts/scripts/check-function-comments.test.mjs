@@ -8,6 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  holdsSelfTest,
+  selfOnlyGate,
   enforced,
   enforcementProblems,
   evaluate,
@@ -113,7 +115,6 @@ test('test 21: a comment that states something wrong is refused', () => {
   assert.match(wrong({ 'custom:refusals': 'none' })[0], /can raise errors/);
   assert.deepEqual(wrong({ 'custom:refusals': 'none' }, ctx({ raisable: new Set() })), []);
   assert.match(wrong({ 'custom:preview': 'previewNothing' })[0], /not a read-only function/);
-  assert.deepEqual(wrong({ 'custom:preview': 'previewLend(uint256)' }), []);
   assert.match(wrong({ 'custom:preview': 'none: later' })[0], /needs its reason/);
   assert.match(wrong({ 'custom:emits': 'NotAnEvent' })[0], /not declared/);
   assert.deepEqual(wrong({ 'custom:emits': 'none' }), []);
@@ -168,4 +169,50 @@ test('test 23: an action that names no preview is on the gap list, with its reas
   assert.equal(gaps.gaps['F.b()'], 'the refactor adds one with the new facet');
   // The refusal is raisable by F.b, read through errorRaisers' "Contract.fn(0xselector)" keys.
   assert.deepEqual(rows.find((r) => r.fn.name === 'b').wrong, []);
+});
+
+// ─── Codex round 1 on #4057 ──────────────────────────────────────────────
+
+const sender = { nodeType: 'MemberAccess', memberName: 'sender', expression: { nodeType: 'Identifier', name: 'msg' } };
+const self = { nodeType: 'FunctionCall', kind: 'typeConversion', arguments: [{ nodeType: 'Identifier', name: 'this' }] };
+const owner = { nodeType: 'Identifier', name: 'owner' };
+const cmp = (operator, l, r) => ({ nodeType: 'BinaryOperation', operator, leftExpression: l, rightExpression: r });
+const ifRevert = (condition) => ({ nodeType: 'IfStatement', condition, trueBody: { nodeType: 'RevertStatement' } });
+const body = (...statements) => ({ body: { nodeType: 'Block', statements } });
+const requireCall = (cond) => ({ nodeType: 'ExpressionStatement', expression: { nodeType: 'FunctionCall', expression: { nodeType: 'Identifier', name: 'require' }, arguments: [cond] } });
+
+test('an inline test of msg.sender against address(this) is platform-only; one that admits anyone else is not', () => {
+  assert.equal(holdsSelfTest(body(ifRevert(cmp('!=', sender, self)))), true);
+  assert.equal(holdsSelfTest(body(ifRevert(cmp('!=', self, sender)))), true);
+  assert.equal(holdsSelfTest(body(requireCall(cmp('==', sender, self)))), true);
+  // Also admits the owner: a party can call it.
+  assert.equal(holdsSelfTest(body(ifRevert(cmp('&&', cmp('!=', sender, self), cmp('!=', sender, owner))))), false);
+  assert.equal(holdsSelfTest(body(ifRevert(cmp('!=', sender, owner)))), false);
+
+  const inline = body(ifRevert(cmp('!=', sender, self)));
+  assert.equal(selfOnlyGate(inline, 'caller test', new Map()), true);
+  assert.equal(kindOf(action({ gate: 'caller test', selfOnly: true }), []), 'platform');
+  // The test sits in the last named step of the chain; every definition of that name must hold it.
+  const helper = body(ifRevert(cmp('!=', sender, self)));
+  const other = body(ifRevert(cmp('!=', sender, owner)));
+  assert.equal(selfOnlyGate({}, '_onlySelf → caller test', new Map([['_onlySelf', [helper]]])), true);
+  assert.equal(selfOnlyGate({}, '_onlySelf → caller test', new Map([['_onlySelf', [helper, other]]])), false);
+  assert.equal(selfOnlyGate({}, 'modifier onlyRole → checkRole → caller test', new Map([['checkRole', [other]]])), false);
+  assert.equal(selfOnlyGate(inline, undefined, new Map()), false);
+});
+
+test('a preview named by signature must match that signature; a bare name matches any overload', () => {
+  const views = new Set(['previewLend', 'previewLend(uint256)']);
+  const w = (preview) => wrongParts(action(), tagsOf(fullDoc({ 'custom:preview': preview })), ctx({ views }));
+  assert.deepEqual(w('previewLend'), []);
+  assert.deepEqual(w('previewLend(uint256)'), []);
+  assert.match(w('previewLend(address,bytes32)')[0], /by that signature/);
+});
+
+test('a public getter owes its purpose and statement', () => {
+  const getter = action({ view: true, getter: true, params: [], returns: [] });
+  assert.deepEqual(missingParts(getter, 'view', tagsOf({ user: {}, dev: {} })), ['purpose', 'statement']);
+  assert.deepEqual(missingParts(getter, 'view', tagsOf({ user: { notice: 'Moves per token.' }, dev: { 'custom:statement': 'OFR-001' } })), []);
+  // A wrong statement on a getter is refused like any other.
+  assert.match(wrongParts(getter, tagsOf({ user: {}, dev: { 'custom:statement': 'OFR-404' } }), ctx())[0], /not in docs/);
 });
