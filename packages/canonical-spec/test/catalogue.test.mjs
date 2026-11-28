@@ -450,3 +450,12 @@ test('"Refused for: anyone." is a refusal that does not turn on who asks: no par
   assert.deepEqual(party('anyone.'), []);
   assert.match(party('anyone; stranger.')[0], /sole entry/);
 });
+
+test('with "Role on": other callers are the parties whose role is on the same thing, and a stranger', () => {
+  const p = (short, party, roleOn) => ({ short, party, roleOn });
+  const parties = [p('owner', "a vault's owner", 'account'), p('signer', 'a signer', 'account'), p('holder', "a position's holder", 'position'), p('lender', 'the lender', 'position'), p('borrower', 'the borrower', 'position'), p('guard-owner', "the guard's owner", 'price guard'), p('caller', 'a caller', 'any'), p('sender', 'a sender', 'any'), p('stranger', 'a stranger', 'any')];
+  const others = (held) => otherCallers({ parts: { 'Held by': held } }, parties);
+  assert.deepEqual(others('the owner.'), ['signer', 'stranger']);
+  assert.deepEqual(others('the lender.'), ['borrower', 'stranger']);
+  assert.deepEqual(others("the guard's owner."), ['stranger']);
+});

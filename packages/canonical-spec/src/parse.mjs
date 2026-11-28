@@ -363,7 +363,11 @@ export function partyRows(parsed) {
   const qualifiers = [];
   for (const tbl of parsed.tables) {
     const hdr = tbl.header.map((h) => h.toLowerCase());
-    if (hdr[0] === 'short name' && hdr[1] === 'party') for (const r of tbl.rows) parties.push({ short: cell(r, 0).toLowerCase(), party: cell(r, 1), file: parsed.file, line: r.line });
+    if (hdr[0] === 'short name' && hdr[1] === 'party') {
+      // "Role on": what the party's role is held on (account, loan, price guard …; any).
+      const role = hdr.indexOf('role on');
+      for (const r of tbl.rows) parties.push({ short: cell(r, 0).toLowerCase(), party: cell(r, 1), roleOn: role === -1 ? null : cell(r, role).toLowerCase(), file: parsed.file, line: r.line });
+    }
     if (hdr[0] === 'qualifier' && hdr[1] === 'means') for (const r of tbl.rows) qualifiers.push({ qualifier: cell(r, 0).toLowerCase(), file: parsed.file, line: r.line });
   }
   return { parties, qualifiers };

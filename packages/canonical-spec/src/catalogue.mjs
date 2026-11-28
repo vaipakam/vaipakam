@@ -98,6 +98,10 @@ const uniq = (xs) => [...new Set(xs)];
  * The parties a refusal lists under **Refused for:**, separated by
  * semicolons (glossary party names; a qualified party is its own).
  */
+/** A party whose role is on anything, and the party with no role at all. */
+const ANY_ROLE = 'any';
+const STRANGER = 'stranger';
+
 /** The sole **Refused for:** entry of a refusal that does not turn on who asks. */
 export const ANYONE = 'anyone';
 
@@ -134,8 +138,16 @@ export function otherCallers(s, parties) {
     holders.add('holder');
     for (const x of sides) holders.add(x);
   }
-  // A party named only with a qualifier ("a caller") is no case of its own.
-  return parties.filter((p) => !holders.has(p.short) && !QUALIFIER_ONLY.has(p.short)).map((p) => p.short);
+  // With "Role on": the other callers are the parties whose role is on the same
+  // thing as the holder's, and a stranger. A party whose role is on anything
+  // ("any": a caller, a sender) is no other caller of its own, nor is a party
+  // named only with a qualifier.
+  const byShort = new Map(parties.map((p) => [p.short, p]));
+  const roles = new Set([...holders].map((h) => byShort.get(h)?.roleOn).filter((r) => r && r !== ANY_ROLE));
+  const sameThing = (p) => (p.roleOn == null || !roles.size ? true : p.short === STRANGER || roles.has(p.roleOn));
+  return parties
+    .filter((p) => !holders.has(p.short) && !QUALIFIER_ONLY.has(p.short) && (p.short === STRANGER || p.roleOn !== ANY_ROLE) && sameThing(p))
+    .map((p) => p.short);
 }
 
 /** The obligations one statement owes. */

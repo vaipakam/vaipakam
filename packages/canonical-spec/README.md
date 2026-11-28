@@ -70,7 +70,10 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   Once the glossary carries its "Short name | Party | Means" and "Qualifier | Means" tables, an
   entry is `<short name>` or `<qualifier> <short name>`, its key is the entry with spaces as
   hyphens (`flagged-owner`), and the check refuses a name or qualifier the tables lack. An
-  authority then owes `functional other-caller.<short name>` for every party but the one its
+  authority then owes `functional other-caller.<short name>` for each other caller. With a
+  "Role on" column (`| Short name | Party | Role on | Means |`), those are the parties whose
+  role is on the same thing as the holder's, and a stranger; a party whose role is on "any"
+  (a caller, a sender) is never one. Without it, every party but the one its
   "Held by" names (the longest name read first, so "the guard's owner" is not also a vault's
   owner), and less the side that party holds: a lender or a borrower is also its position's
   holder. "caller" is named only with a qualifier ("flagged caller") and is no other caller of
