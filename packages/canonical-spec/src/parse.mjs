@@ -370,6 +370,13 @@ export function partyRows(parsed) {
 }
 
 /**
+ * Parties the glossary lets a statement name only with a qualifier: "a caller"
+ * is whoever sends the step, whatever else it holds, so it names a case only
+ * as, say, "flagged caller".
+ */
+export const QUALIFIER_ONLY = new Set(['caller']);
+
+/**
  * One **Refused for:** entry read against the glossary: "<short name>" or
  * "<qualifier> <short name>". Returns { short, qualifiers, key } or { error }.
  */
@@ -381,6 +388,7 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
   if (!known.has(short)) return { error: `"${short}" is not a party in the glossary` };
   const bad = words.find((w) => !quals.has(w));
   if (bad) return { error: `"${bad}" is not a party qualifier in the glossary` };
+  if (QUALIFIER_ONLY.has(short) && !words.length) return { error: `"${short}" is named only with a qualifier, such as "flagged ${short}"` };
   return { short, qualifiers: words, key: [...words, short].join('-') };
 }
 

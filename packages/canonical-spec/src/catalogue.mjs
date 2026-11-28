@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ID_RE, THREAT_ID_RE, partyRows, readPartyEntry } from './parse.mjs';
+import { ID_RE, QUALIFIER_ONLY, THREAT_ID_RE, partyRows, readPartyEntry } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -131,7 +131,8 @@ export function otherCallers(s, parties) {
     holders.add('holder');
     for (const x of sides) holders.add(x);
   }
-  return parties.filter((p) => !holders.has(p.short)).map((p) => p.short);
+  // A party named only with a qualifier ("a caller") is no case of its own.
+  return parties.filter((p) => !holders.has(p.short) && !QUALIFIER_ONLY.has(p.short)).map((p) => p.short);
 }
 
 /** The obligations one statement owes. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseFile } from '../src/parse.mjs';
+import { parseFile, readPartyEntry } from '../src/parse.mjs';
 import { catalogue, dimensionValues, obligationId, otherCallers, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
 import { checkTags, findSolc, gapReport, readScripts, readSolidity, resolveRuns } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
@@ -426,4 +426,11 @@ test('with the glossary party list: "guardian" names its record, and a signer th
   assert.deepEqual(party("The guard's guardian and the register's guardian may pause."), []);
   assert.match(party('The guardian may pause.')[0], /"guardian" names no record/);
   assert.match(party('A waiting signer may not act.')[0], /write "nominee"/);
+});
+
+test('a caller is named only with a qualifier, and is no other caller of its own', () => {
+  const g = { parties: [{ short: 'owner', party: "a vault's owner" }, { short: 'caller', party: 'a caller' }, { short: 'sender', party: 'a sender' }, { short: 'stranger', party: 'a stranger' }], qualifiers: [{ qualifier: 'flagged' }] };
+  assert.match(readPartyEntry('caller', g).error, /only with a qualifier/);
+  assert.equal(readPartyEntry('flagged caller', g).key, 'flagged-caller');
+  assert.deepEqual(otherCallers({ parts: { 'Held by': 'the owner.' } }, g.parties), ['sender', 'stranger']);
 });
