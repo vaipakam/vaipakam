@@ -315,3 +315,44 @@ test('a model with more routes than the limit is refused, not cut short', () => 
   assert.throws(() => routes(m), /more than 5000 routes/);
   assert.equal(routes(m, 10000).length, 8192);
 });
+
+const GLOSSARY = `# Glossary
+
+## Parties
+
+| Short name | Party | Means |
+| --- | --- | --- |
+| owner | a vault's owner | the wallet the vault belongs to |
+| signer | a signer | a wallet the owner named to act |
+| stranger | a stranger | anyone else |
+
+## Party qualifiers
+
+| Qualifier | Means |
+| --- | --- |
+| flagged | screened as sanctioned |
+`;
+
+test('with the glossary party list: refusals keyed by its entries, authorities split by the other parties, unknown names refused', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const spec = SPEC
+    .replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** stranger; flagged owner.\n')
+    .replace("STMT('VLT-005'", "STMT('VLT-005'");
+  const auth = STMT('VLT-007', 'authority', '- **Held by:** the owner.\n- **Changed by:** nobody.\n');
+  const parsedWith = (s) => [parseFile('docs/CanonicalSpec/vault.md', `${s}\n${auth}`), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
+  const own = (p, id) => [...catalogue(p).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === id).map(obligationId);
+  const p = parsedWith(spec);
+  assert.ok(own(p, 'VLT-002').includes('VLT-002 functional lien.none.bind.flagged-owner'));
+  assert.ok(own(p, 'VLT-002').includes('VLT-002 functional lien.none.bind.stranger'));
+  assert.deepEqual(own(p, 'VLT-007').filter((o) => o.includes('other-caller')).sort(), ['VLT-007 functional other-caller.signer', 'VLT-007 functional other-caller.stranger']);
+  const party = (ps) => checkSpec(ps).filter((f) => f.rule === 'party').map((f) => f.message);
+  assert.deepEqual(party(p), []);
+  const bad = party(parsedWith(spec.replace('stranger; flagged owner', 'alien; noisy owner')));
+  assert.equal(bad.length, 2);
+  assert.match(bad[0], /"alien" is not a party in the glossary/);
+  assert.match(bad[1], /"noisy" is not a party qualifier in the glossary/);
+  // Without the glossary list, authorities keep one other-caller and nothing is refused.
+  const bare = [parseFile('docs/CanonicalSpec/vault.md', `${spec}\n${auth}`)];
+  assert.deepEqual(own(bare, 'VLT-007').filter((o) => o.includes('other-caller')), ['VLT-007 functional other-caller']);
+  assert.deepEqual(party([parseFile('docs/CanonicalSpec/vault.md', spec.replace('stranger; flagged owner', 'alien'))]), []);
+});

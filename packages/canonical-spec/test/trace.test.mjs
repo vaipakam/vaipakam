@@ -63,7 +63,7 @@ test('a page per statement, an index and the reverse view; what a run lacks is s
   assert.match(bare['VLT-001.md'], /\| `VLT-001 functional` \| \*\*none\*\* \|/);
   assert.match(bare['VLT-001.md'], /function `F.doIt` \| `contracts\/src\/facets\/F.sol:3`/);
   assert.match(bare['VLT-002.md'], /No function or error cites it yet/);
-  assert.match(bare['VLT-002.md'], /Verdict: not in this report/);
+  assert.match(bare['VLT-002.md'], /Review: not in this report/);
   // The statement's parts are on its page, not only its body.
   assert.match(bare['VLT-002.md'], /- \*\*Refused as:\*\* not the owner\./);
   assert.match(bare['code.md'], /function `F.doIt` .* \[VLT-001\]\(VLT-001.md\)/);
@@ -72,8 +72,20 @@ test('a page per statement, an index and the reverse view; what a run lacks is s
   assert.match(withRun['VLT-002.md'], /a.test.ts:1` \[VLT-002 functional\] refuses \| failed \|/);
   // Two tests carrying one obligation each get their own result; a templated title stands for its runs.
   assert.match(withRun['VLT-002.md'], /a.test.ts:2` \[VLT-002 functional\] refuses again for %s \| passed \|/);
-  assert.match(withRun['VLT-001.md'], /Verdict: holds/);
-  assert.match(withRun['index.md'], /\| \[VLT-001\]\(VLT-001.md\) · rule \| 3 \| 1 \| 1 \| holds \|/);
+  // The public page says only whether a statement was reviewed, never the verdict.
+  assert.match(withRun['VLT-001.md'], /Review: reviewed\./);
+  assert.match(withRun['VLT-002.md'], /Review: not reviewed\./);
+  assert.ok(!Object.values(withRun).some((p) => p.includes('holds')), 'no verdict on a public page');
+  assert.match(withRun['index.md'], /\| \[VLT-001\]\(VLT-001.md\) · rule \| 3 \| 1 \| 1 \| reviewed \|/);
+  const priv = tracePages({ statements, obligations: index.obligations, tags, verdicts: new Map([['VLT-001', 'holds']]), private: true });
+  assert.match(priv['VLT-001.md'], /Verdict: holds\./);
+  // A held statement has no public page, and its id is left out of the reverse view.
+  const held = { ...statements[0], id: 'VLT-901', held: true };
+  const heldTag = tag('VLT-901', '', '', { file: 'contracts/src/facets/H.sol', name: 'hidden', contract: 'H' });
+  const pub = tracePages({ statements: [...statements, held], obligations: index.obligations, tags: [...tags, heldTag] });
+  assert.ok(!('VLT-901.md' in pub));
+  assert.ok(!Object.values(pub).some((p) => p.includes('VLT-901')), 'no held id anywhere public');
+  assert.ok('VLT-901.md' in tracePages({ statements: [...statements, held], obligations: index.obligations, tags: [...tags, heldTag], private: true }));
 });
 
 test('the trace command merges result files: a failure in one is never hidden by a pass in another', () => {

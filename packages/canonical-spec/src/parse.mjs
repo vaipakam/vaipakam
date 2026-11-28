@@ -353,6 +353,37 @@ export function glossaryRows(parsed) {
   return out;
 }
 
+/**
+ * The glossary's parties and qualifiers: a "Short name | Party | Means" table
+ * and a "Qualifier | Means" table. Returns { parties: [{short, party, file,
+ * line}], qualifiers: [{qualifier, file, line}] }.
+ */
+export function partyRows(parsed) {
+  const parties = [];
+  const qualifiers = [];
+  for (const tbl of parsed.tables) {
+    const hdr = tbl.header.map((h) => h.toLowerCase());
+    if (hdr[0] === 'short name' && hdr[1] === 'party') for (const r of tbl.rows) parties.push({ short: cell(r, 0).toLowerCase(), party: cell(r, 1), file: parsed.file, line: r.line });
+    if (hdr[0] === 'qualifier' && hdr[1] === 'means') for (const r of tbl.rows) qualifiers.push({ qualifier: cell(r, 0).toLowerCase(), file: parsed.file, line: r.line });
+  }
+  return { parties, qualifiers };
+}
+
+/**
+ * One **Refused for:** entry read against the glossary: "<short name>" or
+ * "<qualifier> <short name>". Returns { short, qualifiers, key } or { error }.
+ */
+export function readPartyEntry(entry, { parties, qualifiers }) {
+  const words = entry.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const short = words.pop() ?? '';
+  const known = new Set(parties.map((p) => p.short));
+  const quals = new Set(qualifiers.map((q) => q.qualifier));
+  if (!known.has(short)) return { error: `"${short}" is not a party in the glossary` };
+  const bad = words.find((w) => !quals.has(w));
+  if (bad) return { error: `"${bad}" is not a party qualifier in the glossary` };
+  return { short, qualifiers: words, key: [...words, short].join('-') };
+}
+
 /** The text a statement says, every part included, for the wording and code checks. */
 export function statementText(s) {
   return [s.who ?? '', s.when ?? '', ...s.body.map((b) => b.t), ...Object.values(s.parts)].join('\n');

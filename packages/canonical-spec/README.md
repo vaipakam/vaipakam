@@ -67,6 +67,10 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   the parties it is refused for, by glossary party name, separated by
   semicolons (a qualified party, such as a flagged owner, is its own party).
   Conditions such as a pause are dimensions of the model, not parties.
+  Once the glossary carries its "Short name | Party | Means" and "Qualifier | Means" tables, an
+  entry is `<short name>` or `<qualifier> <short name>`, its key is the entry with spaces as
+  hyphens (`flagged-owner`), and the check refuses a name or qualifier the tables lack. An
+  authority then owes `functional other-caller.<short name>` for every party but its holder.
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
@@ -272,7 +276,10 @@ each test's last result, the functions and errors that cite it, and the review v
 lists every statement with its counts, and `code.md` is the reverse view, each function or error
 and the statements it cites. Results are read from forge's JSON (`forge test --json`) or JUnit XML
 (vitest, playwright); verdicts from a "Statement | Verdict" table or a JSON object. Whatever a run
-does not supply is written as "not in this report", never left blank. CI builds the pages on every
+does not supply is written as "not in this report", never left blank. The pages CI publishes say only
+whether a statement has been reviewed, never the verdict, and leave every held statement out:
+no page and no id in the reverse view. `--private` writes the private copy, with the verdicts as
+given and the held statements in; never publish one. CI builds the pages on every
 run and keeps them with the run; they are never committed.
 
 ## The pull-request check on tagged code

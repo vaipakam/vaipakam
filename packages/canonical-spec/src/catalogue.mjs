@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ID_RE, THREAT_ID_RE } from './parse.mjs';
+import { ID_RE, THREAT_ID_RE, partyRows, readPartyEntry } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -102,8 +102,22 @@ export function refusedFor(s) {
   return uniq((s.parts?.['Refused for'] ?? '').split(';').map((p) => p.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean));
 }
 
+/**
+ * The glossary parties other than an authority's holder, by short name; null
+ * when the glossary lists no parties or none of them is the holder named in
+ * **Held by:**.
+ */
+export function otherCallers(s, parties) {
+  if (!parties.length) return null;
+  const held = String(s.parts?.['Held by'] ?? '').toLowerCase();
+  const isHolder = (p) => new RegExp(`(^|[^a-z-])${p.short.replace(/[-]/g, '[- ]')}($|[^a-z-])`).test(held) || (p.party && held.includes(p.party.toLowerCase()));
+  const holders = parties.filter(isHolder);
+  if (!holders.length) return null;
+  return parties.filter((p) => !holders.includes(p)).map((p) => p.short);
+}
+
 /** The obligations one statement owes. */
-export function statementObligations(s, cited = []) {
+export function statementObligations(s, cited = [], glossary = { parties: [], qualifiers: [] }) {
   const out = [];
   const owe = (kind, key = '', note = '') => out.push({ id: s.id, kind, key, note, file: s.file, line: s.line });
   const stepKeys = uniq(cited.filter((c) => c.kind === 'step').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
@@ -121,8 +135,11 @@ export function statementObligations(s, cited = []) {
   );
   // …and, where the statement lists the parties it is refused for, one from
   // each state for each of them (design decision 2026-11-28).
-  const parties = refusedFor(s);
-  const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${slug(p)}`) : [k]);
+  // A party's key: the glossary entry with its spaces as hyphens ("flagged
+  // owner" is flagged-owner); before the glossary lists parties, its slug.
+  const partyKey = (p) => (glossary.parties.length ? readPartyEntry(p, glossary).key : null) ?? slug(p);
+  const parties = refusedFor(s).map(partyKey);
+  const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${p}`) : [k]);
   const unsplit = s.kind === 'refusal' && !parties.length ? 'parties not split' : '';
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
@@ -137,7 +154,7 @@ export function statementObligations(s, cited = []) {
         {
           const note = ['refused, and nothing changed', unsplit].filter(Boolean).join('; ');
           if (refusalKeys.length) for (const k of refusalKeys.flatMap(perParty)) owe('functional', k, note);
-          else if (parties.length) for (const p of parties) owe('functional', slug(p), note);
+          else if (parties.length) for (const p of parties) owe('functional', p, note);
           else owe('functional', '', note);
         }
         break;
@@ -151,7 +168,12 @@ export function statementObligations(s, cited = []) {
         break;
       case 'authority':
         owe('functional', 'holder');
-        owe('functional', 'other-caller', 'each other kind of caller, refused');
+        {
+          // Each other kind of caller is every glossary party but the holder.
+          const others = otherCallers(s, glossary.parties);
+          if (others) for (const p of others) owe('functional', `other-caller.${p}`, 'refused');
+          else owe('functional', 'other-caller', 'each other kind of caller, refused');
+        }
         break;
       case 'setting':
         for (const k of ['at-low', 'past-low', 'at-high', 'past-high']) owe('unit', k);
@@ -286,7 +308,13 @@ export function catalogue(parsed) {
     if (!domains.has(code)) domains.set(code, { code, file, statements: [], models: [] });
     return domains.get(code);
   };
-  for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? []) });
+  const glossary = { parties: [], qualifiers: [] };
+  for (const p of parsed) {
+    const g = partyRows(p);
+    glossary.parties.push(...g.parties);
+    glossary.qualifiers.push(...g.qualifiers);
+  }
+  for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? [], glossary) });
   // A model belongs to the domain of the file it is in.
   const fileCode = new Map(statements.map((s) => [s.file, s.code]));
   for (const m of models) {

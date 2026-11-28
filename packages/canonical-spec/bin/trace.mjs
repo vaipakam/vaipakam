@@ -8,6 +8,10 @@
  *   node packages/canonical-spec/bin/trace.mjs --out <dir>
  *        [--results <forge --json output | JUnit XML>]…   test results of this run
  *        [--verdicts <"Statement | Verdict" table | JSON>] review verdicts
+ *        [--private]   the private copy: verdicts as written, held statements in
+ *
+ * The public pages say only whether a statement was reviewed and leave held
+ * statements out (CanonicalSpecDesign §10.4). Never publish a --private run.
  *
  * What a run lacks is said on the page ("not in this report").
  */
@@ -24,10 +28,12 @@ export function main(argv = process.argv.slice(2), { root = REPO } = {}) {
   let out = null;
   const results = new Map();
   let verdicts = new Map();
+  let isPrivate = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out' && argv[i + 1]) out = argv[++i];
     else if (a === '--results' && argv[i + 1]) readResults(readFileSync(argv[++i], 'utf8'), results);
+    else if (a === '--private') isPrivate = true;
     else if (a === '--verdicts' && argv[i + 1]) verdicts = readVerdicts(readFileSync(argv[++i], 'utf8'));
     else {
       console.error(`canonical-spec trace: unknown argument ${a}`);
@@ -42,8 +48,8 @@ export function main(argv = process.argv.slice(2), { root = REPO } = {}) {
   const index = specIndex(parsed);
   const { tags, errors } = readTags(root);
   for (const e of errors) console.error(`${e.file}:${e.line}: ${e.message}`);
-  const statements = parsed.flatMap((p) => p.statements).filter((s) => !s.held);
-  const pages = tracePages({ statements, obligations: index.obligations, tags, results, verdicts });
+  const statements = parsed.flatMap((p) => p.statements);
+  const pages = tracePages({ statements, obligations: index.obligations, tags, results, verdicts, private: isPrivate });
   mkdirSync(out, { recursive: true });
   for (const [name, text] of Object.entries(pages)) writeFileSync(join(out, name), text);
   console.log(`canonical-spec trace: ${Object.keys(pages).length} page(s) in ${out}`);

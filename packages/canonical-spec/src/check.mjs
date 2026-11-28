@@ -22,6 +22,8 @@ import {
   THREAT_ID_RE,
   approvalText,
   glossaryRows,
+  partyRows,
+  readPartyEntry,
   parameterRows,
   recordEntries,
   statementText,
@@ -162,6 +164,12 @@ export function checkSpec(parsed, opts = {}) {
   }
   const params = parsed.flatMap(parameterRows);
   const glossary = parsed.flatMap(glossaryRows);
+  const parties = { parties: [], qualifiers: [] };
+  for (const p of parsed) {
+    const g = partyRows(p);
+    parties.parties.push(...g.parties);
+    parties.qualifiers.push(...g.qualifiers);
+  }
   const codes = new Set(statements.map((s) => s.code));
   const complete = opts.completeDomains ?? new Set();
 
@@ -214,6 +222,15 @@ export function checkSpec(parsed, opts = {}) {
     // A held statement released (its mark removed) keeps its id: an id is never
     // renumbered, so a statement in the held range without the mark is allowed.
     for (const f of textFindings(s, { glossary, refused: refusedList(opts.wording, s.code) })) add(s.file, s.line, f.rule, `${s.id}: ${f.message}`);
+    // **Refused for:** names glossary parties, once the glossary lists them.
+    if (s.parts['Refused for'] != null && parties.parties.length) {
+      const entries = s.parts['Refused for'].split(';').map((e) => e.trim().replace(/\.$/, '')).filter(Boolean);
+      if (!entries.length) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** names no party`);
+      for (const e of entries) {
+        const r = readPartyEntry(e, parties);
+        if (r.error) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${r.error}`);
+      }
+    }
   }
 
   // Item 9: references by id, or in the owed form. Every text that can cite a
