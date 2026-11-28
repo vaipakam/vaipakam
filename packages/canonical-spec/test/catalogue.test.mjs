@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
-import { catalogue, dimensionValues, obligationId, renderDomain, slug, testsOwed } from '../src/catalogue.mjs';
+import { catalogue, dimensionValues, obligationId, renderDomain, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
 import { checkTags, findSolc, gapReport, readScripts, readSolidity } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
 import { specIndex } from '../bin/tags.mjs';
@@ -290,4 +290,15 @@ contract F {
   const { tags, errors } = readSolidity(dir, ['contracts/src/F.sol']);
   assert.deepEqual(errors, []);
   assert.deepEqual(tags.map((t) => [t.line, t.name, t.span, t.words.id]), [[5, 'f', [6, 8], 'VLT-001']]);
+});
+
+test('two rows sharing a state and a step keep distinct keys in every obligation that names a row', () => {
+  const twoCallers = MODEL.replace('| None | Bind | The owner | VLT-001 | Bound |', '| None | Bind | The owner | VLT-001 | Bound |\n| None | Bind | A signer | VLT-001, VLT-003 | Bound |');
+  const all = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', SPEC.replace(MODEL, twoCallers))]).values()]
+    .flatMap((d) => d.models.flatMap((x) => x.obligations))
+    .map(obligationId);
+  assert.equal(new Set(all).size, all.length, 'no obligation listed twice');
+  for (const o of ['model:lien step none.bind.owner', 'model:lien step none.bind.signer', 'model:lien pair none.bind.owner>bound.release', 'model:lien pair none.bind.signer>bound.release', 'model:lien route none.bind.signer>bound.release']) assert.ok(all.includes(o), o);
+  assert.ok(!all.includes('model:lien step none.bind'), 'no bare key standing for both rows');
+  assert.deepEqual([...rowKeys([{ From: 'A', Step: 'S', Who: 'X', 'Guarded by': 'VLT-001' }, { From: 'A', Step: 'S', Who: 'X', 'Guarded by': 'VLT-002' }]).values()], ['a.s.x.vlt-001', 'a.s.x.vlt-002']);
 });

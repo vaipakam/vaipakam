@@ -27,7 +27,7 @@ export function main(argv = process.argv.slice(2), { root = REPO } = {}) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out' && argv[i + 1]) out = argv[++i];
-    else if (a === '--results' && argv[i + 1]) for (const [k, v] of readResults(readFileSync(argv[++i], 'utf8'))) results.set(k, v);
+    else if (a === '--results' && argv[i + 1]) readResults(readFileSync(argv[++i], 'utf8'), results);
     else if (a === '--verdicts' && argv[i + 1]) verdicts = readVerdicts(readFileSync(argv[++i], 'utf8'));
     else {
       console.error(`canonical-spec trace: unknown argument ${a}`);

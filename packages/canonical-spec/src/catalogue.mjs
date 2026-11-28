@@ -178,16 +178,46 @@ export function statementObligations(s, cited = []) {
 /** Every simple route from the start state to an end state, as step-key lists. */
 function routes(m, limit = 2000) {
   const out = [];
+  const keys = rowKeys(m.steps);
   const walk = (state, seen, path) => {
     if (out.length >= limit) return;
     if (m.ends.includes(state) && path.length) out.push(path);
     for (const r of m.steps) {
       if (r.From !== state || seen.has(r.To)) continue;
-      walk(r.To, new Set([...seen, r.To]), [...path, `${slug(r.From)}.${slug(r.Step)}`]);
+      walk(r.To, new Set([...seen, r.To]), [...path, keys.get(r)]);
     }
   };
   if (m.start) walk(m.start, new Set([m.start]), []);
   return out;
+}
+
+/**
+ * One key for each row of a step table, used by every obligation that names
+ * a row (step, pair, route, dimension): "<from>.<step>", and where two rows
+ * share a state and a step, each of them with its party, then its guarding
+ * statements, so no two rows ever share a key.
+ */
+export function rowKeys(rows) {
+  const by = (f) => {
+    const n = new Map();
+    for (const r of rows) n.set(f(r), (n.get(f(r)) ?? 0) + 1);
+    return n;
+  };
+  const base = (r) => `${slug(r.From)}.${slug(r.Step)}`;
+  const withWho = (r) => `${base(r)}.${slug(r.Who ?? '')}`;
+  const withGuard = (r) => `${withWho(r)}.${ids(r['Guarded by'] ?? '').join('+').toLowerCase()}`;
+  const nBase = by(base);
+  const nWho = by(withWho);
+  const keys = new Map();
+  const used = new Map();
+  for (const r of rows) {
+    let k = nBase.get(base(r)) === 1 ? base(r) : nWho.get(withWho(r)) === 1 ? withWho(r) : withGuard(r);
+    const n = (used.get(k) ?? 0) + 1;
+    used.set(k, n);
+    if (n > 1) k = `${k}.${n}`;
+    keys.set(r, k);
+  }
+  return keys;
 }
 
 /** The paths a lifecycle model owes the runner (§10.3 items 1 to 6). */
@@ -195,15 +225,10 @@ export function modelObligations(m, fundIds = new Set()) {
   const name = `model:${modelKey(m)}`;
   const out = [];
   const owe = (kind, key, note = '') => out.push({ id: name, kind, key, note, file: m.file, line: m.line });
-  const rowKey = (r) => `${slug(r.From)}.${slug(r.Step)}`;
-  const seen = new Set();
+  const keys = rowKeys(m.steps);
+  const rowKey = (r) => keys.get(r);
   // 1. Every step from every state that allows it.
-  for (const r of m.steps) {
-    let k = rowKey(r);
-    if (seen.has(k)) k = `${k}.${slug(r.Who)}`;
-    seen.add(k);
-    owe('step', k);
-  }
+  for (const r of m.steps) owe('step', rowKey(r));
   // 2. Every step from every state that does not.
   const stepNames = uniq(m.steps.map((r) => r.Step));
   for (const step of stepNames) {

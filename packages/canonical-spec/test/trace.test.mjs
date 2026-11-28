@@ -64,6 +64,8 @@ test('a page per statement, an index and the reverse view; what a run lacks is s
   assert.match(bare['VLT-001.md'], /function `F.doIt` \| `contracts\/src\/facets\/F.sol:3`/);
   assert.match(bare['VLT-002.md'], /No function or error cites it yet/);
   assert.match(bare['VLT-002.md'], /Verdict: not in this report/);
+  // The statement's parts are on its page, not only its body.
+  assert.match(bare['VLT-002.md'], /- \*\*Refused as:\*\* not the owner\./);
   assert.match(bare['code.md'], /function `F.doIt` .* \[VLT-001\]\(VLT-001.md\)/);
   const withRun = tracePages({ statements, obligations: index.obligations, tags, results: new Map([['X.test_x', 'passed'], ['[VLT-002 functional] refuses', 'failed'], ['group > [VLT-002 functional] refuses again for 1', 'passed'], ['group > [VLT-002 functional] refuses again for 2', 'passed']]), verdicts: new Map([['VLT-001', 'holds']]) });
   assert.match(withRun['VLT-001.md'], /X.test_x \| passed \|/);
@@ -72,6 +74,16 @@ test('a page per statement, an index and the reverse view; what a run lacks is s
   assert.match(withRun['VLT-002.md'], /a.test.ts:2` \[VLT-002 functional\] refuses again for %s \| passed \|/);
   assert.match(withRun['VLT-001.md'], /Verdict: holds/);
   assert.match(withRun['index.md'], /\| \[VLT-001\]\(VLT-001.md\) · rule \| 3 \| 1 \| 1 \| holds \|/);
+});
+
+test('the trace command merges result files: a failure in one is never hidden by a pass in another', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-files-'));
+  writeFileSync(join(dir, 'a.xml'), '<testsuites><testsuite><testcase name="[VLT-001 unit] runs"><failure/></testcase></testsuite></testsuites>');
+  writeFileSync(join(dir, 'b.xml'), '<testsuites><testsuite><testcase name="[VLT-001 unit] runs"/></testsuite></testsuites>');
+  const merged = new Map();
+  readResults(readFileSync(join(dir, 'a.xml'), 'utf8'), merged);
+  readResults(readFileSync(join(dir, 'b.xml'), 'utf8'), merged);
+  assert.equal(merged.get('[VLT-001 unit] runs'), 'failed');
 });
 
 test('diff ranges and the statements a change reaches, on either side', () => {

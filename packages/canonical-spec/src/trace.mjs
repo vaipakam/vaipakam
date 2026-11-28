@@ -21,19 +21,23 @@ const tagId = (t) => [t.words.id, t.words.kind, t.words.key].filter(Boolean).joi
 export const tagName = (t) => (t.contract ? `${t.contract}.${t.name}` : t.name);
 const isCode = (t) => t.on !== 'test' && !isSolidityTest(t.file);
 
+const RANK = { failed: 2, passed: 1, skipped: 0 };
+/**
+ * Record one run of a test. A name may run more than once (two suites, two
+ * browser projects, two result files): a failure anywhere stands, and a pass
+ * outranks a skip.
+ */
+export function mergeResult(out, name, r) {
+  if (!out.has(name) || RANK[r] > RANK[out.get(name)]) out.set(name, r);
+}
+
 /**
  * Test results, from forge's JSON (`forge test --json`) or JUnit XML (vitest,
- * playwright). Returns Map "<Contract>.<test>" or "<title>" → "passed" |
+ * playwright), merged into `out`. Returns Map "<Contract>.<test>" or "<title>" → "passed" |
  * "failed" | "skipped".
  */
-export function readResults(text) {
-  const out = new Map();
-  // One name may run more than once (two suites, two browser projects): a
-  // failure anywhere stands, and a pass outranks a skip.
-  const rank = { failed: 2, passed: 1, skipped: 0 };
-  const put = (name, r) => {
-    if (!out.has(name) || rank[r] > rank[out.get(name)]) out.set(name, r);
-  };
+export function readResults(text, out = new Map()) {
+  const put = (name, r) => mergeResult(out, name, r);
   const trimmed = text.trim();
   if (trimmed.startsWith('{')) {
     const json = JSON.parse(trimmed);
@@ -135,7 +139,7 @@ export function tracePages({ statements, obligations, tags, results = new Map(),
     const where = code.filter((t) => t.words.id === s.id);
     const verdict = verdicts.get(s.id) ?? NOT_IN;
     index.push(`| [${s.id}](${s.id}.md) · ${s.kind} | ${os.length} | ${carried} | ${where.length} | ${esc(verdict)} |`);
-    const page = [`# ${s.id} · ${s.kind}`, '', `**Who:** ${s.who ?? ''}`, `**When:** ${s.when ?? ''}`, '', ...s.body.map((b) => b.t), '', `Stated in \`${s.file}\` line ${s.line}.`, '', '## Tests', '', '| Obligation | Test | Last result |', '| --- | --- | --- |'];
+    const page = [`# ${s.id} · ${s.kind}`, '', `**Who:** ${s.who ?? ''}`, `**When:** ${s.when ?? ''}`, '', ...s.body.map((b) => b.t), '', ...Object.entries(s.parts ?? {}).map(([k, v]) => `- **${k}:** ${v}`), '', `Stated in \`${s.file}\` line ${s.line}.`, '', '## Tests', '', '| Obligation | Test | Last result |', '| --- | --- | --- |'];
     for (const o of os) {
       const ts = testsOf.get(obligationId(o)) ?? [];
       const oid = `\`${obligationId(o)}\`${unsplit(o) ? ' (parties not split)' : ''}`;
