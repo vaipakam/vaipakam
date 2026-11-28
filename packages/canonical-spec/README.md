@@ -220,6 +220,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
   `dimension <row>.<dimension>=<value>` for every value on every step guarded by a fund
   movement, and `dimension-pair <a>=<x>,<b>=<y>` for every pair of values of two dimensions.
   A dimension's values are split by semicolons where it has any, else by commas.
+  A model with more than 5,000 routes is refused rather than listed in part; split the model.
 - Held statements are left out: their tests carry their tags in the private records.
 
 Keys are slugs: lower case, words joined by hyphens, a leading article dropped
@@ -242,7 +243,9 @@ node packages/canonical-spec/bin/tags.mjs --json tags.json        # and every ta
 The Solidity tags are read from the compiler's syntax tree, by solc 0.8.29 stopped after parsing
 (no imports resolved, no build). It is `$SOLC`, or forge's own copy. Only tracked files under
 `contracts/src` and `contracts/test` that mention the tag are parsed. The other tests are the
-tracked `*.test.*` and `*.spec.*` files, read from their text.
+tracked `*.test.*` and `*.spec.*` files, read from their text: an `it` or `test` call with only a test's
+own modifiers (`.only`, `.skip`, `.each(table)`, `.skipIf(cond)` and the like), skipping comments, strings
+and regular expressions. A suite (`describe`) or a step is not a test, and a tag on one is refused.
 
 A tag is refused when:
 

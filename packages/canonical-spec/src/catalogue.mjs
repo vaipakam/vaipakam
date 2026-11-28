@@ -59,7 +59,9 @@ const threats = (text) => [...String(text).matchAll(THREAT_ID_RE)].map((m) => m[
 /** The extra text of a **Tests owed** part, and whether it names the defaults. */
 export function testsOwed(s) {
   const text = (s.parts['Tests owed'] ?? '').replace(/\s+/g, ' ').trim();
-  const m = /^the defaults for an? ([a-z ]+?)(?=[,.;]|$)[,;]?\s*(?:and\s+)?(.*)$/i.exec(text);
+  // "the defaults for a rule", then optionally ", and <more>", "; <more>" or
+  // an owed reference "(APP owed: …)", which is kept as the extra text.
+  const m = /^the defaults for an? ([a-z ]+?)\s*(?=[,.;(]|$)[,;]?\s*(?:and\s+)?(.*)$/i.exec(text);
   if (!m) return { defaults: false, extra: text.replace(/\.$/, '') };
   return { defaults: true, extra: m[2].replace(/\.$/, '').trim() };
 }
@@ -175,13 +177,22 @@ export function statementObligations(s, cited = []) {
   return out;
 }
 
-/** Every simple route from the start state to an end state, as step-key lists. */
-function routes(m, limit = 2000) {
+/** The most routes one model may owe before the catalogue refuses it. */
+export const ROUTE_LIMIT = 5000;
+
+/**
+ * Every simple route from the start state to an end state, as row-key lists.
+ * A model with more routes than the limit is refused, never cut short, so the
+ * catalogue cannot list part of what is owed as if it were all of it.
+ */
+export function routes(m, limit = ROUTE_LIMIT) {
   const out = [];
   const keys = rowKeys(m.steps);
   const walk = (state, seen, path) => {
-    if (out.length >= limit) return;
-    if (m.ends.includes(state) && path.length) out.push(path);
+    if (m.ends.includes(state) && path.length) {
+      out.push(path);
+      if (out.length > limit) throw new Error(`canonical-spec catalogue: the model "${m.name}" (${m.file} line ${m.line}) has more than ${limit} routes from its start to an end state; split the model`);
+    }
     for (const r of m.steps) {
       if (r.From !== state || seen.has(r.To)) continue;
       walk(r.To, new Set([...seen, r.To]), [...path, keys.get(r)]);

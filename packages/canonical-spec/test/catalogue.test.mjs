@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
-import { catalogue, dimensionValues, obligationId, renderDomain, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
+import { catalogue, dimensionValues, obligationId, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
 import { checkTags, findSolc, gapReport, readScripts, readSolidity } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
 import { specIndex } from '../bin/tags.mjs';
@@ -70,6 +70,7 @@ test('helpers: slug, Tests owed, dimension values', () => {
   assert.equal(slug("A lien's state"), 'liens-state');
   assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'the defaults for a rule, and a path where the amount is not returned.' } }), { defaults: true, extra: 'a path where the amount is not returned' });
   assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'the defaults for an always possible.' } }), { defaults: true, extra: '' });
+  assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'the defaults for a rule (APP owed: the tests of each surface).' } }), { defaults: true, extra: '(APP owed: the tests of each surface)' });
   assert.deepEqual(testsOwed({ parts: { 'Tests owed': 'one functional test for each way a loan opens.' } }), { defaults: false, extra: 'one functional test for each way a loan opens' });
   assert.deepEqual(dimensionValues("An open offer's, a loan's collateral, a rental's prepayment"), ["An open offer's", "a loan's collateral", "a rental's prepayment"]);
   assert.deepEqual(dimensionValues('Vouched for by the guard; not vouched for; none'), ['Vouched for by the guard', 'not vouched for', 'none']);
@@ -184,11 +185,14 @@ test('the script reader takes tags at the start of test titles and refuses a str
     'test.concurrent.each`\n  a | b\n`(\'[VLT-001 functional] table $a\', () => {});',
     "// it('[VLT-001 unit] commented out', () => {});",
     "const quoted = \"it('[VLT-001 unit] in a string')\"; const re = /it\\('/; it('[VLT-003 unit rounding] after a regex', () => {});",
+    "test.describe('[VLT-001 unit] a suite', () => {}); test.step('[VLT-001 unit] a step', () => {});",
+    "it.skipIf(process.env.CI)('[VLT-001 functional] owner\\'s skip', () => {});",
   ].join('\n'));
   const { tags, errors } = readScripts(dir, ['a.test.ts']);
-  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.none.bind'], [5, 'VLT-001 unit'], [8, 'VLT-001 functional'], [10, 'VLT-003 unit rounding']]);
+  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.none.bind'], [5, 'VLT-001 unit'], [8, 'VLT-001 functional'], [10, 'VLT-003 unit rounding'], [12, 'VLT-001 functional']]);
+  assert.equal(tags[6].name, "[VLT-001 functional] owner's skip", 'a title is matched as the runner reports it, escapes decoded');
   assert.equal(tags[3].name, '[VLT-001 unit] handles %s', 'a tag keeps its test title');
-  assert.deepEqual(errors.map((e) => e.line), [3, 4, 9, 10], 'a tag in a comment or a string is no test');
+  assert.deepEqual(errors.map((e) => e.line), [3, 4, 9, 10, 11, 11], 'a tag in a comment, a string, a suite or a step is no test');
 });
 
 test('the Solidity reader takes tags from the syntax tree and refuses one on nothing', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {
@@ -301,4 +305,13 @@ test('two rows sharing a state and a step keep distinct keys in every obligation
   for (const o of ['model:lien step none.bind.owner', 'model:lien step none.bind.signer', 'model:lien pair none.bind.owner>bound.release', 'model:lien pair none.bind.signer>bound.release', 'model:lien route none.bind.signer>bound.release']) assert.ok(all.includes(o), o);
   assert.ok(!all.includes('model:lien step none.bind'), 'no bare key standing for both rows');
   assert.deepEqual([...rowKeys([{ From: 'A', Step: 'S', Who: 'X', 'Guarded by': 'VLT-001' }, { From: 'A', Step: 'S', Who: 'X', 'Guarded by': 'VLT-002' }]).values()], ['a.s.x.vlt-001', 'a.s.x.vlt-002']);
+});
+
+test('a model with more routes than the limit is refused, not cut short', () => {
+  // Thirteen steps in a row, each with two ways through: 8,192 routes.
+  const steps = [];
+  for (let i = 0; i < 13; i++) for (const w of ['A', 'B']) steps.push({ From: `S${i}`, Step: `go ${w}`, Who: 'x', 'Guarded by': '', To: `S${i + 1}` });
+  const m = { name: 'wide', file: 'f.md', line: 1, start: 'S0', ends: ["S13"], steps };
+  assert.throws(() => routes(m), /more than 5000 routes/);
+  assert.equal(routes(m, 10000).length, 8192);
 });

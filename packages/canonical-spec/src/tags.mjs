@@ -213,7 +213,9 @@ function skipRegex(text, i) {
 
 /** The title that follows a test opener ending at `i`, or null. */
 function titleAfter(text, i, chain) {
-  if (/\.\s*each$/.test(chain)) {
+  // A curried modifier takes its argument first: it.each(table)('title'),
+  // it.skipIf(cond)('title'), test.for(table)('title').
+  if (/\.\s*(?:each|skipIf|runIf|for)$/.test(chain)) {
     if (text[i] === '(') i = skipGroup(text, i);
     else if (text[i] === '`') i = skipString(text, i);
     else return null;
@@ -226,6 +228,16 @@ function titleAfter(text, i, chain) {
   return { at: i + 1, title: text.slice(i + 1, end - 1) };
 }
 
+/** A string literal's text as the runner sees it: its escapes decoded. */
+export function unescapeLiteral(raw) {
+  return raw.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r?\n|.)/g, (_, e) => {
+    if (e[0] === 'u') return String.fromCodePoint(parseInt(e[1] === '{' ? e.slice(2, -1) : e.slice(1), 16));
+    if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+    if (e === '\n' || e === '\r\n') return '';
+    return { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' }[e] ?? e;
+  });
+}
+
 /**
  * Each test title in a file: { at: index of its first character, title }.
  * The source is walked once, skipping comments, string literals and regular
@@ -234,7 +246,8 @@ function titleAfter(text, i, chain) {
  */
 export function testTitles(text) {
   const out = [];
-  const opener = /(?:it|test)((?:\s*\.\s*[a-zA-Z]+)*)\s*/y;
+  // Only a test's own modifiers: a suite (describe), a step or a hook is not a test.
+  const opener = /(?:it|test)((?:\s*\.\s*(?:only|skip|todo|fails|fail|fixme|slow|concurrent|sequential|each|skipIf|runIf|for))*)(?![\w$]|\s*\.)\s*/y;
   const word = /[\w$]+/y;
   let prev = ''; // the last significant character, to tell a regex from a division
   for (let i = 0; i < text.length; ) {
@@ -289,7 +302,7 @@ export function readScripts(root, files) {
       if (!lead) continue;
       for (const b of lead.matchAll(BRACKET)) {
         placed.add(at + b.index);
-        tags.push({ file: f, line: lineAt(text, at + b.index), on: 'test', name: title, contract: null, words: parseTagWords(b[1]) });
+        tags.push({ file: f, line: lineAt(text, at + b.index), on: 'test', name: unescapeLiteral(title), contract: null, words: parseTagWords(b[1]) });
       }
     }
     for (const m of text.matchAll(BRACKET_ID)) {

@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-41 statements and 0 models owe 127 obligations:
-15 abuse, 26 extra, 29 functional, 10 invariant, 2 path, 22 process, 21 unit, 2 walk.
+41 statements and 0 models owe 133 obligations:
+15 abuse, 26 extra, 31 functional, 10 invariant, 2 path, 24 process, 23 unit, 2 walk.
 
 ## Statements
 
@@ -37,7 +37,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-012 abuse PLT-T06` |  |
 | `PLT-013 invariant` | held through random walks |
 | `PLT-013 abuse PLT-T03` |  |
-| `PLT-020 extra` | the defaults for a rule (APP owed: the tests of each surface) |
+| `PLT-020 unit` |  |
+| `PLT-020 functional` |  |
+| `PLT-020 process` | on at least one path |
+| `PLT-020 extra` | (APP owed: the tests of each surface) |
 | `PLT-030 extra` | one functional test for each way a loan opens, showing the same fee |
 | `PLT-040 functional` | refused, and nothing changed; parties not split |
 | `PLT-040 extra` | on every step |
@@ -121,7 +124,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-120 functional` |  |
 | `PLT-120 process` | on at least one path |
 | `PLT-120 extra` | one record counted on every path step |
-| `PLT-121 extra` | the defaults for a rule (APP owed: the tests of each surface) |
+| `PLT-121 unit` |  |
+| `PLT-121 functional` |  |
+| `PLT-121 process` | on at least one path |
+| `PLT-121 extra` | (APP owed: the tests of each surface) |
 | `PLT-122 unit` |  |
 | `PLT-122 functional` |  |
 | `PLT-122 process` | on at least one path |
