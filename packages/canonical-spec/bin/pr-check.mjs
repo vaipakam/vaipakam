@@ -40,7 +40,8 @@ export function selection(tags, ids) {
   return {
     ids: [...ids].sort(),
     forgeMatchPath: files.length ? (files.length === 1 ? files[0] : `{${files.join(',')}}`) : '',
-    forgeMatchTest: names.length ? `^(${names.join('|')})$` : '',
+    // forge matches --match-test against the whole signature, "test_f(uint256)".
+    forgeMatchTest: names.length ? `^(${names.join('|')})\\(` : '',
     scriptTests: [...new Set(scripts.map((t) => `${t.file}:${t.line}`))].sort(),
   };
 }

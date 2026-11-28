@@ -97,7 +97,7 @@ test('diff ranges and the statements a change reaches, on either side', () => {
 
 test('the selection: the contract tests and the other tests that carry the reached statements', () => {
   const tags = [tag('VLT-001', 'unit', ''), tag('VLT-001', 'functional', '', { file: 'contracts/test/Y.t.sol', name: 'test_y' }), tag('VLT-002', 'functional', '', { name: 'test_z' }), { file: 'apps/a.test.ts', line: 4, on: 'test', name: '', contract: null, words: { id: 'VLT-001', kind: 'unit', key: '' } }, tag('VLT-001', '', '', { file: 'contracts/src/F.sol', name: 'f' })];
-  assert.deepEqual(selection(tags, new Set(['VLT-001'])), { ids: ['VLT-001'], forgeMatchPath: '{test/X.t.sol,test/Y.t.sol}', forgeMatchTest: '^(test_x|test_y)$', scriptTests: ['apps/a.test.ts:4'] });
+  assert.deepEqual(selection(tags, new Set(['VLT-001'])), { ids: ['VLT-001'], forgeMatchPath: '{test/X.t.sol,test/Y.t.sol}', forgeMatchTest: '^(test_x|test_y)\\(', scriptTests: ['apps/a.test.ts:4'] });
   assert.deepEqual(selection(tags, new Set()), { ids: [], forgeMatchPath: '', forgeMatchTest: '', scriptTests: [] });
 });
 
@@ -135,7 +135,7 @@ test('the check refuses a change to tagged code whose statement the description 
   // The tagged function changes: its statement must be named.
   writeFileSync(join(root, 'contracts/src/F.sol'), src('2'));
   assert.equal(quiet(() => prCheck(['--base', base, '--body', body, '--selection', sel], { root })), 1);
-  assert.deepEqual(JSON.parse(readFileSync(sel, 'utf8')), { ids: ['VLT-001'], forgeMatchPath: 'test/FTest.t.sol', forgeMatchTest: '^(test_f)$', scriptTests: [] });
+  assert.deepEqual(JSON.parse(readFileSync(sel, 'utf8')), { ids: ['VLT-001'], forgeMatchPath: 'test/FTest.t.sol', forgeMatchTest: '^(test_f)\\(', scriptTests: [] });
   writeFileSync(body, '## Statements\n\nVLT-001.\n');
   assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 0);
   // An id named only outside the section does not count.
