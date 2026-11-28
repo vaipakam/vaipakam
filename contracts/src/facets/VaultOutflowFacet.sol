@@ -29,7 +29,8 @@ interface IVaultOutflowPayoutGate {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        bool allowlisted
     ) external returns (bool held);
 }
 
@@ -281,7 +282,13 @@ contract VaultOutflowFacet is IVaipakamErrors {
         if (
             o.class_ != VaultOutflowTypes.OutflowClass.Recovery && LibProtectedAccount.isProtected(user)
                 && IVaultOutflowPayoutGate(address(this)).applyPayoutGate(
-                    user, _assetType(o.kind), o.asset, o.tokenId, o.amount, o.to
+                    user,
+                    _assetType(o.kind),
+                    o.asset,
+                    o.tokenId,
+                    o.amount,
+                    o.to,
+                    o.class_ == VaultOutflowTypes.OutflowClass.OwnerAllowlisted
                 )
         ) return o.amount;
 

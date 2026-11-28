@@ -14,7 +14,7 @@ import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -49,9 +49,10 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     );
 
     /// @notice `amount` of `owner`'s lending balance in `lendingAsset` left
-    ///         the balance and the vault, to the owner's wallet or to its
-    ///         controller (`by`), or stayed free in the vault of a recovered
-    ///         account (`by` = whoever ran the step).
+    ///         the balance through the owner's door of the outflow policy:
+    ///         paid to the owner's wallet (or its controller), queued behind a
+    ///         protected account's delay, or kept free in the vault of a
+    ///         locked or recovered account. `by` = whoever ran the step.
     /// @custom:event-category state-change/lending-balance
     event LendingBalanceWithdrawn(
         address indexed owner,
@@ -93,35 +94,33 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Withdraw `amount` of `account`'s lending balance in
     ///         `lendingAsset`, open at all times whatever the state of the
-    ///         slots or the switches. Paid to the account's own wallet, or to
-    ///         its controller once a replacement retired it; a protected
-    ///         account's payout waits its own delay.
+    ///         slots or the switches. Paid through the owner's door of the
+    ///         outflow policy: to the account's own wallet, or to its
+    ///         controller once a replacement retired it; a protected
+    ///         account's payout waits its own delay, and a locked one is kept
+    ///         in its vault.
     /// @dev    Called by the account's manager. A RECOVERED account's slots can
-    ///         never fill again and its key may be lost, so anyone may return
-    ///         its balance to the account's vault, where it stays free for the
-    ///         recovered account's sweep (#3246 part 2). Reverts
+    ///         never fill again and its key may be lost, so anyone may run it:
+    ///         the policy keeps the amount in the account's vault, free for
+    ///         the recovered account's sweep (#3246 part 2). Reverts
     ///         `LendingBalanceInsufficient` past the balance. The lien is
-    ///         released before the withdrawal, so the outflow policy sees the
-    ///         amount as free.
+    ///         released before the withdrawal, so the policy sees the amount
+    ///         as free. Open during a manual pause once the escape route has
+    ///         opened, as the owner's ordinary Withdraw is: the balance is the
+    ///         owner's own money and must not be the one balance a long pause
+    ///         keeps from them.
     function withdrawLendingBalance(address account, address lendingAsset, uint256 amount)
         external
         nonReentrant
-        whenNotPaused
     {
-        bool recovered = LibProtectedAccount.isRecovered(account);
-        if (!recovered) {
+        if (LibPausable.paused() && !LibProtectedAccount.escapeOpen()) revert LibPausable.EnforcedPause();
+        if (!LibProtectedAccount.isRecovered(account)) {
             LibProtectedAccount.requireManager(account);
             LibVaipakam._assertNotSanctioned(msg.sender);
         }
         if (amount == 0) revert LendingBalanceInvalidAmount();
         LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
-        if (recovered || msg.sender == account) {
-            LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
-        } else {
-            LibVaultOutflow.toAllowlisted(
-                account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, msg.sender, OutflowReason.WITHDRAW
-            );
-        }
+        LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
         _syncLedger(account, lendingAsset);
         emit LendingBalanceWithdrawn(
             account, lendingAsset, msg.sender, amount, LibVaipakam.storageSlot().lendingBalance[account][lendingAsset]

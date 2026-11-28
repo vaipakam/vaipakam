@@ -605,8 +605,11 @@ library LibProtectedAccount {
     ///         locked), in which case the route returns `amount` to its
     ///         caller without moving anything.
     /// @dev    Gated: a payout from a protected `account`'s vault to the
-    ///         account's own wallet, or to its controller once retired.
-    ///         A payout to anyone else (a counterparty, a vault) is the
+    ///         account's own wallet, or to its controller once retired, and
+    ///         EVERY owner payout to an address on the account's allowlist
+    ///         (`allowlisted`, the OwnerAllowlisted class) that a release has
+    ///         not bound: that one too waits the delay, or is held in a locked
+    ///         or full account's vault. A payout to anyone else (a counterparty, a vault) is the
     ///         protocol settling a position and passes untouched; so does
     ///         the one call a release has bound.
     ///         A retired account's payout to its OLD wallet is redirected:
@@ -618,12 +621,13 @@ library LibProtectedAccount {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        bool allowlisted
     ) internal returns (bool held) {
         Core memory c = core(account);
         if (!governs(c)) return false;
         if (consumeRelease(account, asset, tokenId, amount, recipient)) return false;
-        if (recipient != account && recipient != c.manager) return false;
+        if (!allowlisted && recipient != account && recipient != c.manager) return false;
         // Held, never refused: a protocol settlement must not revert because
         // the payee's account is locked or its queue is full. The asset stays
         // in the vault, tracked and credited to the depository ledger, for the
@@ -633,7 +637,9 @@ library LibProtectedAccount {
             emit PayoutHeldInVault(account, asset, tokenId, amount);
             return true;
         }
-        address to = c.retired ? c.manager : recipient;
+        // An allowlisted address keeps its own row; the owner's old wallet
+        // on a retired account is the one redirected to the controller.
+        address to = c.retired && !allowlisted ? c.manager : recipient;
         queuePayout(account, kind, asset, tokenId, amount, to);
         return true;
     }

@@ -18,6 +18,7 @@ import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -320,5 +321,34 @@ contract RecoveredReplacedAccountTest is SetupTest {
         _sweep(borrower);
         assertEq(_bal(mockERC20, rec) - recBefore, 3 ether, "the reserve reaches the recovery address");
         assertEq(_bal(mockERC20, borrower), walletBefore, "nothing to the account's wallet");
+    }
+
+    /// @dev A recovered account's lending balance: anyone may run the
+    ///      withdrawal (its key may be lost); the policy keeps the amount in
+    ///      the account's vault, nothing reaches the caller or a wallet, and
+    ///      the sweep moves it to the recovery address.
+    function test_aRecoveredAccountsLendingBalanceIsWithdrawnByAnyone_heldAndSwept() public {
+        deal(mockERC20, lender, ERC20(mockERC20).balanceOf(lender) + 5 ether);
+        vm.startPrank(lender);
+        ERC20(mockERC20).approve(address(diamond), 5 ether);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 5 ether);
+        vm.stopPrank();
+        _protect(lender);
+
+        vm.prank(anyone);
+        vm.expectRevert();
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether);
+
+        _clawback(lender, lender);
+        uint256 recBefore = _bal(mockERC20, rec);
+        uint256 walletBefore = _bal(mockERC20, lender);
+        vm.prank(anyone);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether);
+        assertEq(_bal(mockERC20, anyone), 0, "nothing to the caller");
+        assertEq(_bal(mockERC20, lender), walletBefore, "held, not paid to the wallet");
+        assertEq(LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20), 0, "left the balance");
+        _sweep(lender);
+        assertEq(_bal(mockERC20, rec) - recBefore, 5 ether, "the balance reaches the recovery address");
+        assertEq(_bal(mockERC20, lender), walletBefore, "nothing to the account's wallet");
     }
 }
