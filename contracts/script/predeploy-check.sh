@@ -36,6 +36,11 @@
 #       the "raised by" half of the error catalogue, matches what the same
 #       AST artifacts say: every entry function whose reachable code can
 #       raise each error.
+#   1f2. Function comments (#3951) — no function comment states a
+#       statement, refusal, preview, event or example that is wrong; every
+#       function in a path `function-comments.json` enforces meets the whole
+#       standard; and `preview-gaps.json` (every action naming no read-only
+#       preview) is current. Read from the same AST artifacts as 1c.
 #   1g. Signer seam guard (#3891) — every operator script signs and starts a
 #       broadcast only through script/lib/Signers.sol.
 #
@@ -370,6 +375,22 @@ elif node "$SCRIPT_DIR/error-raisers.mjs" --check; then
 else
   echo "  ✗ error raisers are stale — run node contracts/script/error-raisers.mjs," >&2
   echo "    then node packages/contracts/scripts/build-error-catalogue.mjs (or the ABI export)" >&2
+  FAIL=1
+fi
+
+# ── 1f2. Function comments (#3951) ────────────────────────────────────
+# The comment standard of CanonicalSpecDesign §13, read from the compiler's
+# devdoc / userdoc in the same artifacts as 1c.
+echo
+echo "[predeploy 1f2/4] function comments (#3951)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-function-comments.mjs" --check; then
+  : # the script prints its own lines
+else
+  echo "  ✗ function comments — fix the comments named above, or run" >&2
+  echo "    node contracts/script/check-function-comments.mjs --write if only the gap list is stale" >&2
   FAIL=1
 fi
 
