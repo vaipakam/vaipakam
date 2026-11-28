@@ -1,4 +1,4 @@
-## Canonical specification — function comments to one checked standard (PR #<n>)
+## Canonical specification — function comments to one checked standard (PR #4057)
 
 Every function a party can call is now measured against one comment standard of eight parts: purpose, inputs, what must be true before calling, the result and its event, the refusals, the read-only preview to call first, the statement it implements, and an example. A new pre-deploy step reads the compiler's own documentation output and checks it. The standard and an example comment are in `docs/procedures/FunctionCommentStandard.md`.
 
