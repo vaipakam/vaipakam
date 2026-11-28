@@ -18,6 +18,12 @@
  * non-party wallet (a liquidator's or keeper's bonus, the admin's treasury
  * claim) or into a vault is legitimate; a new push must say which it is.
  *
+ * A site may also be the account's OWN balance leaving by the gated `Owner`
+ * door: `LibVaultOutflow.toOwner` pays only the account's own wallet, and the
+ * policy queues it behind the delay for a protected account, the same gate
+ * the one Withdraw uses. Such an entry names its `doors`, so it admits that
+ * door alone: a `toAllowlisted` or a push in the same function still fails.
+ *
  * Each site is keyed by file, contract and function with its count, like
  * check-raw-payouts.mjs, so a second call in a listed function fails, and a
  * listed site that no longer calls fails too. It reads the same AST
@@ -53,12 +59,14 @@ const HOST_ENTRIES = new Set(['vaultOutflowToOwner']);
 const WITHDRAW = 'THE one Withdraw: the account\'s own asset to its own wallet (or queued behind the delay).';
 const QUEUE = 'The protected payout queue\'s release, after the delay, to the manager or an allowlisted address.';
 const INTO_VAULT = 'Into a user\'s VAULT, credited there; never a wallet.';
+const OWN_BALANCE = 'The account\'s own balance to its own wallet through the gated Owner door (queued behind the delay for a protected account).';
 const NON_PARTY = 'A non-party\'s own payment, to its wallet (the payout rule pays only parties into vaults).';
 
 /** Every allowed site, with why. */
 export const ALLOWED = [
   { site: 'src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw', count: 1, reason: WITHDRAW },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet._pay', count: 2, reason: QUEUE },
+  { site: 'src/facets/LendingBalanceFacet.sol:LendingBalanceFacet.withdrawLendingBalance', count: 1, doors: ['LibVaultOutflow.toOwner'], reason: `${OWN_BALANCE} The lending balance.` },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet.creditOwnerVault', count: 1, reason: INTO_VAULT },
   { site: 'src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation', count: 1, reason: `${NON_PARTY} The partial liquidator's bonus.` },
   { site: 'src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's bonus.` },
@@ -128,6 +136,8 @@ export function verdict(sites, allowed = ALLOWED) {
     const entry = listed.get(key);
     if (!entry) {
       problems.push(`${key}: ${site.count} wallet door or push(es) (${where}) — a party is paid into its vault (payout rule); list a non-party or vault push with its reason`);
+    } else if (entry.doors && site.refs.some((r) => !entry.doors.includes(r.label))) {
+      problems.push(`${key}: listed for ${entry.doors.join(', ')} only, found ${where} — any other door is a new payout to justify`);
     } else if (entry.count !== site.count) {
       problems.push(`${key}: listed with ${entry.count}, found ${site.count} (${where}) — a changed count is a new payout to justify`);
     }
