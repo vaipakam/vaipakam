@@ -11,6 +11,7 @@ import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
@@ -275,6 +276,100 @@ contract LenderIntentCapitalTest is SetupTest {
 
     function _depository(address who) internal view returns (uint256) {
         return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(who, mockERC20, 0);
+    }
+
+    /// @dev Protected mode on: the withdrawal leaves the lending balance at
+    ///      once and waits the account's delay in the payout queue; the
+    ///      release pays the owner's wallet.
+    function test_withdraw_protected_queuedThenReleased() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        assertEq(_capital(), 0, "left the balance");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "queued, not paid");
+        uint256[] memory ids = VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender);
+        assertEq(ids.length, 1, "one queued payout");
+        LibVaipakam.PendingPayout memory p = VaultPayoutFacet(address(diamond)).getPendingPayout(ids[0]);
+        assertEq(p.recipient, lender, "to the owner's wallet");
+        assertEq(p.amount, PRINCIPAL, "the whole amount");
+
+        vm.expectRevert();
+        VaultPayoutFacet(address(diamond)).releasePayout(ids[0]);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        VaultPayoutFacet(address(diamond)).releasePayout(ids[0]);
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "released to the wallet");
+    }
+
+    /// @dev A locked account: the withdrawal leaves the lending balance but
+    ///      is held in the vault, free for the owner's later Withdraw; no row
+    ///      is queued and nothing reaches a wallet.
+    function test_withdraw_locked_heldInTheVault() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        LibTestProtection.lock(address(diamond), lender, lender);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibProtectedAccount.PayoutHeldInVault(lender, mockERC20, 0, PRINCIPAL);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        assertEq(_capital(), 0, "left the balance");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "held, not paid");
+        assertEq(VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender).length, 0, "nothing queued");
+    }
+
+    /// @dev The gate holds EVERY unbound owner payout to an allowlisted
+    ///      address, not only one to the owner's wallet: it is queued to that
+    ///      address behind the delay, and kept in the vault while locked. A
+    ///      payout outside that class to the same address passes.
+    function test_gate_holdsAnUnboundAllowlistedPayout() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        address dest = makeAddr("allowlistedDest");
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        LibTestProtection.allow(address(diamond), lender, lender, dest, 2 days);
+
+        vm.prank(address(diamond));
+        bool held = VaultPayoutFacet(address(diamond)).applyPayoutGate(lender, 0, mockERC20, 0, 1 ether, dest, false);
+        assertFalse(held, "not the owner class: passes");
+
+        vm.prank(address(diamond));
+        held = VaultPayoutFacet(address(diamond)).applyPayoutGate(lender, 0, mockERC20, 0, 1 ether, dest, true);
+        assertTrue(held, "allowlisted: held");
+        uint256[] memory ids = VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender);
+        assertEq(ids.length, 1, "queued");
+        assertEq(VaultPayoutFacet(address(diamond)).getPendingPayout(ids[0]).recipient, dest, "to the allowlisted address");
+
+        LibTestProtection.lock(address(diamond), lender, lender);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibProtectedAccount.PayoutHeldInVault(lender, mockERC20, 0, 1 ether);
+        vm.prank(address(diamond));
+        held = VaultPayoutFacet(address(diamond)).applyPayoutGate(lender, 0, mockERC20, 0, 1 ether, dest, true);
+        assertTrue(held, "locked: kept in the vault");
+    }
+
+    /// @dev A manual pause refuses the withdrawal until the escape route
+    ///      opens, then allows it, as the owner's ordinary Withdraw does.
+    function test_withdraw_duringPause_onlyOnceTheEscapeOpens() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(lender);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid through the escape");
+        assertEq(_capital(), 0, "left the balance");
     }
 
     function _replaceLender(address nominee) internal {
