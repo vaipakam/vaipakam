@@ -784,6 +784,50 @@ either a rule the specification lacks (a question for the owner) or a
 check of how the code is built, which is tagged as that with a reason. The
 mapping is trusted only as far as section 11 proves it.
 
+**The trace page.** The owner asked on 2026-11-23 for a way to trace a
+statement to the code and the tests, and back, and approved this form the
+same day. One page for each statement is generated in CI from the tags and
+not committed, like the gap report. It shows the functions whose comments
+name the statement (section 13), the errors whose catalogue entry names it,
+the tests that carry its tags with each one's last result, and the
+obligations that have no test. The same build writes the reverse view: for
+each function, the statements its comment names, with every callable
+function that names none listed. The review's verdict (section 12) is
+joined in only on a private copy while findings are open. The public page
+says only whether the statement has been reviewed, and nothing of what the
+review found. A held statement (section 3.6) has its page only on the
+private copy, and the public reverse view leaves its id out. Nothing on
+either page is kept by hand.
+
+**The pull request check.** For a pull request that changes contract code,
+a check reads the code the change touches from the compiler's syntax tree,
+before and after: functions, modifiers, library functions and constants
+alike. It then takes every callable function that reaches that code,
+through internal calls, modifiers and self-calls through the Diamond, or
+that reads a changed constant. Calls are followed as the error catalogue's
+map of raisers follows them. So a change to a modifier or a shared library
+reaches every function that uses it, though none of those functions was
+edited. The check collects the statements those functions' comments name.
+Each one must appear in the description's "Statements" section, as a
+statement the change implements or as one it touches with no change of
+behaviour. A missing one fails the check by its id, and a reached function
+that names no statement is reported by name. The same check runs the tests
+tagged with those statements, so a change to a rule's code runs the rule's
+own tests on that pull request. It sits beside the drift check of section
+15, which reads the description alone. Held statements are outside the
+public part of the check: the description never names one, and the public
+check never prints, counts or fails on one. The same matching runs for them
+on the private copy, against the private records, and its result is kept
+there.
+
+**In the refactor.** Statement ids go into the comments of the refactored
+code as each facet is written (section 13), and not into the code it
+replaces. Tests are tagged now, by the mapping pass, because they carry
+across: the same tagged tests then run against the old code and the new,
+which gives the refactor's comparison a result for each statement. A
+function the refactor moves keeps the ids in its comment, and the pull
+request check refuses a move that drops one.
+
 `docs/TestScopes/` is replaced section by section as catalogues are
 generated, and its files move to `docs/OlderDocs/` when the last one is.
 
@@ -1119,6 +1163,24 @@ running report.
     from one build, passes the deployed-code comparison on both. The same
     contract with one such value changed fails by that value's name, and
     with one changed byte of other code fails on the hash.
+49. A statement named by one function's comment, one error's catalogue
+    entry and two tagged tests has a trace page that lists all four and
+    each test's last result; a callable function whose comment names no
+    statement is listed in the reverse view.
+50. A pull request that changes a function whose comment names VLT-014,
+    and whose description does not name VLT-014, fails the pull request
+    check by that id. The same pull request naming it passes, and the
+    tests tagged VLT-014 ran on it.
+51. A function moved to another facet with its comment's statement id
+    dropped fails the pull request check.
+52. A pull request that changes only a modifier, and no function, collects
+    the statements of every function that uses the modifier, and runs
+    their tagged tests. A change to a library function does the same for
+    every function that reaches it.
+53. A pull request whose change reaches a function traced to a held
+    statement passes the public check with a description that names no
+    held id, and no held id appears in the check's public output. The
+    private run matches it against the private records.
 
 ## 17. Alternatives considered
 
@@ -1226,6 +1288,18 @@ running report.
     or the indexer is outside it.
 37. **Match features to statements by searching for words.** Rejected: a
     statement that mentions a thing does not state what it does.
+38. **A mapping file from statement ids to files and functions, kept by
+    hand.** Rejected: it sits away from the code and drifts with every
+    move. The ids live in the comments and the tests, where the tools read
+    them, and the trace page is built from those.
+39. **An id on every line that carries a rule, or in the code the refactor
+    replaces.** Rejected: on every line the ids are noise and go stale,
+    and in the old code they are work the refactor throws away. One id
+    list for each function, in its comment, is the unit.
+40. **The review's trace table as the only trace.** Rejected as the only
+    one: it is private while it holds findings, it is made once for each
+    review unit, and it is not live. The trace page is generated on every
+    build.
 
 ## 18. Recommendation
 
@@ -1270,6 +1344,7 @@ audit tag.
 | The input tables, their check against the compiled interface, and the unit tests generated from them | Test tooling builds the check and the generator. The area that owns a contract fills its rows from the statements | With each section. Checks that protect funds before the refactor, the rest in it |
 | The folder check, the neighbours report | Test tooling | First |
 | The catalogue tool, the tag readers, the gap report | Test tooling | After the check |
+| The trace page and its reverse view, and the pull request check | Test tooling, beside the gap report | With the tag readers |
 | The reference model and the worked examples | Test tooling, from the statements alone. Design reads it against them | With the first fund-movement section |
 | The path generator, the runner, the drivers and the balance helper | Test tooling, with drivers by threads that did not write the code | After the first lifecycle model |
 | The mapping pass over existing tests | Test tooling leads. The area threads for their own packages | Each section |
