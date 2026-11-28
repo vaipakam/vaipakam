@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
-import { catalogue, dimensionValues, obligationId, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
+import { catalogue, dimensionValues, obligationId, otherCallers, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
 import { checkTags, findSolc, gapReport, readScripts, readSolidity, resolveRuns } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
 import { specIndex } from '../bin/tags.mjs';
@@ -408,4 +408,23 @@ test('an inherited test passes only when every contract that runs it passed', ()
   assert.match(page([['A.test_gate', 'passed'], ['B.test_gate', 'failed']]), /\| failed \|/);
   assert.match(page([['A.test_gate', 'passed'], ['C.x', 'passed']]), /\| not run \|/, 'one run not reported');
   assert.match(page([['GateBase.test_gate', 'passed'], ['C.x', 'passed']]), /\| not run \|/, 'never under the abstract base');
+});
+
+test('other callers: the longest name is read first, and a side\'s lender or borrower is its holder', () => {
+  const parties = ['owner|a vault\'s owner', 'guard-owner|the guard\'s owner', 'guard-guardian|the guard\'s guardian', 'holder|a position\'s holder', 'lender|the lender', 'borrower|the borrower', 'stranger|a stranger']
+    .map((r) => { const [short, party] = r.split('|'); return { short, party }; });
+  const others = (held) => otherCallers({ parts: { 'Held by': held } }, parties);
+  assert.deepEqual(others("the guard's owner."), ['owner', 'guard-guardian', 'holder', 'lender', 'borrower', 'stranger']);
+  assert.deepEqual(others('the lender.'), ['owner', 'guard-owner', 'guard-guardian', 'borrower', 'stranger']);
+  assert.deepEqual(others("the holder of the borrower's position."), ['owner', 'guard-owner', 'guard-guardian', 'lender', 'stranger']);
+  assert.equal(others('nobody.'), null);
+});
+
+test('with the glossary party list: "guardian" names its record, and a signer that waits is a nominee', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const withText = (t) => [parseFile('docs/CanonicalSpec/vault.md', SPEC.replace('a second binding.', `a second binding. ${t}`)), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
+  const party = (t) => checkSpec(withText(t)).filter((f) => f.rule === 'party').map((f) => f.message);
+  assert.deepEqual(party("The guard's guardian and the register's guardian may pause."), []);
+  assert.match(party('The guardian may pause.')[0], /"guardian" names no record/);
+  assert.match(party('A waiting signer may not act.')[0], /write "nominee"/);
 });

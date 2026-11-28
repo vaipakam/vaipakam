@@ -109,11 +109,29 @@ export function refusedFor(s) {
  */
 export function otherCallers(s, parties) {
   if (!parties.length) return null;
-  const held = String(s.parts?.['Held by'] ?? '').toLowerCase();
-  const isHolder = (p) => new RegExp(`(^|[^a-z-])${p.short.replace(/[-]/g, '[- ]')}($|[^a-z-])`).test(held) || (p.party && held.includes(p.party.toLowerCase()));
-  const holders = parties.filter(isHolder);
-  if (!holders.length) return null;
-  return parties.filter((p) => !holders.includes(p)).map((p) => p.short);
+  let held = ` ${String(s.parts?.['Held by'] ?? '').toLowerCase()} `;
+  // The longest names are read first and blanked once read, so "the guard's
+  // owner" names the guard's owner and not a vault's owner as well.
+  const names = parties
+    .flatMap((p) => [p.party, p.short, p.short.replace(/-/g, ' ')].filter(Boolean).map((n) => ({ p, n: n.toLowerCase() })))
+    .sort((a, b) => b.n.length - a.n.length);
+  const holders = new Set();
+  for (const { p, n } of names) {
+    const re = new RegExp(`(^|[^a-z'-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^a-z'-])`, 'g');
+    if (re.test(held)) {
+      holders.add(p.short);
+      held = held.replace(re, (m, pre) => `${pre}${' '.repeat(m.length - pre.length)}`);
+    }
+  }
+  if (!holders.size) return null;
+  // A lender or a borrower is also the holder of that side's position, and the
+  // holder of a side is that side's lender or borrower: neither is an other caller.
+  const sides = ['lender', 'borrower'].filter((x) => holders.has(x) || (holders.has('holder') && held.includes(x)));
+  if (sides.length) {
+    holders.add('holder');
+    for (const x of sides) holders.add(x);
+  }
+  return parties.filter((p) => !holders.has(p.short)).map((p) => p.short);
 }
 
 /** The obligations one statement owes. */

@@ -222,6 +222,14 @@ export function checkSpec(parsed, opts = {}) {
     // A held statement released (its mark removed) keeps its id: an id is never
     // renumbered, so a statement in the held range without the mark is allowed.
     for (const f of textFindings(s, { glossary, refused: refusedList(opts.wording, s.code) })) add(s.file, s.line, f.rule, `${s.id}: ${f.message}`);
+    // Once the glossary lists the parties, a statement uses its words: a
+    // guardian is always some record's guardian, and a signer that waits is a nominee.
+    if (parties.parties.length) {
+      const text = statementText(s);
+      if (/(^|[^\w'-])guardian/i.test(text.replace(/\b(guard|register)(['’]s|-)\s*guardian/gi, '')))
+        add(s.file, s.line, 'party', `${s.id}: "guardian" names no record; write the guard's guardian or the register's guardian`);
+      if (/\bwaiting signers?\b/i.test(text)) add(s.file, s.line, 'party', `${s.id}: write "nominee" for a signer that waits`);
+    }
     // **Refused for:** names glossary parties, once the glossary lists them.
     if (s.parts['Refused for'] != null && parties.parties.length) {
       const entries = s.parts['Refused for'].split(';').map((e) => e.trim().replace(/\.$/, '')).filter(Boolean);

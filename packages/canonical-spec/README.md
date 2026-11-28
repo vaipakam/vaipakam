@@ -70,7 +70,11 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   Once the glossary carries its "Short name | Party | Means" and "Qualifier | Means" tables, an
   entry is `<short name>` or `<qualifier> <short name>`, its key is the entry with spaces as
   hyphens (`flagged-owner`), and the check refuses a name or qualifier the tables lack. An
-  authority then owes `functional other-caller.<short name>` for every party but its holder.
+  authority then owes `functional other-caller.<short name>` for every party but the one its
+  "Held by" names (the longest name read first, so "the guard's owner" is not also a vault's
+  owner), and less the side that party holds: a lender or a borrower is also its position's
+  holder. The check then also refuses "guardian" with no record before it (write the guard's
+  or the register's guardian) and "waiting signer" (write "nominee").
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
