@@ -1,4 +1,4 @@
-# The baseline record and its check: what "tagged" means
+## The baseline record and its check: what "tagged" means (PR #4034)
 
 Closes #3964.
 
