@@ -35,7 +35,8 @@ const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 export function selection(tags, ids) {
   const sol = tags.filter((t) => t.on !== 'test' && /(^|\/)test\//.test(t.file) && ids.has(t.words.id));
   const scripts = tags.filter((t) => t.on === 'test' && ids.has(t.words.id));
-  const files = [...new Set(sol.map((t) => t.file.replace(/^contracts\//, '')))].sort();
+  // A base's test runs in the files of the contracts that inherit it.
+  const files = [...new Set(sol.flatMap((t) => (t.runs ? t.runs.map((r) => r.file) : [t.file])).map((f) => f.replace(/^contracts\//, '')))].sort();
   const names = [...new Set(sol.map((t) => t.name))].sort();
   return {
     ids: [...ids].sort(),

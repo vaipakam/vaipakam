@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordEntries } from '../src/parse.mjs';
 import { catalogue } from '../src/catalogue.mjs';
-import { checkTags, gapReport, readScripts, readSolidity } from '../src/tags.mjs';
+import { checkTags, gapReport, isSolidityTest, readScripts, readSolidity, resolveRuns } from '../src/tags.mjs';
 import { readFolder } from './catalogue.mjs';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -49,6 +49,10 @@ export function readTags(root = REPO) {
   // Only files that mention the tag go to the parser: an untagged file holds no tag.
   const tagged = solidity.filter((f) => readFileSync(join(root, f), 'utf8').includes('@custom:spec'));
   const sol = readSolidity(root, tagged);
+  // A tagged base's test runs in contracts that may carry no tag, so every
+  // test file is read for its contracts (a parse-only tree: no imports).
+  const rest = solidity.filter((f) => isSolidityTest(f) && !tagged.includes(f));
+  resolveRuns(sol.tags, [...sol.contracts, ...readSolidity(root, rest).contracts]);
   const js = readScripts(root, scripts);
   return { tags: [...sol.tags, ...js.tags], errors: [...sol.errors, ...js.errors] };
 }

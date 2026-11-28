@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
 import { catalogue, dimensionValues, obligationId, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
-import { checkTags, findSolc, gapReport, readScripts, readSolidity } from '../src/tags.mjs';
+import { checkTags, findSolc, gapReport, readScripts, readSolidity, resolveRuns } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
 import { specIndex } from '../bin/tags.mjs';
+import { tracePages } from '../src/trace.mjs';
 
 const STMT = (id, kind, parts, owed = `the defaults for a ${kind}.`) => `### ${id} · ${kind}
 
@@ -155,7 +156,7 @@ test('[test 9] the committed catalogue is refused when stale, and accepted once 
 test('[test 17] tags: a tag must name an obligation the catalogue lists, or in code a statement', () => {
   const index = specIndex(parsed());
   index.retired.add('VLT-010');
-  const tag = (words, file = 'contracts/test/X.t.sol', on = 'function') => ({ file, line: 1, on, name: 'test_x', contract: 'X', words: (() => { const w = words.split(' '); return { id: w[0] ?? '', kind: w[1] ?? '', key: w.slice(2).join(' '), extra: w.length > 3 }; })() });
+  const tag = (words, file = 'contracts/test/X.t.sol', on = 'function') => ({ file, line: 1, on, name: 'test_x', contract: 'X', visibility: 'public', words: (() => { const w = words.split(' '); return { id: w[0] ?? '', kind: w[1] ?? '', key: w.slice(2).join(' '), extra: w.length > 3 }; })() });
   const errs = (t) => checkTags([t], index).map((e) => e.message);
   assert.deepEqual(errs(tag('VLT-002 functional lien.none.bind')), []);
   assert.deepEqual(errs(tag('VLT-001 unit')), [], 'an empty key where the kind owes one test');
@@ -355,4 +356,56 @@ test('with the glossary party list: refusals keyed by its entries, authorities s
   const bare = [parseFile('docs/CanonicalSpec/vault.md', `${spec}\n${auth}`)];
   assert.deepEqual(own(bare, 'VLT-007').filter((o) => o.includes('other-caller')), ['VLT-007 functional other-caller']);
   assert.deepEqual(party([parseFile('docs/CanonicalSpec/vault.md', spec.replace('stranger; flagged owner', 'alien'))]), []);
+});
+
+test('a Solidity tag sits on a test forge runs: never on an error, a helper or a test nothing inherits', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spec-runs-'));
+  mkdirSync(join(dir, 'contracts/test'), { recursive: true });
+  writeFileSync(join(dir, 'contracts/test/Base.t.sol'), `// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+abstract contract GateBase {
+    /// @custom:spec VLT-001 unit
+    function test_gate() public {}
+    /// @custom:spec VLT-001 unit
+    function _helper() internal {}
+    /// @custom:spec VLT-001 unit
+    function setUp() public {}
+    /// @custom:spec VLT-001
+    error Nope();
+}
+abstract contract Orphan {
+    /// @custom:spec VLT-001 unit
+    function test_orphan() public {}
+}
+`);
+  writeFileSync(join(dir, 'contracts/test/Gate.t.sol'), `// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+import {GateBase} from "./Base.t.sol";
+abstract contract Middle is GateBase {}
+contract GateTest is Middle {}
+contract GatePreTest is GateBase {}
+`);
+  const head = readSolidity(dir, ['contracts/test/Base.t.sol']);
+  const rest = readSolidity(dir, ['contracts/test/Gate.t.sol']);
+  resolveRuns(head.tags, [...head.contracts, ...rest.contracts]);
+  const gate = head.tags.find((t) => t.name === 'test_gate');
+  assert.deepEqual(gate.runs, [{ contract: 'GatePreTest', file: 'contracts/test/Gate.t.sol' }, { contract: 'GateTest', file: 'contracts/test/Gate.t.sol' }]);
+  const index = specIndex(parsed());
+  const msgs = checkTags(head.tags, index).map((e) => [e.line, e.message]);
+  assert.deepEqual(msgs.map(([l]) => l), [6, 8, 10, 14]);
+  assert.match(msgs[0][1], /_helper is a helper, not a test/);
+  assert.match(msgs[1][1], /setUp is a helper, not a test/);
+  assert.match(msgs[2][1], /an error in a test file is not a test/);
+  assert.match(msgs[3][1], /no contract that runs inherits Orphan/);
+});
+
+test('an inherited test passes only when every contract that runs it passed', () => {
+  const t = { file: 'contracts/test/Base.t.sol', line: 4, on: 'function', name: 'test_gate', contract: 'GateBase', visibility: 'public', runs: [{ contract: 'A', file: 'f' }, { contract: 'B', file: 'f' }], words: { id: 'VLT-001', kind: 'unit', key: '' } };
+  const index = specIndex(parsed());
+  const statements = parsed()[0].statements.filter((s) => s.id === 'VLT-001');
+  const page = (results) => tracePages({ statements, obligations: index.obligations, tags: [t], results: new Map(results) })['VLT-001.md'];
+  assert.match(page([['A.test_gate', 'passed'], ['B.test_gate', 'passed']]), /GateBase\.test_gate \| passed \|/);
+  assert.match(page([['A.test_gate', 'passed'], ['B.test_gate', 'failed']]), /\| failed \|/);
+  assert.match(page([['A.test_gate', 'passed'], ['C.x', 'passed']]), /\| not run \|/, 'one run not reported');
+  assert.match(page([['GateBase.test_gate', 'passed'], ['C.x', 'passed']]), /\| not run \|/, 'never under the abstract base');
 });

@@ -109,7 +109,14 @@ function resultOf(t, results) {
     if (!rs.length) return 'not run';
     return rs.includes('failed') ? 'failed' : rs.every((r) => r === 'skipped') ? 'skipped' : 'passed';
   }
-  return results.get(tagName(t)) ?? 'not run';
+  if (!t.runs) return results.get(tagName(t)) ?? 'not run';
+  // A test runs once in every contract that inherits it; it counts as passed
+  // only when every one of those runs was reported and none failed.
+  const rs = t.runs.map((r) => results.get(`${r.contract}.${t.name}`));
+  if (!rs.length) return 'not run';
+  if (rs.includes('failed')) return 'failed';
+  if (rs.includes(undefined)) return 'not run';
+  return rs.every((r) => r === 'skipped') ? 'skipped' : 'passed';
 }
 
 /** A refusal whose parties are not yet listed never reads as carried. */

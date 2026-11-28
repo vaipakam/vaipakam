@@ -80,15 +80,19 @@ export function parseTagWords(text) {
 /**
  * Read the `@custom:spec` tags of Solidity files from a parse-only syntax tree.
  * `files` are paths relative to `root`. Returns {tags, errors}. A tag is
- * {file, line, on: 'function'|'error', name, contract, words, test}.
+ * {file, line, on: 'function'|'error', name, contract, visibility, words}.
+ * It also returns every contract declared in the files, {file, name, kind,
+ * abstract, bases}, so a test can be resolved to the contracts that run it
+ * ({@link resolveRuns}).
  */
 export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}) {
   const tags = [];
   const errors = [];
-  if (!files.length) return { tags, errors };
+  const contracts = [];
+  if (!files.length) return { tags, errors, contracts };
   if (!solc) {
     errors.push({ file: '', line: 0, message: `no solc ${SOLC_VERSION} found: set SOLC, or run forge once so its copy is installed` });
-    return { tags, errors };
+    return { tags, errors, contracts };
   }
   for (let i = 0; i < files.length; i += batch) {
     const chunk = files.slice(i, i + batch);
@@ -112,7 +116,17 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
       let attached = 0;
       const visit = (node, contract) => {
         if (!node || typeof node !== 'object') return;
-        if (node.nodeType === 'ContractDefinition') contract = node.name;
+        if (node.nodeType === 'ContractDefinition') {
+          contract = node.name;
+          contracts.push({
+            file: f,
+            name: node.name,
+            kind: node.contractKind,
+            abstract: Boolean(node.abstract),
+            // A base may be written qualified (Lib.Base); its own name is the last part.
+            bases: (node.baseContracts ?? []).map((b) => String(b.baseName?.name ?? b.baseName?.namePath ?? '').split('.').pop()).filter(Boolean),
+          });
+        }
         if ((node.nodeType === 'FunctionDefinition' || node.nodeType === 'ErrorDefinition') && node.documentation?.text) {
           // The tag's words come from the comment as the compiler read it;
           // its line from the same span of the source, so a /** */ block
@@ -134,6 +148,7 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
               })(),
               name: node.name || node.kind,
               contract,
+              visibility: node.visibility ?? null,
               words: parseTagWords(m[1]),
             });
           }
@@ -152,8 +167,56 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
       }
     }
   }
-  return { tags, errors };
+  return { tags, errors, contracts };
 }
+
+/**
+ * Resolve each Solidity test tag to the contracts that run it. forge runs a
+ * test in every concrete contract that declares or inherits it, and reports it
+ * under that contract's name, never under an abstract base's. So a tag on a
+ * base's test gets `runs`: every non-abstract contract (kind contract) that is
+ * the declaring contract or inherits it, at any depth, with its file. An empty
+ * `runs` is a test nothing runs. Tags outside test files are left as they are.
+ * `contracts` must cover every test file, tagged or not, since a contract that
+ * inherits a tagged base need carry no tag itself.
+ */
+export function resolveRuns(tags, contracts) {
+  const children = new Map();
+  for (const c of contracts) for (const b of c.bases) {
+    if (!children.has(b)) children.set(b, []);
+    children.get(b).push(c);
+  }
+  const byName = new Map();
+  for (const c of contracts) {
+    if (!byName.has(c.name)) byName.set(c.name, []);
+    byName.get(c.name).push(c);
+  }
+  const runsOf = (name) => {
+    const seen = new Set();
+    const runs = [];
+    const stack = [...(byName.get(name) ?? [])];
+    while (stack.length) {
+      const c = stack.pop();
+      const k = `${c.file}:${c.name}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (c.kind === 'contract' && !c.abstract) runs.push({ contract: c.name, file: c.file });
+      stack.push(...(children.get(c.name) ?? []));
+    }
+    return runs.sort((a, b) => `${a.file}:${a.contract}`.localeCompare(`${b.file}:${b.contract}`));
+  };
+  const memo = new Map();
+  for (const t of tags) {
+    if (t.on !== 'function' || !isSolidityTest(t.file) || !t.contract) continue;
+    if (!memo.has(t.contract)) memo.set(t.contract, runsOf(t.contract));
+    t.runs = memo.get(t.contract);
+  }
+  return tags;
+}
+
+/** A forge test function: its name, and visible to the runner. */
+export const SOLIDITY_TEST_NAME = /^(test|invariant|statefulFuzz)/;
+const isRunnableTest = (t) => SOLIDITY_TEST_NAME.test(t.name ?? '') && (t.visibility === 'public' || t.visibility === 'external');
 
 /**
  * A test's opening: it / test, with any .only, .skip, .concurrent … and, for
@@ -357,6 +420,18 @@ export function checkTags(tags, { known, retired, obligations }) {
       continue;
     }
     const code = t.on !== 'test' && !isSolidityTest(t.file);
+    if (!code && t.on === 'error') {
+      errors.push({ ...where, message: 'an error in a test file is not a test; tag the test that expects it' });
+      continue;
+    }
+    if (!code && t.on === 'function' && !isRunnableTest(t)) {
+      errors.push({ ...where, message: `${t.name} is a helper, not a test: forge runs only public or external functions named test…, invariant… or statefulFuzz…; tag the test that calls it` });
+      continue;
+    }
+    if (!code && t.on === 'function' && t.runs && !t.runs.length) {
+      errors.push({ ...where, message: `no contract that runs inherits ${t.contract}, so ${t.name} never runs` });
+      continue;
+    }
     if (code) {
       if (kind) errors.push({ ...where, message: `code names the statement it implements by its id alone ("@custom:spec ${id}"); the kind of test belongs on a test` });
       continue;
