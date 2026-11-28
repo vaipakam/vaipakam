@@ -798,14 +798,21 @@ says only whether the statement has been reviewed, and nothing of what the
 review found. Nothing on either page is kept by hand.
 
 **The pull request check.** For a pull request that changes contract code,
-a check reads the functions the change touches from the compiler's syntax
-tree, before and after, and collects the statements their comments name.
+a check reads the code the change touches from the compiler's syntax tree,
+before and after: functions, modifiers, library functions and constants
+alike. It then takes every callable function that reaches that code,
+through internal calls, modifiers and self-calls through the Diamond, or
+that reads a changed constant. Calls are followed as the error catalogue's
+map of raisers follows them. So a change to a modifier or a shared library
+reaches every function that uses it, though none of those functions was
+edited. The check collects the statements those functions' comments name.
 Each one must appear in the description's "Statements" section, as a
 statement the change implements or as one it touches with no change of
-behaviour. A missing one fails the check by its id. The same check runs
-the tests tagged with those statements, so a change to a rule's code runs
-the rule's own tests on that pull request. It sits beside the drift check
-of section 15, which reads the description alone.
+behaviour. A missing one fails the check by its id, and a reached function
+that names no statement is reported by name. The same check runs the tests
+tagged with those statements, so a change to a rule's code runs the rule's
+own tests on that pull request. It sits beside the drift check of section
+15, which reads the description alone.
 
 **In the refactor.** Statement ids go into the comments of the refactored
 code as each facet is written (section 13), and not into the code it
@@ -1160,6 +1167,10 @@ running report.
     tests tagged VLT-014 ran on it.
 51. A function moved to another facet with its comment's statement id
     dropped fails the pull request check.
+52. A pull request that changes only a modifier, and no function, collects
+    the statements of every function that uses the modifier, and runs
+    their tagged tests. A change to a library function does the same for
+    every function that reaches it.
 
 ## 17. Alternatives considered
 
