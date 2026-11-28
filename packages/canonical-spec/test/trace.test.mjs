@@ -1,0 +1,129 @@
+// The trace pages and the pull-request check on tagged code (#3948, owner decision 2026-11-23).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseFile } from '../src/parse.mjs';
+import { diffRanges, reachedStatements, readResults, readVerdicts, tracePages } from '../src/trace.mjs';
+import { findSolc } from '../src/tags.mjs';
+import { specIndex } from '../bin/tags.mjs';
+import { main as prCheck, selection } from '../bin/pr-check.mjs';
+
+const SPEC = `### VLT-001 · rule
+
+**Who:** the vault's owner.
+**When:** it applies.
+
+The outcome.
+
+- **Tests owed:** the defaults for a rule.
+
+### VLT-002 · refusal
+
+**Who:** anyone else.
+**When:** they try.
+
+It is refused.
+
+- **Refused as:** not the owner.
+- **Tests owed:** the defaults for a refusal.
+`;
+
+const parsed = () => [parseFile('docs/CanonicalSpec/vault.md', SPEC)];
+const tag = (id, kind, key, extra = {}) => ({ file: 'contracts/test/X.t.sol', line: 3, on: 'function', name: 'test_x', contract: 'X', words: { id, kind, key }, ...extra });
+
+test('results: forge JSON and JUnit XML', () => {
+  const forge = readResults(JSON.stringify({ 'test/X.t.sol:X': { test_results: { 'test_x()': { status: 'Success' }, 'test_y()': { status: 'Failure' } } } }));
+  assert.equal(forge.get('X.test_x'), 'passed');
+  assert.equal(forge.get('X.test_y'), 'failed');
+  const junit = readResults('<testsuites><testsuite><testcase name="[VLT-002 functional] refuses"/><testcase name="b &amp; c"><failure/></testcase><testcase name="s"><skipped/></testcase></testsuite></testsuites>');
+  assert.equal(junit.get('[VLT-002 functional] refuses'), 'passed');
+  assert.equal(junit.get('b & c'), 'failed');
+  assert.equal(junit.get('s'), 'skipped');
+});
+
+test('verdicts: a table or JSON', () => {
+  assert.equal(readVerdicts('| Statement | Verdict |\n| --- | --- |\n| VLT-001 | holds |').get('VLT-001'), 'holds');
+  assert.equal(readVerdicts('{"VLT-002":"differs"}').get('VLT-002'), 'differs');
+});
+
+test('a page per statement, an index and the reverse view; what a run lacks is said', () => {
+  const index = specIndex(parsed());
+  const statements = parsed()[0].statements;
+  const tags = [tag('VLT-001', 'unit', ''), tag('VLT-001', '', '', { file: 'contracts/src/facets/F.sol', name: 'doIt', contract: 'F' }), { file: 'apps/app/src/a.test.ts', line: 1, on: 'test', name: '', contract: null, words: { id: 'VLT-002', kind: 'functional', key: '' } }];
+  const bare = tracePages({ statements, obligations: index.obligations, tags });
+  assert.deepEqual(Object.keys(bare).sort(), ['VLT-001.md', 'VLT-002.md', 'code.md', 'index.md']);
+  assert.match(bare['VLT-001.md'], /\| `VLT-001 unit` \| `contracts\/test\/X.t.sol:3` X.test_x \| not in this report \|/);
+  assert.match(bare['VLT-001.md'], /\| `VLT-001 functional` \| \*\*none\*\* \|/);
+  assert.match(bare['VLT-001.md'], /function `F.doIt` \| `contracts\/src\/facets\/F.sol:3`/);
+  assert.match(bare['VLT-002.md'], /No function or error cites it yet/);
+  assert.match(bare['VLT-002.md'], /Verdict: not in this report/);
+  assert.match(bare['code.md'], /function `F.doIt` .* \[VLT-001\]\(VLT-001.md\)/);
+  const withRun = tracePages({ statements, obligations: index.obligations, tags, results: new Map([['X.test_x', 'passed'], ['[VLT-002 functional] refuses', 'failed']]), verdicts: new Map([['VLT-001', 'holds']]) });
+  assert.match(withRun['VLT-001.md'], /X.test_x \| passed \|/);
+  assert.match(withRun['VLT-002.md'], /a.test.ts:1` \| failed \|/);
+  assert.match(withRun['VLT-001.md'], /Verdict: holds/);
+  assert.match(withRun['index.md'], /\| \[VLT-001\]\(VLT-001.md\) · rule \| 3 \| 1 \| 1 \| holds \|/);
+});
+
+test('diff ranges and the statements a change reaches, on either side', () => {
+  const ranges = diffRanges(['diff --git a/contracts/src/F.sol b/contracts/src/F.sol', '--- a/contracts/src/F.sol', '+++ b/contracts/src/F.sol', '@@ -10,2 +10,3 @@', '-x', '+y', '@@ -40 +41,0 @@', '-z'].join('\n'));
+  assert.deepEqual(ranges['contracts/src/F.sol'], { added: [[10, 12]], removed: [[10, 11], [40, 40]] });
+  const code = (id, span, name = 'f') => ({ file: 'contracts/src/F.sol', line: span[0] - 1, on: 'function', name, contract: 'F', span, words: { id, kind: '', key: '' } });
+  const reached = reachedStatements(ranges, [code('VLT-001', [8, 11]), code('VLT-002', [20, 30], 'g')], [code('VLT-002', [38, 45], 'gone')]);
+  assert.deepEqual([...reached.keys()].sort(), ['VLT-001', 'VLT-002']);
+  assert.deepEqual(reachedStatements(ranges, [code('VLT-001', [20, 30])], []).size, 0, 'an untouched function reaches nothing');
+});
+
+test('the selection: the contract tests and the other tests that carry the reached statements', () => {
+  const tags = [tag('VLT-001', 'unit', ''), tag('VLT-001', 'functional', '', { file: 'contracts/test/Y.t.sol', name: 'test_y' }), tag('VLT-002', 'functional', '', { name: 'test_z' }), { file: 'apps/a.test.ts', line: 4, on: 'test', name: '', contract: null, words: { id: 'VLT-001', kind: 'unit', key: '' } }, tag('VLT-001', '', '', { file: 'contracts/src/F.sol', name: 'f' })];
+  assert.deepEqual(selection(tags, new Set(['VLT-001'])), { ids: ['VLT-001'], forgeMatchPath: '{test/X.t.sol,test/Y.t.sol}', forgeMatchTest: '^(test_x|test_y)$', scriptTests: ['apps/a.test.ts:4'] });
+  assert.deepEqual(selection(tags, new Set()), { ids: [], forgeMatchPath: '', forgeMatchTest: '', scriptTests: [] });
+});
+
+test('the check refuses a change to tagged code whose statement the description does not name', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'pr-check-'));
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  mkdirSync(join(root, 'docs/CanonicalSpec'), { recursive: true });
+  mkdirSync(join(root, 'contracts/src'), { recursive: true });
+  mkdirSync(join(root, 'contracts/test'), { recursive: true });
+  writeFileSync(join(root, 'docs/CanonicalSpec/vault.md'), SPEC);
+  const src = (body) => `// SPDX-License-Identifier: BUSL-1.1\npragma solidity ^0.8.29;\ncontract F {\n    /// @custom:spec VLT-001\n    function f() external pure returns (uint256) {\n        return ${body};\n    }\n\n    function g() external pure {}\n}\n`;
+  writeFileSync(join(root, 'contracts/src/F.sol'), src('1'));
+  writeFileSync(join(root, 'contracts/test/FTest.t.sol'), '// SPDX-License-Identifier: BUSL-1.1\npragma solidity ^0.8.29;\ncontract FTest {\n    /// @custom:spec VLT-001 unit\n    function test_f() public {}\n}\n');
+  git('add', '.');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD').trim();
+  const body = join(root, 'body.md');
+  const sel = join(root, 'sel.json');
+  const quiet = (fn) => {
+    const [e, l] = [console.error, console.log];
+    console.error = () => {};
+    console.log = () => {};
+    try {
+      return fn();
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+  };
+  // An untagged function changes: nothing is reached.
+  writeFileSync(join(root, 'contracts/src/F.sol'), src('1').replace('function g() external pure {}', 'function g() external pure { }'));
+  writeFileSync(body, '## Statements\n\nNo behaviour change.\n');
+  assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 0);
+  // The tagged function changes: its statement must be named.
+  writeFileSync(join(root, 'contracts/src/F.sol'), src('2'));
+  assert.equal(quiet(() => prCheck(['--base', base, '--body', body, '--selection', sel], { root })), 1);
+  assert.deepEqual(JSON.parse(readFileSync(sel, 'utf8')), { ids: ['VLT-001'], forgeMatchPath: 'test/FTest.t.sol', forgeMatchTest: '^(test_f)$', scriptTests: [] });
+  writeFileSync(body, '## Statements\n\nVLT-001.\n');
+  assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 0);
+  // An id named only outside the section does not count.
+  writeFileSync(body, 'Touches VLT-001.\n\n## Statements\n\nNo behaviour change.\n');
+  assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 1);
+  // Removing the tagged function reaches it from the old side.
+  writeFileSync(join(root, 'contracts/src/F.sol'), '// SPDX-License-Identifier: BUSL-1.1\npragma solidity ^0.8.29;\ncontract F {\n    function g() external pure {}\n}\n');
+  assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 1);
+});

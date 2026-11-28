@@ -252,3 +252,32 @@ A tag is refused when:
 
 The gap report lists, for each obligation, the tests that carry it, and every obligation with
 none. CI writes it and keeps it with the run; it is never committed.
+
+## The trace pages
+
+```bash
+node packages/canonical-spec/bin/trace.mjs --out trace/                         # the pages
+node packages/canonical-spec/bin/trace.mjs --out trace/ --results forge.json \
+  --results vitest.xml --verdicts review.md                                    # with a run's files
+```
+
+One page per statement: the statement, each obligation it owes with the tests that carry it and
+each test's last result, the functions and errors that cite it, and the review verdict. `index.md`
+lists every statement with its counts, and `code.md` is the reverse view, each function or error
+and the statements it cites. Results are read from forge's JSON (`forge test --json`) or JUnit XML
+(vitest, playwright); verdicts from a "Statement | Verdict" table or a JSON object. Whatever a run
+does not supply is written as "not in this report", never left blank. CI builds the pages on every
+run and keeps them with the run; they are never committed.
+
+## The pull-request check on tagged code
+
+```bash
+node packages/canonical-spec/bin/pr-check.mjs --base <sha> --body body.md [--selection sel.json]
+```
+
+It reads the changed lines of `contracts/src` against the base, on both sides, and finds every
+function or error carrying `@custom:spec <id>` whose lines the change touches, added, edited or
+removed. Each such id must be named in the description's "## Statements" section; an id named
+elsewhere in the description does not count. The selection file lists the contract tests and the
+other tests that carry the reached statements, and CI runs those contract tests. The other tests
+are listed, not run, since they run in their own jobs anyway.

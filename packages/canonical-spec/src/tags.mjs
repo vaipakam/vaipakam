@@ -94,6 +94,10 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
               file: f,
               line: lineAt(text, at[k] ?? docStart),
               on: node.nodeType === 'ErrorDefinition' ? 'error' : 'function',
+              span: (() => {
+                const [a, len] = String(node.src).split(':').map(Number);
+                return [lineAt(text, a), lineAt(text, a + len)];
+              })(),
               name: node.name || node.kind,
               contract,
               words: parseTagWords(m[1]),

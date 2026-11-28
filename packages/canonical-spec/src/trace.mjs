@@ -1,0 +1,189 @@
+/**
+ * The trace pages (#3948, owner decision 2026-11-23; CanonicalSpecDesign §10
+ * and §13), and the pull-request check on tagged code.
+ *
+ * One page per statement: the statement, each obligation it owes with the
+ * tests that carry it and each test's last result, the functions and errors
+ * that cite it, and the review verdict. One page for the reverse view: each
+ * function or error and the statements it cites. Generated in CI from the
+ * specification, the tags and whatever result and verdict files the run has,
+ * and never written by hand. What a run does not have is said on the page
+ * ("not in this report"), never left blank.
+ */
+import { obligationId } from './catalogue.mjs';
+import { isSolidityTest } from './tags.mjs';
+
+const NOT_IN = 'not in this report';
+
+/** A tag's obligation id. */
+const tagId = (t) => [t.words.id, t.words.kind, t.words.key].filter(Boolean).join(' ');
+/** The name a test or code tag is known by in results and on the pages. */
+export const tagName = (t) => (t.contract ? `${t.contract}.${t.name}` : t.name);
+const isCode = (t) => t.on !== 'test' && !isSolidityTest(t.file);
+
+/**
+ * Test results, from forge's JSON (`forge test --json`) or JUnit XML (vitest,
+ * playwright). Returns Map "<Contract>.<test>" or "<title>" → "passed" |
+ * "failed" | "skipped".
+ */
+export function readResults(text) {
+  const out = new Map();
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{')) {
+    const json = JSON.parse(trimmed);
+    for (const [suite, body] of Object.entries(json)) {
+      const contract = suite.split(':').pop();
+      for (const [name, r] of Object.entries(body?.test_results ?? {})) {
+        const status = String(r?.status ?? '').toLowerCase();
+        out.set(`${contract}.${name.replace(/\(.*$/, '')}`, status === 'success' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
+      }
+    }
+    return out;
+  }
+  for (const m of trimmed.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
+    const name = /\bname="([^"]*)"/.exec(m[1])?.[1];
+    if (!name) continue;
+    const inner = m[3] ?? '';
+    const decoded = name.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    out.set(decoded, /<(failure|error)\b/.test(inner) ? 'failed' : /<skipped\b/.test(inner) ? 'skipped' : 'passed');
+  }
+  return out;
+}
+
+/**
+ * Review verdicts: a Markdown table with columns "Statement | Verdict", or a
+ * JSON object { "VLT-014": "holds" }. Returns Map id → verdict.
+ */
+export function readVerdicts(text) {
+  const out = new Map();
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{')) {
+    for (const [k, v] of Object.entries(JSON.parse(trimmed))) out.set(k, String(v));
+    return out;
+  }
+  for (const line of trimmed.split('\n')) {
+    const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    if (cells.length >= 2 && /^[A-Z]{3}-\d{3}$/.test(cells[0])) out.set(cells[0], cells[1]);
+  }
+  return out;
+}
+
+/** The result of one test tag: by contract and function, or by the title's start. */
+function resultOf(t, results) {
+  if (!results.size) return NOT_IN;
+  if (t.on === 'test') {
+    for (const [name, r] of results) if (name.includes(`[${tagId(t)}]`)) return r;
+    return 'not run';
+  }
+  return results.get(tagName(t)) ?? 'not run';
+}
+
+const esc = (s) => String(s).replace(/\|/g, '\\|');
+
+/**
+ * The pages: { "index.md": …, "code.md": …, "VLT-014.md": … }. Deterministic
+ * for the same inputs.
+ */
+export function tracePages({ statements, obligations, tags, results = new Map(), verdicts = new Map() }) {
+  const pages = {};
+  const tests = tags.filter((t) => !isCode(t));
+  const code = tags.filter(isCode);
+  const testsOf = new Map();
+  for (const t of tests) {
+    const id = tagId(t);
+    if (!testsOf.has(id)) testsOf.set(id, []);
+    testsOf.get(id).push(t);
+  }
+  const obligationsOf = new Map();
+  for (const o of obligations) {
+    if (!obligationsOf.has(o.id)) obligationsOf.set(o.id, []);
+    obligationsOf.get(o.id).push(o);
+  }
+  const index = ['# Statements, their tests and their code', '', 'Generated in CI from the specification, the tags, and the result and verdict files of the run. Not written by hand.', '', '| Statement | Obligations | Carried | Code | Review |', '| --- | --- | --- | --- | --- |'];
+  for (const s of statements) {
+    const os = obligationsOf.get(s.id) ?? [];
+    const carried = os.filter((o) => testsOf.has(obligationId(o))).length;
+    const where = code.filter((t) => t.words.id === s.id);
+    const verdict = verdicts.get(s.id) ?? NOT_IN;
+    index.push(`| [${s.id}](${s.id}.md) · ${s.kind} | ${os.length} | ${carried} | ${where.length} | ${esc(verdict)} |`);
+    const page = [`# ${s.id} · ${s.kind}`, '', `**Who:** ${s.who ?? ''}`, `**When:** ${s.when ?? ''}`, '', ...s.body.map((b) => b.t), '', `Stated in \`${s.file}\` line ${s.line}.`, '', '## Tests', '', '| Obligation | Test | Last result |', '| --- | --- | --- |'];
+    for (const o of os) {
+      const ts = testsOf.get(obligationId(o)) ?? [];
+      if (!ts.length) page.push(`| \`${obligationId(o)}\` | **none** | |`);
+      for (const t of ts) page.push(`| \`${obligationId(o)}\` | \`${t.file}:${t.line}\`${t.name ? ` ${esc(tagName(t))}` : ''} | ${resultOf(t, results)} |`);
+    }
+    page.push('', '## Code that cites it', '');
+    if (!where.length) page.push('No function or error cites it yet. Code carries statement ids from the refactor on.');
+    else {
+      page.push('| Function or error | Where |', '| --- | --- |');
+      for (const t of where) page.push(`| ${t.on} \`${esc(tagName(t))}\` | \`${t.file}:${t.line}\` |`);
+    }
+    page.push('', '## Review', '', `Verdict: ${esc(verdict)}.`);
+    pages[`${s.id}.md`] = `${page.join('\n')}\n`;
+  }
+  pages['index.md'] = `${index.join('\n')}\n`;
+  const reverse = ['# Code and the statements it cites', '', 'Each function or error carrying `@custom:spec <id>`, and the statements it names.', ''];
+  if (!code.length) reverse.push('No function or error carries a statement id yet. Code carries them from the refactor on.');
+  else {
+    reverse.push('| Function or error | Where | Statements |', '| --- | --- | --- |');
+    const byFn = new Map();
+    for (const t of code) {
+      const k = `${t.on}|${tagName(t)}|${t.file}`;
+      if (!byFn.has(k)) byFn.set(k, { t, ids: [] });
+      byFn.get(k).ids.push(t.words.id);
+    }
+    for (const { t, ids } of [...byFn.values()].sort((a, b) => tagName(a.t).localeCompare(tagName(b.t)))) {
+      reverse.push(`| ${t.on} \`${esc(tagName(t))}\` | \`${t.file}:${t.line}\` | ${[...new Set(ids)].map((id) => `[${id}](${id}.md)`).join(', ')} |`);
+    }
+  }
+  pages['code.md'] = `${reverse.join('\n')}\n`;
+  return pages;
+}
+
+/**
+ * Changed line ranges from `git diff -U0`: { "<file>": { added: [[a,b]…], removed: [[a,b]…] } },
+ * with head-side lines for added and base-side lines for removed.
+ */
+export function diffRanges(diff) {
+  const out = {};
+  let file = null;
+  for (const line of diff.split('\n')) {
+    const f = /^\+\+\+ b\/(.+)$/.exec(line);
+    if (f) {
+      file = f[1];
+      out[file] ??= { added: [], removed: [] };
+      continue;
+    }
+    const g = /^--- a\/(.+)$/.exec(line);
+    if (g) {
+      out[g[1]] ??= { added: [], removed: [] };
+      file = g[1];
+      continue;
+    }
+    const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (h && file) {
+      const [rs, rc, as, ac] = [Number(h[1]), h[2] === undefined ? 1 : Number(h[2]), Number(h[3]), h[4] === undefined ? 1 : Number(h[4])];
+      if (rc) out[file].removed.push([rs, rs + rc - 1]);
+      if (ac) out[file].added.push([as, as + ac - 1]);
+    }
+  }
+  return out;
+}
+
+const overlaps = (ranges, [a, b]) => ranges.some(([x, y]) => x <= b && a <= y);
+
+/**
+ * The statements a change reaches through tagged code: each code tag whose
+ * function or error spans a changed line, on the head side (`headTags`, with
+ * `span: [first, last]` lines) or on the base side (`baseTags`), names its id.
+ */
+export function reachedStatements(ranges, headTags, baseTags) {
+  const reached = new Map();
+  const add = (t) => {
+    if (!reached.has(t.words.id)) reached.set(t.words.id, []);
+    reached.get(t.words.id).push(`${t.on} ${tagName(t)} (${t.file})`);
+  };
+  for (const t of headTags.filter(isCode)) if (t.span && overlaps(ranges[t.file]?.added ?? [], t.span)) add(t);
+  for (const t of baseTags.filter(isCode)) if (t.span && overlaps(ranges[t.file]?.removed ?? [], t.span)) add(t);
+  return reached;
+}
