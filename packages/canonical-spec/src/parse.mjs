@@ -24,7 +24,9 @@ export const REQUIRED_PARTS = {
   never: ['Against', 'Watch'],
   'always possible': ['From', 'By', 'Except under'],
 };
-export const OPTIONAL_PARTS = ['For the mistake'];
+/** Optional parts, by the kinds that may carry them (`*` for any kind). */
+export const OPTIONAL_PARTS_BY_KIND = { 'For the mistake': '*', 'Refused for': 'refusal' };
+export const OPTIONAL_PARTS = Object.keys(OPTIONAL_PARTS_BY_KIND);
 export const KNOWN_PARTS = new Set([
   ...REQUIRED_PARTS.common,
   ...Object.values(REQUIRED_PARTS).flat(),
@@ -109,6 +111,7 @@ function parseStatement(file, lines, start, end) {
       phase = 'parts';
       const name = part[1];
       if (!KNOWN_PARTS.has(name)) err(n, `${s.id}: unknown part "${name}" (known: ${[...KNOWN_PARTS].join(', ')})`);
+      else if (OPTIONAL_PARTS_BY_KIND[name] && OPTIONAL_PARTS_BY_KIND[name] !== '*' && OPTIONAL_PARTS_BY_KIND[name] !== s.kind) err(n, `${s.id}: **${name}:** belongs on a ${OPTIONAL_PARTS_BY_KIND[name]}, not a ${s.kind}`);
       if (s.parts[name] != null) err(n, `${s.id}: part "${name}" given twice`);
       s.parts[name] = part[2];
       s.partLines[name] = n;

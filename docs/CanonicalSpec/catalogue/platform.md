@@ -39,7 +39,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-013 abuse PLT-T03` |  |
 | `PLT-020 extra` | the defaults for a rule (APP owed: the tests of each surface) |
 | `PLT-030 extra` | one functional test for each way a loan opens, showing the same fee |
-| `PLT-040 functional` | refused, and nothing changed |
+| `PLT-040 functional` | refused, and nothing changed; parties not split |
 | `PLT-040 extra` | on every step |
 | `PLT-041 path` | from every state it names to the outcome it promises |
 | `PLT-041 functional` | from each of those states under every condition it holds through |
@@ -52,13 +52,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-043 functional` |  |
 | `PLT-043 process` | on at least one path |
 | `PLT-043 extra` | one path for each of the three |
-| `PLT-050 functional` | refused, and nothing changed |
+| `PLT-050 functional` | refused, and nothing changed; parties not split |
 | `PLT-051 unit` |  |
 | `PLT-051 functional` |  |
 | `PLT-051 process` | on at least one path |
 | `PLT-051 extra` | each named step under a paused asset |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
+| `PLT-060 functional queued-payout.queued.release` | refused, and nothing changed; parties not split |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault` | one path through both lives |
 | `PLT-061 path` | from every state it names to the outcome it promises |
@@ -80,7 +80,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-065 functional` |  |
 | `PLT-065 process` | on at least one path |
 | `PLT-065 extra` | with the screen failing on each step that asks it |
-| `PLT-070 functional` | refused, and nothing changed |
+| `PLT-070 functional` | refused, and nothing changed; parties not split |
 | `PLT-070 extra` | on every such step |
 | `PLT-071 unit` |  |
 | `PLT-071 functional` |  |
@@ -100,7 +100,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-091 functional` |  |
 | `PLT-091 process` | on at least one path |
 | `PLT-091 extra` | with two outages in one loan's life |
-| `PLT-100 functional` | refused, and nothing changed |
+| `PLT-100 functional` | refused, and nothing changed; parties not split |
 | `PLT-101 unit` |  |
 | `PLT-101 functional` |  |
 | `PLT-101 process` | on at least one path |

@@ -63,7 +63,10 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   | always possible | From, By, Except under |
 
   **For the mistake** is optional and names the mistakes the statement
-  answers.
+  answers. **Refused for** is optional on a refusal alone: the complete list of
+  the parties it is refused for, by glossary party name, separated by
+  semicolons (a qualified party, such as a flagged owner, is its own party).
+  Conditions such as a pause are dimensions of the model, not parties.
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
@@ -200,7 +203,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 | Kind | Obligations |
 | --- | --- |
 | rule | `unit` · `functional` · `process <model>.<step>` for each model step it guards (or one `process`, on some path) |
-| refusal | `functional <model>.<state>.<step>` for each refusal out of state it gives, one for each state the model runs that step from (or one `functional`). The parties a refusal covers are not yet a structured field of the statement, so they are not split out |
+| refusal | `functional <model>.<state>.<step>.<party>` for each refusal out of state it gives: one for each state the model runs that step from, and for each party in its optional **Refused for:** (or one `functional`, or one per party). Without **Refused for:** the key stops at the step, and the gap report and trace pages mark the obligation "parties not split" and never count it as carried |
 | fund movement | `unit limits` · `unit rounding` · `functional` · `example` · `balance <model>.<step>` for each step it guards (or one `balance`) |
 | authority | `functional holder` · `functional other-caller` |
 | setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |

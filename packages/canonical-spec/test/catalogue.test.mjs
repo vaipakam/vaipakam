@@ -227,9 +227,26 @@ test('the gap report lists every obligation with the tests that carry it, and th
   const index = specIndex(parsed());
   const tags = [{ file: 'contracts/test/X.t.sol', line: 7, on: 'function', name: 'test_bind', contract: 'X', words: { id: 'VLT-002', kind: 'functional', key: 'lien.none.bind' } }];
   const r = gapReport(index.obligations, tags);
+  // A refusal that lists no parties shows its tests but never counts as carried.
+  assert.match(r, /0 of \d+ obligations carry at least one test/);
+  assert.match(r, /\| `VLT-002 functional lien.none.bind` \| contracts\/test\/X.t.sol:7 X.test_bind \(\*\*parties not split\*\*\) \|/);
+  assert.match(r, /\| `VLT-002 functional lien.bound.release` \| \*\*none\*\* \(\*\*parties not split\*\*\) \|/);
+});
+
+test('[test 39] a refusal listing its parties owes one test from each state for each party', () => {
+  const spec = SPEC.replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** a stranger; a flagged owner.\n');
+  const p = [parseFile('docs/CanonicalSpec/vault.md', spec)];
+  assert.deepEqual(p[0].errors ?? [], []);
+  const index = specIndex(p);
+  const own = index.obligations.filter((o) => o.id === 'VLT-002').map(obligationId);
+  for (const o of ['VLT-002 functional lien.none.bind.stranger', 'VLT-002 functional lien.none.bind.flagged-owner', 'VLT-002 functional lien.bound.release.stranger']) assert.ok(own.includes(o), o);
+  assert.ok(!own.some((o) => /lien\.none\.bind$/.test(o)), 'no row without its party');
+  const r = gapReport(index.obligations, [{ file: 'contracts/test/X.t.sol', line: 7, on: 'function', name: 'test_bind', contract: 'X', words: { id: 'VLT-002', kind: 'functional', key: 'lien.none.bind.stranger' } }]);
   assert.match(r, /1 of \d+ obligations carry at least one test/);
-  assert.match(r, /\| `VLT-002 functional lien.none.bind` \| contracts\/test\/X.t.sol:7 X.test_bind \|/);
-  assert.match(r, /\| `VLT-002 functional lien.bound.release` \| \*\*none\*\* \|/);
+  assert.match(r, /\| `VLT-002 functional lien.none.bind.flagged-owner` \| \*\*none\*\* \|/);
+  // The field belongs on a refusal alone.
+  const wrong = parseFile('docs/CanonicalSpec/vault.md', SPEC.replace("STMT('VLT-001'", "STMT('VLT-001'").replace('**Tests owed:** the defaults for a rule', '**Refused for:** a stranger.\n- **Tests owed:** the defaults for a rule'));
+  assert.ok((wrong.errors ?? []).some((e) => /belongs on a refusal/.test(e.message ?? e)), 'Refused for on a rule is refused');
 });
 
 test('the folder as committed: its catalogue is current', () => {

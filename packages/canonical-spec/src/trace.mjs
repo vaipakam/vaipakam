@@ -99,6 +99,8 @@ function resultOf(t, results) {
   return results.get(tagName(t)) ?? 'not run';
 }
 
+/** A refusal whose parties are not yet listed never reads as carried. */
+const unsplit = (o) => /parties not split/.test(o.note ?? '');
 const esc = (s) => String(s).replace(/\|/g, '\\|');
 
 /**
@@ -123,15 +125,16 @@ export function tracePages({ statements, obligations, tags, results = new Map(),
   const index = ['# Statements, their tests and their code', '', 'Generated in CI from the specification, the tags, and the result and verdict files of the run. Not written by hand.', '', '| Statement | Obligations | Carried | Code | Review |', '| --- | --- | --- | --- | --- |'];
   for (const s of statements) {
     const os = obligationsOf.get(s.id) ?? [];
-    const carried = os.filter((o) => testsOf.has(obligationId(o))).length;
+    const carried = os.filter((o) => testsOf.has(obligationId(o)) && !unsplit(o)).length;
     const where = code.filter((t) => t.words.id === s.id);
     const verdict = verdicts.get(s.id) ?? NOT_IN;
     index.push(`| [${s.id}](${s.id}.md) · ${s.kind} | ${os.length} | ${carried} | ${where.length} | ${esc(verdict)} |`);
     const page = [`# ${s.id} · ${s.kind}`, '', `**Who:** ${s.who ?? ''}`, `**When:** ${s.when ?? ''}`, '', ...s.body.map((b) => b.t), '', `Stated in \`${s.file}\` line ${s.line}.`, '', '## Tests', '', '| Obligation | Test | Last result |', '| --- | --- | --- |'];
     for (const o of os) {
       const ts = testsOf.get(obligationId(o)) ?? [];
-      if (!ts.length) page.push(`| \`${obligationId(o)}\` | **none** | |`);
-      for (const t of ts) page.push(`| \`${obligationId(o)}\` | \`${t.file}:${t.line}\`${t.name ? ` ${esc(tagName(t))}` : ''} | ${resultOf(t, results)} |`);
+      const oid = `\`${obligationId(o)}\`${unsplit(o) ? ' (parties not split)' : ''}`;
+      if (!ts.length) page.push(`| ${oid} | **none** | |`);
+      for (const t of ts) page.push(`| ${oid} | \`${t.file}:${t.line}\`${t.name ? ` ${esc(tagName(t))}` : ''} | ${resultOf(t, results)} |`);
     }
     page.push('', '## Code that cites it', '');
     if (!where.length) page.push('No function or error cites it yet. Code carries statement ids from the refactor on.');

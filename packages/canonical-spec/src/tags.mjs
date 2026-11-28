@@ -326,18 +326,23 @@ export function gapReport(obligations, tags, { title = 'Specification gap report
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(o);
   }
+  // A refusal that lists no parties is never shown as covered: its tests
+  // are listed, but the obligation stays open until its parties are split.
+  const unsplit = (o) => /parties not split/.test(o.note ?? '');
+  const isMet = (o) => carried.has(obligationId(o)) && !unsplit(o);
   const total = obligations.length;
-  const met = obligations.filter((o) => carried.has(obligationId(o))).length;
+  const met = obligations.filter(isMet).length;
   const lines = [`# ${title}`, '', `${met} of ${total} obligations carry at least one test. Generated from the catalogue and the tags; not committed.`, '', '| Group | Obligations | Carried | Open |', '| --- | --- | --- | --- |'];
   for (const [g, os] of groups) {
-    const c = os.filter((o) => carried.has(obligationId(o))).length;
+    const c = os.filter(isMet).length;
     lines.push(`| ${g} | ${os.length} | ${c} | ${os.length - c} |`);
   }
   for (const [g, os] of groups) {
     lines.push('', `## ${g}`, '', '| Obligation | Tests |', '| --- | --- |');
     for (const o of os) {
       const tests = carried.get(obligationId(o));
-      lines.push(`| \`${obligationId(o)}\` | ${tests ? tests.join('<br>') : '**none**'} |`);
+      const cell = tests ? tests.join('<br>') : '**none**';
+      lines.push(`| \`${obligationId(o)}\` | ${unsplit(o) ? `${cell} (**parties not split**)` : cell} |`);
     }
   }
   return `${lines.join('\n')}\n`;

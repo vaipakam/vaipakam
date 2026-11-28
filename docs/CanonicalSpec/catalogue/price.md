@@ -54,7 +54,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-020 functional` |  |
 | `PRC-020 process` | on at least one path |
 | `PRC-020 extra` | with a loan on an older live version and a read with no loan made in one transaction |
-| `PRC-021 functional` | refused, and nothing changed |
+| `PRC-021 functional` | refused, and nothing changed; parties not split |
 | `PRC-021 extra` | on a close-out that would otherwise take the route for an asset with no price, and on a read at a version below the floor |
 | `PRC-022 unit` |  |
 | `PRC-022 functional` |  |
@@ -97,7 +97,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-111 functional` |  |
 | `PRC-111 process` | on at least one path |
 | `PRC-111 extra` | with a reading that agrees, one that refuses, one too old, one too unsure, and an older signed reading brought after a newer one |
-| `PRC-112 functional` | refused, and nothing changed |
+| `PRC-112 functional` | refused, and nothing changed; parties not split |
 | `PRC-112 extra` | with no reading, a reading that confirms, a muted cross-check whose reading confirms, and a removed one |
 | `PRC-120 unit` |  |
 | `PRC-120 functional` |  |
@@ -153,7 +153,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-155 functional` |  |
 | `PRC-155 process` | on at least one path |
 | `PRC-155 extra` | with a rate pushed up at the proposal and at the carrying out, and a wait with no recording in it |
-| `PRC-156 functional` | refused, and nothing changed |
+| `PRC-156 functional` | refused, and nothing changed; parties not split |
 | `PRC-156 extra` | on an offer, on a loan and on a standing instruction to lend |
 | `PRC-157 invariant` | held through random walks |
 | `PRC-157 abuse PRC-T18` |  |
@@ -232,7 +232,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-222 functional` |  |
 | `PRC-222 process` | on at least one path |
 | `PRC-222 extra` | with a token that changes or stops answering its decimal count after its entry took effect |
-| `PRC-224 functional` | refused, and nothing changed |
+| `PRC-224 functional` | refused, and nothing changed; parties not split |
 | `PRC-224 extra` | with an entry one decimal place out at the proposal and at the taking effect, against each reference alone and against two that differ, an entry that a second asset's route uses, and one refused at the taking effect and then carried out |
 | `PRC-225 unit` |  |
 | `PRC-225 functional` |  |
@@ -260,8 +260,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-234 abuse PRC-T08` |  |
 | `PRC-234 abuse PRC-T17` |  |
 | `PRC-234 extra` | with a raise tried by the guard's owner alone, by the platform outside a retirement, and on a replaced guard |
-| `PRC-235 functional price-version-of-a-guard.not-made.change-is-carried-out-that-makes-it` | refused, and nothing changed |
-| `PRC-235 functional price-version-of-a-guard.current.newer-version-is-made` | refused, and nothing changed |
+| `PRC-235 functional price-version-of-a-guard.not-made.change-is-carried-out-that-makes-it` | refused, and nothing changed; parties not split |
+| `PRC-235 functional price-version-of-a-guard.current.newer-version-is-made` | refused, and nothing changed; parties not split |
 | `PRC-235 extra` | with a change at two below the most, a stranger and the owner at one below, a change at the most, and one after a retirement |
 | `PRC-236 unit` |  |
 | `PRC-236 functional` |  |
@@ -301,7 +301,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-260 process checkpoint-slot.slots-version-is-retired-in-the-daily-series` |  |
 | `PRC-260 extra` | with a retirement carried out one second before and one second after its notice ends, and a cancel by each of the two |
 | `PRC-260 process joint.checkpoint-slot+price-version-of-a-guard` | one path through both lives |
-| `PRC-261 functional price-version-of-a-guard.older.propose-a-retirement-that-takes-it` | refused, and nothing changed |
+| `PRC-261 functional price-version-of-a-guard.older.propose-a-retirement-that-takes-it` | refused, and nothing changed; parties not split |
 | `PRC-261 extra` | with a newer value made during the notice, a replacement that is not the current value, and the guard replaced during the notice |
 | `PRC-262 unit` |  |
 | `PRC-262 functional` |  |
@@ -333,13 +333,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-273 invariant` | held through random walks |
 | `PRC-273 abuse PRC-T07` |  |
 | `PRC-273 extra` | with the carrying out and a liquidation in one transaction and in the next |
-| `PRC-274 functional price-version-of-a-guard.older-retirement-waiting.carry-out-the-retirement-after-its-notice` | refused, and nothing changed |
+| `PRC-274 functional price-version-of-a-guard.older-retirement-waiting.carry-out-the-retirement-after-its-notice` | refused, and nothing changed; parties not split |
 | `PRC-274 extra` | in each of the two cases, and in a pause |
 | `PRC-280 unit` |  |
 | `PRC-280 functional` |  |
 | `PRC-280 process second-key.loan-is-extended-or-moved-by-both-parties-consent` |  |
 | `PRC-280 extra` | with one approval missing, and an approval of an earlier set |
-| `PRC-281 functional second-key.held.loan-is-extended-or-moved-by-both-parties-consent` | refused, and nothing changed |
+| `PRC-281 functional second-key.held.loan-is-extended-or-moved-by-both-parties-consent` | refused, and nothing changed; parties not split |
 | `PRC-281 extra` | in each of the three cases, on a move by consent and on an extension, and a move onto a set that prices an asset the loan holds as unpriced |
 | `PRC-282 unit` |  |
 | `PRC-282 functional` |  |
@@ -368,7 +368,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-310 process replacement-of-the-price-guard.propose` |  |
 | `PRC-310 extra` | with a second proposal while one waits, and a proposed guard whose fixed figures differ |
 | `PRC-310 process joint.change-of-unit+replacement-of-the-price-guard` | one path through both lives |
-| `PRC-311 functional replacement-of-the-price-guard.not-proposed.propose` | refused, and nothing changed |
+| `PRC-311 functional replacement-of-the-price-guard.not-proposed.propose` | refused, and nothing changed; parties not split |
 | `PRC-311 extra` | on each of the seven grounds, at the proposal and at the apply |
 | `PRC-312 unit` |  |
 | `PRC-312 functional` |  |
@@ -378,11 +378,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-312 process change-of-unit.cancel-or-the-latest-time-passes` |  |
 | `PRC-312 extra` | with an apply one second before the earliest and one second after the latest time, and a cancel of each half by each of the two |
 | `PRC-312 process joint.change-of-unit+replacement-of-the-price-guard` | one path through both lives |
-| `PRC-313 functional price-version-of-a-guard.current.guard-is-replaced` | refused, and nothing changed |
-| `PRC-313 functional price-version-of-a-guard.older.guard-is-replaced` | refused, and nothing changed |
-| `PRC-313 functional price-version-of-a-guard.older-retirement-waiting.guard-is-replaced` | refused, and nothing changed |
-| `PRC-313 functional replacement-of-the-price-guard.open-to-check.run-a-page-of-the-check` | refused, and nothing changed |
-| `PRC-313 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed |
+| `PRC-313 functional price-version-of-a-guard.current.guard-is-replaced` | refused, and nothing changed; parties not split |
+| `PRC-313 functional price-version-of-a-guard.older.guard-is-replaced` | refused, and nothing changed; parties not split |
+| `PRC-313 functional price-version-of-a-guard.older-retirement-waiting.guard-is-replaced` | refused, and nothing changed; parties not split |
+| `PRC-313 functional replacement-of-the-price-guard.open-to-check.run-a-page-of-the-check` | refused, and nothing changed; parties not split |
+| `PRC-313 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed; parties not split |
 | `PRC-313 extra` | with the waiting guard swapped one second before the earliest time, and an apply one second before a retirement's floor takes effect |
 | `PRC-313 process joint.price-version-of-a-guard+replacement-of-the-price-guard` | one path through both lives |
 | `PRC-314 unit` |  |
@@ -393,7 +393,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-315 functional` |  |
 | `PRC-315 process` | on at least one path |
 | `PRC-315 extra` | with a walk of every step that writes a record a later step values, an asset named only by each in turn, and the set read before and after |
-| `PRC-316 functional` | refused, and nothing changed |
+| `PRC-316 functional` | refused, and nothing changed; parties not split |
 | `PRC-316 extra` | with an asset only the old guard prices, an asset already in use when the proposed guard cannot be read, and a first loan on an asset with no source on either guard |
 | `PRC-317 invariant` | held through random walks |
 | `PRC-317 abuse PRC-T09` |  |
@@ -410,7 +410,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-322 functional` |  |
 | `PRC-322 process replacement-of-the-price-guard.apply-by-the-final-call` |  |
 | `PRC-322 extra` | with one asset mispriced, the wrapped coin mispriced, and a collateral and a debt asset that each move inside the tolerance and apart |
-| `PRC-323 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed |
+| `PRC-323 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed; parties not split |
 | `PRC-323 extra` | in each case, during an outage of the sequencer, and with an asset named exempt |
 | `PRC-324 unit` |  |
 | `PRC-324 functional` |  |
@@ -440,7 +440,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-329 functional` |  |
 | `PRC-329 process replacement-of-the-price-guard.cancel-either-half` |  |
 | `PRC-329 extra` | with a replacement rebuilt from what was published, and each step taken in a pause |
-| `PRC-330 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed |
+| `PRC-330 functional replacement-of-the-price-guard.open-to-check.apply-by-the-final-call` | refused, and nothing changed; parties not split |
 | `PRC-330 extra` | with no change waiting, a change that has not waited, and a live version left that names another guard |
 | `PRC-331 unit` |  |
 | `PRC-331 functional` |  |
@@ -450,7 +450,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-340 functional` |  |
 | `PRC-340 process replacement-of-the-price-guard.settling-time-runs-out` |  |
 | `PRC-340 extra` | with a liquidation allowed by one reading only, a new loan allowed by one only, a repayment inside the settling time, and a step whose caller brings no reading for the old guard |
-| `PRC-341 functional` | refused, and nothing changed |
+| `PRC-341 functional` | refused, and nothing changed; parties not split |
 | `PRC-341 extra` | on each of the five steps, in each of the two cases |
 | `PRC-342 invariant` | held through random walks |
 | `PRC-342 abuse PRC-T07` |  |
@@ -491,7 +491,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-356 functional` |  |
 | `PRC-356 process second-key.record-of-the-replaced-guards-silence-is-confirmed` |  |
 | `PRC-356 extra` | with a guard silent at one version and answering at another, a confirmation one second before and one second after the silence time, and a step inside a settling time that a pause stretched, before and after the confirmation |
-| `PRC-357 functional second-key.held.record-of-the-replaced-guards-silence-is-confirmed` | refused, and nothing changed |
+| `PRC-357 functional second-key.held.record-of-the-replaced-guards-silence-is-confirmed` | refused, and nothing changed; parties not split |
 | `PRC-357 extra` | in each of the four cases, with an answer between the record and the confirmation that cleared nothing, and a source with no answer time with and without the keeper's pass between |
 | `PRC-360 unit` |  |
 | `PRC-360 functional` |  |
@@ -537,8 +537,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-410 process change-of-unit.apply-with-the-rate-checked` |  |
 | `PRC-410 process change-of-unit.apply-with-a-rate-nothing-can-check` |  |
 | `PRC-410 extra` | with the record read across a change of unit and across a replacement that keeps the unit |
-| `PRC-411 functional change-of-unit.not-proposed.propose` | refused, and nothing changed |
-| `PRC-411 functional change-of-unit.applied-rate-unchecked.propose-a-correction` | refused, and nothing changed |
+| `PRC-411 functional change-of-unit.not-proposed.propose` | refused, and nothing changed; parties not split |
+| `PRC-411 functional change-of-unit.applied-rate-unchecked.propose-a-correction` | refused, and nothing changed; parties not split |
 | `PRC-411 extra` | with a rate just inside and just outside each end of the range, and a scale carried past its range by a second change |
 | `PRC-412 unit` |  |
 | `PRC-412 functional` |  |
@@ -708,7 +708,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-531 functional` |  |
 | `PRC-531 process` | on at least one path |
 | `PRC-531 extra` | with a general consent only, one party's naming only, a loan with one liquid asset, and an interface that showed the asset as liquid |
-| `PRC-532 functional` | refused, and nothing changed |
+| `PRC-532 functional` | refused, and nothing changed; parties not split |
 | `PRC-532 extra` | in each of the three cases, with an asset that gains and one that loses its depth between a posting and its fill |
 | `PRC-533 unit` |  |
 | `PRC-533 functional` |  |
@@ -843,7 +843,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-635 invariant` | held through random walks |
 | `PRC-635 abuse PRC-T35` |  |
 | `PRC-635 extra` | with a release larger than the amount on every route that releases collateral, a second short release while the amount is short, and the alert |
-| `PRC-636 functional` | refused, and nothing changed |
+| `PRC-636 functional` | refused, and nothing changed; parties not split |
 | `PRC-636 extra` | with a new loan, a top-up, a cure, a repayment, a release, a refinance and a roll on that asset while its amount is short and after it is set right, the two events, and the preview |
 | `PRC-637 unit` |  |
 | `PRC-637 functional` |  |

@@ -92,6 +92,14 @@ function citations(models) {
 
 const uniq = (xs) => [...new Set(xs)];
 
+/**
+ * The parties a refusal lists under **Refused for:**, separated by
+ * semicolons (glossary party names; a qualified party is its own).
+ */
+export function refusedFor(s) {
+  return uniq((s.parts?.['Refused for'] ?? '').split(';').map((p) => p.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean));
+}
+
 /** The obligations one statement owes. */
 export function statementObligations(s, cited = []) {
   const out = [];
@@ -109,6 +117,11 @@ export function statementObligations(s, cited = []) {
         return from.length ? from.map((f) => `${at}${slug(f)}.${slug(c.row.Step)}`) : [`${at}${slug(c.row.Step)}`];
       }),
   );
+  // …and, where the statement lists the parties it is refused for, one from
+  // each state for each of them (design decision 2026-11-28).
+  const parties = refusedFor(s);
+  const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${slug(p)}`) : [k]);
+  const unsplit = s.kind === 'refusal' && !parties.length ? 'parties not split' : '';
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
     switch (s.kind) {
@@ -119,8 +132,12 @@ export function statementObligations(s, cited = []) {
         else owe('process', '', 'on at least one path');
         break;
       case 'refusal':
-        if (refusalKeys.length) for (const k of refusalKeys) owe('functional', k, 'refused, and nothing changed');
-        else owe('functional', '', 'refused, and nothing changed');
+        {
+          const note = ['refused, and nothing changed', unsplit].filter(Boolean).join('; ');
+          if (refusalKeys.length) for (const k of refusalKeys.flatMap(perParty)) owe('functional', k, note);
+          else if (parties.length) for (const p of parties) owe('functional', slug(p), note);
+          else owe('functional', '', note);
+        }
         break;
       case 'fund movement':
         owe('unit', 'limits');
