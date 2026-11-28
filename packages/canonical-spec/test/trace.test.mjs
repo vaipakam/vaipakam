@@ -42,6 +42,10 @@ test('results: forge JSON and JUnit XML', () => {
   assert.equal(junit.get('[VLT-002 functional] refuses'), 'passed');
   assert.equal(junit.get('b & c'), 'failed');
   assert.equal(junit.get('s'), 'skipped');
+  // One name run twice (two suites or projects): a failure is never hidden by a later pass.
+  const twice = readResults('<testsuites><testsuite name="chromium"><testcase name="t"><failure/></testcase></testsuite><testsuite name="webkit"><testcase name="t"/></testsuite><testsuite><testcase name="u"><skipped/></testcase><testcase name="u"/></testsuite></testsuites>');
+  assert.equal(twice.get('t'), 'failed');
+  assert.equal(twice.get('u'), 'passed');
 });
 
 test('verdicts: a table or JSON', () => {

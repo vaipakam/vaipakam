@@ -28,6 +28,12 @@ const isCode = (t) => t.on !== 'test' && !isSolidityTest(t.file);
  */
 export function readResults(text) {
   const out = new Map();
+  // One name may run more than once (two suites, two browser projects): a
+  // failure anywhere stands, and a pass outranks a skip.
+  const rank = { failed: 2, passed: 1, skipped: 0 };
+  const put = (name, r) => {
+    if (!out.has(name) || rank[r] > rank[out.get(name)]) out.set(name, r);
+  };
   const trimmed = text.trim();
   if (trimmed.startsWith('{')) {
     const json = JSON.parse(trimmed);
@@ -35,7 +41,7 @@ export function readResults(text) {
       const contract = suite.split(':').pop();
       for (const [name, r] of Object.entries(body?.test_results ?? {})) {
         const status = String(r?.status ?? '').toLowerCase();
-        out.set(`${contract}.${name.replace(/\(.*$/, '')}`, status === 'success' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
+        put(`${contract}.${name.replace(/\(.*$/, '')}`, status === 'success' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
       }
     }
     return out;
@@ -45,7 +51,7 @@ export function readResults(text) {
     if (!name) continue;
     const inner = m[3] ?? '';
     const decoded = name.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-    out.set(decoded, /<(failure|error)\b/.test(inner) ? 'failed' : /<skipped\b/.test(inner) ? 'skipped' : 'passed');
+    put(decoded, /<(failure|error)\b/.test(inner) ? 'failed' : /<skipped\b/.test(inner) ? 'skipped' : 'passed');
   }
   return out;
 }

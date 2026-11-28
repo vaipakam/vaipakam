@@ -182,11 +182,13 @@ test('the script reader takes tags at the start of test titles and refuses a str
     "const x = '[VLT-001 unit]';",
     "it.each([[0, 'a)'], [1, '[b]']])('[VLT-001 unit] handles %s', (n) => {});",
     'test.concurrent.each`\n  a | b\n`(\'[VLT-001 functional] table $a\', () => {});',
+    "// it('[VLT-001 unit] commented out', () => {});",
+    "const quoted = \"it('[VLT-001 unit] in a string')\"; const re = /it\\('/; it('[VLT-003 unit rounding] after a regex', () => {});",
   ].join('\n'));
   const { tags, errors } = readScripts(dir, ['a.test.ts']);
-  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.none.bind'], [5, 'VLT-001 unit'], [8, 'VLT-001 functional']]);
+  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.none.bind'], [5, 'VLT-001 unit'], [8, 'VLT-001 functional'], [10, 'VLT-003 unit rounding']]);
   assert.equal(tags[3].name, '[VLT-001 unit] handles %s', 'a tag keeps its test title');
-  assert.deepEqual(errors.map((e) => e.line), [3, 4]);
+  assert.deepEqual(errors.map((e) => e.line), [3, 4, 9, 10], 'a tag in a comment or a string is no test');
 });
 
 test('the Solidity reader takes tags from the syntax tree and refuses one on nothing', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {

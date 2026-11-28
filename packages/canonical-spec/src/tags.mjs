@@ -160,7 +160,6 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
  * a table-driven test, .each with its table: `it.each([…])('title', …)` or
  * `test.each`…`('title', …)`.
  */
-const OPENER = /\b(?:it|test)((?:\s*\.\s*[a-zA-Z]+)*)\s*/g;
 const LEADING = /^(?:\[[^\]\n]*\]\s*)+/;
 const BRACKET = /\[([^\]\n]*)\]/g;
 const BRACKET_ID = /\[(?:[A-Z]{3}-\d{3}|model:)/g;
@@ -198,22 +197,77 @@ const skipSpace = (text, i) => {
   return i;
 };
 
-/** Each test title in a file: { at: index of its first character, title }. */
+/** The index just past a regular expression literal opened at `i`. */
+function skipRegex(text, i) {
+  let cls = false;
+  for (let j = i + 1; j < text.length; j++) {
+    const c = text[j];
+    if (c === '\\') j++;
+    else if (c === '\n') return j;
+    else if (cls) cls = c !== ']';
+    else if (c === '[') cls = true;
+    else if (c === '/') return j + 1;
+  }
+  return text.length;
+}
+
+/** The title that follows a test opener ending at `i`, or null. */
+function titleAfter(text, i, chain) {
+  if (/\.\s*each$/.test(chain)) {
+    if (text[i] === '(') i = skipGroup(text, i);
+    else if (text[i] === '`') i = skipString(text, i);
+    else return null;
+    i = skipSpace(text, i);
+  }
+  if (text[i] !== '(') return null;
+  i = skipSpace(text, i + 1);
+  if (!["'", '"', '`'].includes(text[i])) return null;
+  const end = skipString(text, i);
+  return { at: i + 1, title: text.slice(i + 1, end - 1) };
+}
+
+/**
+ * Each test title in a file: { at: index of its first character, title }.
+ * The source is walked once, skipping comments, string literals and regular
+ * expressions, so a commented-out test or a test call quoted in a string is
+ * not a test (and a tag left in it is refused as stray).
+ */
 export function testTitles(text) {
   const out = [];
-  for (const m of text.matchAll(OPENER)) {
-    let i = m.index + m[0].length;
-    if (/\.\s*each$/.test(m[1])) {
-      if (text[i] === '(') i = skipGroup(text, i);
-      else if (text[i] === '`') i = skipString(text, i);
-      else continue;
-      i = skipSpace(text, i);
+  const opener = /(?:it|test)((?:\s*\.\s*[a-zA-Z]+)*)\s*/y;
+  const word = /[\w$]+/y;
+  let prev = ''; // the last significant character, to tell a regex from a division
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (/\s/.test(c)) {
+      i++;
+    } else if (c === '/' && text[i + 1] === '/') {
+      const n = text.indexOf('\n', i);
+      i = n === -1 ? text.length : n;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const n = text.indexOf('*/', i + 2);
+      i = n === -1 ? text.length : n + 2;
+    } else if (c === "'" || c === '"' || c === '`') {
+      i = skipString(text, i);
+      prev = 'a';
+    } else if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev))) {
+      i = skipRegex(text, i);
+      prev = 'a';
+    } else if (/[A-Za-z_$]/.test(c)) {
+      word.lastIndex = i;
+      const w = word.exec(text)[0];
+      if ((w === 'it' || w === 'test') && prev !== '.') {
+        opener.lastIndex = i;
+        const m = opener.exec(text);
+        const t = m && titleAfter(text, i + m[0].length, m[1]);
+        if (t) out.push(t);
+      }
+      i += w.length;
+      prev = 'a';
+    } else {
+      prev = c;
+      i++;
     }
-    if (text[i] !== '(') continue;
-    i = skipSpace(text, i + 1);
-    if (!["'", '"', '`'].includes(text[i])) continue;
-    const end = skipString(text, i);
-    out.push({ at: i + 1, title: text.slice(i + 1, end - 1) });
   }
   return out;
 }
