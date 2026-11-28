@@ -342,7 +342,7 @@ export function catalogue(parsed) {
   return domains;
 }
 
-const esc = (t) => String(t).replace(/\|/g, '\\|');
+const esc = (t) => String(t).replace(/[\\|]/g, '\\$&');
 
 /** One domain's catalogue page. Deterministic: same specification, same bytes. */
 export function renderDomain(d, sourceName) {

@@ -252,7 +252,7 @@ test('[test 39] a refusal listing its parties owes one test from each state for 
   assert.match(r, /1 of \d+ obligations carry at least one test/);
   assert.match(r, /\| `VLT-002 functional lien.none.bind.flagged-owner` \| \*\*none\*\* \|/);
   // The field belongs on a refusal alone.
-  const wrong = parseFile('docs/CanonicalSpec/vault.md', SPEC.replace("STMT('VLT-001'", "STMT('VLT-001'").replace('**Tests owed:** the defaults for a rule', '**Refused for:** a stranger.\n- **Tests owed:** the defaults for a rule'));
+  const wrong = parseFile('docs/CanonicalSpec/vault.md', SPEC.replace('**Tests owed:** the defaults for a rule', '**Refused for:** a stranger.\n- **Tests owed:** the defaults for a rule'));
   assert.ok((wrong.errors ?? []).some((e) => /belongs on a refusal/.test(e.message ?? e)), 'Refused for on a rule is refused');
 });
 
@@ -337,8 +337,7 @@ const GLOSSARY = `# Glossary
 test('with the glossary party list: refusals keyed by its entries, authorities split by the other parties, unknown names refused', async () => {
   const { checkSpec } = await import('../src/check.mjs');
   const spec = SPEC
-    .replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** stranger; flagged owner.\n')
-    .replace("STMT('VLT-005'", "STMT('VLT-005'");
+    .replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** stranger; flagged owner.\n');
   const auth = STMT('VLT-007', 'authority', '- **Held by:** the owner.\n- **Changed by:** nobody.\n');
   const parsedWith = (s) => [parseFile('docs/CanonicalSpec/vault.md', `${s}\n${auth}`), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
   const own = (p, id) => [...catalogue(p).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === id).map(obligationId);

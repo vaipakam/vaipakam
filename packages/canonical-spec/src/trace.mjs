@@ -121,7 +121,7 @@ function resultOf(t, results) {
 
 /** A refusal whose parties are not yet listed never reads as carried. */
 const unsplit = (o) => /parties not split/.test(o.note ?? '');
-const esc = (s) => String(s).replace(/\|/g, '\\|');
+const esc = (s) => String(s).replace(/[\\|]/g, '\\$&');
 
 /**
  * The pages: { "index.md": …, "code.md": …, "VLT-014.md": … }. Deterministic

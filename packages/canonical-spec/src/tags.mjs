@@ -460,7 +460,7 @@ export function gapReport(obligations, tags, { title = 'Specification gap report
     if (t.on !== 'test' && !isSolidityTest(t.file)) continue;
     const oid = [t.words.id, t.words.kind, t.words.key].filter(Boolean).join(' ');
     if (!carried.has(oid)) carried.set(oid, []);
-    carried.get(oid).push((t.name ? `${t.file}:${t.line} ${t.contract ? `${t.contract}.` : ''}${t.name}` : `${t.file}:${t.line}`).replace(/\|/g, '\\|'));
+    carried.get(oid).push((t.name ? `${t.file}:${t.line} ${t.contract ? `${t.contract}.` : ''}${t.name}` : `${t.file}:${t.line}`).replace(/[\\|]/g, '\\$&'));
   }
   const groups = new Map();
   for (const o of obligations) {
