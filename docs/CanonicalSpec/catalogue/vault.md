@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-225 statements and 12 models owe 2276 obligations:
-41 abuse, 1 deploy, 335 dimension-pair, 188 extra, 196 functional, 34 invariant, 502 pair, 2 path, 225 process, 356 refused, 96 route, 134 step, 164 unit, 2 walk.
+246 statements and 14 models owe 2666 obligations:
+46 abuse, 1 deploy, 526 dimension-pair, 209 extra, 214 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
 
 ## Statements
 
@@ -204,11 +204,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-110 extra` | for each kind of asset |
 | `VLT-111 unit` |  |
 | `VLT-111 functional` |  |
-| `VLT-111 process vault.recover` |  |
+| `VLT-111 process` | on at least one path |
 | `VLT-111 extra` | one path for each way, and a path for every other arrival showing the free balance unchanged |
 | `VLT-112 unit` |  |
 | `VLT-112 functional` |  |
-| `VLT-112 process vault.recover` |  |
+| `VLT-112 process` | on at least one path |
 | `VLT-112 extra` | one path for each way |
 | `VLT-113 invariant` | held through random walks |
 | `VLT-113 abuse VLT-T16` |  |
@@ -312,7 +312,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-142 unit` |  |
 | `VLT-142 functional` |  |
 | `VLT-142 process lien.pay-the-other-side-leaving-nothing` |  |
-| `VLT-142 extra` | one path for each way, and a path showing that no step outside these, a recovery's and an exit's ends a lien |
+| `VLT-142 extra` | one path for each way, and a path showing that no step outside these and an exit's ends a lien, a clawback included |
 | `VLT-143 unit` |  |
 | `VLT-143 functional` |  |
 | `VLT-143 process lien.split-for-a-close-out-in-kind` |  |
@@ -421,7 +421,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-184 process vault.lock` |  |
 | `VLT-184 process vault.unlock` |  |
 | `VLT-184 extra` | with the platform's side made to fail, and with too little gas |
-| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+scheduled-payment+vault` | one path through both lives |
+| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault` | one path through both lives |
 | `VLT-185 unit` |  |
 | `VLT-185 functional` |  |
 | `VLT-185 process` | on at least one path |
@@ -866,6 +866,94 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-544 extra` | with a payment tried for more, twice in a period, for a lapsed period, to another address, on terms still waiting, and after each change of VLT-543 |
 | `VLT-545 functional scheduled-payment.set` | refused, and nothing changed |
 | `VLT-545 extra` | with each of the four, a setting the instant the cool-down ends and after an unlock, and one after a scheduled payment ends |
+| `VLT-600 unit` |  |
+| `VLT-600 functional` |  |
+| `VLT-600 process recovery-address.set` |  |
+| `VLT-600 process recovery-address.come-into-force` |  |
+| `VLT-600 process recovery-address.ask-a-change` |  |
+| `VLT-600 extra` | with a proof by a call and by a signature, a signature for another network, vault or purpose, expired or used again, a first setting with protection on and off read an instant before and after its wait, and a change read the same way |
+| `VLT-601 invariant` | held through random walks |
+| `VLT-601 abuse VLT-T42` |  |
+| `VLT-601 extra` | with each role tried as the recovery address, and the recovery address, in force and waiting, tried in each role |
+| `VLT-602 unit` |  |
+| `VLT-602 functional` |  |
+| `VLT-602 process recovery-address.cancel` |  |
+| `VLT-602 process recovery-address.end-with-a-lock-a-replacement-or-a-switch-off` |  |
+| `VLT-602 process recovery-address.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |  |
+| `VLT-602 extra` | with a cancel by the owner and by a signer, in a pause, each change that ends it, a signer's addition applied while the first setting waits, a clawback tried after the first setting was ended, and a change on a recovered account cancelled by the recovery address an instant before it comes into force |
+| `VLT-603 invariant` | held through random walks |
+| `VLT-603 abuse VLT-T42` |  |
+| `VLT-603 extra` | with an address that matures and a lock, a replacement or a cancel in the next block, a change still waiting at that moment, and an ended setting read after its wait would have passed |
+| `VLT-604 unit` |  |
+| `VLT-604 functional` |  |
+| `VLT-604 process recovery-address.clear` |  |
+| `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
+| `VLT-605 functional recovery-address.set` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.ask-a-change` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.clear` | refused, and nothing changed |
+| `VLT-605 extra` | with each case, and a change asked on a recovered account and in a cool-down |
+| `VLT-620 unit` |  |
+| `VLT-620 functional` |  |
+| `VLT-620 process vault.claw-back` |  |
+| `VLT-620 extra` | with each trigger by a call and by a signature, on an open and on a locked account, and a stranger, a nominee and the recovery address with no claim |
+| `VLT-621 unit` |  |
+| `VLT-621 functional` |  |
+| `VLT-621 process vault.claw-back` |  |
+| `VLT-621 extra` | with a lock placed by a signer, a cool-down, a pause an instant before and after the escape route opens, co-signing in force, each flagged party, and the screen unreadable |
+| `VLT-622 unit` |  |
+| `VLT-622 functional` |  |
+| `VLT-622 process vault.claw-back` |  |
+| `VLT-622 extra` | with one of each thing a lock ends present, several assets with some not named, a payout that waited, a collateral lien, an amount held for a position, a protected recovery address, and a second clawback for another asset |
+| `VLT-623 functional vault.claw-back` | refused, and nothing changed |
+| `VLT-623 extra` | with each case, and a clawback asked in the block in which protection was switched on and a first setting asked |
+| `VLT-624 invariant` | held through random walks |
+| `VLT-624 abuse VLT-T42` |  |
+| `VLT-624 extra` | with a change of address waiting at the clawback, the sweep and the escape, a flagged recovery address, the screen unreadable at a sweep and at a claim's run, and each kind of amount that is not free |
+| `VLT-630 unit` |  |
+| `VLT-630 functional` |  |
+| `VLT-630 process` | on at least one path |
+| `VLT-630 extra` | with an unlock and a switch-off tried, a new position, a fill of its open offer, a repayment and a collection on each side, a setting of each kind run after the clawback, a change of address and its cancel by the recovery address |
+| `VLT-631 unit` |  |
+| `VLT-631 functional` |  |
+| `VLT-631 process` | on at least one path |
+| `VLT-631 extra` | with each move of a token tried after the holder lock is lifted, replaced then recovered and recovered then replaced, and a release by a stranger and by a flagged caller |
+| `VLT-632 unit` |  |
+| `VLT-632 functional` |  |
+| `VLT-632 process` | on at least one path |
+| `VLT-632 extra` | with a sweep by a stranger, with nothing free, from an account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a flagged recovery address and a flagged caller, and on to a recovered recovery address |
+| `VLT-633 invariant` | held through random walks |
+| `VLT-633 abuse VLT-T43` |  |
+| `VLT-633 extra` | with each step tried by each wallet and by a stranger, in both orders of a replacement and the clawback, a fill of its Auto-lend slot and of its buy offer, a takeover in the instant market and a sale of its loan |
+| `VLT-640 unit` |  |
+| `VLT-640 functional` |  |
+| `VLT-640 process recovery-claim.ask` |  |
+| `VLT-640 extra` | with each change of the setting, a wait at and beyond each bound, a switch-on cancelled by a signer, and protection switched off and on again |
+| `VLT-641 unit` |  |
+| `VLT-641 functional` |  |
+| `VLT-641 process recovery-claim.ask` |  |
+| `VLT-641 process recovery-claim.wait-passes` |  |
+| `VLT-641 process recovery-claim.lapse` |  |
+| `VLT-641 extra` | with a request by the owner, a signer, a stranger, a waiting address and the address in force, on a locked account, and a withdrawal, a loan and a change of settings made while a claim is open |
+| `VLT-642 unit` |  |
+| `VLT-642 functional` |  |
+| `VLT-642 process recovery-claim.cancel` |  |
+| `VLT-642 process recovery-claim.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |  |
+| `VLT-642 extra` | with a cancel by each party before and after the wait, locked and paused, a signed cancel for an earlier claim, and each step that ends it |
+| `VLT-643 unit` |  |
+| `VLT-643 functional` |  |
+| `VLT-643 process recovery-claim.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |  |
+| `VLT-643 process recovery-claim.change-of-the-address-comes-into-force` |  |
+| `VLT-643 process recovery-claim.lapse` |  |
+| `VLT-643 extra` | with each step that ends none, an owner's signed write submitted after the claim opened, a request an instant before and after the pause, a lapse, and a change of address that comes into force |
+| `VLT-644 unit` |  |
+| `VLT-644 functional` |  |
+| `VLT-644 process vault.claw-back` |  |
+| `VLT-644 process recovery-claim.run` |  |
+| `VLT-644 extra` | with a run an instant before the wait passes and after the lapse, by another caller, with a change waiting, in a pause, an instant before and after the wait after an outage, with the outage unreadable, and with the screen unreadable |
+| `VLT-644 process joint.recovery-claim+vault` | one path through both lives |
+| `VLT-645 invariant` | held through random walks |
+| `VLT-645 abuse VLT-T44` |  |
+| `VLT-645 extra` | with each case, and every step of the account taken while a claim is open |
 
 ## Model: an allowance
 
@@ -893,8 +981,8 @@ Owed to the path runner: 24 obligations.
 | `model:vault step not-created.create` |
 | `model:vault step open.lock` |
 | `model:vault step locked.unlock` |
-| `model:vault step open.recover` |
-| `model:vault step locked.recover` |
+| `model:vault step open.claw-back` |
+| `model:vault step locked.claw-back` |
 | `model:vault refused open.create` |
 | `model:vault refused locked.create` |
 | `model:vault refused recovered.create` |
@@ -904,16 +992,16 @@ Owed to the path runner: 24 obligations.
 | `model:vault refused not-created.unlock` |
 | `model:vault refused open.unlock` |
 | `model:vault refused recovered.unlock` |
-| `model:vault refused not-created.recover` |
-| `model:vault refused recovered.recover` |
+| `model:vault refused not-created.claw-back` |
+| `model:vault refused recovered.claw-back` |
 | `model:vault pair not-created.create>open.lock` |
-| `model:vault pair not-created.create>open.recover` |
+| `model:vault pair not-created.create>open.claw-back` |
 | `model:vault pair open.lock>locked.unlock` |
-| `model:vault pair open.lock>locked.recover` |
+| `model:vault pair open.lock>locked.claw-back` |
 | `model:vault pair locked.unlock>open.lock` |
-| `model:vault pair locked.unlock>open.recover` |
-| `model:vault route not-created.create>open.lock>locked.recover` |
-| `model:vault route not-created.create>open.recover` |
+| `model:vault pair locked.unlock>open.claw-back` |
+| `model:vault route not-created.create>open.lock>locked.claw-back` |
+| `model:vault route not-created.create>open.claw-back` |
 
 ## Model: a lien
 
@@ -2373,3 +2461,319 @@ Owed to the path runner: 186 obligations.
 | `model:scheduled-payment dimension-pair platform=running,token=paused` |
 | `model:scheduled-payment dimension-pair platform=paused,token=running` |
 | `model:scheduled-payment dimension-pair platform=paused,token=paused` |
+
+## Model: a recovery address
+
+Owed to the path runner: 177 obligations.
+
+| Obligation |
+| --- |
+| `model:recovery-address step none.set` |
+| `model:recovery-address step waiting.come-into-force` |
+| `model:recovery-address step waiting.cancel` |
+| `model:recovery-address step waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address step in-force.ask-a-change` |
+| `model:recovery-address step changing.come-into-force` |
+| `model:recovery-address step changing.cancel` |
+| `model:recovery-address step changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address step in-force.clear` |
+| `model:recovery-address refused waiting.set` |
+| `model:recovery-address refused in-force.set` |
+| `model:recovery-address refused changing.set` |
+| `model:recovery-address refused gone.set` |
+| `model:recovery-address refused none.come-into-force` |
+| `model:recovery-address refused in-force.come-into-force` |
+| `model:recovery-address refused gone.come-into-force` |
+| `model:recovery-address refused none.cancel` |
+| `model:recovery-address refused in-force.cancel` |
+| `model:recovery-address refused gone.cancel` |
+| `model:recovery-address refused none.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address refused in-force.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address refused changing.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address refused gone.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address refused none.ask-a-change` |
+| `model:recovery-address refused waiting.ask-a-change` |
+| `model:recovery-address refused changing.ask-a-change` |
+| `model:recovery-address refused gone.ask-a-change` |
+| `model:recovery-address refused none.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address refused waiting.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address refused in-force.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address refused gone.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address refused none.clear` |
+| `model:recovery-address refused waiting.clear` |
+| `model:recovery-address refused changing.clear` |
+| `model:recovery-address refused gone.clear` |
+| `model:recovery-address pair none.set>waiting.come-into-force` |
+| `model:recovery-address pair none.set>waiting.cancel` |
+| `model:recovery-address pair none.set>waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address pair waiting.come-into-force>in-force.ask-a-change` |
+| `model:recovery-address pair waiting.come-into-force>in-force.clear` |
+| `model:recovery-address pair in-force.ask-a-change>changing.come-into-force` |
+| `model:recovery-address pair in-force.ask-a-change>changing.cancel` |
+| `model:recovery-address pair in-force.ask-a-change>changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address pair changing.come-into-force>in-force.ask-a-change` |
+| `model:recovery-address pair changing.come-into-force>in-force.clear` |
+| `model:recovery-address pair changing.cancel>in-force.ask-a-change` |
+| `model:recovery-address pair changing.cancel>in-force.clear` |
+| `model:recovery-address pair changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback>in-force.ask-a-change` |
+| `model:recovery-address pair changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback>in-force.clear` |
+| `model:recovery-address route none.set>waiting.come-into-force>in-force.clear` |
+| `model:recovery-address route none.set>waiting.cancel` |
+| `model:recovery-address route none.set>waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address dimension-pair protection=off,account=open` |
+| `model:recovery-address dimension-pair protection=off,account=locked` |
+| `model:recovery-address dimension-pair protection=off,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair protection=off,account=recovered` |
+| `model:recovery-address dimension-pair protection=on,account=open` |
+| `model:recovery-address dimension-pair protection=on,account=locked` |
+| `model:recovery-address dimension-pair protection=on,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair protection=on,account=recovered` |
+| `model:recovery-address dimension-pair protection=off,proof=call` |
+| `model:recovery-address dimension-pair protection=off,proof=signature` |
+| `model:recovery-address dimension-pair protection=off,proof=none` |
+| `model:recovery-address dimension-pair protection=off,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair protection=off,proof=expired` |
+| `model:recovery-address dimension-pair protection=off,proof=used` |
+| `model:recovery-address dimension-pair protection=on,proof=call` |
+| `model:recovery-address dimension-pair protection=on,proof=signature` |
+| `model:recovery-address dimension-pair protection=on,proof=none` |
+| `model:recovery-address dimension-pair protection=on,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair protection=on,proof=expired` |
+| `model:recovery-address dimension-pair protection=on,proof=used` |
+| `model:recovery-address dimension-pair protection=off,address=wallet` |
+| `model:recovery-address dimension-pair protection=off,address=contract-wallet` |
+| `model:recovery-address dimension-pair protection=off,address=protected-account` |
+| `model:recovery-address dimension-pair protection=on,address=wallet` |
+| `model:recovery-address dimension-pair protection=on,address=contract-wallet` |
+| `model:recovery-address dimension-pair protection=on,address=protected-account` |
+| `model:recovery-address dimension-pair protection=off,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair protection=off,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair protection=off,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair protection=on,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair protection=on,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair protection=on,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair account=open,proof=call` |
+| `model:recovery-address dimension-pair account=open,proof=signature` |
+| `model:recovery-address dimension-pair account=open,proof=none` |
+| `model:recovery-address dimension-pair account=open,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair account=open,proof=expired` |
+| `model:recovery-address dimension-pair account=open,proof=used` |
+| `model:recovery-address dimension-pair account=locked,proof=call` |
+| `model:recovery-address dimension-pair account=locked,proof=signature` |
+| `model:recovery-address dimension-pair account=locked,proof=none` |
+| `model:recovery-address dimension-pair account=locked,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair account=locked,proof=expired` |
+| `model:recovery-address dimension-pair account=locked,proof=used` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=call` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=signature` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=none` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=expired` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,proof=used` |
+| `model:recovery-address dimension-pair account=recovered,proof=call` |
+| `model:recovery-address dimension-pair account=recovered,proof=signature` |
+| `model:recovery-address dimension-pair account=recovered,proof=none` |
+| `model:recovery-address dimension-pair account=recovered,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair account=recovered,proof=expired` |
+| `model:recovery-address dimension-pair account=recovered,proof=used` |
+| `model:recovery-address dimension-pair account=open,address=wallet` |
+| `model:recovery-address dimension-pair account=open,address=contract-wallet` |
+| `model:recovery-address dimension-pair account=open,address=protected-account` |
+| `model:recovery-address dimension-pair account=locked,address=wallet` |
+| `model:recovery-address dimension-pair account=locked,address=contract-wallet` |
+| `model:recovery-address dimension-pair account=locked,address=protected-account` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,address=wallet` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,address=contract-wallet` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,address=protected-account` |
+| `model:recovery-address dimension-pair account=recovered,address=wallet` |
+| `model:recovery-address dimension-pair account=recovered,address=contract-wallet` |
+| `model:recovery-address dimension-pair account=recovered,address=protected-account` |
+| `model:recovery-address dimension-pair account=open,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair account=open,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair account=open,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair account=locked,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair account=locked,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair account=locked,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair account=in-a-cool-down,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair account=recovered,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair account=recovered,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair account=recovered,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=call,address=wallet` |
+| `model:recovery-address dimension-pair proof=call,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=call,address=protected-account` |
+| `model:recovery-address dimension-pair proof=signature,address=wallet` |
+| `model:recovery-address dimension-pair proof=signature,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=signature,address=protected-account` |
+| `model:recovery-address dimension-pair proof=none,address=wallet` |
+| `model:recovery-address dimension-pair proof=none,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=none,address=protected-account` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,address=wallet` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,address=protected-account` |
+| `model:recovery-address dimension-pair proof=expired,address=wallet` |
+| `model:recovery-address dimension-pair proof=expired,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=expired,address=protected-account` |
+| `model:recovery-address dimension-pair proof=used,address=wallet` |
+| `model:recovery-address dimension-pair proof=used,address=contract-wallet` |
+| `model:recovery-address dimension-pair proof=used,address=protected-account` |
+| `model:recovery-address dimension-pair proof=call,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=call,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=call,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=signature,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=signature,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=signature,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=none,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=none,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=none,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=another-network-vault-or-purpose,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=expired,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=expired,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=expired,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair proof=used,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair proof=used,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair proof=used,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair address=wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair address=wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair address=wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair address=contract-wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair address=contract-wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair address=contract-wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair address=protected-account,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair address=protected-account,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair address=protected-account,accounts-delay=lowered-since` |
+
+## Model: a recovery claim
+
+Owed to the path runner: 125 obligations.
+
+| Obligation |
+| --- |
+| `model:recovery-claim step not-open.ask` |
+| `model:recovery-claim step waiting.wait-passes` |
+| `model:recovery-claim step waiting.cancel` |
+| `model:recovery-claim step due.cancel` |
+| `model:recovery-claim step waiting.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim step due.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim step waiting.change-of-the-address-comes-into-force` |
+| `model:recovery-claim step due.change-of-the-address-comes-into-force` |
+| `model:recovery-claim step due.run` |
+| `model:recovery-claim step due.lapse` |
+| `model:recovery-claim refused waiting.ask` |
+| `model:recovery-claim refused due.ask` |
+| `model:recovery-claim refused run.ask` |
+| `model:recovery-claim refused cancelled.ask` |
+| `model:recovery-claim refused void.ask` |
+| `model:recovery-claim refused not-open.wait-passes` |
+| `model:recovery-claim refused due.wait-passes` |
+| `model:recovery-claim refused run.wait-passes` |
+| `model:recovery-claim refused cancelled.wait-passes` |
+| `model:recovery-claim refused void.wait-passes` |
+| `model:recovery-claim refused not-open.cancel` |
+| `model:recovery-claim refused run.cancel` |
+| `model:recovery-claim refused cancelled.cancel` |
+| `model:recovery-claim refused void.cancel` |
+| `model:recovery-claim refused not-open.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim refused run.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim refused cancelled.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim refused void.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim refused not-open.change-of-the-address-comes-into-force` |
+| `model:recovery-claim refused run.change-of-the-address-comes-into-force` |
+| `model:recovery-claim refused cancelled.change-of-the-address-comes-into-force` |
+| `model:recovery-claim refused void.change-of-the-address-comes-into-force` |
+| `model:recovery-claim refused not-open.run` |
+| `model:recovery-claim refused waiting.run` |
+| `model:recovery-claim refused run.run` |
+| `model:recovery-claim refused cancelled.run` |
+| `model:recovery-claim refused void.run` |
+| `model:recovery-claim refused not-open.lapse` |
+| `model:recovery-claim refused waiting.lapse` |
+| `model:recovery-claim refused run.lapse` |
+| `model:recovery-claim refused cancelled.lapse` |
+| `model:recovery-claim refused void.lapse` |
+| `model:recovery-claim pair not-open.ask>waiting.wait-passes` |
+| `model:recovery-claim pair not-open.ask>waiting.cancel` |
+| `model:recovery-claim pair not-open.ask>waiting.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim pair not-open.ask>waiting.change-of-the-address-comes-into-force` |
+| `model:recovery-claim pair waiting.wait-passes>due.cancel` |
+| `model:recovery-claim pair waiting.wait-passes>due.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim pair waiting.wait-passes>due.change-of-the-address-comes-into-force` |
+| `model:recovery-claim pair waiting.wait-passes>due.run` |
+| `model:recovery-claim pair waiting.wait-passes>due.lapse` |
+| `model:recovery-claim route not-open.ask>waiting.wait-passes>due.cancel` |
+| `model:recovery-claim route not-open.ask>waiting.wait-passes>due.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim route not-open.ask>waiting.wait-passes>due.change-of-the-address-comes-into-force` |
+| `model:recovery-claim route not-open.ask>waiting.wait-passes>due.run` |
+| `model:recovery-claim route not-open.ask>waiting.wait-passes>due.lapse` |
+| `model:recovery-claim route not-open.ask>waiting.cancel` |
+| `model:recovery-claim route not-open.ask>waiting.end-with-a-lock-a-replacement-a-clawback-a-switch-off-or-an-owners-call` |
+| `model:recovery-claim route not-open.ask>waiting.change-of-the-address-comes-into-force` |
+| `model:recovery-claim dimension-pair account=open,owners-write=its-own-call` |
+| `model:recovery-claim dimension-pair account=open,owners-write=its-signature-sent-by-another` |
+| `model:recovery-claim dimension-pair account=locked,owners-write=its-own-call` |
+| `model:recovery-claim dimension-pair account=locked,owners-write=its-signature-sent-by-another` |
+| `model:recovery-claim dimension-pair account=replaced,owners-write=its-own-call` |
+| `model:recovery-claim dimension-pair account=replaced,owners-write=its-signature-sent-by-another` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,owners-write=its-own-call` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,owners-write=its-signature-sent-by-another` |
+| `model:recovery-claim dimension-pair account=open,wait=as-asked` |
+| `model:recovery-claim dimension-pair account=open,wait=changed-since` |
+| `model:recovery-claim dimension-pair account=locked,wait=as-asked` |
+| `model:recovery-claim dimension-pair account=locked,wait=changed-since` |
+| `model:recovery-claim dimension-pair account=replaced,wait=as-asked` |
+| `model:recovery-claim dimension-pair account=replaced,wait=changed-since` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,wait=as-asked` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,wait=changed-since` |
+| `model:recovery-claim dimension-pair account=open,platform=running` |
+| `model:recovery-claim dimension-pair account=open,platform=paused` |
+| `model:recovery-claim dimension-pair account=open,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair account=locked,platform=running` |
+| `model:recovery-claim dimension-pair account=locked,platform=paused` |
+| `model:recovery-claim dimension-pair account=locked,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair account=replaced,platform=running` |
+| `model:recovery-claim dimension-pair account=replaced,platform=paused` |
+| `model:recovery-claim dimension-pair account=replaced,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,platform=running` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,platform=paused` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair account=open,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair account=open,network=does-not` |
+| `model:recovery-claim dimension-pair account=locked,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair account=locked,network=does-not` |
+| `model:recovery-claim dimension-pair account=replaced,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair account=replaced,network=does-not` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair account=in-a-cool-down,network=does-not` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,wait=as-asked` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,wait=changed-since` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,wait=as-asked` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,wait=changed-since` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,platform=running` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,platform=paused` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,platform=running` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,platform=paused` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair owners-write=its-own-call,network=does-not` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair owners-write=its-signature-sent-by-another,network=does-not` |
+| `model:recovery-claim dimension-pair wait=as-asked,platform=running` |
+| `model:recovery-claim dimension-pair wait=as-asked,platform=paused` |
+| `model:recovery-claim dimension-pair wait=as-asked,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair wait=changed-since,platform=running` |
+| `model:recovery-claim dimension-pair wait=changed-since,platform=paused` |
+| `model:recovery-claim dimension-pair wait=changed-since,platform=inside-the-wait-after-an-outage` |
+| `model:recovery-claim dimension-pair wait=as-asked,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair wait=as-asked,network=does-not` |
+| `model:recovery-claim dimension-pair wait=changed-since,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair wait=changed-since,network=does-not` |
+| `model:recovery-claim dimension-pair platform=running,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair platform=running,network=does-not` |
+| `model:recovery-claim dimension-pair platform=paused,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair platform=paused,network=does-not` |
+| `model:recovery-claim dimension-pair platform=inside-the-wait-after-an-outage,network=reports-its-sequencer` |
+| `model:recovery-claim dimension-pair platform=inside-the-wait-after-an-outage,network=does-not` |
