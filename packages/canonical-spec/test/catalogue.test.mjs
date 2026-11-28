@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseFile, readPartyEntry } from '../src/parse.mjs';
+import { parseFile, readPartyEntry, readRefusedFor } from '../src/parse.mjs';
 import { catalogue, dimensionValues, obligationId, otherCallers, renderDomain, routes, rowKeys, slug, testsOwed } from '../src/catalogue.mjs';
 import { checkTags, findSolc, gapReport, readScripts, readSolidity, resolveRuns } from '../src/tags.mjs';
 import { main as catalogueMain, readFolder } from '../bin/catalogue.mjs';
@@ -466,4 +466,67 @@ test('an always-possible statement\'s path and functional obligations are listed
   const r = gapReport(obligations, tags);
   assert.match(r, /0 of 1 obligations carry at least one test/);
   assert.match(r, /\(\*\*states and conditions not split\*\*\)/);
+});
+
+const GLOSSARY_4 = `# Glossary
+
+## Parties
+
+| Short name | Party | Role on | Means |
+| --- | --- | --- | --- |
+| owner | a vault's owner | account | the owner |
+| signer | a signer | account | a signer |
+| genuine-vault | a genuine vault | platform | a vault |
+| keeper | the keeper | platform | the keeper |
+| caller | a caller | any | whoever sends |
+| stranger | a stranger | any | anyone else |
+
+## Party qualifiers
+
+| Qualifier | Used with | Means |
+| --- | --- | --- |
+| flagged | any party | screened |
+| waiting | owner | waits |
+| former | owner, signer | held it once |
+| other | genuine-vault | another one |
+
+## Conditions
+
+| Short name | Condition | Means |
+| --- | --- | --- |
+| running | running | no pause |
+| paused | the platform's pause | paused |
+`;
+
+test('glossary draft 4: "anyone but" expands from Role on, qualifiers keep to their parties, conditions key Holds through', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const g = { parties: [], qualifiers: [], conditions: [] };
+  const { glossaryOf } = await import('../src/parse.mjs');
+  Object.assign(g, glossaryOf([parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY_4)]));
+  assert.deepEqual(readRefusedFor('anyone but owner; owner.', g).keys, ['signer', 'waiting-owner', 'former-owner', 'former-signer', 'stranger', 'owner']);
+  assert.deepEqual(readRefusedFor('anyone but owner, genuine-vault; other genuine-vault.', g).keys, ['signer', 'keeper', 'waiting-owner', 'former-owner', 'former-signer', 'stranger', 'other-genuine-vault']);
+  assert.match(readRefusedFor('waiting signer.', g).errors[0], /"waiting" is not used with signer/);
+  assert.match(readRefusedFor('anyone but alien.', g).errors[0], /"alien"/);
+  assert.match(readRefusedFor('anyone; owner.', g).errors[0], /sole entry/);
+  // Holds through, on an always possible statement.
+  const always = `### VLT-050 · always possible
+
+**Who:** a vault's owner.
+**When:** always.
+
+The owner can withdraw.
+
+- **From:** a vault that is open.
+- **By:** withdraw.
+- **Except under:** nothing.
+- **Holds through:** running; paused.
+- **Tests owed:** the defaults for an always possible.
+`;
+  const files = (t) => [parseFile('docs/CanonicalSpec/vault.md', `${SPEC}\n${t}`), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY_4)];
+  const os = [...catalogue(files(always)).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-050');
+  assert.deepEqual(os.filter((o) => o.kind !== 'walk').map((o) => `${o.kind} ${o.key}`), ['path running', 'path paused', 'functional running', 'functional paused']);
+  assert.ok(os.filter((o) => o.kind !== 'walk').every((o) => /states not split/.test(o.note)));
+  const party = (t) => checkSpec(files(t)).filter((f) => f.rule === 'party').map((f) => f.message);
+  assert.deepEqual(party(always), []);
+  assert.match(party(always.replace('running; paused', 'running; anything'))[0], /"anything" is not a condition/);
 });

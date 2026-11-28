@@ -82,6 +82,14 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   its guardian", the bare word may follow) and "waiting signer" (write "nominee"). A refusal
   that does not turn on who asks says "**Refused for:** anyone." as its sole entry: no party
   split, and not marked "parties not split".
+  An entry "anyone but A, B" stands for every party whose "Role on" is that of a party it
+  names, with each one's waiting and former forms, and a stranger, less the parties it names;
+  other entries beside it add parties. A qualifier's "Used with" column lists the parties it
+  may qualify ("any party" for all). **Holds through** is optional on an always possible: the
+  glossary conditions (a "Short name | Condition | Means" table) the statement holds through,
+  separated by semicolons, each owing a `functional` and a `path` keyed by the condition; its
+  starting states are prose, so they are marked "states not split" and stay open until "From"
+  names a model's states.
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
@@ -223,7 +231,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 | authority | `functional holder` · `functional other-caller` |
 | setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
 | never | `invariant` · `abuse <threat id>` for each threat in **Against** |
-| always possible | `path` · `functional` · `walk`. Its states and conditions are prose today, so `path` and `functional` are marked "states and conditions not split" and never counted as carried until the statement lists them in a form the catalogue reads |
+| always possible | `path <condition>` · `functional <condition>` for each condition in its **Holds through:**, marked "states not split" until its starting states are a model's, and `walk`. Without **Holds through:**, one `path` and one `functional`, marked "states and conditions not split". Neither mark counts as carried |
 
 - **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
   **Tests owed** that does not name the defaults owes that text alone.

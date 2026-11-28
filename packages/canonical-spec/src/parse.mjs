@@ -25,7 +25,7 @@ export const REQUIRED_PARTS = {
   'always possible': ['From', 'By', 'Except under'],
 };
 /** Optional parts, by the kinds that may carry them (`*` for any kind). */
-export const OPTIONAL_PARTS_BY_KIND = { 'For the mistake': '*', 'Refused for': 'refusal' };
+export const OPTIONAL_PARTS_BY_KIND = { 'For the mistake': '*', 'Refused for': 'refusal', 'Holds through': 'always possible' };
 export const OPTIONAL_PARTS = Object.keys(OPTIONAL_PARTS_BY_KIND);
 export const KNOWN_PARTS = new Set([
   ...REQUIRED_PARTS.common,
@@ -361,6 +361,7 @@ export function glossaryRows(parsed) {
 export function partyRows(parsed) {
   const parties = [];
   const qualifiers = [];
+  const conditions = [];
   for (const tbl of parsed.tables) {
     const hdr = tbl.header.map((h) => h.toLowerCase());
     if (hdr[0] === 'short name' && hdr[1] === 'party') {
@@ -368,9 +369,27 @@ export function partyRows(parsed) {
       const role = hdr.indexOf('role on');
       for (const r of tbl.rows) parties.push({ short: cell(r, 0).toLowerCase(), party: cell(r, 1), roleOn: role === -1 ? null : cell(r, role).toLowerCase(), file: parsed.file, line: r.line });
     }
-    if (hdr[0] === 'qualifier' && hdr[1] === 'means') for (const r of tbl.rows) qualifiers.push({ qualifier: cell(r, 0).toLowerCase(), file: parsed.file, line: r.line });
+    if (hdr[0] === 'short name' && hdr[1] === 'condition') for (const r of tbl.rows) conditions.push({ short: cell(r, 0).toLowerCase(), condition: cell(r, 1), file: parsed.file, line: r.line });
+    if (hdr[0] === 'qualifier' && hdr.includes('means')) {
+      // "Used with": the parties a qualifier may qualify; "any party", or no column, for all.
+      const used = hdr.indexOf('used with');
+      for (const r of tbl.rows) {
+        const u = used === -1 ? '' : cell(r, used).toLowerCase();
+        qualifiers.push({ qualifier: cell(r, 0).toLowerCase(), usedWith: !u || u === 'any party' ? null : u.split(',').map((x) => x.trim()).filter(Boolean), file: parsed.file, line: r.line });
+      }
+    }
   }
-  return { parties, qualifiers };
+  return { parties, qualifiers, conditions };
+}
+
+/** The glossary's parties, qualifiers and conditions across the folder's files. */
+export function glossaryOf(parsed) {
+  const g = { parties: [], qualifiers: [], conditions: [] };
+  for (const p of parsed) {
+    const r = partyRows(p);
+    for (const k of Object.keys(g)) g[k].push(...r[k]);
+  }
+  return g;
 }
 
 /**
@@ -380,6 +399,12 @@ export function partyRows(parsed) {
  */
 export const QUALIFIER_ONLY = new Set(['caller']);
 
+/** The role of a party whose role is on anything (a caller, a sender, a stranger). */
+export const ANY_ROLE = 'any';
+export const STRANGER = 'stranger';
+/** The forms of a role an "anyone but" entry also stands for. */
+const ROLE_FORMS = ['waiting', 'former'];
+
 /**
  * One **Refused for:** entry read against the glossary: "<short name>" or
  * "<qualifier> <short name>". Returns { short, qualifiers, key } or { error }.
@@ -388,12 +413,90 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
   const words = entry.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const short = words.pop() ?? '';
   const known = new Set(parties.map((p) => p.short));
-  const quals = new Set(qualifiers.map((q) => q.qualifier));
+  const quals = new Map(qualifiers.map((q) => [q.qualifier, q]));
   if (!known.has(short)) return { error: `"${short}" is not a party in the glossary` };
   const bad = words.find((w) => !quals.has(w));
   if (bad) return { error: `"${bad}" is not a party qualifier in the glossary` };
+  const misused = words.find((w) => quals.get(w).usedWith && !quals.get(w).usedWith.includes(short));
+  if (misused) return { error: `"${misused}" is not used with ${short} (used with ${quals.get(misused).usedWith.join(', ')})` };
   if (QUALIFIER_ONLY.has(short) && !words.length) return { error: `"${short}" is named only with a qualifier, such as "flagged ${short}"` };
   return { short, qualifiers: words, key: [...words, short].join('-') };
+}
+
+/**
+ * An always possible statement's **Holds through:** read against the
+ * glossary's conditions: condition short names separated by semicolons.
+ * Returns { keys, errors }; before the glossary lists conditions, each entry's
+ * slug, unchecked.
+ */
+export function readHoldsThrough(text, glossary, slugger = (e) => e.toLowerCase().replace(/\s+/g, '-')) {
+  const entries = String(text ?? '').split(';').map((e) => e.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean);
+  const keys = [];
+  const errors = [];
+  if (text != null && !entries.length) errors.push('names no condition');
+  const known = new Set((glossary.conditions ?? []).map((c) => c.short));
+  for (const e of entries) {
+    const k = known.size ? e.toLowerCase() : slugger(e);
+    if (known.size && !known.has(k)) errors.push(`"${e}" is not a condition in the glossary`);
+    else if (!keys.includes(k)) keys.push(k);
+  }
+  return { keys, errors };
+}
+
+/**
+ * A refusal's **Refused for:** read against the glossary, the one rule the
+ * catalogue and the check share. Entries are separated by semicolons:
+ *
+ * - "anyone" alone: a refusal that does not turn on who asks (no party keys);
+ * - "anyone but A, B": every party whose "Role on" is that of a party it
+ *   names, with each one's waiting and former forms (where the qualifier is
+ *   used with it), and a stranger, less the parties it names;
+ * - "<short name>" or "<qualifier> <short name>": that party.
+ *
+ * Returns { anyone, keys, errors }; keys in order, each once.
+ */
+export function readRefusedFor(text, glossary, slugger = (e) => e.toLowerCase().replace(/\s+/g, '-')) {
+  const entries = String(text ?? '').split(';').map((e) => e.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean);
+  const errors = [];
+  const keys = [];
+  const put = (k) => !keys.includes(k) && keys.push(k);
+  if (!entries.length) return { anyone: false, keys, errors: text == null ? [] : ['names no party'] };
+  const isAnyone = (e) => e.toLowerCase() === 'anyone';
+  if (entries.some(isAnyone)) {
+    if (entries.length > 1) errors.push('"anyone" is the sole entry of a refusal that does not turn on who asks');
+    return { anyone: entries.length === 1, keys, errors };
+  }
+  const byShort = new Map(glossary.parties.map((p) => [p.short, p]));
+  const quals = new Map(glossary.qualifiers.map((q) => [q.qualifier, q]));
+  for (const e of entries) {
+    const but = e.match(/^anyone but (.+)$/i);
+    if (!but) {
+      if (!glossary.parties.length) { put(slugger(e)); continue; }
+      const r = readPartyEntry(e, glossary);
+      if (r.error) errors.push(r.error);
+      else put(r.key);
+      continue;
+    }
+    const named = but[1].split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const unknown = named.filter((n) => !byShort.has(n));
+    if (!glossary.parties.length || unknown.length) {
+      errors.push(glossary.parties.length ? `"anyone but" names ${unknown.map((n) => `"${n}"`).join(', ')}, not a party in the glossary` : '"anyone but" needs the glossary\'s party list');
+      continue;
+    }
+    const roles = new Set(named.map((n) => byShort.get(n).roleOn).filter((r) => r && r !== ANY_ROLE));
+    if (!roles.size) {
+      errors.push(`"anyone but ${named.join(', ')}" names no party with a role on something`);
+      continue;
+    }
+    const ofRole = glossary.parties.filter((p) => roles.has(p.roleOn));
+    for (const p of ofRole) if (!named.includes(p.short)) put(p.short);
+    for (const p of ofRole) for (const f of ROLE_FORMS) {
+      const q = quals.get(f);
+      if (q && (!q.usedWith || q.usedWith.includes(p.short))) put(`${f}-${p.short}`);
+    }
+    if (byShort.has(STRANGER)) put(STRANGER);
+  }
+  return { anyone: false, keys, errors };
 }
 
 /** The text a statement says, every part included, for the wording and code checks. */

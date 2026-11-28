@@ -22,8 +22,9 @@ import {
   THREAT_ID_RE,
   approvalText,
   glossaryRows,
-  partyRows,
-  readPartyEntry,
+  glossaryOf,
+  readHoldsThrough,
+  readRefusedFor,
   parameterRows,
   recordEntries,
   statementText,
@@ -164,12 +165,7 @@ export function checkSpec(parsed, opts = {}) {
   }
   const params = parsed.flatMap(parameterRows);
   const glossary = parsed.flatMap(glossaryRows);
-  const parties = { parties: [], qualifiers: [] };
-  for (const p of parsed) {
-    const g = partyRows(p);
-    parties.parties.push(...g.parties);
-    parties.qualifiers.push(...g.qualifiers);
-  }
+  const parties = glossaryOf(parsed);
   const codes = new Set(statements.map((s) => s.code));
   const complete = opts.completeDomains ?? new Set();
 
@@ -236,18 +232,13 @@ export function checkSpec(parsed, opts = {}) {
         add(s.file, s.line, 'party', `${s.id}: "guardian" names no record; write the guard's guardian or the register's guardian, at least where the statement first names it`);
       if (/\bwaiting signers?\b/i.test(text)) add(s.file, s.line, 'party', `${s.id}: write "nominee" for a signer that waits`);
     }
-    // **Refused for:** names glossary parties, once the glossary lists them.
-    if (s.parts['Refused for'] != null && parties.parties.length) {
-      const entries = s.parts['Refused for'].split(';').map((e) => e.trim().replace(/\.$/, '')).filter(Boolean);
-      if (!entries.length) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** names no party`);
-      const anyone = entries.filter((e) => e.toLowerCase() === 'anyone');
-      if (anyone.length && entries.length > 1) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** "anyone" is the sole entry of a refusal that does not turn on who asks`);
-      for (const e of entries) {
-        if (e.toLowerCase() === 'anyone') continue;
-        const r = readPartyEntry(e, parties);
-        if (r.error) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${r.error}`);
-      }
-    }
+    // **Refused for:** names glossary parties, once the glossary lists them,
+    // read by the same rule the catalogue keys it by.
+    if (s.parts['Refused for'] != null && parties.parties.length)
+      for (const e of readRefusedFor(s.parts['Refused for'], parties).errors) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${e}`);
+    // **Holds through:** names glossary conditions, once the glossary lists them.
+    if (s.parts['Holds through'] != null && parties.conditions.length)
+      for (const e of readHoldsThrough(s.parts['Holds through'], parties).errors) add(s.file, s.partLines['Holds through'], 'party', `${s.id}: **Holds through:** ${e}`);
   }
 
   // Item 9: references by id, or in the owed form. Every text that can cite a

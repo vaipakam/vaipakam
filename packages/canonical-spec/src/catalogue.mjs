@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ID_RE, QUALIFIER_ONLY, THREAT_ID_RE, partyRows, readPartyEntry } from './parse.mjs';
+import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, STRANGER, THREAT_ID_RE, glossaryOf, readHoldsThrough, readRefusedFor } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -95,28 +95,14 @@ function citations(models) {
 const uniq = (xs) => [...new Set(xs)];
 
 /**
- * The parties a refusal lists under **Refused for:**, separated by
- * semicolons (glossary party names; a qualified party is its own).
- */
-/** A party whose role is on anything, and the party with no role at all. */
-const ANY_ROLE = 'any';
-const STRANGER = 'stranger';
-
-/**
  * An obligation the statement's form does not yet split into its cases. It is
  * listed with its tests but never counted as carried: one test would otherwise
  * stand for every case.
  */
 export const NOT_SPLIT_PARTIES = 'parties not split';
 export const NOT_SPLIT_ALWAYS = 'states and conditions not split';
-export const notSplit = (o) => (o.note ?? '').match(/(parties|states and conditions) not split/)?.[0] ?? '';
-
-/** The sole **Refused for:** entry of a refusal that does not turn on who asks. */
-export const ANYONE = 'anyone';
-
-export function refusedFor(s) {
-  return uniq((s.parts?.['Refused for'] ?? '').split(';').map((p) => p.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean));
-}
+export const NOT_SPLIT_STATES = 'states not split';
+export const notSplit = (o) => (o.note ?? '').match(/(parties|states and conditions|states) not split/)?.[0] ?? '';
 
 /**
  * The glossary parties other than an authority's holder, by short name; null
@@ -160,7 +146,7 @@ export function otherCallers(s, parties) {
 }
 
 /** The obligations one statement owes. */
-export function statementObligations(s, cited = [], glossary = { parties: [], qualifiers: [] }) {
+export function statementObligations(s, cited = [], glossary = { parties: [], qualifiers: [], conditions: [] }) {
   const out = [];
   const owe = (kind, key = '', note = '') => out.push({ id: s.id, kind, key, note, file: s.file, line: s.line });
   const stepKeys = uniq(cited.filter((c) => c.kind === 'step').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
@@ -179,13 +165,13 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   // …and, where the statement lists the parties it is refused for, one from
   // each state for each of them (design decision 2026-11-28).
   // A party's key: the glossary entry with its spaces as hyphens ("flagged
-  // owner" is flagged-owner); before the glossary lists parties, its slug.
-  const partyKey = (p) => (glossary.parties.length ? readPartyEntry(p, glossary).key : null) ?? slug(p);
+  // owner" is flagged-owner); "anyone but …" expands from the glossary's
+  // "Role on"; before the glossary lists parties, each entry's slug.
   // "**Refused for:** anyone." is a refusal that does not turn on who asks (a
   // pause, an amount, a bound): no party split, and nothing left to split.
-  const listed = refusedFor(s);
-  const anyone = listed.length === 1 && listed[0].toLowerCase() === ANYONE;
-  const parties = anyone ? [] : listed.map(partyKey);
+  const refused = s.kind === 'refusal' ? readRefusedFor(s.parts?.['Refused for'], glossary, slug) : { anyone: false, keys: [] };
+  const anyone = refused.anyone;
+  const parties = refused.keys;
   const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${p}`) : [k]);
   const unsplit = s.kind === 'refusal' && !parties.length && !anyone ? NOT_SPLIT_PARTIES : '';
   const { defaults, extra } = testsOwed(s);
@@ -232,11 +218,20 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
         for (const t of uniq(threats(s.parts.Against ?? ''))) owe('abuse', t);
         break;
       case 'always possible':
-        // Its states and conditions are prose ("From", "Except under"), so the
-        // catalogue cannot yet owe them one by one: these stay open until the
-        // statement lists them in a form it can read.
-        owe('path', '', `from every state it names to the outcome it promises; ${NOT_SPLIT_ALWAYS}`);
-        owe('functional', '', `from each of those states under every condition it holds through; ${NOT_SPLIT_ALWAYS}`);
+        {
+          // Each condition its **Holds through:** names owes a functional test
+          // and a path. Its starting states are prose ("From") until they name
+          // a model's states, so the keys stop at the condition and stay open
+          // ("states not split"); with no list, nothing is split.
+          const held = readHoldsThrough(s.parts?.['Holds through'], glossary, slug).keys;
+          if (held.length) {
+            for (const c of held) owe('path', c, `from every state it names, through ${c}, to the outcome it promises; ${NOT_SPLIT_STATES}`);
+            for (const c of held) owe('functional', c, `from each of those states, through ${c}; ${NOT_SPLIT_STATES}`);
+          } else {
+            owe('path', '', `from every state it names to the outcome it promises; ${NOT_SPLIT_ALWAYS}`);
+            owe('functional', '', `from each of those states under every condition it holds through; ${NOT_SPLIT_ALWAYS}`);
+          }
+        }
         owe('walk', '', 'after every step of the random walks, the promised step would still succeed');
         break;
       default:
@@ -358,12 +353,7 @@ export function catalogue(parsed) {
     if (!domains.has(code)) domains.set(code, { code, file, statements: [], models: [] });
     return domains.get(code);
   };
-  const glossary = { parties: [], qualifiers: [] };
-  for (const p of parsed) {
-    const g = partyRows(p);
-    glossary.parties.push(...g.parties);
-    glossary.qualifiers.push(...g.qualifiers);
-  }
+  const glossary = glossaryOf(parsed);
   for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? [], glossary) });
   // A model belongs to the domain of the file it is in.
   const fileCode = new Map(statements.map((s) => [s.file, s.code]));
