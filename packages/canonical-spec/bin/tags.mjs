@@ -23,7 +23,10 @@ import { checkTags, gapReport, isSolidityTest, readScripts, readSolidity, resolv
 import { readFolder } from './catalogue.mjs';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
-const SCRIPT_TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
+// The suffixes the workspace's runners discover: *.test / *.spec (vitest,
+// playwright), *.scenario (the protocol and app scenario suites), *.live (the
+// live drivers).
+export const SCRIPT_TEST = /\.(test|spec|scenario|live)\.[cm]?[jt]sx?$/;
 
 /** The tracked files the tags may sit in. */
 export function trackedFiles(root = REPO) {

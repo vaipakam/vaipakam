@@ -20,7 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { obligationId } from './catalogue.mjs';
+import { notSplit, obligationId } from './catalogue.mjs';
 
 export const SOLC_VERSION = '0.8.29';
 const STATEMENT_ID = /^[A-Z]{3}-\d{3}$/;
@@ -470,7 +470,7 @@ export function gapReport(obligations, tags, { title = 'Specification gap report
   }
   // A refusal that lists no parties is never shown as covered: its tests
   // are listed, but the obligation stays open until its parties are split.
-  const unsplit = (o) => /parties not split/.test(o.note ?? '');
+  const unsplit = (o) => Boolean(notSplit(o));
   const isMet = (o) => carried.has(obligationId(o)) && !unsplit(o);
   const total = obligations.length;
   const met = obligations.filter(isMet).length;
@@ -484,7 +484,7 @@ export function gapReport(obligations, tags, { title = 'Specification gap report
     for (const o of os) {
       const tests = carried.get(obligationId(o));
       const cell = tests ? tests.join('<br>') : '**none**';
-      lines.push(`| \`${obligationId(o)}\` | ${unsplit(o) ? `${cell} (**parties not split**)` : cell} |`);
+      lines.push(`| \`${obligationId(o)}\` | ${unsplit(o) ? `${cell} (**${notSplit(o)}**)` : cell} |`);
     }
   }
   return `${lines.join('\n')}\n`;

@@ -223,7 +223,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 | authority | `functional holder` · `functional other-caller` |
 | setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
 | never | `invariant` · `abuse <threat id>` for each threat in **Against** |
-| always possible | `path` · `functional` · `walk` |
+| always possible | `path` · `functional` · `walk`. Its states and conditions are prose today, so `path` and `functional` are marked "states and conditions not split" and never counted as carried until the statement lists them in a form the catalogue reads |
 
 - **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
   **Tests owed** that does not name the defaults owes that text alone.
@@ -287,7 +287,9 @@ each test's last result, the functions and errors that cite it, and the review v
 lists every statement with its counts, and `code.md` is the reverse view, each function or error
 and the statements it cites. Results are read from forge's JSON (`forge test --json`) or JUnit XML
 (vitest, playwright); verdicts from a "Statement | Verdict" table or a JSON object. Whatever a run
-does not supply is written as "not in this report", never left blank. The pages CI publishes say only
+does not supply is written as "not in this report", never left blank. `--out` holds one run's
+pages and nothing else: a directory an earlier run wrote is emptied first (so a public run never
+keeps a private run's page), and any other non-empty directory is refused. The pages CI publishes say only
 whether a statement has been reviewed, never the verdict, and leave every held statement out:
 no page and no id in the reverse view. `--private` writes the private copy, with the verdicts as
 given and the held statements in; never publish one. CI builds the pages on every

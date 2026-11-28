@@ -112,8 +112,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-045 unit` |  |
 | `VLT-045 functional` |  |
 | `VLT-045 process lien.move-custody-to-the-new-holders-vault` |  |
-| `VLT-050 path` | from every state it names to the outcome it promises |
-| `VLT-050 functional` | from each of those states under every condition it holds through |
+| `VLT-050 path` | from every state it names to the outcome it promises; states and conditions not split |
+| `VLT-050 functional` | from each of those states under every condition it holds through; states and conditions not split |
 | `VLT-050 walk` | after every step of the random walks, the promised step would still succeed |
 | `VLT-051 unit` |  |
 | `VLT-051 functional` |  |
@@ -137,8 +137,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-063 functional` |  |
 | `VLT-063 process allowance.close` |  |
 | `VLT-063 extra` | with tokens sent into the vault in between |
-| `VLT-064 path` | from every state it names to the outcome it promises |
-| `VLT-064 functional` | from each of those states under every condition it holds through |
+| `VLT-064 path` | from every state it names to the outcome it promises; states and conditions not split |
+| `VLT-064 functional` | from each of those states under every condition it holds through; states and conditions not split |
 | `VLT-064 walk` | after every step of the random walks, the promised step would still succeed |
 | `VLT-065 invariant` | held through random walks |
 | `VLT-065 abuse VLT-T03` |  |

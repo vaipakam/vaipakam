@@ -102,6 +102,15 @@ const uniq = (xs) => [...new Set(xs)];
 const ANY_ROLE = 'any';
 const STRANGER = 'stranger';
 
+/**
+ * An obligation the statement's form does not yet split into its cases. It is
+ * listed with its tests but never counted as carried: one test would otherwise
+ * stand for every case.
+ */
+export const NOT_SPLIT_PARTIES = 'parties not split';
+export const NOT_SPLIT_ALWAYS = 'states and conditions not split';
+export const notSplit = (o) => (o.note ?? '').match(/(parties|states and conditions) not split/)?.[0] ?? '';
+
 /** The sole **Refused for:** entry of a refusal that does not turn on who asks. */
 export const ANYONE = 'anyone';
 
@@ -178,7 +187,7 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   const anyone = listed.length === 1 && listed[0].toLowerCase() === ANYONE;
   const parties = anyone ? [] : listed.map(partyKey);
   const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${p}`) : [k]);
-  const unsplit = s.kind === 'refusal' && !parties.length && !anyone ? 'parties not split' : '';
+  const unsplit = s.kind === 'refusal' && !parties.length && !anyone ? NOT_SPLIT_PARTIES : '';
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
     switch (s.kind) {
@@ -223,8 +232,11 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
         for (const t of uniq(threats(s.parts.Against ?? ''))) owe('abuse', t);
         break;
       case 'always possible':
-        owe('path', '', 'from every state it names to the outcome it promises');
-        owe('functional', '', 'from each of those states under every condition it holds through');
+        // Its states and conditions are prose ("From", "Except under"), so the
+        // catalogue cannot yet owe them one by one: these stay open until the
+        // statement lists them in a form it can read.
+        owe('path', '', `from every state it names to the outcome it promises; ${NOT_SPLIT_ALWAYS}`);
+        owe('functional', '', `from each of those states under every condition it holds through; ${NOT_SPLIT_ALWAYS}`);
         owe('walk', '', 'after every step of the random walks, the promised step would still succeed');
         break;
       default:

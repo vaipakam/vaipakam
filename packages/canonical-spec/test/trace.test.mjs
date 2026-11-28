@@ -2,13 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
 import { diffRanges, reachedStatements, readResults, readVerdicts, tracePages } from '../src/trace.mjs';
 import { findSolc } from '../src/tags.mjs';
-import { specIndex } from '../bin/tags.mjs';
+import { SCRIPT_TEST, specIndex } from '../bin/tags.mjs';
+import { writePages } from '../bin/trace.mjs';
 import { main as prCheck, selection } from '../bin/pr-check.mjs';
 
 const SPEC = `### VLT-001 · rule
@@ -156,4 +157,21 @@ test('the check refuses a change to tagged code whose statement the description 
   // Removing the tagged function reaches it from the old side.
   writeFileSync(join(root, 'contracts/src/F.sol'), '// SPDX-License-Identifier: BUSL-1.1\npragma solidity ^0.8.29;\ncontract F {\n    function g() external pure {}\n}\n');
   assert.equal(quiet(() => prCheck(['--base', base, '--body', body], { root })), 1);
+});
+
+test('the trace output holds one run\'s pages: a public run removes a private run\'s pages, and a foreign directory is refused', () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'spec-out-')), 'pages');
+  assert.equal(writePages(out, { 'VLT-901.md': 'private', 'index.md': 'i' }, true), null);
+  assert.equal(writePages(out, { 'index.md': 'public' }), null);
+  assert.ok(!existsSync(join(out, 'VLT-901.md')), 'the held page is gone');
+  assert.equal(readFileSync(join(out, 'index.md'), 'utf8'), 'public');
+  const foreign = mkdtempSync(join(tmpdir(), 'spec-foreign-'));
+  writeFileSync(join(foreign, 'keep.txt'), 'x');
+  assert.match(writePages(foreign, { 'index.md': 'i' }), /not written by this tool/);
+  assert.ok(existsSync(join(foreign, 'keep.txt')));
+});
+
+test('script tests are found by every suffix the runners discover', () => {
+  for (const f of ['a.test.ts', 'b.spec.tsx', 'packages/protocol-e2e/scenarios/crossChain.scenario.ts', 'apps/app/e2e/live/x.live.ts']) assert.ok(SCRIPT_TEST.test(f), f);
+  assert.ok(!SCRIPT_TEST.test('src/scenario.ts'));
 });

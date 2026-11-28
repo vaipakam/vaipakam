@@ -11,7 +11,7 @@
  * and never written by hand. What a run does not have is said on the page
  * ("not in this report"), never left blank.
  */
-import { obligationId } from './catalogue.mjs';
+import { notSplit, obligationId } from './catalogue.mjs';
 import { isSolidityTest } from './tags.mjs';
 
 const NOT_IN = 'not in this report';
@@ -120,7 +120,7 @@ function resultOf(t, results) {
 }
 
 /** A refusal whose parties are not yet listed never reads as carried. */
-const unsplit = (o) => /parties not split/.test(o.note ?? '');
+const unsplit = (o) => Boolean(notSplit(o));
 const esc = (s) => String(s).replace(/[\\|]/g, '\\$&');
 
 /**
@@ -164,7 +164,7 @@ export function tracePages({ statements, obligations, tags, results = new Map(),
     const page = [`# ${s.id} · ${s.kind}`, '', `**Who:** ${s.who ?? ''}`, `**When:** ${s.when ?? ''}`, '', ...s.body.map((b) => b.t), '', ...Object.entries(s.parts ?? {}).map(([k, v]) => `- **${k}:** ${v}`), '', `Stated in \`${s.file}\` line ${s.line}.`, '', '## Tests', '', '| Obligation | Test | Last result |', '| --- | --- | --- |'];
     for (const o of os) {
       const ts = testsOf.get(obligationId(o)) ?? [];
-      const oid = `\`${obligationId(o)}\`${unsplit(o) ? ' (parties not split)' : ''}`;
+      const oid = `\`${obligationId(o)}\`${unsplit(o) ? ` (${notSplit(o)})` : ''}`;
       if (!ts.length) page.push(`| ${oid} | **none** | |`);
       for (const t of ts) page.push(`| ${oid} | \`${t.file}:${t.line}\`${t.name ? ` ${esc(tagName(t))}` : ''} | ${resultOf(t, results)} |`);
     }

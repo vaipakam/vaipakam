@@ -459,3 +459,11 @@ test('with "Role on": other callers are the parties whose role is on the same th
   assert.deepEqual(others('the lender.'), ['borrower', 'stranger']);
   assert.deepEqual(others("the guard's owner."), ['stranger']);
 });
+
+test('an always-possible statement\'s path and functional obligations are listed but never counted until its cases are split', () => {
+  const tags = [{ file: 'contracts/test/X.t.sol', line: 1, on: 'function', name: 'test_x', contract: 'X', words: { id: 'VLT-050', kind: 'functional', key: '' } }];
+  const obligations = [{ id: 'VLT-050', kind: 'functional', key: '', note: 'from each … ; states and conditions not split', file: 'v.md', line: 1 }];
+  const r = gapReport(obligations, tags);
+  assert.match(r, /0 of 1 obligations carry at least one test/);
+  assert.match(r, /\(\*\*states and conditions not split\*\*\)/);
+});

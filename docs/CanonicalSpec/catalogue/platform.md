@@ -44,8 +44,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-030 extra` | one functional test for each way a loan opens, showing the same fee |
 | `PLT-040 functional` | refused, and nothing changed; parties not split |
 | `PLT-040 extra` | on every step |
-| `PLT-041 path` | from every state it names to the outcome it promises |
-| `PLT-041 functional` | from each of those states under every condition it holds through |
+| `PLT-041 path` | from every state it names to the outcome it promises; states and conditions not split |
+| `PLT-041 functional` | from each of those states under every condition it holds through; states and conditions not split |
 | `PLT-041 walk` | after every step of the random walks, the promised step would still succeed |
 | `PLT-042 unit` |  |
 | `PLT-042 functional` |  |
@@ -64,8 +64,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional queued-payout.queued.release` | refused, and nothing changed; parties not split |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault` | one path through both lives |
-| `PLT-061 path` | from every state it names to the outcome it promises |
-| `PLT-061 functional` | from each of those states under every condition it holds through |
+| `PLT-061 path` | from every state it names to the outcome it promises; states and conditions not split |
+| `PLT-061 functional` | from each of those states under every condition it holds through; states and conditions not split |
 | `PLT-061 walk` | after every step of the random walks, the promised step would still succeed |
 | `PLT-062 unit` |  |
 | `PLT-062 functional` |  |

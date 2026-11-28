@@ -15,12 +15,32 @@
  *
  * What a run lacks is said on the page ("not in this report").
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFolder } from './catalogue.mjs';
 import { readTags, specIndex } from './tags.mjs';
 import { readResults, readVerdicts, tracePages } from '../src/trace.mjs';
+
+/** The file that marks a directory as this tool's output. */
+const MARKER = '.canonical-spec-trace';
+
+/**
+ * Write the pages into `out`, which then holds this run's pages and nothing
+ * else, so a public run never leaves a private run's page behind: a directory
+ * a run wrote (it carries the marker) is emptied first, and any other
+ * non-empty one is refused. Returns the refusal, or null.
+ */
+export function writePages(out, pages, isPrivate = false) {
+  if (existsSync(out) && readdirSync(out).length) {
+    if (!existsSync(join(out, MARKER))) return `${out} is not empty and was not written by this tool; give an empty or new directory`;
+    for (const f of readdirSync(out)) rmSync(join(out, f), { recursive: true, force: true });
+  }
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, MARKER), `${isPrivate ? 'private' : 'public'}\n`);
+  for (const [name, text] of Object.entries(pages)) writeFileSync(join(out, name), text);
+  return null;
+}
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 
@@ -50,8 +70,11 @@ export function main(argv = process.argv.slice(2), { root = REPO } = {}) {
   for (const e of errors) console.error(`${e.file}:${e.line}: ${e.message}`);
   const statements = parsed.flatMap((p) => p.statements);
   const pages = tracePages({ statements, obligations: index.obligations, tags, results, verdicts, private: isPrivate });
-  mkdirSync(out, { recursive: true });
-  for (const [name, text] of Object.entries(pages)) writeFileSync(join(out, name), text);
+  const refused = writePages(out, pages, isPrivate);
+  if (refused) {
+    console.error(`canonical-spec trace: ${refused}`);
+    return 2;
+  }
   console.log(`canonical-spec trace: ${Object.keys(pages).length} page(s) in ${out}`);
   return errors.length ? 1 : 0;
 }
