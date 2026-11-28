@@ -425,6 +425,10 @@ test('with the glossary party list: "guardian" names its record, and a signer th
   const party = (t) => checkSpec(withText(t)).filter((f) => f.rule === 'party').map((f) => f.message);
   assert.deepEqual(party("The guard's guardian and the register's guardian may pause."), []);
   assert.match(party('The guardian may pause.')[0], /"guardian" names no record/);
+  assert.deepEqual(party("The guard's guardian may pause; the guardian may lift it."), [], 'once named, the bare word follows');
+  assert.deepEqual(party("The guard's owner, and its guardian, may pause; the guardian may lift it."), [], '"its guardian" after the record names it');
+  assert.match(party('Its guardian may pause.')[0], /names no record/);
+  assert.match(party("The guardian may pause, as the guard's guardian may.")[0], /names no record/, 'the bare word before the named one');
   assert.match(party('A waiting signer may not act.')[0], /write "nominee"/);
 });
 
@@ -433,4 +437,16 @@ test('a caller is named only with a qualifier, and is no other caller of its own
   assert.match(readPartyEntry('caller', g).error, /only with a qualifier/);
   assert.equal(readPartyEntry('flagged caller', g).key, 'flagged-caller');
   assert.deepEqual(otherCallers({ parts: { 'Held by': 'the owner.' } }, g.parties), ['sender', 'stranger']);
+});
+
+test('"Refused for: anyone." is a refusal that does not turn on who asks: no party key, not marked unsplit, and only as the sole entry', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const withFor = (f) => [parseFile('docs/CanonicalSpec/vault.md', SPEC.replace('- **Refused as:** a second binding.\n', `- **Refused as:** a second binding.\n- **Refused for:** ${f}\n`)), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
+  const own = (p) => [...catalogue(p).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-002');
+  const os = own(withFor('anyone.'));
+  assert.ok(os.some((o) => obligationId(o) === 'VLT-002 functional lien.none.bind'));
+  assert.ok(os.every((o) => !/parties not split/.test(o.note)));
+  const party = (f) => checkSpec(withFor(f)).filter((x) => x.rule === 'party').map((x) => x.message);
+  assert.deepEqual(party('anyone.'), []);
+  assert.match(party('anyone; stranger.')[0], /sole entry/);
 });

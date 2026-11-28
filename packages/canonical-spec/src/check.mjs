@@ -223,18 +223,27 @@ export function checkSpec(parsed, opts = {}) {
     // renumbered, so a statement in the held range without the mark is allowed.
     for (const f of textFindings(s, { glossary, refused: refusedList(opts.wording, s.code) })) add(s.file, s.line, f.rule, `${s.id}: ${f.message}`);
     // Once the glossary lists the parties, a statement uses its words: a
-    // guardian is always some record's guardian, and a signer that waits is a nominee.
+    // guardian is some record's guardian (a bare "guardian" may follow once
+    // the statement has named which), and a signer that waits is a nominee.
     if (parties.parties.length) {
       const text = statementText(s);
-      if (/(^|[^\w'-])guardian/i.test(text.replace(/\b(guard|register)(['’]s|-)\s*guardian/gi, '')))
-        add(s.file, s.line, 'party', `${s.id}: "guardian" names no record; write the guard's guardian or the register's guardian`);
+      // "the guard's owner, and its guardian" names the record as well.
+      const its = text.search(/\b(guard|register)['’]s\b/i);
+      const at = [text.search(/\b(guard|register)(['’]s|-)\s*guardian/i), its === -1 ? -1 : text.slice(its).search(/\bits guardian/i) + (text.slice(its).search(/\bits guardian/i) === -1 ? 0 : its)].filter((i) => i !== -1);
+      const named = at.length ? Math.min(...at) : -1;
+      const bare = text.replace(/\b(guard|register)(['’]s|-)\s*guardian/gi, (m) => ' '.repeat(m.length)).replace(/\bits guardian/gi, (m) => (named !== -1 ? 'its ' + ' '.repeat(m.length - 4) : m)).search(/(^|[^\w'-])guardian/i);
+      if (bare !== -1 && (named === -1 || bare < named))
+        add(s.file, s.line, 'party', `${s.id}: "guardian" names no record; write the guard's guardian or the register's guardian, at least where the statement first names it`);
       if (/\bwaiting signers?\b/i.test(text)) add(s.file, s.line, 'party', `${s.id}: write "nominee" for a signer that waits`);
     }
     // **Refused for:** names glossary parties, once the glossary lists them.
     if (s.parts['Refused for'] != null && parties.parties.length) {
       const entries = s.parts['Refused for'].split(';').map((e) => e.trim().replace(/\.$/, '')).filter(Boolean);
       if (!entries.length) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** names no party`);
+      const anyone = entries.filter((e) => e.toLowerCase() === 'anyone');
+      if (anyone.length && entries.length > 1) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** "anyone" is the sole entry of a refusal that does not turn on who asks`);
       for (const e of entries) {
+        if (e.toLowerCase() === 'anyone') continue;
         const r = readPartyEntry(e, parties);
         if (r.error) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${r.error}`);
       }

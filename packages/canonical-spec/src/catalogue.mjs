@@ -98,6 +98,9 @@ const uniq = (xs) => [...new Set(xs)];
  * The parties a refusal lists under **Refused for:**, separated by
  * semicolons (glossary party names; a qualified party is its own).
  */
+/** The sole **Refused for:** entry of a refusal that does not turn on who asks. */
+export const ANYONE = 'anyone';
+
 export function refusedFor(s) {
   return uniq((s.parts?.['Refused for'] ?? '').split(';').map((p) => p.trim().replace(/\.$/, '').replace(/^(?:and|or) /, '')).filter(Boolean));
 }
@@ -157,9 +160,13 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   // A party's key: the glossary entry with its spaces as hyphens ("flagged
   // owner" is flagged-owner); before the glossary lists parties, its slug.
   const partyKey = (p) => (glossary.parties.length ? readPartyEntry(p, glossary).key : null) ?? slug(p);
-  const parties = refusedFor(s).map(partyKey);
+  // "**Refused for:** anyone." is a refusal that does not turn on who asks (a
+  // pause, an amount, a bound): no party split, and nothing left to split.
+  const listed = refusedFor(s);
+  const anyone = listed.length === 1 && listed[0].toLowerCase() === ANYONE;
+  const parties = anyone ? [] : listed.map(partyKey);
   const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${p}`) : [k]);
-  const unsplit = s.kind === 'refusal' && !parties.length ? 'parties not split' : '';
+  const unsplit = s.kind === 'refusal' && !parties.length && !anyone ? 'parties not split' : '';
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
     switch (s.kind) {

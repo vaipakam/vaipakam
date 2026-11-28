@@ -75,7 +75,10 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   owner), and less the side that party holds: a lender or a borrower is also its position's
   holder. "caller" is named only with a qualifier ("flagged caller") and is no other caller of
   its own. The check then also refuses "guardian" with no record before it (write the guard's
-  or the register's guardian) and "waiting signer" (write "nominee").
+  or the register's guardian; once a statement has named one, or written "the guard's owner, and
+  its guardian", the bare word may follow) and "waiting signer" (write "nominee"). A refusal
+  that does not turn on who asks says "**Refused for:** anyone." as its sole entry: no party
+  split, and not marked "parties not split".
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
