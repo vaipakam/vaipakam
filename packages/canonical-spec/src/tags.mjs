@@ -40,6 +40,37 @@ function lineAt(text, offset) {
   return n;
 }
 
+/**
+ * A map from a UTF-8 byte offset (as solc reports it) to the index of the
+ * same character in the JavaScript string. The identity for ASCII text.
+ */
+export function byteIndex(text) {
+  if (Buffer.byteLength(text, 'utf8') === text.length) return (b) => b;
+  const starts = [];
+  let b = 0;
+  for (let i = 0; i < text.length; i++) {
+    starts.push(b);
+    const c = text.codePointAt(i);
+    const n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (c >= 0x10000) {
+      starts.push(b);
+      i++;
+    }
+    b += n;
+  }
+  starts.push(b);
+  return (off) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] < off) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+}
+
 /** Split one tag's text into its words: "VLT-014 functional locked.owner". */
 export function parseTagWords(text) {
   const words = text.trim().split(/\s+/).filter(Boolean);
@@ -69,11 +100,13 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
     };
     const out = JSON.parse(execFileSync(solc, ['--standard-json'], { input: JSON.stringify(input), maxBuffer: 1 << 30 }));
     for (const e of out.errors ?? []) {
-      if (e.severity === 'error') errors.push({ file: e.sourceLocation?.file ?? '', line: e.sourceLocation ? lineAt(texts[e.sourceLocation.file] ?? '', e.sourceLocation.start) : 0, message: `solc could not parse it: ${e.message}` });
+      if (e.severity === 'error') errors.push({ file: e.sourceLocation?.file ?? '', line: e.sourceLocation ? lineAt(texts[e.sourceLocation.file] ?? '', byteIndex(texts[e.sourceLocation.file] ?? '')(e.sourceLocation.start)) : 0, message: `solc could not parse it: ${e.message}` });
     }
     for (const f of chunk) {
       const ast = out.sources?.[f]?.ast;
       const text = texts[f];
+      // solc's offsets count UTF-8 bytes; the text is indexed by UTF-16 units.
+      const idx = byteIndex(text);
       const found = [...text.matchAll(TAG_TEXT)].length;
       if (!ast) continue;
       let attached = 0;
@@ -84,8 +117,9 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
           // The tag's words come from the comment as the compiler read it;
           // its line from the same span of the source, so a /** */ block
           // and a run of /// lines place it alike.
-          const [docStart, docLength] = String(node.documentation.src).split(':').map(Number);
-          const span = text.slice(docStart, docStart + docLength);
+          const [docByte, docBytes] = String(node.documentation.src).split(':').map(Number);
+          const docStart = idx(docByte);
+          const span = text.slice(docStart, idx(docByte + docBytes));
           const at = [...span.matchAll(TAG_TEXT)].map((m) => docStart + m.index);
           const doc = node.documentation.text;
           for (const [k, m] of [...doc.matchAll(/@custom:spec\b([^\n@]*)/g)].entries()) {
@@ -96,7 +130,7 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
               on: node.nodeType === 'ErrorDefinition' ? 'error' : 'function',
               span: (() => {
                 const [a, len] = String(node.src).split(':').map(Number);
-                return [lineAt(text, a), lineAt(text, a + len)];
+                return [lineAt(text, idx(a)), lineAt(text, idx(a + len))];
               })(),
               name: node.name || node.kind,
               contract,
@@ -121,15 +155,74 @@ export function readSolidity(root, files, { solc = findSolc(), batch = 60 } = {}
   return { tags, errors };
 }
 
-/** A test's title, opened by it( / test( (with any .only, .skip, .concurrent …) and a string. */
-const TITLE = /\b(?:it|test)(?:\.[a-zA-Z]+)*\(\s*(['"`])((?:\[[^\]\n]*\]\s*)+)/g;
+/**
+ * A test's opening: it / test, with any .only, .skip, .concurrent … and, for
+ * a table-driven test, .each with its table: `it.each([…])('title', …)` or
+ * `test.each`…`('title', …)`.
+ */
+const OPENER = /\b(?:it|test)((?:\s*\.\s*[a-zA-Z]+)*)\s*/g;
+const LEADING = /^(?:\[[^\]\n]*\]\s*)+/;
 const BRACKET = /\[([^\]\n]*)\]/g;
 const BRACKET_ID = /\[(?:[A-Z]{3}-\d{3}|model:)/g;
+
+/** The index just past a string literal opened at `i` (', " or `), escapes honoured. */
+function skipString(text, i) {
+  const q = text[i];
+  for (let j = i + 1; j < text.length; j++) {
+    if (text[j] === '\\') j++;
+    else if (text[j] === q) return j + 1;
+  }
+  return text.length;
+}
+
+/** The index just past the bracketed group opened at `i`, strings and comments skipped. */
+function skipGroup(text, i) {
+  const close = { '(': ')', '[': ']', '{': '}' };
+  const stack = [];
+  for (let j = i; j < text.length; j++) {
+    const c = text[j];
+    if (c === "'" || c === '"' || c === '`') j = skipString(text, j) - 1;
+    else if (c === '/' && text[j + 1] === '/') j = text.indexOf('\n', j) === -1 ? text.length : text.indexOf('\n', j);
+    else if (c === '/' && text[j + 1] === '*') j = text.indexOf('*/', j + 2) === -1 ? text.length : text.indexOf('*/', j + 2) + 1;
+    else if (close[c]) stack.push(close[c]);
+    else if (c === stack[stack.length - 1]) {
+      stack.pop();
+      if (!stack.length) return j + 1;
+    }
+  }
+  return text.length;
+}
+
+const skipSpace = (text, i) => {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+};
+
+/** Each test title in a file: { at: index of its first character, title }. */
+export function testTitles(text) {
+  const out = [];
+  for (const m of text.matchAll(OPENER)) {
+    let i = m.index + m[0].length;
+    if (/\.\s*each$/.test(m[1])) {
+      if (text[i] === '(') i = skipGroup(text, i);
+      else if (text[i] === '`') i = skipString(text, i);
+      else continue;
+      i = skipSpace(text, i);
+    }
+    if (text[i] !== '(') continue;
+    i = skipSpace(text, i + 1);
+    if (!["'", '"', '`'].includes(text[i])) continue;
+    const end = skipString(text, i);
+    out.push({ at: i + 1, title: text.slice(i + 1, end - 1) });
+  }
+  return out;
+}
 
 /**
  * Read `[<obligation>]` tags at the start of test titles in script tests.
  * Returns {tags, errors}. Every "[XXX-NNN" or "[model:" in a test file must
- * open such a title, or it is refused.
+ * open such a title, or it is refused. Each tag keeps its test's title as its
+ * name, so a result is matched to the test, not to the obligation.
  */
 export function readScripts(root, files) {
   const tags = [];
@@ -137,11 +230,12 @@ export function readScripts(root, files) {
   for (const f of files) {
     const text = readFileSync(join(root, f), 'utf8');
     const placed = new Set();
-    for (const m of text.matchAll(TITLE)) {
-      const start = m.index + m[0].length - m[2].length;
-      for (const b of m[2].matchAll(BRACKET)) {
-        placed.add(start + b.index);
-        tags.push({ file: f, line: lineAt(text, start + b.index), on: 'test', name: '', contract: null, words: parseTagWords(b[1]) });
+    for (const { at, title } of testTitles(text)) {
+      const lead = LEADING.exec(title)?.[0];
+      if (!lead) continue;
+      for (const b of lead.matchAll(BRACKET)) {
+        placed.add(at + b.index);
+        tags.push({ file: f, line: lineAt(text, at + b.index), on: 'test', name: title, contract: null, words: parseTagWords(b[1]) });
       }
     }
     for (const m of text.matchAll(BRACKET_ID)) {
@@ -224,7 +318,7 @@ export function gapReport(obligations, tags, { title = 'Specification gap report
     if (t.on !== 'test' && !isSolidityTest(t.file)) continue;
     const oid = [t.words.id, t.words.kind, t.words.key].filter(Boolean).join(' ');
     if (!carried.has(oid)) carried.set(oid, []);
-    carried.get(oid).push(t.name ? `${t.file}:${t.line} ${t.contract ? `${t.contract}.` : ''}${t.name}` : `${t.file}:${t.line}`);
+    carried.get(oid).push((t.name ? `${t.file}:${t.line} ${t.contract ? `${t.contract}.` : ''}${t.name}` : `${t.file}:${t.line}`).replace(/\|/g, '\\|'));
   }
   const groups = new Map();
   for (const o of obligations) {

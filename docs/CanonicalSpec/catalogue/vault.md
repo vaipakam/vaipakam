@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-246 statements and 14 models owe 2666 obligations:
-46 abuse, 1 deploy, 526 dimension-pair, 209 extra, 214 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
+246 statements and 14 models owe 2674 obligations:
+46 abuse, 1 deploy, 526 dimension-pair, 209 extra, 222 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
 
 ## Statements
 
@@ -41,7 +41,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-011 functional` |  |
 | `VLT-011 process` | on at least one path |
 | `VLT-011 extra` | the balance check on every path |
-| `VLT-012 functional queued-payout.ask-a-payout` | refused, and nothing changed |
+| `VLT-012 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
 | `VLT-013 unit` |  |
 | `VLT-013 functional` |  |
 | `VLT-013 process` | on at least one path |
@@ -71,7 +71,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-030 unit` |  |
 | `VLT-030 functional` |  |
 | `VLT-030 process` | on at least one path |
-| `VLT-031 functional queued-payout.ask-a-payout` | refused, and nothing changed |
+| `VLT-031 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
 | `VLT-032 functional` | refused, and nothing changed |
 | `VLT-032 extra` | for each other kind of caller |
 | `VLT-033 unit` |  |
@@ -131,7 +131,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-061 unit` |  |
 | `VLT-061 functional` |  |
 | `VLT-061 process allowance.grant` |  |
-| `VLT-062 functional allowance.grant` | refused, and nothing changed |
+| `VLT-062 functional allowance.none.grant` | refused, and nothing changed |
+| `VLT-062 functional allowance.closed.grant` | refused, and nothing changed |
 | `VLT-063 unit` |  |
 | `VLT-063 functional` |  |
 | `VLT-063 process allowance.close` |  |
@@ -344,7 +345,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-149 process lien.add-to-the-rest` |  |
 | `VLT-149 process lien.cure` |  |
 | `VLT-149 extra` | with a cure, a cure attempted with no price, a top-up short of a cure after a price rise and with no price (the slice unchanged, the step not refused), and a part repayment accepted again after a cure |
-| `VLT-155 functional lien.pay-the-other-side` | refused, and nothing changed |
+| `VLT-155 functional lien.bound.pay-the-other-side` | refused, and nothing changed |
+| `VLT-155 functional lien.split.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 extra` | with each kind of part payment, the same in a pause, under an asset's pause and with a flagged lender's side, a standing instruction's run, a repayment to nil while split, and a part repayment accepted again after a cure |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
@@ -364,8 +366,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-154 functional` |  |
 | `VLT-154 process` | on at least one path |
 | `VLT-154 extra` | one path for each kind of release, and a release presented as a repayment |
-| `VLT-160 functional untracked-asset.arrive-outside-a-step` | refused, and nothing changed |
-| `VLT-161 functional untracked-asset.arrive-outside-a-step` | refused, and nothing changed |
+| `VLT-160 functional untracked-asset.not-in-the-vault.arrive-outside-a-step` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step` | refused, and nothing changed |
 | `VLT-161 extra` | for each standard and each kind of sender, and a lot coming back from a listing-locker that is torn down, and a return that carries more than the lot left |
 | `VLT-162 unit` |  |
 | `VLT-162 functional` |  |
@@ -378,11 +380,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-170 functional` |  |
 | `VLT-170 process untracked-asset.adopt-source-clean` |  |
 | `VLT-170 extra` | for each kind of asset |
-| `VLT-171 functional untracked-asset.adopt-source-clean` | refused, and nothing changed |
-| `VLT-171 functional untracked-asset.adopt-source-flagged` | refused, and nothing changed |
+| `VLT-171 functional untracked-asset.untracked.adopt-source-clean` | refused, and nothing changed |
+| `VLT-171 functional untracked-asset.untracked.adopt-source-flagged` | refused, and nothing changed |
 | `VLT-171 extra` | one path for each reason |
-| `VLT-172 functional untracked-asset.adopt-source-clean` | refused, and nothing changed |
-| `VLT-172 functional untracked-asset.adopt-source-flagged` | refused, and nothing changed |
+| `VLT-172 functional untracked-asset.untracked.adopt-source-clean` | refused, and nothing changed |
+| `VLT-172 functional untracked-asset.untracked.adopt-source-flagged` | refused, and nothing changed |
 | `VLT-172 extra` | with the screen unset, failing and reverting |
 | `VLT-173 unit` |  |
 | `VLT-173 functional` |  |
@@ -434,7 +436,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-201 functional` |  |
 | `VLT-201 process` | on at least one path |
 | `VLT-201 extra` | with an address read before creation and after a replacement |
-| `VLT-202 functional vault.create` | refused, and nothing changed |
+| `VLT-202 functional vault.not-created.create` | refused, and nothing changed |
 | `VLT-202 extra` | one path for each reason, a borrower's first repayment in a pause, and the backstop's own vault created and used as a lender's |
 | `VLT-210 unit` |  |
 | `VLT-210 functional` |  |
@@ -501,8 +503,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-230 process pin.pinned-version-is-revoked` |  |
 | `VLT-230 process pin.pinned-version-and-the-version-asked-for-are-revoked-in-one-call` |  |
 | `VLT-230 extra` | with a pin across a change of the current version and across a revoke |
-| `VLT-231 functional pin.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed |
-| `VLT-231 functional pin.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.pinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed |
+| `VLT-231 functional pin.pinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed |
 | `VLT-231 extra` | one path for each reason, with a pin asked to the version a waiting replacement names |
 | `VLT-232 unit` |  |
 | `VLT-232 functional` |  |
@@ -558,7 +564,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-301 functional` |  |
 | `VLT-301 process` | on at least one path |
 | `VLT-301 extra` | with a token that delivers less than it sends, and a withdrawal of the whole deposit afterwards, with protection off and on |
-| `VLT-302 functional ready-balance.fund-from-the-wallet` | refused, and nothing changed |
+| `VLT-302 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed |
+| `VLT-302 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed |
 | `VLT-302 extra` | with an approval given to the vault and no permit, a permit below the amount, a permit past its deadline, a permit used once already, a permit signed for another purpose, a wallet that holds less than the amount, and a contract owner's send inside its own step (not refused) |
 | `VLT-303 functional` | refused, and nothing changed |
 | `VLT-303 extra` | for a token and for a multi-unit NFT |
@@ -586,8 +593,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-333 process ready-balance.draw-part-of-it` |  |
 | `VLT-333 process ready-balance.draw-all-of-it` |  |
 | `VLT-333 extra` | with each of the three steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
-| `VLT-322 functional ready-balance.draw-part-of-it` | refused, and nothing changed |
-| `VLT-322 functional ready-balance.draw-all-of-it` | refused, and nothing changed |
+| `VLT-322 functional ready-balance.counting.draw-part-of-it` | refused, and nothing changed |
+| `VLT-322 functional ready-balance.counting.draw-all-of-it` | refused, and nothing changed |
 | `VLT-322 extra` | with a Ready balance one smallest part short, one that stopped counting an instant before, and a protected balance that would cover it |
 | `VLT-323 unit` |  |
 | `VLT-323 functional` |  |
@@ -708,7 +715,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-421 functional` |  |
 | `VLT-421 process` | on at least one path |
 | `VLT-421 extra` | with one of each thing a lock ends present, and a lock applied with too little of the network's fee measure to finish |
-| `VLT-422 functional queued-payout.ask-a-payout` | refused, and nothing changed |
+| `VLT-422 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
 | `VLT-422 extra` | with each step refused, a fill of the account's open offer by another party, and each of the four steps that are not refused |
 | `VLT-423 invariant` | held through random walks |
 | `VLT-423 abuse VLT-T34` |  |
@@ -833,7 +840,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-522 functional` |  |
 | `VLT-522 process queued-payout.co-sign` |  |
 | `VLT-522 extra` | with a co-signature by a stranger, by the recipient, by a flagged signer, relayed twice, given for another payout, given by a signer removed before the release, given and then its giver flagged before the release, and a release while the screen cannot be read |
-| `VLT-530 functional queued-payout.ask-a-payout` | refused, and nothing changed |
+| `VLT-530 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
 | `VLT-530 extra` | with the payout that would make one more than the most, the same payout after one is released and after one is cancelled, and a repayment and a collection arriving while the queue is full |
 | `VLT-540 unit` |  |
 | `VLT-540 functional` |  |
@@ -864,7 +871,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-544 invariant` | held through random walks |
 | `VLT-544 abuse VLT-T41` |  |
 | `VLT-544 extra` | with a payment tried for more, twice in a period, for a lapsed period, to another address, on terms still waiting, and after each change of VLT-543 |
-| `VLT-545 functional scheduled-payment.set` | refused, and nothing changed |
+| `VLT-545 functional scheduled-payment.not-set.set` | refused, and nothing changed |
 | `VLT-545 extra` | with each of the four, a setting the instant the cool-down ends and after an unlock, and one after a scheduled payment ends |
 | `VLT-600 unit` |  |
 | `VLT-600 functional` |  |
@@ -888,9 +895,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-604 functional` |  |
 | `VLT-604 process recovery-address.clear` |  |
 | `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
-| `VLT-605 functional recovery-address.set` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.ask-a-change` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.clear` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear` | refused, and nothing changed |
 | `VLT-605 extra` | with each case, and a change asked on a recovered account and in a cool-down |
 | `VLT-620 unit` |  |
 | `VLT-620 functional` |  |
@@ -904,7 +911,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-622 functional` |  |
 | `VLT-622 process vault.claw-back` |  |
 | `VLT-622 extra` | with one of each thing a lock ends present, several assets with some not named, a payout that waited, a collateral lien, an amount held for a position, a protected recovery address, and a second clawback for another asset |
-| `VLT-623 functional vault.claw-back` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back` | refused, and nothing changed |
 | `VLT-623 extra` | with each case, and a clawback asked in the block in which protection was switched on and a first setting asked |
 | `VLT-624 invariant` | held through random walks |
 | `VLT-624 abuse VLT-T42` |  |

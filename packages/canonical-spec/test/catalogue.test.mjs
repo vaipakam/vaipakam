@@ -80,7 +80,7 @@ test('[test 7] each kind owes its defaults, keyed by the model steps that cite i
   // A rule owes a unit and a functional test, and a process step for each model step it guards.
   for (const o of ['VLT-001 unit', 'VLT-001 functional', 'VLT-001 process lien.bind', 'VLT-001 process lien.pay-the-other-side', 'VLT-001 process lien.release']) assert.ok(all.includes(o), o);
   // A refusal owes one functional test for each refusal out of state it gives.
-  for (const o of ['VLT-002 functional lien.bind', 'VLT-002 functional lien.release']) assert.ok(all.includes(o), o);
+  for (const o of ['VLT-002 functional lien.none.bind', 'VLT-002 functional lien.bound.release']) assert.ok(all.includes(o), o);
   assert.ok(!all.includes('VLT-002 functional'), 'a refusal cited by the model owes its steps, not a bare test');
   // A fund movement owes limits, rounding, a worked example and a balance check on each step.
   for (const o of ['VLT-003 unit limits', 'VLT-003 unit rounding', 'VLT-003 example', 'VLT-003 balance lien.pay-the-other-side']) assert.ok(all.includes(o), o);
@@ -156,7 +156,7 @@ test('[test 17] tags: a tag must name an obligation the catalogue lists, or in c
   index.retired.add('VLT-010');
   const tag = (words, file = 'contracts/test/X.t.sol', on = 'function') => ({ file, line: 1, on, name: 'test_x', contract: 'X', words: (() => { const w = words.split(' '); return { id: w[0] ?? '', kind: w[1] ?? '', key: w.slice(2).join(' '), extra: w.length > 3 }; })() });
   const errs = (t) => checkTags([t], index).map((e) => e.message);
-  assert.deepEqual(errs(tag('VLT-002 functional lien.bind')), []);
+  assert.deepEqual(errs(tag('VLT-002 functional lien.none.bind')), []);
   assert.deepEqual(errs(tag('VLT-001 unit')), [], 'an empty key where the kind owes one test');
   assert.match(errs(tag('VLT-002 functional'))[0], /matches no obligation/, 'no key where the kind owes several');
   assert.match(errs(tag('VLT-002 functional lien.nothing'))[0], /matches no obligation/);
@@ -177,12 +177,15 @@ test('the script reader takes tags at the start of test titles and refuses a str
   const dir = mkdtempSync(join(tmpdir(), 'tags-'));
   writeFileSync(join(dir, 'a.test.ts'), [
     "it('[VLT-001 unit] [VLT-003 unit rounding] rounds down', () => {});",
-    'test.skip(`[VLT-002 functional lien.bind] refuses`, () => {});',
+    'test.skip(`[VLT-002 functional lien.none.bind] refuses`, () => {});',
     "describe('[VLT-001 unit] a group', () => {});",
     "const x = '[VLT-001 unit]';",
+    "it.each([[0, 'a)'], [1, '[b]']])('[VLT-001 unit] handles %s', (n) => {});",
+    'test.concurrent.each`\n  a | b\n`(\'[VLT-001 functional] table $a\', () => {});',
   ].join('\n'));
   const { tags, errors } = readScripts(dir, ['a.test.ts']);
-  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.bind']]);
+  assert.deepEqual(tags.map((t) => [t.line, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [[1, 'VLT-001 unit'], [1, 'VLT-003 unit rounding'], [2, 'VLT-002 functional lien.none.bind'], [5, 'VLT-001 unit'], [8, 'VLT-001 functional']]);
+  assert.equal(tags[3].name, '[VLT-001 unit] handles %s', 'a tag keeps its test title');
   assert.deepEqual(errors.map((e) => e.line), [3, 4]);
 });
 
@@ -195,7 +198,7 @@ import {Test} from "forge-std/Test.sol";
 /// @custom:spec VLT-001 unit
 contract X is Test {
     /// @notice Binds.
-    /// @custom:spec VLT-002 functional lien.bind
+    /// @custom:spec VLT-002 functional lien.none.bind
     /// @custom:spec VLT-001 functional
     function test_bind() public {}
 
@@ -212,7 +215,7 @@ contract X is Test {
 `);
   const { tags, errors } = readSolidity(dir, ['contracts/test/X.t.sol']);
   assert.deepEqual(tags.map((t) => [t.line, t.on, t.name, `${t.words.id} ${t.words.kind} ${t.words.key}`.trim()]), [
-    [7, 'function', 'test_bind', 'VLT-002 functional lien.bind'],
+    [7, 'function', 'test_bind', 'VLT-002 functional lien.none.bind'],
     [8, 'function', 'test_bind', 'VLT-001 functional'],
     [12, 'function', 'test_round', 'VLT-003 unit rounding'],
     [16, 'error', 'Nope', 'VLT-001'],
@@ -222,11 +225,11 @@ contract X is Test {
 
 test('the gap report lists every obligation with the tests that carry it, and the open ones', () => {
   const index = specIndex(parsed());
-  const tags = [{ file: 'contracts/test/X.t.sol', line: 7, on: 'function', name: 'test_bind', contract: 'X', words: { id: 'VLT-002', kind: 'functional', key: 'lien.bind' } }];
+  const tags = [{ file: 'contracts/test/X.t.sol', line: 7, on: 'function', name: 'test_bind', contract: 'X', words: { id: 'VLT-002', kind: 'functional', key: 'lien.none.bind' } }];
   const r = gapReport(index.obligations, tags);
   assert.match(r, /1 of \d+ obligations carry at least one test/);
-  assert.match(r, /\| `VLT-002 functional lien.bind` \| contracts\/test\/X.t.sol:7 X.test_bind \|/);
-  assert.match(r, /\| `VLT-002 functional lien.release` \| \*\*none\*\* \|/);
+  assert.match(r, /\| `VLT-002 functional lien.none.bind` \| contracts\/test\/X.t.sol:7 X.test_bind \|/);
+  assert.match(r, /\| `VLT-002 functional lien.bound.release` \| \*\*none\*\* \|/);
 });
 
 test('the folder as committed: its catalogue is current', () => {
@@ -239,4 +242,33 @@ test('the folder as committed: its catalogue is current', () => {
   }
   assert.ok(readFolder().length > 0);
   assert.ok(readFileSync(new URL('../../../docs/CanonicalSpec/catalogue/vault.md', import.meta.url), 'utf8').includes('Generated by packages/canonical-spec/bin/catalogue.mjs'));
+});
+
+test('[test 39] a refusal owes one test from each state its step runs from', () => {
+  const twoStates = MODEL.replace('| Bound | Release | The owner | VLT-001 | Released |', '| Bound | Release | The owner | VLT-001 | Released |\n| None | Release | The owner | VLT-001 | Released |');
+  const all = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', SPEC.replace(MODEL, twoStates))]).values()]
+    .flatMap((d) => d.statements.flatMap((x) => x.obligations))
+    .map(obligationId)
+    .filter((o) => o.startsWith('VLT-002'));
+  assert.ok(all.includes('VLT-002 functional lien.bound.release'));
+  assert.ok(all.includes('VLT-002 functional lien.none.release'));
+  assert.ok(!all.includes('VLT-002 functional lien.release'), 'no one row standing for both states');
+});
+
+test('the Solidity reader places tags and spans by character, past non-ASCII text', { skip: !findSolc() && 'no solc 0.8.29 here' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tags-utf8-'));
+  mkdirSync(join(dir, 'contracts/src'), { recursive: true });
+  writeFileSync(join(dir, 'contracts/src/F.sol'), `// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+// ─── a divider ─── and a ✓ ───
+contract F {
+    /// @custom:spec VLT-001 — the rule
+    function f() external pure returns (uint256) {
+        return 1;
+    }
+}
+`);
+  const { tags, errors } = readSolidity(dir, ['contracts/src/F.sol']);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(tags.map((t) => [t.line, t.name, t.span, t.words.id]), [[5, 'f', [6, 8], 'VLT-001']]);
 });

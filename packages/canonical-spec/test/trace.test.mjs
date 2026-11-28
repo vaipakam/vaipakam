@@ -52,7 +52,7 @@ test('verdicts: a table or JSON', () => {
 test('a page per statement, an index and the reverse view; what a run lacks is said', () => {
   const index = specIndex(parsed());
   const statements = parsed()[0].statements;
-  const tags = [tag('VLT-001', 'unit', ''), tag('VLT-001', '', '', { file: 'contracts/src/facets/F.sol', name: 'doIt', contract: 'F' }), { file: 'apps/app/src/a.test.ts', line: 1, on: 'test', name: '', contract: null, words: { id: 'VLT-002', kind: 'functional', key: '' } }];
+  const tags = [tag('VLT-001', 'unit', ''), tag('VLT-001', '', '', { file: 'contracts/src/facets/F.sol', name: 'doIt', contract: 'F' }), { file: 'apps/app/src/a.test.ts', line: 1, on: 'test', name: '[VLT-002 functional] refuses', contract: null, words: { id: 'VLT-002', kind: 'functional', key: '' } }, { file: 'apps/app/src/a.test.ts', line: 2, on: 'test', name: '[VLT-002 functional] refuses again for %s', contract: null, words: { id: 'VLT-002', kind: 'functional', key: '' } }];
   const bare = tracePages({ statements, obligations: index.obligations, tags });
   assert.deepEqual(Object.keys(bare).sort(), ['VLT-001.md', 'VLT-002.md', 'code.md', 'index.md']);
   assert.match(bare['VLT-001.md'], /\| `VLT-001 unit` \| `contracts\/test\/X.t.sol:3` X.test_x \| not in this report \|/);
@@ -61,9 +61,11 @@ test('a page per statement, an index and the reverse view; what a run lacks is s
   assert.match(bare['VLT-002.md'], /No function or error cites it yet/);
   assert.match(bare['VLT-002.md'], /Verdict: not in this report/);
   assert.match(bare['code.md'], /function `F.doIt` .* \[VLT-001\]\(VLT-001.md\)/);
-  const withRun = tracePages({ statements, obligations: index.obligations, tags, results: new Map([['X.test_x', 'passed'], ['[VLT-002 functional] refuses', 'failed']]), verdicts: new Map([['VLT-001', 'holds']]) });
+  const withRun = tracePages({ statements, obligations: index.obligations, tags, results: new Map([['X.test_x', 'passed'], ['[VLT-002 functional] refuses', 'failed'], ['group > [VLT-002 functional] refuses again for 1', 'passed'], ['group > [VLT-002 functional] refuses again for 2', 'passed']]), verdicts: new Map([['VLT-001', 'holds']]) });
   assert.match(withRun['VLT-001.md'], /X.test_x \| passed \|/);
-  assert.match(withRun['VLT-002.md'], /a.test.ts:1` \| failed \|/);
+  assert.match(withRun['VLT-002.md'], /a.test.ts:1` \[VLT-002 functional\] refuses \| failed \|/);
+  // Two tests carrying one obligation each get their own result; a templated title stands for its runs.
+  assert.match(withRun['VLT-002.md'], /a.test.ts:2` \[VLT-002 functional\] refuses again for %s \| passed \|/);
   assert.match(withRun['VLT-001.md'], /Verdict: holds/);
   assert.match(withRun['index.md'], /\| \[VLT-001\]\(VLT-001.md\) · rule \| 3 \| 1 \| 1 \| holds \|/);
 });

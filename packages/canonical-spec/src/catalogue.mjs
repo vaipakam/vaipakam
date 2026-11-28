@@ -97,7 +97,18 @@ export function statementObligations(s, cited = []) {
   const out = [];
   const owe = (kind, key = '', note = '') => out.push({ id: s.id, kind, key, note, file: s.file, line: s.line });
   const stepKeys = uniq(cited.filter((c) => c.kind === 'step').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
-  const refusalKeys = uniq(cited.filter((c) => c.kind === 'refusal').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
+  // A refusal owes one test from each state its step runs from (§10.1):
+  // the states are the model's own rows for that step, so a step that runs
+  // from Open and from Locked owes two refusal tests, not one.
+  const refusalKeys = uniq(
+    cited
+      .filter((c) => c.kind === 'refusal')
+      .flatMap((c) => {
+        const from = uniq(c.model.steps.filter((r) => r.Step === c.row.Step).map((r) => r.From));
+        const at = `${modelKey(c.model)}.`;
+        return from.length ? from.map((f) => `${at}${slug(f)}.${slug(c.row.Step)}`) : [`${at}${slug(c.row.Step)}`];
+      }),
+  );
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
     switch (s.kind) {

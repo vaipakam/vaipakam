@@ -68,12 +68,33 @@ export function readVerdicts(text) {
   return out;
 }
 
-/** The result of one test tag: by contract and function, or by the title's start. */
+/**
+ * Whether a reported test name is the run of a test whose source title is
+ * `title`. A runner may prefix the title with its groups ("group > title"),
+ * and a table-driven or templated title (`%s`, `${…}`, `$name`) stands for
+ * each title it expands to.
+ */
+export function titleMatcher(title) {
+  const parts = title.split(/(\$\{[^}]*\}|%[sdifjoO#%]|\$[A-Za-z_][\w.]*)/);
+  const body = parts.map((p, i) => (i % 2 ? '.*?' : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('');
+  const re = new RegExp(`(?:^|\\s>\\s|\\s)${body}$`);
+  return (name) => re.test(name);
+}
+
+/**
+ * The result of one test tag. A contract test by contract and function; any
+ * other test by its own title, so two tests carrying one obligation each get
+ * their own result. A title that stands for several runs is failed if any
+ * failed, skipped if all were skipped, else passed.
+ */
 function resultOf(t, results) {
   if (!results.size) return NOT_IN;
   if (t.on === 'test') {
-    for (const [name, r] of results) if (name.includes(`[${tagId(t)}]`)) return r;
-    return 'not run';
+    if (!t.name) return 'not run';
+    const match = titleMatcher(t.name);
+    const rs = [...results].filter(([name]) => match(name)).map(([, r]) => r);
+    if (!rs.length) return 'not run';
+    return rs.includes('failed') ? 'failed' : rs.every((r) => r === 'skipped') ? 'skipped' : 'passed';
   }
   return results.get(tagName(t)) ?? 'not run';
 }

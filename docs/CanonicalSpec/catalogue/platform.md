@@ -57,8 +57,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-051 functional` |  |
 | `PLT-051 process` | on at least one path |
 | `PLT-051 extra` | each named step under a paused asset |
-| `PLT-060 functional queued-payout.ask-a-payout` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.release` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault` | one path through both lives |
 | `PLT-061 path` | from every state it names to the outcome it promises |

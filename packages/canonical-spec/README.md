@@ -200,7 +200,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 | Kind | Obligations |
 | --- | --- |
 | rule | `unit` · `functional` · `process <model>.<step>` for each model step it guards (or one `process`, on some path) |
-| refusal | `functional <model>.<step>` for each refusal out of state it gives (or one `functional`) |
+| refusal | `functional <model>.<state>.<step>` for each refusal out of state it gives, one for each state the model runs that step from (or one `functional`). The parties a refusal covers are not yet a structured field of the statement, so they are not split out |
 | fund movement | `unit limits` · `unit rounding` · `functional` · `example` · `balance <model>.<step>` for each step it guards (or one `balance`) |
 | authority | `functional holder` · `functional other-caller` |
 | setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
