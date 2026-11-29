@@ -1,6 +1,6 @@
 # @vaipakam/canonical-spec
 
-The folder check for `docs/CanonicalSpec/` (#3948). The design is
+The tools of `docs/CanonicalSpec/` (#3948): the folder check, the test catalogue, and the tags with their gap report. The design is
 `docs/DesignsAndPlans/CanonicalSpecDesign.md`, §3 (the blocks) and §4 (what
 the check refuses). This package has no dependencies.
 
@@ -63,7 +63,34 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   | always possible | From, By, Except under |
 
   **For the mistake** is optional and names the mistakes the statement
-  answers.
+  answers. **Refused for** is optional on a refusal alone: the complete list of
+  the parties it is refused for, by glossary party name, separated by
+  semicolons (a qualified party, such as a flagged owner, is its own party).
+  Conditions such as a pause are dimensions of the model, not parties.
+  Once the glossary carries its "Short name | Party | Means" and "Qualifier | Means" tables, an
+  entry is `<short name>` or `<qualifier> <short name>`, its key is the entry with spaces as
+  hyphens (`flagged-owner`), and the check refuses a name or qualifier the tables lack. An
+  authority then owes `functional other-caller.<short name>` for each other caller. With a
+  "Role on" column (`| Short name | Party | Role on | Means |`), those are the parties whose
+  role is on the same thing as the holder's, and a stranger; a party whose role is on "any"
+  (a caller, a sender) is never one. Without it, every party but the one its
+  "Held by" names (the longest name read first, so "the guard's owner" is not also a vault's
+  owner), and less the side that party holds: a lender or a borrower is also its position's
+  holder. "caller" is named only with a qualifier ("flagged caller") and is no other caller of
+  its own. The check then also refuses "guardian" with no record before it (write the guard's
+  or the register's guardian; once a statement has named one, or written "the guard's owner, and
+  its guardian", the bare word may follow) and "waiting signer" (write "nominee"). A refusal
+  that does not turn on who asks says "**Refused for:** anyone." as its sole entry: no party
+  split, and not marked "parties not split".
+  An entry "anyone but A, B" stands for every party whose "Role on" is that of A, the first
+  party it names, with each one's waiting and former forms, and a stranger, less the parties it names;
+  other entries beside it add parties. A qualifier's "Used with" column lists the parties it
+  may qualify ("any party" for all). **Holds through** is optional on an always possible: the
+  glossary conditions (a "Short name | Condition | Means" table) the statement holds through,
+  separated by semicolons (a bracket after one, "paused (a repayment)", names the step that
+  holds through it), each owing a `functional` and a `path` keyed by the condition; its
+  starting states are prose, so they are marked "states not split" and stay open until "From"
+  names a model's states.
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,
   no issue or PR references, no words of history and no code or code-shaped
   words. Use the glossary's terms instead of the words it lists, and avoid
@@ -180,3 +207,112 @@ or table inside a fenced code region is an example and is never read.
 
 A model's states, step names, who, dimension values and accounts carry no
 figure or date either: a limit lives in the parameters table.
+
+## The catalogue
+
+```bash
+node packages/canonical-spec/bin/catalogue.mjs           # refuse a stale catalogue (CI)
+node packages/canonical-spec/bin/catalogue.mjs --write   # write docs/CanonicalSpec/catalogue/
+node packages/canonical-spec/bin/catalogue.mjs --list    # every obligation id
+```
+
+`docs/CanonicalSpec/catalogue/<domain>.md` is generated from the statements and the models,
+and from nothing else (design §10). Each test owed is one **obligation**, with an id made from
+the content of the specification:
+
+    <statement id> <kind of test> <key>        VLT-125 functional lien.bind
+
+A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What each kind owes:
+
+| Kind | Obligations |
+| --- | --- |
+| rule | `unit` · `functional` · `process <model>.<step>` for each model step it guards (or one `process`, on some path) |
+| refusal | `functional <model>.<state>.<step>.<party>` for each refusal out of state it gives: one for each state the model runs that step from, and for each party in its optional **Refused for:** (or one `functional`, or one per party). Without **Refused for:** the key stops at the step, and the gap report and trace pages mark the obligation "parties not split" and never count it as carried |
+| fund movement | `unit limits` · `unit rounding` · `functional` · `example` · `balance <model>.<step>` for each step it guards (or one `balance`) |
+| authority | `functional holder` · `functional other-caller` |
+| setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
+| never | `invariant` · `abuse <threat id>` for each threat in **Against** |
+| always possible | `path <condition>` · `functional <condition>` for each condition in its **Holds through:**, marked "states not split" until its starting states are a model's, and `walk`. Without **Holds through:**, one `path` and one `functional`, marked "states and conditions not split". Neither mark counts as carried |
+
+- **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
+  **Tests owed** that does not name the defaults owes that text alone.
+- A statement cited by the rows of two models owes `process joint.<a>+<b>`.
+- Each model owes the path runner (§10.3 items 1 to 6), under the id `model:<name>`:
+  `step <from>.<step>` for each row, `refused <state>.<step>` for each step from each state
+  with no row for it, `pair <row>><row>` for each two steps that may follow one another,
+  `route <row>>…` for each route from the start state to an end state that repeats no state,
+  `dimension <row>.<dimension>=<value>` for every value on every step guarded by a fund
+  movement, and `dimension-pair <row>.<a>=<x>,<b>=<y>` on each other step for every pair of values of two dimensions.
+  A dimension's values are split by semicolons where it has any, else by commas.
+  A model with more than 5,000 routes is refused rather than listed in part; split the model.
+- Held statements are left out: their tests carry their tags in the private records.
+
+Keys are slugs: lower case, words joined by hyphens, a leading article dropped
+(`a lien` → `lien`, `Pay the other side` → `pay-the-other-side`).
+
+## The tags and the gap report
+
+```bash
+node packages/canonical-spec/bin/tags.mjs                         # refuse a tag that names nothing
+node packages/canonical-spec/bin/tags.mjs --report gap.md         # and write the gap report
+node packages/canonical-spec/bin/tags.mjs --json tags.json        # and every tag read
+```
+
+| Where | The tag |
+| --- | --- |
+| A contract test or invariant | `/// @custom:spec VLT-014 functional locked.owner` on the test function, one per obligation |
+| Contract code | `/// @custom:spec VLT-014` on the function or error that implements the statement |
+| Any other test | the obligation first in its title: `it('[VLT-014 functional locked.owner] …')` |
+
+The Solidity tags are read from the compiler's syntax tree, by solc 0.8.29 stopped after parsing
+(no imports resolved, no build). It is `$SOLC`, or forge's own copy. Only tracked files under
+`contracts/src` and `contracts/test` that mention the tag are parsed. The other tests are the
+tracked script (JS or TS) that holds a tag's opening, whatever its runner calls it, read from its text: an `it` or `test` call with only a test's
+own modifiers (`.only`, `.skip`, `.each(table)`, `.skipIf(cond)` and the like), skipping comments, strings
+and regular expressions. A suite (`describe`) or a step is not a test, and a tag on one is refused.
+
+A tag is refused when:
+
+- it names an id that does not exist, is retired, or is held (900 to 999);
+- in a test, it names no kind, or a kind and key that match no obligation in the catalogue. A tag
+  with no key counts only where that kind's obligation has an empty key;
+- in code, it names a kind (code names the statement alone);
+- it is a `@custom:spec` outside the documentation of a function or an error, or a `[XXX-NNN`
+  in a test file that does not open an `it(` or `test(` title.
+
+The gap report lists, for each obligation, the tests that carry it, and every obligation with
+none. CI writes it and keeps it with the run; it is never committed.
+
+## The trace pages
+
+```bash
+node packages/canonical-spec/bin/trace.mjs --out trace/                         # the pages
+node packages/canonical-spec/bin/trace.mjs --out trace/ --results forge.json \
+  --results vitest.xml --verdicts review.md                                    # with a run's files
+```
+
+One page per statement: the statement, each obligation it owes with the tests that carry it and
+each test's last result, the functions and errors that cite it, and the review verdict. `index.md`
+lists every statement with its counts, and `code.md` is the reverse view, each function or error
+and the statements it cites. Results are read from forge's JSON (`forge test --json`) or JUnit XML
+(vitest, playwright); verdicts from a "Statement | Verdict" table or a JSON object. Whatever a run
+does not supply is written as "not in this report", never left blank. `--out` holds one run's
+pages and nothing else: a directory an earlier run wrote is emptied first (so a public run never
+keeps a private run's page), and any other non-empty directory is refused. The pages CI publishes say only
+whether a statement has been reviewed, never the verdict, and leave every held statement out:
+no page and no id in the reverse view. `--private` writes the private copy, with the verdicts as
+given and the held statements in; never publish one. CI builds the pages on every
+run and keeps them with the run; they are never committed.
+
+## The pull-request check on tagged code
+
+```bash
+node packages/canonical-spec/bin/pr-check.mjs --base <sha> --body body.md [--selection sel.json]
+```
+
+It reads the changed lines of `contracts/src` against the base, on both sides, and finds every
+function or error carrying `@custom:spec <id>` whose lines the change touches, added, edited or
+removed. Each such id must be named in the description's "## Statements" section; an id named
+elsewhere in the description does not count. The selection file lists the contract tests and the
+other tests that carry the reached statements, and CI runs those contract tests. The other tests
+are listed, not run, since they run in their own jobs anyway.
