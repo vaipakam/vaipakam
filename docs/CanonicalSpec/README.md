@@ -38,12 +38,14 @@ The design is [`CanonicalSpecDesign.md`](../DesignsAndPlans/CanonicalSpecDesign.
 | [`vault.md`](vault.md) | Vaults |
 | [`price.md`](price.md) | Prices, the price guard, the unit of account, liquidity and the risk figures |
 | [`parameters.md`](parameters.md) | Every figure, once |
+| [`glossary.md`](glossary.md) | The parties, their qualifiers and the conditions the statements name |
 | [`mistakes/`](mistakes/) | The mistakes an honest party can make, each with the statement that answers it |
 | [`record/`](record/) | For each statement: its sources, its mark and its approval |
 | [`wording.json`](wording.json) | The product's own words, and the refused words as salted hashes |
+| [`catalogue/`](catalogue/) | The tests the statements owe, generated from them. Never edited by hand |
 
-Still to come, as the design lists them: the glossary, the worked examples, and the generated
-test catalogue.
+Still to come, as the design lists them: the other terms of the glossary, and the worked
+examples.
 
 ## The domains
 

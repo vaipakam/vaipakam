@@ -83,6 +83,7 @@ A payee or a spender that is handed control during a movement cannot start a sec
 This is PLT-111 as a vault applies it.
 
 - **Refused as:** an action is already running.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a payee that calls back.
 
 ## 1.2 How much may leave
@@ -118,6 +119,7 @@ The withdrawal is refused, and nothing moves.
 
 - **Refused as:** more than the free balance, with the amount asked and the amount free.
   What holds the rest is given by the read of VLT-013.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M15, VLT-M18, VLT-M21 and VLT-M42, refuse.
 - **Tests owed:** the defaults for a refusal.
 
@@ -242,6 +244,7 @@ A scheduled payment of a protected account pays the same addresses (VLT-540).
 The withdrawal is refused, and nothing moves.
 
 - **Refused as:** not the owner's wallet, with both addresses.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M16, refuse.
 - **Tests owed:** the defaults for a refusal.
 
@@ -254,6 +257,7 @@ The withdrawal is refused, and nothing moves.
 The manager is the owner wallet, or the wallet that replaced it.
 
 - **Refused as:** not the account's manager.
+- **Refused for:** anyone but owner.
 - **For the mistake:** VLT-M17, refuse.
 - **Tests owed:** the defaults for a refusal, for each other kind of caller.
 
@@ -419,6 +423,8 @@ The owner can withdraw the free balance to their own wallet, without anyone else
   a flag on the wallet, for as long as it lasts (PLT-060);
   and an asset whose own code refuses the transfer.
   While a recovery address is in force, the escape withdrawal pays that address (VLT-091).
+- **Holds through:** running; paused; asset-paused; outage-window; price-not-vouched; no-price;
+  protected; cool-down; screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### VLT-051 · rule
@@ -489,6 +495,7 @@ It is refused, and nothing moves.
 While the allowance is open the lien counts in full.
 
 - **Refused as:** an allowance is open.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal.
 
 ### VLT-063 · rule
@@ -515,6 +522,8 @@ Closing it can only reduce what the vault has exposed.
 - **From:** an allowance that is open.
 - **By:** close.
 - **Except under:** nothing. Closing stays possible while the platform is paused.
+- **Holds through:** running; paused; asset-paused; outage-window; price-not-vouched; no-price;
+  protected; locked; cool-down; recovered; flagged-caller; screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### VLT-065 · never
@@ -605,6 +614,7 @@ The whole step is refused, and nothing moves.
 This holds at every hop: out of a vault, onward, and into the receiving vault.
 
 - **Refused as:** less arrived than was sent, with both figures.
+- **Refused for:** anyone.
 - **For the mistake:** VLT-M08, refuse.
 - **Tests owed:** the defaults for a refusal, with the short delivery at each hop.
 
@@ -628,6 +638,7 @@ without waiting for the lender's side to collect.
 The whole step is refused, and nothing moves. Such a payment is never held.
 
 - **Refused as:** the payment could not be delivered.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal.
 
 ## 1.7 What the owner must have committed
@@ -688,6 +699,7 @@ of a step PLT-041 keeps open nor the escape withdrawal of VLT-091.
 The movement is refused, and nothing moves.
 
 - **Refused as:** the platform is paused, with the time the escape route opens.
+- **Refused for:** anyone.
 - **For the mistake:** VLT-M19, refuse.
 - **Tests owed:** the defaults for a refusal, for every class.
 
@@ -1434,6 +1446,7 @@ A cure opens part repayments again (VLT-149).
 
 - **Refused as:** the loan's close-out waits, with all the loan owes at that moment, and the
   collateral that would cure it where the guard vouches for a price.
+- **Refused for:** anyone.
 - **For the mistake:** VLT-M51, refuse.
 - **Tests owed:** the defaults for a refusal, with each kind of part payment, the same in a
   pause, under an asset's pause and with a flagged lender's side, a standing instruction's
@@ -1616,6 +1629,7 @@ adds exactly that to the free balance.
 The coin is refused, and stays with the sender. A vault never holds the network's own coin.
 
 - **Refused as:** a vault does not accept the network's coin.
+- **Refused for:** anyone.
 - **For the mistake:** VLT-M13, refuse.
 - **Tests owed:** the defaults for a refusal.
 
@@ -1631,6 +1645,7 @@ So is a delivery inside a step of the platform: from a genuine vault, the return
 lot from the vault's own listing-locker, up to the lot left, or the return of a rental.
 
 - **Refused as:** the vault accepts an NFT only from its owner or inside a step.
+- **Refused for:** anyone but owner, genuine-vault, listing-locker; other listing-locker.
 - **For the mistake:** VLT-M12, refuse.
 - **Tests owed:** the defaults for a refusal, for each standard and each kind of sender, and
   a lot coming back from a listing-locker that is torn down, and a return that carries more
@@ -1687,6 +1702,7 @@ The adoption is refused, and nothing changes.
 
 - **Refused as:** more than the untracked amount, with both figures; past its deadline;
   already used; or the wrong kind of asset (PLT-110), never as "nothing untracked".
+- **Refused for:** owner.
 - **For the mistake:** VLT-M38, refuse.
 - **Tests owed:** the defaults for a refusal, one path for each reason.
 
@@ -1699,6 +1715,7 @@ The adoption is refused, and nothing changes. This is a step that states its own
 that condition (PLT-065).
 
 - **Refused as:** the screen cannot be read.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M40, refuse.
 - **Tests owed:** the defaults for a refusal, with the screen unset, failing and reverting.
 
@@ -1947,6 +1964,7 @@ takes no commitment (PLT-065).
 
 - **Refused as:** the address cannot have a vault; the wallet is flagged, naming it; or the
   platform is paused.
+- **Refused for:** first owner; stranger; flagged first owner.
 - **Tests owed:** the defaults for a refusal, one path for each reason, a borrower's first
   repayment in a pause, and the backstop's own vault created and used as a lender's.
 
@@ -2296,6 +2314,7 @@ A pin that waits is refused the same way when it is applied.
 
 - **Refused as:** the version is not live; or the version is too new, with the time from
   which it can be pinned; or the version names a price guard that is not the platform's.
+- **Refused for:** owner.
 - **Tests owed:** the defaults for a refusal, one path for each reason, with a pin asked to
   the version a waiting replacement names.
 
@@ -2480,6 +2499,7 @@ is revoked.
 The fee is refused. It is never sent to an empty address.
 
 - **Refused as:** no treasury is named.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal.
 
 ### VLT-244 · rule
@@ -2606,6 +2626,7 @@ the owner sees which of them fell short.
 
 - **Refused as:** no permit covers this deposit, with the amount asked for, the wallet's
   balance and the permit's amount.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M05, refuse.
 - **Tests owed:** the defaults for a refusal, with an approval given to the vault and no permit,
   a permit below the amount, a permit past its deadline, a permit used once already, a permit
@@ -2621,6 +2642,7 @@ The deposit is refused, and nothing moves.
 This holds for a token and for one id of a multi-unit NFT.
 
 - **Refused as:** the amount is nil.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M06, refuse.
 - **Tests owed:** the defaults for a refusal, for a token and for a multi-unit NFT.
 
@@ -2635,6 +2657,7 @@ The vault decides by what the asset answers as, and never by what is stated.
 No amount is ever stated with a single NFT: it is sent, and never taken (VLT-300).
 
 - **Refused as:** the asset is not of the stated kind.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M07, refuse.
 - **Tests owed:** the defaults for a refusal, with each kind stated for each other kind, a kind
   the platform does not know, and an asset that answers as no kind.
@@ -2736,6 +2759,7 @@ The step is refused, and nothing moves. The protected balance never makes up the
 The refusal states what was needed and what the Ready balance holds.
 
 - **Refused as:** more than the Ready balance, with the amount needed and the Ready balance.
+- **Refused for:** owner; filler.
 - **Tests owed:** the defaults for a refusal, with a Ready balance one smallest part short,
   one that stopped counting an instant before, and a protected balance that would cover it.
 
@@ -2869,6 +2893,7 @@ balance until that has passed or lies beyond the longest idle period [PRM-086].
 The step is refused, and nothing changes.
 
 - **Refused as:** outside the bounds of the idle period, with the bounds.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M23, refuse.
 - **Tests owed:** the defaults for a refusal, with a period one instant below its least and
   above its most, and a time that has passed.
@@ -3045,6 +3070,8 @@ It is refused, and stays with the sender. A listing-locker accepts nothing excep
 vault.
 
 - **Refused as:** a listing-locker accepts only from its own vault.
+- **Refused for:** anyone but owner, genuine-vault, listing-locker; owner; other genuine-vault;
+  other listing-locker.
 - **For the mistake:** VLT-M48 and VLT-M50, refuse.
 - **Tests owed:** the defaults for a refusal, for each sender and each of the two assets.
 
@@ -3177,6 +3204,7 @@ The step is refused, and nothing changes.
 
 - **Refused as:** the delay is outside its bounds, with the bounds; or no recovery address is
   set.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M25, refuse.
 - **Tests owed:** the defaults for a refusal, with a delay one instant below its least and
   above its most, a delay given in another unit of time, and a recovery address that was
@@ -3385,6 +3413,7 @@ Not refused, for none lets value leave: a deposit, funding the reserve of the ac
 loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 
 - **Refused as:** the account is locked.
+- **Refused for:** owner; filler; matcher; stranger.
 - **Tests owed:** the defaults for a refusal, with each step refused, a fill of the account's
   open offer by another party, and each of the four steps that are not refused.
 
@@ -3659,13 +3688,15 @@ The move is a loosening change (VLT-410). Only the owner wallet on record asks f
 only once a replacement has completed and its cool-down is over.
 The owner or any signer may cancel it while it waits.
 Once it has waited, anyone may run it, until one further delay later, when it lapses.
+A flagged wallet cannot run it, and a flagged owner wallet on record cannot receive (PLT-060).
 The tokens go to the owner wallet on record at that moment. Nobody names another place.
 It is the account's own owner taking the account's own positions, and asks for no Terms
 (PLT-071). A move that lapsed may be asked for again.
 
 - **For the mistake:** VLT-M44, undo. The owner wallet asks again.
 - **Tests owed:** the defaults for a rule, with the move run by a third party an instant
-  before and after it has waited and it lapses, and a second replacement while it waits.
+  before and after it has waited and it lapses, by a flagged caller, and a second replacement
+  while it waits.
 
 ### VLT-458 · refusal
 
@@ -3679,6 +3710,7 @@ while the account is locked, whether it has waited or not.
 On a recovered account it is refused for good (VLT-630).
 
 - **Refused as:** the move is not open to this caller, or not at this time, with the reason.
+- **Refused for:** anyone but owner; owner.
 - **For the mistake:** VLT-M45 and VLT-M46, refuse.
 - **Tests owed:** the defaults for a refusal, with each case, and a move that had waited when
   the lock was placed.
@@ -3739,7 +3771,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | Asking for, or applying, an unlock | Open (VLT-413) | Open | Open | Open | Open (PLT-071) |
 | Asking for, or applying, any other loosening change | PLT-040, VLT-413 | Open | Open | Open | Open (PLT-071) |
 | Completing a replacement | PLT-040, VLT-413 | Open | VLT-452, for the new wallet | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
-| Running a move of position tokens | PLT-040 | Open | PLT-060, for the wallet that receives them | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
+| Running a move of position tokens | PLT-040 | Open | PLT-060, for the wallet that receives them and the caller (VLT-457) | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
 
 No step of this section moves an asset out of a vault.
 
@@ -3830,14 +3862,14 @@ Anyone may release it, and receives nothing for it
 (KPR owed: the pass that releases payouts and makes scheduled payments). The release pays the
 payout's amount, and only that, to its recorded recipient, a protected one in its own vault
 (VLT-442). It is released only while the account is not locked, and with any co-signature VLT-520
-asks for. A flagged owner, recipient or sender is refused (PLT-060), and what is booked is what
+asks for. A flagged owner, recipient or caller is refused (PLT-060), and what is booked is what
 arrived (VLT-070). In a pause it is released at the later of its own time and the opening of the
 escape route (VLT-091), to its recorded recipient even while a recovery address is in force: that
 address takes only the escape withdrawal itself.
 
 - **Tests owed:** the defaults for a rule, with a release an instant early, by the owner, a signer
   and a stranger, to a protected recipient, under each condition of the platform, by a flagged
-  sender and for a flagged owner, a payout asked in a pause released an instant before and after the
+  caller and for a flagged owner, a payout asked in a pause released an instant before and after the
   later of its two times, with a recovery address in force, and of a token that arrives short.
 
 ### VLT-512 · rule
@@ -3931,9 +3963,9 @@ account counts as protected until the switch-off applies (VLT-403).
 
 | Step | Refused by |
 | --- | --- |
-| Ask a payout | A locked account, VLT-422. A full queue, VLT-530. An address the account may not pay, VLT-031. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 |
+| Ask a payout | A locked account, VLT-422. A full queue, VLT-530. An address the account may not pay, VLT-031. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 for flagged owner; flagged destination |
 | Co-sign | By anyone but a signer, by the recipient itself, or by a flagged signer, VLT-522 |
-| Release | Before its time, or with the account locked, VLT-511. With no co-signature where one is needed, VLT-520. In a pause, before the later of its time and the escape's opening, VLT-511. A flagged owner, recipient or sender, PLT-060 |
+| Release | Before its time, or with the account locked, VLT-511. With no co-signature where one is needed, VLT-520. In a pause, before the later of its time and the escape's opening, VLT-511. A flagged owner, recipient or caller, PLT-060 for flagged owner; flagged destination; flagged caller |
 | Release after a lock, a replacement or the removal of its destination | Nothing refuses it: the release only cancels, VLT-513 |
 | Cancel | By anyone but the owner or a signer, or once released, VLT-512 |
 | End with a lock, a replacement of the owner wallet, the removal of its destination, the clawback or a recovery claim | A change applied in part, VLT-184, VLT-513 |
@@ -4012,6 +4044,7 @@ The queue never refuses or holds back anything paid into the vault, nor anything
 owes another party (VLT-092).
 
 - **Refused as:** the queue is full, with its most.
+- **Refused for:** owner.
 - **Tests owed:** the defaults for a refusal, with the payout that would make one more than
   the most, the same payout after one is released and after one is cancelled, and a repayment
   and a collection arriving while the queue is full.
@@ -4068,7 +4101,7 @@ Anyone may make the period's payment, and receives nothing for it
 in no queue, from the free balance and never the Ready balance (VLT-320), to the destination, a
 protected one in its own vault (VLT-442). If the free balance is short at all, nothing moves. It is
 refused while the platform is paused, the account is not protected or is locked, or the owner, the
-destination or the sender is flagged (PLT-060). A pause of the token alone does not stop it
+destination or the caller is flagged (PLT-060). A pause of the token alone does not stop it
 (PLT-051). A period that ends unpaid, or while the payment is paused, lapses and is never made up,
 and nothing is held for it. The vault checks each payment against its own record first (VLT-004).
 
@@ -4127,6 +4160,7 @@ VLT-540, and a missing or wrong signature (VLT-541).
 
 - **Refused as:** which of the four holds: the account is not protected; it is locked; it is
   in a replacement's cool-down, with the time it ends; or it holds its most, with the most.
+- **Refused for:** owner.
 - **For the mistake:** VLT-M59 and VLT-M60, refuse.
 - **Tests owed:** the defaults for a refusal, with each of the four, a setting the instant the
   cool-down ends and after an unlock, and one after a scheduled payment ends.
@@ -4171,7 +4205,7 @@ VLT-540, and a missing or wrong signature (VLT-541).
 | Apply after the wait | Before the wait has passed, or after it lapsed, VLT-411, VLT-541 |
 | Cancel | By anyone but the owner or a signer, VLT-541 |
 | Lapse | Nothing brings it forward, VLT-411 |
-| Pay a period | A period paid or lapsed, a short free balance, the platform's pause, a lock, or a flagged owner, destination or sender, VLT-542 |
+| Pay a period | A period paid or lapsed, a short free balance, the platform's pause, a lock, or a flagged owner, destination or caller, VLT-542 |
 | Change to pay less | By anyone but the owner, VLT-541 |
 | Ask a change to pay more | As for a setting, VLT-541 |
 | Apply a change to pay more after its wait | Before its wait has passed, or after it lapsed, VLT-411, VLT-541 |
@@ -4198,13 +4232,13 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | Step | Paused | Asset paused | Caller flagged | Payee flagged | Screen cannot be read | Terms not current |
 | --- | --- | --- | --- | --- | --- | --- |
 | Asking a payout | Open (VLT-502) | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) |
-| The release of a queued payout | Waits for the escape as well as its time (VLT-511) | Open (PLT-051) | PLT-060, for the owner and the sender (VLT-511). A co-signature whose giver is flagged does not count (VLT-522) | PLT-060 | PLT-065. A needed co-signature does not count (VLT-522) | Open (PLT-071) |
+| The release of a queued payout | Waits for the escape as well as its time (VLT-511) | Open (PLT-051) | PLT-060, for the owner and the caller (VLT-511). A co-signature whose giver is flagged does not count (VLT-522) | PLT-060 | PLT-065. A needed co-signature does not count (VLT-522) | Open (PLT-071) |
 | Cancelling a payout, and switching co-signing on | Open (VLT-502) | Open | Open | Never pays | Open | Open (PLT-071) |
 | A co-signature | Open (VLT-502) | Open | Refused (PLT-060, VLT-522) | Never pays | Given, but counts only if the screen answers at the release (VLT-522) | Open (PLT-071) |
 | Asking for, or applying, co-signing off | PLT-040, VLT-502 | Open | Open | Never pays | Open | Open (PLT-071) |
 | Setting a scheduled payment, or a change that can make it pay more, asked or applied | PLT-040, VLT-502 | Open | PLT-060. A flagged signer's signature does not count (VLT-541) | PLT-060 | PLT-065 | Open (PLT-071) |
 | A change that can only pay less, a pause and an end of a scheduled payment | Open (VLT-502) | Open | Open | Never pays | Open | Open (PLT-071) |
-| A period's payment | Refused, and the period lapses (VLT-542) | Open (VLT-542, PLT-051) | PLT-060, for the owner and the sender (VLT-542) | PLT-060 (VLT-542) | PLT-065 | Open (PLT-071) |
+| A period's payment | Refused, and the period lapses (VLT-542) | Open (VLT-542, PLT-051) | PLT-060, for the owner and the caller (VLT-542) | PLT-060 (VLT-542) | PLT-065 | Open (PLT-071) |
 
 Asking a payout and every step of 6.3 and 6.5 but a period's payment move nothing out of a vault.
 
@@ -4244,8 +4278,8 @@ further step, and is announced (KPR owed: the alerts of a recovery address).
 **When:** a recovery address, a signer, a nominee or a destination is asked for or applied.
 
 The recovery address, in force or waiting, is never the owner wallet on record, the account's
-first owner wallet, a signer, a wallet whose addition as a signer waits, the nominee of a
-replacement that waits, or a destination, in force or waiting. It is checked from both sides,
+first owner wallet, a signer, a wallet whose addition as a signer waits, a waiting owner,
+or a destination, in force or waiting. It is checked from both sides,
 when asked and again when applied: such an address is refused as a recovery address, and such a
 signer, nominee or destination is refused while it is the recovery address.
 
@@ -4318,6 +4352,7 @@ a change is a change of VLT-410: each has its own wait and its own refusals.
 - **Refused as:** which holds: not the owner; no proof, or a proof that does not match; an address
   that holds another role, naming it; the account is locked; the platform is paused; or protection
   is on, where a change is open instead.
+- **Refused for:** anyone but owner; owner.
 - **For the mistake:** VLT-M34, VLT-M61 and VLT-M65, refuse. An address nobody controls never
   shows control, a setting that waits can be cancelled, an address of another role is named, and
   a clear while protection is on points to a change.
@@ -4392,6 +4427,8 @@ The clawback is refused, and nothing moves or changes.
 - **Refused as:** which holds: not a trigger of this account; not protected; no recovery address
   in force, with the time a waiting one comes into force; paused, with the time the escape route
   opens; or flagged, naming the wallet.
+- **Refused for:** anyone but owner, signer, clawback-keeper; owner; signer; clawback-keeper;
+  flagged owner; flagged signer; flagged clawback-keeper; flagged recovery-address.
 - **For the mistake:** VLT-M66, refuse. The refusal gives the time the escape route opens.
 - **Tests owed:** the defaults for a refusal, with each case, and a clawback asked in the block
   in which protection was switched on and a first setting asked.
@@ -4700,7 +4737,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Setting, changing or clearing a recovery address | PLT-040 (VLT-605) | Open | Open. The clawback screens (VLT-621) | Never pays | Open | Open (PLT-071) | Open |
 | Cancelling a setting or a change | Open (VLT-602) | Open | Open | Never pays | Open | Open (PLT-071) | Open |
-| The clawback | Refused until the escape route opens (VLT-621) | Open (PLT-051) | PLT-060, for the owner and the trigger (VLT-621) | PLT-060 (VLT-621) | Open for a wallet never confirmed flagged (PLT-065, VLT-621) | Open (PLT-071) | Open |
+| The clawback | Refused until the escape route opens (VLT-621) | Open (PLT-051) | PLT-060, for the owner, the trigger and the caller (VLT-621, PLT-066) | PLT-060 (VLT-621) | Open for a wallet never confirmed flagged (PLT-065, VLT-621) | Open (PLT-071) | Open |
 | The sweep | Refused until the escape route opens (VLT-632) | Open (PLT-051) | PLT-060, for the owner and the caller (VLT-632) | PLT-060 (VLT-624, VLT-632) | Refused while the screen cannot be read (VLT-632) | Open (PLT-071) | Open |
 | Releasing a recovered account's offers and amounts set aside to lend | PLT-040 | Open | Open: nothing leaves the account (VLT-631) | Never pays a wallet | Open | Open (PLT-071) | Open |
 | Switching the claim on, or shortening its wait | PLT-040 (VLT-410) | Open | Open | Never pays | Open | Open (PLT-071) | Open |

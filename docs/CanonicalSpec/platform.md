@@ -154,8 +154,10 @@ Every step is refused, and nothing moves.
 That includes a step that only releases an amount inside a vault, and a step that moves no funds.
 The only steps not refused are the two of PLT-041, the escape withdrawal (VLT-091),
 and a step whose own statement says it stays open in a pause.
+(AUT owed: who places and who lifts the platform's pause, and how each use is published.)
 
 - **Refused as:** the platform is paused.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on every step.
 
 ### PLT-041 · always possible
@@ -170,6 +172,9 @@ A borrower can repay from their own funds, and can add collateral.
 - **Except under:** an asset whose own code refuses or shortens the transfer (VLT-071),
   a flagged payer adding collateral (PLT-060),
   and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+- **Holds through:** paused; asset-paused; outage-window; price-not-vouched; no-price; protected;
+  locked; cool-down; recovered; lien-split (a repayment of all the loan owes); flagged-party;
+  flagged-caller (a repayment); screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### PLT-042 · rule
@@ -208,6 +213,7 @@ So is an extension of a loan in place, when the paused asset is the loan's colla
 lending asset. The loan keeps its due date and its end of grace.
 
 - **Refused as:** the asset is paused.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal.
 
 ### PLT-051 · rule
@@ -235,11 +241,16 @@ have it start a liquidation or run a match, or move a position token into or out
 The step is refused, and nothing moves.
 It makes no difference who sends the transaction:
 the wallet acted for, the payer, the recipient and the position's holder are each screened.
+A flagged wallet that sends the step is refused as PLT-066 states.
 On a step that PLT-061 keeps open, PLT-062 and PLT-063 apply in place of this refusal.
 The platform's own issue, retirement and settlement of a position token that finish a loan
 still happen.
 
 - **Refused as:** the wallet is flagged, naming the wallet.
+- **Refused for:** flagged caller; flagged owner; flagged holder; flagged lender; flagged borrower;
+  flagged seller; flagged incoming-lender; flagged leaving-holder; flagged filler; flagged
+  liquidator; flagged matcher; flagged inviter; flagged integrator; flagged destination; flagged
+  recovery-address.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-061 · always possible
@@ -258,6 +269,9 @@ a liquidation, and the completion of a sale already committed.
   window after a sequencer outage (PLT-090);
   an asset whose own code refuses or shortens the transfer;
   and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+- **Holds through:** running; paused (a repayment); asset-paused; outage-window (a repayment);
+  price-not-vouched (a repayment); no-price; protected; locked; cool-down; recovered; lien-split (a
+  repayment of all the loan owes); screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### PLT-062 · rule
@@ -310,6 +324,25 @@ A network with no screen set checks nothing (DPL owed: where that is allowed).
 - **Refused as:** the screen cannot be read.
 - **Tests owed:** the defaults for a rule, with the screen failing on each step that asks it.
 
+### PLT-066 · rule
+
+**Who:** a flagged wallet that sends a step, whoever the step is for.
+**When:** the step lets value leave a vault.
+
+The step is refused as PLT-060 refuses. A vault's own listing-lockers count as the vault here:
+what leaves one for anywhere but its vault leaves the vault (VLT-354).
+This statement does not refuse a step that moves nothing out of a vault (VLT-200, VLT-631),
+a flagged borrower's own repayment of its own loan, which PLT-061 keeps open and where what
+the step owes it is held (PLT-041, PLT-062), or a step PLT-063 keeps open.
+The screens of PLT-060 still apply to each of the three.
+A default is not one of PLT-063's steps: no flagged wallet sends one, party or not, and any
+other caller may.
+
+- **Tests owed:** the defaults for a rule, with a flagged sender of a step that lets value
+  leave a vault and of each of the three kinds not refused, a flagged borrower's repayment from
+  its own vault with what it is owed held, a default sent by a flagged party and by a flagged
+  wallet that is no party, and a lot that leaves a listing-locker.
+
 ### PLT-070 · refusal
 
 **Who:** a wallet that is not current on the Terms.
@@ -321,6 +354,8 @@ Setting any standing instruction asks, also one that opens nothing.
 A refused fill cancels nothing: the offer or the setting stays, and fills once its owner accepts.
 
 - **Refused as:** the wallet is not current on the Terms, naming the wallet.
+- **Refused for:** not-current lender; not-current borrower; not-current incoming-lender;
+  not-current owner; not-current filler.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-071 · rule
@@ -396,6 +431,7 @@ A network that reports no sequencer state is unaffected.
 The coin is refused, and stays with the sender.
 
 - **Refused as:** the platform's address takes the coin only inside a step that asks for it.
+- **Refused for:** anyone.
 - **For the mistake:** PLT-M01, refuse.
 - **Tests owed:** the defaults for a refusal.
 
@@ -515,8 +551,8 @@ An asset with no price is used only where both parties consented to it for that 
 
 ### PLT-124 · never
 
-**Who:** the platform, whoever governs it, the guardian, a keeper, and anyone who records a
-reading.
+**Who:** the platform, governance, the guard's owner and its guardian, the register's owner
+and proposer, the keeper, and anyone who records a reading.
 **When:** at any time.
 
 No step of the platform names an asset to admit it, or to give it better terms than its
@@ -536,7 +572,7 @@ PLT-125 and PLT-126 list every such step.
 
 ### PLT-125 · rule
 
-**Who:** the platform, whoever governs it, the guardian, a keeper, and anyone who records a
+**Who:** the platform, governance, the guard's guardian, the keeper, and anyone who records a
 reading.
 **When:** a step takes from a named asset.
 
@@ -551,7 +587,7 @@ Each only takes away, or records what a stated reading or count found.
 
 ### PLT-126 · rule
 
-**Who:** the platform, whoever governs it, and the guardian.
+**Who:** the platform, governance, the register's owner and proposer, and the guard's owner.
 **When:** a step gives a named asset a source for a reading, or names it as a reference.
 
 A step that gives a named asset a source for a reading (its entry in the register of feeds, a

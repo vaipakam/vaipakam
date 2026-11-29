@@ -25,7 +25,9 @@ import {
   glossaryOf,
   modelDomain,
   readHoldsThrough,
+  readPartyEntry,
   readRefusedFor,
+  rowParties,
   parameterRows,
   recordEntries,
   statementText,
@@ -365,6 +367,19 @@ export function checkSpec(parsed, opts = {}) {
       for (const c of cites) {
         if (retired.has(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which is retired`);
         else if (missing(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which does not exist`);
+        // A row that scopes a refusal's parties to its step names parties of
+        // the statement's own **Refused for:** list, and no others.
+        const scoped = rowParties(r['Refused by'], c);
+        if (scoped && parties.parties.length) {
+          const st = byId.get(c);
+          const own = st?.kind === 'refusal' ? readRefusedFor(st.parts?.['Refused for'], parties) : null;
+          if (!own || own.anyone || !own.keys.length) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c} to parties, and ${c} lists none in a **Refused for:**`);
+          else for (const e of scoped) {
+            const k = readPartyEntry(e, parties);
+            if (k.error) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c}: ${k.error}`);
+            else if (!own.keys.includes(k.key)) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c} to "${e}", which is not in its **Refused for:**`);
+          }
+        }
       }
     }
     for (const st of stepNames) if (!refused.has(st)) add(m.file, m.line, 'model', `model "${m.name}": the step "${st}" has no refusal out of state`);

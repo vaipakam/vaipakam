@@ -556,3 +556,27 @@ test('a model citing a range owes each statement in it its own state-keyed oblig
   const os = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', spec)]).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-008').map(obligationId);
   assert.deepEqual(os, ['VLT-008 functional lien.none.bind']);
 });
+
+test('a model row scopes a refusal\'s parties to its own step, and the check refuses a party the statement does not list', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const spec = SPEC
+    .replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** stranger; flagged owner; signer.\n')
+    .replace('| Bind | A second binding, VLT-002 |', '| Bind | A second binding, VLT-002 for flagged owner; signer |');
+  const parsedWith = (s) => [parseFile('docs/CanonicalSpec/vault.md', s), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
+  const own = (p) => [...catalogue(p).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-002').map(obligationId);
+  const p = parsedWith(spec);
+  const bind = own(p).filter((o) => o.includes('.bind.')).sort();
+  assert.deepEqual(bind, ['VLT-002 functional lien.none.bind.flagged-owner', 'VLT-002 functional lien.none.bind.signer']);
+  // A row that scopes nothing keeps the statement's whole list.
+  // …and a party every row scopes out still owes a test of its own.
+  const all = spec.replace('| Pay the other side | Beyond the lien, VLT-002 |', '| Pay the other side | Beyond the lien, VLT-002 for signer |').replace('| Release | By anyone else, VLT-002 |', '| Release | By anyone else, VLT-002 for signer |');
+  assert.ok(own(parsedWith(all)).includes('VLT-002 functional stranger'));
+  assert.ok(!own(p).includes('VLT-002 functional stranger'));
+  assert.ok(own(p).includes('VLT-002 functional lien.bound.release.stranger'));
+  const party = (ps) => checkSpec(ps).filter((f) => f.rule === 'party').map((f) => f.message);
+  assert.deepEqual(party(p), []);
+  const bad = party(parsedWith(spec.replace('VLT-002 for flagged owner; signer', 'VLT-002 for flagged signer; alien')));
+  assert.equal(bad.length, 2);
+  assert.match(bad[0], /scopes VLT-002 to "flagged signer", which is not in its \*\*Refused for:\*\*/);
+  assert.match(bad[1], /"alien" is not a party in the glossary/);
+});

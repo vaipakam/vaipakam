@@ -82,6 +82,12 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   its guardian", the bare word may follow) and "waiting signer" (write "nominee"). A refusal
   that does not turn on who asks says "**Refused for:** anyone." as its sole entry: no party
   split, and not marked "parties not split".
+  A refusal that many models cite lists the parties of all its steps. A model's refusal row
+  scopes it to the parties of its own step by naming them after the id, in the same form:
+  "A flagged owner or recipient, PLT-060 for flagged owner; flagged destination". The step then
+  owes a test for those parties alone, and the check refuses one that the statement's own
+  **Refused for:** does not list. A row that names none keeps the statement's whole list.
+  A party that every citing row scopes out still owes one test, keyed by the party alone.
   An entry "anyone but A, B" stands for every party whose "Role on" is that of A, the first
   party it names, with each one's waiting and former forms, and a stranger, less the parties it names;
   other entries beside it add parties. A qualifier's "Used with" column lists the parties it

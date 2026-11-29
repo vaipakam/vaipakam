@@ -201,6 +201,7 @@ A step that needs no price is untouched (PLT-041).
 
 - **Refused as:** the price guard is missing, its unit is not the platform's, or the price
   version is not one it answers.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on a close-out that would otherwise take the
   route for an asset with no price, and on a read at a version below the floor.
 
@@ -414,6 +415,7 @@ it shows the answer is not stale, and casts no vote.
 Only a removal under its announced wait lifts it (PRC-213).
 
 - **Refused as:** a fresh reading from the cross-check is needed for this asset.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with no reading, a reading that confirms, a
   muted cross-check whose reading confirms, and a removed one.
 
@@ -653,6 +655,7 @@ Every safeguard of the rate leans toward a lower value. That protects a lender w
 is collateral, and would do the opposite where it is the debt.
 
 - **Refused as:** a token priced by an exchange rate cannot be lent.
+- **Refused for:** lender; borrower; owner.
 - **Tests owed:** the defaults for a refusal, on an offer, on a loan and on a standing
   instruction to lend.
 
@@ -710,7 +713,7 @@ Every setting of the guard that affects a price is changed by one route.
 The owner proposes it, it waits the guard's delay [PRM-039], and anyone carries it out once
 it is due. A keeper pass does
 (KOP owed: the keeper pass that carries out due changes of the guard and its register).
-The owner or the guardian may cancel a change until it is carried out.
+The owner or the guard's guardian may cancel a change until it is carried out.
 One change may wait for each setting, and each waits the delay in force when it was proposed.
 Each proposal, cancel and change is published.
 The platform has no way to propose or change a setting (PRC-002).
@@ -780,8 +783,8 @@ The confirmation of a rate's fall is not a step that acts at once (PRC-202).
 
 A removal is not a stop. It drops the source's refusals and its confirmations (PRC-122), and
 lifts the need for a reading (PRC-112).
-It waits its own time [PRM-040], and the owner or the guardian may cancel it until it is
-carried out.
+It waits its own time [PRM-040], and the owner or the guard's guardian may cancel it until
+it is carried out.
 It reaches every price version and every open loan on the network at once.
 Its proposal is told to both parties of every open loan, with what the loan's price rests on
 after it, as a retirement is (PRC-262).
@@ -882,21 +885,21 @@ needs no price: a repayment in full, which cures, and an early close the borrowe
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| Counted | Mute | The guardian | PRC-210, PRC-211 | Muted |
-| Counted, removal waiting | Mute | The guardian | PRC-210, PRC-213 | Muted, removal waiting |
+| Counted | Mute | The guard's guardian | PRC-210, PRC-211 | Muted |
+| Counted, removal waiting | Mute | The guard's guardian | PRC-210, PRC-213 | Muted, removal waiting |
 | Muted | Propose a restoring | The guard's owner | PRC-210 | Muted, restoring |
 | Removed | Propose a restoring | The guard's owner | PRC-213 | Removed, restoring |
 | Muted, restoring | Carry out the restoring, after the guard's delay | Anyone | PRC-201, PRC-210 | Counted |
 | Removed, restoring | Carry out the restoring, after the guard's delay | Anyone | PRC-201, PRC-213 | Counted |
-| Muted, restoring | Mute again | The guardian | PRC-210 | Muted |
-| Muted, restoring | Cancel the restoring | The guard's owner or the guardian | PRC-201, PRC-210 | Muted |
-| Removed, restoring | Cancel the restoring | The guard's owner or the guardian | PRC-201, PRC-213 | Removed |
+| Muted, restoring | Mute again | The guard's guardian | PRC-210 | Muted |
+| Muted, restoring | Cancel the restoring | The guard's owner or its guardian | PRC-201, PRC-210 | Muted |
+| Removed, restoring | Cancel the restoring | The guard's owner or its guardian | PRC-201, PRC-213 | Removed |
 | Counted | Propose a removal | The guard's owner | PRC-213 | Counted, removal waiting |
 | Muted | Propose a removal | The guard's owner | PRC-210, PRC-213 | Muted, removal waiting |
 | Counted, removal waiting | Carry out the removal, after its wait | Anyone | PRC-213 | Removed |
 | Muted, removal waiting | Carry out the removal, after its wait | Anyone | PRC-210, PRC-213 | Removed |
-| Counted, removal waiting | Cancel the removal | The guard's owner or the guardian | PRC-213 | Counted |
-| Muted, removal waiting | Cancel the removal | The guard's owner or the guardian | PRC-210, PRC-213 | Muted |
+| Counted, removal waiting | Cancel the removal | The guard's owner or its guardian | PRC-213 | Counted |
+| Muted, removal waiting | Cancel the removal | The guard's owner or its guardian | PRC-210, PRC-213 | Muted |
 
 **Refusals out of state:**
 
@@ -906,10 +909,10 @@ needs no price: a repayment in full, which cures, and an early close the borrowe
 | Propose a restoring | A source the price version did not name is never restored for it, PRC-210, PRC-231 |
 | Carry out the restoring, after the guard's delay | Before the delay has passed, PRC-201, PRC-202 |
 | Mute again | With no restoring waiting it changes nothing, PRC-210 |
-| Cancel the restoring | With nothing waiting, or by anyone but the owner or the guardian, PRC-201 |
+| Cancel the restoring | With nothing waiting, or by anyone but the guard's owner or its guardian, PRC-201 |
 | Propose a removal | A source that is removed, or has a removal waiting, PRC-213 |
 | Carry out the removal, after its wait | Before its wait has passed, PRC-202, PRC-213 |
-| Cancel the removal | With nothing waiting, or by anyone but the owner or the guardian, PRC-213 |
+| Cancel the removal | With nothing waiting, or by anyone but the guard's owner or its guardian, PRC-213 |
 
 **Dimensions:**
 
@@ -945,7 +948,7 @@ Each proposal is published when it is made, and anyone can list the entries in f
 Anyone carries out a change that is due.
 What is carried out is exactly what waited: whoever carries it out chooses nothing in it.
 A proposer's entries are held to its categories again then (PRC-220).
-The guardian may refuse it until it is carried out.
+The register's guardian may refuse it until it is carried out.
 Each refusal and each change carried out is published.
 A change makes a new price version (PRC-230). An open loan keeps its own (PRC-231), so a change
 of the register reaches an open loan only through a retirement (PRC-260), a fresh agreement of
@@ -1002,6 +1005,7 @@ An entry refused when it takes effect stays waiting, and can be carried out agai
 The band is wide. It catches an entry wrong by a decimal place, not a feed that differs a little.
 
 - **Refused as:** the entry's implied price is outside the band of a named reference.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with an entry one decimal place out at the
   proposal and at the taking effect, against each reference alone and against two that differ,
   an entry that a second asset's route uses, and one refused at the taking effect and then
@@ -1119,6 +1123,8 @@ An alert fires when a guard is one below the most
 
 - **Refused as:** the guard has its most unretired price versions, or the last place is the
   owner's.
+- **Refused for:** guard-owner; guard-guardian; register-owner; register-proposer;
+  register-guardian; stranger.
 - **Tests owed:** the defaults for a refusal, with a change at two below the most, a stranger
   and the owner at one below, a change at the most, and one after a retirement.
 
@@ -1172,7 +1178,7 @@ The daily check reports a pinned version and the places the guard has left (PRC-
 | Not made | A change is carried out that makes it | Anyone, and the owner alone for the last place | PRC-201, PRC-223, PRC-230, PRC-235 | Current |
 | Current | A newer version is made | Anyone, and the owner alone for the last place | PRC-230, PRC-235 | Older |
 | Older | Propose a retirement that takes it | Governance | PRC-260, PRC-261 | Older, retirement waiting |
-| Older, retirement waiting | Cancel the retirement | Governance or the guardian | PRC-260 | Older |
+| Older, retirement waiting | Cancel the retirement | Governance or the pauser | PRC-260 | Older |
 | Older, retirement waiting | Carry out the retirement, after its notice | Anyone | PRC-260, PRC-270, PRC-271, PRC-274 | Retired, still answered |
 | Retired, still answered | The floor's moment comes | Nobody: the clock | PRC-233, PRC-271 | Refused |
 | Current | The guard is replaced | Anyone, by the step | PRC-300, PRC-326 | On a replaced guard |
@@ -1187,7 +1193,7 @@ The daily check reports a pinned version and the places the guard has left (PRC-
 | A change is carried out that makes it | At the most unretired versions, or at the last place by anyone but the owner, PRC-235 |
 | A newer version is made | At the most unretired versions, or at the last place by anyone but the owner, PRC-235 |
 | Propose a retirement that takes it | The current version, or a named replacement that is retired or not newer, PRC-261 |
-| Cancel the retirement | With no retirement waiting, or by anyone but governance or the guardian, PRC-260 |
+| Cancel the retirement | With no retirement waiting, or by anyone but governance or the pauser, PRC-260 |
 | Carry out the retirement, after its notice | Before the notice ends, PRC-260. Versions that do not agree, PRC-270. Inside a replacement's settling time, or before an earlier floor has taken effect, PRC-274 |
 | The floor's moment comes | No step raises a floor but the retirement that names it, PRC-234 |
 | The guard is replaced | While a retirement's floor has not taken effect, PRC-313 |
@@ -1314,7 +1320,7 @@ An asset the loan holds as unpriced keeps its terms when a later version adds a 
 **When:** a part of a set can no longer work, or a fault needs a source replaced.
 
 Governance may propose to retire one part: a price version, a route part or a marketplace part.
-The proposal waits at least the retirement's notice [PRM-041]. Governance or the guardian may
+The proposal waits at least the retirement's notice [PRM-041]. Governance or the pauser may
 cancel it until it is carried out.
 Anyone carries it out once it is due
 (KOP owed: the keeper pass that carries out a retirement).
@@ -1340,6 +1346,7 @@ loan lands on what its parties were told (PRC-263).
 A retirement of a price version lapses when its guard is replaced (PRC-300).
 
 - **Refused as:** the part is current, or the named replacement is retired or not newer.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a newer value made during the notice, a
   replacement that is not the current value, and the guard replaced during the notice.
 
@@ -1490,6 +1497,7 @@ A pause of the platform does not refuse it: a source that has died is a likely r
 retirement.
 
 - **Refused as:** another change of the guard is still settling.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the two cases, and in a pause.
 
 ## 3.8 The consent of both parties
@@ -1521,6 +1529,7 @@ An asset the loan holds as unpriced stays on its route on any set (PRC-018).
 
 - **Refused as:** the set is not current, the loan cannot be moved in its state, or an asset
   would lose its source.
+- **Refused for:** lender; borrower.
 - **Tests owed:** the defaults for a refusal, in each of the three cases, on a move by consent
   and on an extension, and a move onto a set that prices an asset the loan holds as unpriced.
 
@@ -1588,7 +1597,7 @@ Only the platform may carry out a waiting change of it, and only inside the step
 The record reads nothing from a guard that is only proposed, and knows nothing of units.
 
 - **Tests owed:** the defaults for a rule, with a waiting change carried out by its owner, by
-  the guardian and by a stranger.
+  the pauser and by a stranger.
 
 ### PRC-302 · rule
 
@@ -1659,18 +1668,19 @@ its delay can be set below the least the guard's delay may be [PRM-039];
 or it does not answer the read a vault already makes (VLT-245).
 
 - **Refused as:** the proposed guard cannot be the platform's, with the ground.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on each of the seven grounds, at the proposal and
   at the apply.
 
 ### PRC-312 · rule
 
-**Who:** governance, and the guardian.
+**Who:** governance, and the pauser.
 **When:** a replacement waits.
 
 A replacement that keeps the unit waits the wait of a replacement [PRM-049]. A change of unit
 waits at least the unit change wait [PRM-050].
 Neither is shorter than the guard's delay [PRM-039] or the vault code wait [PRM-002].
-Governance or the guardian may cancel either half until it is applied. Cancelling one cancels
+Governance or the pauser may cancel either half until it is applied. Cancelling one cancels
 the replacement and clears every check made for it.
 After its latest time the replacement lapses. The step refuses it, and its half on the record
 that names the guard in force is cancelled before a new proposal is made.
@@ -1693,6 +1703,7 @@ settling time (PRC-274). So no step reads one guard at more than two versions.
 
 - **Refused as:** the waiting guard is not the one proposed, its time has not come, or a
   retirement's floor has not taken effect.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with the waiting guard swapped one second before
   the earliest time, and an apply one second before a retirement's floor takes effect.
 
@@ -1743,6 +1754,7 @@ A first use of an asset as unpriced brings nothing into use, and no replacement 
 With no loan to name a version, the old guard is read at its newest (PRC-020).
 
 - **Refused as:** the asset cannot come into use while the replacement waits.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with an asset only the old guard prices, an
   asset already in use when the proposed guard cannot be read, and a first loan on an asset
   with no source on either guard.
@@ -1826,6 +1838,7 @@ On a checked proposal, the old guard has a source for an asset in use and cannot
 at that moment, and the proposal did not name the asset exempt.
 
 - **Refused as:** an asset in use is not vouched for, with the asset and the guard.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each case, during an outage of the sequencer,
   and with an asset named exempt.
 
@@ -1937,8 +1950,8 @@ nothing, and a source that has died is a likely reason for both.
 | --- | --- | --- | --- | --- |
 | Not proposed | Propose | Governance | PRC-310, PRC-311 | Waiting |
 | Waiting | The earliest time comes | Nobody: the clock | PRC-312 | Open to check |
-| Waiting | Cancel either half | Governance or the guardian | PRC-312 | Cancelled |
-| Open to check | Cancel either half | Governance or the guardian | PRC-312, PRC-329 | Cancelled |
+| Waiting | Cancel either half | Governance or the pauser | PRC-312 | Cancelled |
+| Open to check | Cancel either half | Governance or the pauser | PRC-312, PRC-329 | Cancelled |
 | Open to check | Run a page of the check | Anyone | PRC-321 | Open to check |
 | Open to check | Apply, by the final call | Anyone | PRC-300, PRC-313, PRC-322, PRC-323, PRC-325, PRC-326, PRC-330 | Applied, settling |
 | Open to check | The latest time passes | Nobody: the clock | PRC-312 | Lapsed |
@@ -1950,7 +1963,7 @@ nothing, and a source that has died is a likely reason for both.
 | --- | --- |
 | Propose | While another replacement waits, PRC-310. A guard that cannot be the platform's, PRC-311 |
 | The earliest time comes | Nothing shortens the wait, PRC-303, PRC-312 |
-| Cancel either half | After the apply, or by anyone but governance or the guardian, PRC-312 |
+| Cancel either half | After the apply, or by anyone but governance or the pauser, PRC-312 |
 | Run a page of the check | Before the earliest time, PRC-313 |
 | Apply, by the final call | Outside its times, another guard than the one proposed, or before a retirement's floor has taken effect, PRC-313. An asset not vouched for, PRC-323. A rate outside its drift, PRC-325. A vault code that is not ready, PRC-330 |
 | The latest time passes | A replacement that was applied does not lapse, PRC-312 |
@@ -1979,6 +1992,7 @@ If that change was cancelled alone, the step is refused until a new one has wait
 replacement lapses.
 
 - **Refused as:** the vault code is not ready for the new guard.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with no change waiting, a change that has not
   waited, and a live version left that names another guard.
 
@@ -2031,6 +2045,7 @@ check at par.
 
 - **Refused as:** the two guards' readings of the pair are too far apart, or the old guard
   cannot vouch, while the replacement settles.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on each of the five steps, in each of the two
   cases.
 
@@ -2220,6 +2235,7 @@ answer time.
 
 - **Refused as:** the guard answers, the source has answered since the record, the record is
   of this block, or a read ran out of its budget.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the four cases, with an answer between
   the record and the confirmation that cleared nothing, and a source with no answer time with
   and without the keeper's pass between.
@@ -2298,12 +2314,12 @@ wrongly is the exemption (PRC-324), and for one that is silent this path.
 
 ### PRC-362 · rule
 
-**Who:** governance.
+**Who:** governance, and the pauser.
 **When:** a rate was applied unchecked.
 
 Governance may correct it: the same unit, the same guard, a new rate, the full unit change
-wait [PRM-050], published as a change is.
-A rate that was checked is never corrected.
+wait [PRM-050], published as a change is. A rate that was checked is never corrected.
+Governance or the pauser may cancel a correction until it is carried out.
 A rate may be corrected more than once, each time with the full wait. The rate as corrected
 stays inside the range one change may have, so a run of corrections cannot rescale the
 thresholds.
@@ -2311,7 +2327,8 @@ A correction is not a change of unit, and lies outside the cool-down (PRC-412). 
 the reward weights is stated with the unit (PRC-422, PRC-423).
 
 - **Tests owed:** the defaults for a rule, with a correction of a checked rate tried, two
-  corrections one after the other, and a corrected rate outside the range.
+  corrections one after the other, a corrected rate outside the range, and a cancel of a
+  waiting correction by each of the two.
 
 ## Outcome under each condition of the platform (section 4)
 
@@ -2480,6 +2497,7 @@ The scale's range is wider than one rate's, so a few changes between units of ve
 size do not end a deployment's ability to change.
 
 - **Refused as:** the rate or the scale is outside its range.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a rate just inside and just outside each
   end of the range, and a scale carried past its range by a second change.
 
@@ -2546,10 +2564,10 @@ The measure of concentration compares against the same figure in the unit
 | Not proposed | Propose | Governance | PRC-410, PRC-411, PRC-412 | Waiting |
 | Waiting | Apply, with the rate checked | Anyone | PRC-325, PRC-410 | Applied, rate checked |
 | Waiting | Apply, with a rate nothing can check | Anyone | PRC-360, PRC-410 | Applied, rate unchecked |
-| Waiting | Cancel, or the latest time passes | Governance or the guardian, or the clock | PRC-312 | Cancelled or lapsed |
+| Waiting | Cancel, or the latest time passes | Governance or the pauser, or the clock | PRC-312 | Cancelled or lapsed |
 | Applied, rate unchecked | Propose a correction | Governance | PRC-362, PRC-411 | Applied, a correction waiting |
 | Applied, a correction waiting | Carry out the correction, after the full wait | Governance | PRC-362, PRC-422, PRC-430 | Applied, rate unchecked |
-| Applied, a correction waiting | Cancel the correction | Governance or the guardian | PRC-362 | Applied, rate unchecked |
+| Applied, a correction waiting | Cancel the correction | Governance or the pauser | PRC-362 | Applied, rate unchecked |
 
 **Refusals out of state:**
 
@@ -2561,7 +2579,7 @@ The measure of concentration compares against the same figure in the unit
 | Cancel, or the latest time passes | After the apply, PRC-312 |
 | Propose a correction | A rate that was checked, PRC-362. A rate outside the range, PRC-411 |
 | Carry out the correction, after the full wait | Before the full wait, PRC-362 |
-| Cancel the correction | With no correction waiting, PRC-362 |
+| Cancel the correction | With no correction waiting, or by anyone but governance or the pauser, PRC-362 |
 
 **Dimensions:**
 
@@ -3294,6 +3312,7 @@ The maker posts again.
 
 - **Refused as:** an asset's liquidity is not what was agreed, with the asset; or its price is
   distrusted.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the three cases, with an asset that gains
   and one that loses its depth between a posting and its fill.
 
@@ -3936,6 +3955,7 @@ for the asset says that new loans on it are stopped until the record is correcte
 (APP owed: the notice that new loans on an asset are stopped).
 
 - **Refused as:** new exposure in an asset whose pledged amount is short, with the asset.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a new loan, a top-up, a cure, a repayment, a
   release, a refinance and a roll on that asset while its amount is short and after it is set
   right, the two events, and the preview.
