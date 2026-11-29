@@ -78,7 +78,7 @@ The check also refuses three uses of a word:
 | genuine-vault | a genuine vault | platform | A vault the platform made, acting as a caller (VLT-101, VLT-133, VLT-161) |
 | listing-locker | a listing-locker | platform | A listing's own listing-locker, acting as a caller (VLT-161) |
 | backstop | the backstop | platform | The backstop's vault (VLT-143, VLT-144) |
-| keeper | the keeper | platform | The wallet governance names as the platform's keeper (PRC-521). A wallet with no role that runs a step anyone may run is a stranger |
+| keeper | the keeper | platform | The wallet governance names as the platform's keeper (PRC-528). A wallet with no role that runs a step anyone may run is a stranger |
 | governance | governance | platform | Whoever governs the platform, by its own rules. Who that is, the authority rules state when they are entered |
 | pauser | the pauser | platform | The role that may cancel a waiting change of the vault code (VLT-222), revoke a version in a pause (VLT-224), cancel a replacement (PRC-312) and cancel a correction (PRC-362) |
 | deployer | the deployer | platform | The wallet that wires a deployment, once (PRC-302) |

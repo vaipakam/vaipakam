@@ -54,8 +54,8 @@ The ids are permanent.
 | PRM-061 | The fee cap of a pool that counts | 0.3 | percent | To be stated | Governance | The delay of the setting | PRC-511 |
 | PRM-062 | The averaging window of a pool's depth and price | 30 | minutes | To be stated | Governance | The delay of the setting | PRC-513, PRC-519 |
 | PRM-063 | The consistency band of a pool's price | 3 | percent | To be stated | Governance | The delay of the setting | PRC-515 |
-| PRM-064 | The time at depth before a confidence tier rises a step | 24 (proposed) | hours | To be stated | Governance | The delay of the setting | PRC-521, PRC-524, PRC-527 |
-| PRM-065 | The confidence age: how long a confidence tier stands without renewal | 2 (proposed) | hours | To be stated. Longer than one interval of the keeper's pass | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529 |
+| PRM-064 | The time at depth of the first two steps of a confidence tier | 24 | hours | At least 24 | Governance | The delay of the setting | PRC-521, PRC-524, PRC-527 |
+| PRM-065 | The confidence age: how long a confidence tier, or a hold, stands with no reading | 2 (proposed) | hours | To be stated. Longer than one hour | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529, PRC-547 |
 | PRM-066 | The exposure limit: the most pledged in one asset, as a multiple of its measured depth | 20 (proposed) | times | Above the high threshold of concentration | Governance | The delay of the setting | PRC-540 |
 | PRM-067 | The stop time: how long the guardian's stop of one asset's price holds | 24 (proposed) | hours | To be stated. Short enough that a stop is no freeze | Nobody. Fixed in code (proposed) | None | PRC-214, PRC-216 |
 | PRM-068 | The most assets whose price is stopped at one time | 3 (proposed) | assets | To be stated | Nobody. Fixed in code (proposed) | None | PRC-214 |
@@ -91,6 +91,11 @@ The ids are permanent.
 | PRM-098 | The time a recovery claim may be run once its wait has passed, before it lapses | 30 | days | Fixed | Nobody | None | VLT-641, VLT-644 |
 | PRM-099 | The time before the recovery address may ask again after a claim is cancelled or ended | 30 | days | Fixed | Nobody | None | VLT-641, VLT-643 |
 | PRM-100 | The wait after the recovery window of a sequencer outage before a claim may be run | 24 | hours | Fixed | Nobody | None | VLT-644 |
+| PRM-101 | The time at depth of the top step of a confidence tier | 7 | days | At least 7 | Governance | The delay of the setting | PRC-521 |
+| PRM-102 | The proving time of the top step | 30 | days | To be stated. Never below the time at depth of the top step | Governance | The delay of the setting | PRC-542 |
+| PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
+| PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546 |
+| PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

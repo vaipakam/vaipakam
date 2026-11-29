@@ -45,7 +45,9 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    for a step starts in the hour after the step below it became held, and no hour before
    that counts toward it.
 4. **A failing reading never decides alone.** An hour whose verdict is below the held step
-   pauses the clock for that hour. A failure is confirmed only by verdicts below the held
+   pauses the clock for that hour, and from the first such hour a new loan reads one step
+   below the held step, until the failure is confirmed or a clearing verdict ends it. A
+   failure is confirmed only by verdicts below the held
    step in three distinct hours with no clearing verdict among them. Confirmed: the step is
    lost at once, by the least loss any of the confirming verdicts shows, and the count
    restarts from zero. A clearing verdict before the third ends the pause and the count
@@ -71,8 +73,15 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    can make an open loan liquidatable.
 9. **The tier a new loan reads** is the lowest of four: the tier the chain measures at that
    block, the tier earned by rules 2 to 4, any hold in force (rule 7) and any lowering by
-   governance. A hold and a lowering leave the earned tier and its count as they are, so the
-   earned tier reads again when the hold lapses or the lowering is lifted.
+   governance. A keeper's hold leaves the earned tier and its count as they are, so the
+   earned tier reads again when the hold lapses. A lowering by governance lowers the earned
+   tier itself, and lifting gives nothing back: the tier is earned again from the tier
+   governance set (PRC-543).
+10. **Silence lapses a held step.** An empty hour resets no count, but a held step with no
+   reading of any verdict for the confidence age reads as none (PRC-527). Clearing verdicts in
+   three ended hours inside one confidence age restore it with no new wait, while the silence
+   is no longer than the time at depth of the first steps; after that every step is lost.
+   Silent hours never count toward a step or toward the 30 days.
 
 What changes for trust: a tier can no longer rise on anyone's word. What a keeper can still do
 wrong is hold a tier down, which costs borrowers room and never costs lenders money, and is
