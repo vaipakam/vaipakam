@@ -62,21 +62,21 @@ test('all off at first; in Advanced: access on, approve, change actions, remove,
   await expect(entry.getByTestId('settings-keepers-add-entry-full')).toHaveText(keeper);
   await entry.getByTestId('settings-keepers-add-entry-checked').check();
   const picker = add.getByTestId('settings-keepers-add-actions');
-  await picker.locator('input[data-bit="1"]').check();
+  await picker.locator('input[data-bit="64"]').check();
   await picker.locator('input[data-bit="32"]').check();
   await fitsWidth(page);
   await picker.getByRole('button', { name: 'Approve this keeper' }).click();
-  await sign(page, ['Approve a keeper', 'Finish a sale of your lender position', 'Extend a loan within the limits'], 'approved');
+  await sign(page, ['Approve a keeper', 'Extend a loan within the limits', 'Fill your standing lending offers'], 'approved');
   const row = section.getByTestId('settings-keeper-row');
   await expect(row).toHaveCount(1, { timeout: 30_000 });
   await expect(row).toHaveAttribute('data-keeper', keeper.toLowerCase());
-  await expect(row).toHaveAttribute('data-actions', '33');
+  await expect(row).toHaveAttribute('data-actions', '96');
 
   const edit = row.getByTestId('settings-keeper-actions');
   await edit.locator('input[data-bit="32"]').uncheck();
   await edit.getByRole('button', { name: 'Save these actions' }).click();
   await sign(page, ["Change a keeper's actions", 'Actions now', 'Actions after this'], 'changed');
-  await expect(row).toHaveAttribute('data-actions', '1', { timeout: 30_000 });
+  await expect(row).toHaveAttribute('data-actions', '64', { timeout: 30_000 });
 
   await row.getByTestId('settings-keeper-revoke').click();
   await sign(page, ['Remove a keeper', 'can no longer act for this wallet'], 'removed');
@@ -94,7 +94,7 @@ test('with Terms in force, giving a keeper a permission asks for them first; rem
   const sc = scenario({ borrower: 'freshBorrower' });
   const keeper = accountFor('visitor').address;
   await sc.diamondWrite('borrower', 'setKeeperAccess', [true]);
-  await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 1]);
+  await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 0x40]);
   await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
   const { page } = await launchWallet('freshBorrower');
   await page.goto('/settings');
