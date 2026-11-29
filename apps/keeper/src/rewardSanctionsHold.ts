@@ -56,6 +56,7 @@ import {
   RewardClaimFacetABI,
   RewardHorizonSweepFacetABI,
   RewardStagingDomainFacetABI,
+  RewardStagingViewFacetABI,
   RewardStagingSettleFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
@@ -87,6 +88,8 @@ const ABI = [
   ...(RewardClaimFacetABI as Abi),
   ...(RewardHorizonSweepFacetABI as Abi),
   ...(RewardStagingDomainFacetABI as Abi),
+  // #3902 — the staging reads moved to RewardStagingViewFacet.
+  ...(RewardStagingViewFacetABI as Abi),
   ...(RewardStagingSettleFacetABI as Abi),
 ] as Abi;
 

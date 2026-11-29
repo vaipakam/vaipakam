@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
 import type { StoredOffer } from '../offers/acceptTerms';
-import type { IntentSummary } from '../offers/intents';
+import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
   borrowNowLogs,
@@ -12,8 +12,12 @@ import {
   MAX_SOURCES,
   offerCandidate,
   orderSources,
+  BEST_RATE,
+  estimateFills,
+  sourceChoice,
   parseBorrowNow,
   planFrom,
+  previewFrom,
   restOf,
   restRequestInput,
   slotCandidates,
@@ -40,7 +44,7 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   minFillAmount: 10n,
   requiresKeeperAuth: false,
   livePrincipal: 0n,
-  availableCapital: 800n,
+  couldFill: 800n,
   lendUntil: 0n,
   acceptsProRata: true,
   ...p,
@@ -70,7 +74,7 @@ const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
 
 const WANT = { termDays: 30, allowsPartialRepay: true };
 
-const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, collateralOffered: 5n, termDays: 30, maxRateBps: 800n, allowsPartialRepay: true };
+const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, collateralOffered: 5n, termDays: 30, maxRateBps: 800n, allowsPartialRepay: true, order: BEST_RATE };
 
 describe('slotCandidates', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
@@ -84,10 +88,20 @@ describe('slotCandidates', () => {
       intent({ acceptsProRata: false }),
       intent({ minRateBps: 900n }),
       intent({ maxDurationDays: 20 }),
-      intent({ availableCapital: 5n }),
+      intent({ couldFill: 5n }),
       intent({ collateralAsset: USDC }),
     ];
     expect(slotCandidates(out, USDC, WETH, 0n, ME, 30, 800n)).toEqual([]);
+  });
+  it('takes an owner’s slots against their one shared balance, cheapest first (#3811)', () => {
+    // Two slots of one owner over a balance of 100, each reading 100: the
+    // cheaper takes it all and the other is left out, never 200 between them.
+    const two = [intent({ slot: 1, minRateBps: 600n, couldFill: 100n }), intent({ slot: 0, minRateBps: 500n, couldFill: 100n })];
+    const balances = new Map([[balanceKey(L1, USDC), 100n]]);
+    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, balances)).toEqual([{ source: { kind: 0, owner: L1, slot: 0, offerId: 0n }, rateBps: 500n, room: 100n }]);
+    // A balance of 150 leaves 50 for the dearer slot, above its smallest fill.
+    const more = new Map([[balanceKey(L1, USDC), 150n]]);
+    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, more).map((c) => c.room)).toEqual([100n, 50n]);
   });
 });
 
@@ -126,6 +140,28 @@ describe('orderSources', () => {
     const out = orderSources([mk(600n, 10n, 1), mk(500n, 5n, 2), mk(500n, 50n, 3)]);
     expect(out.map((c) => c.source.slot)).toEqual([3, 2, 1]);
     expect(orderSources(Array.from({ length: 20 }, (_, i) => mk(500n, 1n, i)))).toHaveLength(MAX_SOURCES);
+  });
+  it('for fewest lenders, takes the largest within the accepted difference first, then the rest cheapest first', () => {
+    const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
+    const cands = [mk(500n, 100n, 1), mk(520n, 100n, 2), mk(540n, 1000n, 3), mk(600n, 5000n, 4)];
+    expect(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }).map((c) => c.source.slot)).toEqual([3, 1, 2, 4]);
+    expect(orderSources(cands).map((c) => c.source.slot)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('estimateFills and sourceChoice', () => {
+  const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
+  const cands = [mk(500n, 100n, 1), mk(520n, 100n, 2), mk(540n, 1000n, 3)];
+  it('counts lenders and the rate across them, weighted by amount', () => {
+    expect(estimateFills(orderSources(cands), 300n)).toEqual({ lenders: 3, covered: 300n, lowBps: 500n, highBps: 540n, acrossBps: 520n });
+    expect(estimateFills(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }), 300n)).toEqual({ lenders: 1, covered: 300n, lowBps: 540n, highBps: 540n, acrossBps: 540n });
+    expect(estimateFills([], 300n)).toBeNull();
+  });
+  it('states the chosen order beside the other', () => {
+    const c = sourceChoice(cands, 300n, BEST_RATE, 50n);
+    expect(c.chosen?.lenders).toBe(3);
+    expect(c.other.order).toEqual({ kind: 'fewest-lenders', spreadBps: 50n });
+    expect(c.other.estimate?.lenders).toBe(1);
   });
 });
 
@@ -169,8 +205,15 @@ describe('parseBorrowNow', () => {
     const r = parseBorrowNow({ ...DEFAULT_BORROW_NOW, amount: '100', collateral: '0.5', rate: '7.5' }, USDC, WETH, { lending: 6, collateral: 18 }, 365);
     expect(r).toEqual({
       ok: true,
-      terms: { lending: USDC, collateral: WETH, amount: 100_000_000n, collateralOffered: 5n * 10n ** 17n, termDays: 30, maxRateBps: 750n, allowsPartialRepay: true },
+      terms: { lending: USDC, collateral: WETH, amount: 100_000_000n, collateralOffered: 5n * 10n ** 17n, termDays: 30, maxRateBps: 750n, allowsPartialRepay: true, order: BEST_RATE },
     });
+  });
+  it('reads the spread only for fewest lenders', () => {
+    const base = { ...DEFAULT_BORROW_NOW, amount: '100', collateral: '0.5', rate: '7.5' };
+    const r = parseBorrowNow({ ...base, order: 'fewest-lenders', spread: '0.25' }, USDC, WETH, { lending: 6, collateral: 18 }, 365);
+    expect(r.ok && r.terms.order).toEqual({ kind: 'fewest-lenders', spreadBps: 25n });
+    expect(parseBorrowNow({ ...base, order: 'fewest-lenders', spread: '' }, USDC, WETH, { lending: 6, collateral: 18 }, 365)).toEqual({ ok: false, errors: { spread: 'empty' } });
+    expect(parseBorrowNow({ ...base, spread: 'x' }, USDC, WETH, { lending: 6, collateral: 18 }, 365).ok).toBe(true);
   });
   it('names each field it cannot read; the rate is never filled in', () => {
     const r = parseBorrowNow({ ...DEFAULT_BORROW_NOW, amount: '1.0000001', days: '999' }, USDC, WETH, { lending: 6, collateral: 18 }, 365);
@@ -218,5 +261,20 @@ describe('allowance override', () => {
     const slots = candidateSlots();
     expect(slots.slice(0, 2)).toEqual([1n, 2n]);
     expect(new Set(slots).size).toBe(slots.length);
+  });
+});
+
+describe('previewFrom (#3786)', () => {
+  const a = { kind: 1 as const, owner: L1, slot: 0, offerId: 7n };
+  const b = { kind: 0 as const, owner: L1, slot: 2, offerId: 0n };
+  it('reads fills and skips against the sources sent, with the vault and wallet split', () => {
+    const p = previewFrom([[{ sourceIndex: 1n, amount: 60n, rateBps: 500n, collateral: 90n }], [{ sourceIndex: 0n, reason: '0x1234' }], 60n, 40n, 20n], [a, b]);
+    expect(p.plan).toEqual({ fills: [{ source: b, amount: 60n, rateBps: 500n, collateral: 90n }], total: 60n, collateralLocked: 90n });
+    expect(p.skipped).toEqual([{ source: a, reason: '0x1234' }]);
+    expect([p.fromVault, p.fromWallet]).toEqual([40n, 20n]);
+  });
+  it('refuses a preview naming a source the borrow did not send', () => {
+    expect(() => previewFrom([[{ sourceIndex: 2n, amount: 1n, rateBps: 1n, collateral: 1n }], [], 1n, 0n, 0n], [a, b])).toThrow(/did not send/);
+    expect(() => previewFrom([[], [{ sourceIndex: 5n, reason: '0x' }], 0n, 0n, 0n], [a])).toThrow(/did not send/);
   });
 });

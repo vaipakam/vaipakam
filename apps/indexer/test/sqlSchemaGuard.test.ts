@@ -34,6 +34,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const SRC_DIR = new URL('../src/', import.meta.url);
@@ -73,7 +74,14 @@ function extractPreparedSql(): Extracted[] {
     // regex, so the floor is the tripwire for style drift).
     const re = /\.prepare\(\s*`((?:[^`\\]|\\.)*)`/gs;
     for (const m of text.matchAll(re)) {
-      const sql = m[1];
+      // #3921 B2 — the shared last-event assignment is ONE constant, so it is
+      // put back in before the statement is classified: a statement whose only
+      // interpolation is that constant is static, and checked whole.
+      const sql = m[1]
+        .split('${LAST_EVENT_SET}')
+        .join(LAST_EVENT_SET)
+        .split('${LAST_EVENT_UPSERT_SET}')
+        .join(LAST_EVENT_UPSERT_SET);
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }
   }
@@ -213,7 +221,17 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // `(?, ?, ?, ?)` group per row, so a page costs a few statements; every
     // value is bound. Executed against the REAL migrated schema by
     // `test/walletActivity.test.ts` (the backfill and its row budget).
-    expect(skipped.length).toBeLessThanOrEqual(32);
+    // Raised 32 → 33 for #3751: the rate-curve pass reads its interest
+    // events with `kind IN (…)`, one bound placeholder per event in
+    // `PAID_INTEREST_FIELDS`, so the list and the read cannot drift; every
+    // value is bound. Executed against the REAL migrated schema by
+    // `test/rateCurve.test.ts` (the pass, its upsert and both reads).
+    // Raised 33 → 34 for #3734: the makers' Terms acceptances on one page of
+    // the book are read through one chunked `IN (?, ?, …)` SELECT, one
+    // placeholder per wallet, values bound. Executed against the REAL
+    // migrated schema by `test/termsStanding.test.ts` (per network, and a
+    // database before migration 0122).
+    expect(skipped.length).toBeLessThanOrEqual(34);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

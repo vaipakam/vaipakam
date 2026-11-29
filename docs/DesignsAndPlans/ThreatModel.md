@@ -85,14 +85,24 @@ A "residual" below is a stated limit, not a bug report.
   illiquid deal needs a standing pair consent that has cleared the same
   cooldown (#3231), so a stolen key cannot open a risky position on the spot.
   The cooldown is a stored setting that defaults to **zero**, and with zero
-  this protection does not exist. It is set to 48h on every testnet. Making
-  the deploy set it and the mainnet gate refuse zero is planned (#3266).
+  this protection does not exist, so on a mainnet the deploy sets it to 48h,
+  the launch check refuses less than 48h, and the setter refuses less than
+  one hour, so it can never be set back to zero (#3717, #3266). A public
+  testnet runs ten minutes, so testers see the real flow.
 - **Protected mode** (opt-in). Second keys, a delay on settings and
   outflows, a lock, and an alert channel whose removal is itself delayed
   (#3246 part 1).
 - **Pause.** One switch stops new positions and owner outflows. Close-outs
   stay open, and the pause cannot hold an escape withdrawal past its window,
   which protects users from the admin.
+- **Per-asset pause, under a written rule** (#3880). It stops new positions
+  in one named asset (a loan sale is one); every close-out stays open. It may
+  be used only where the asset's own code is shown to take, freeze or block
+  what vaults hold or to break a close-out, or where the platform's own
+  reading of the asset is shown wrong (and only while it is); never because
+  a market price moved, for reputation or an issuer's conduct, or on request.
+  Each use is published with its reason, and after handover only the delayed
+  route lifts it ([rule](../ops/IncidentRunbook.md)).
 - **Governance delay.** A 48h Timelock on every admin change, a canceller,
   and a revoke-only emergency role.
 - **Storage-layout guard.** No in-place upgrade can silently move a field.
@@ -110,7 +120,6 @@ A "residual" below is a stated limit, not a bug report.
 | Defence | Card |
 | --- | --- |
 | Outdated vaults never trap a counterparty: close-outs land, and only the owner's own outflows wait for the upgrade. Until it merges, a loan party's vault below the mandatory version can block a close-out | #3178 (PR #3220) |
-| The deploy sets the risk-access cooldown, and the mainnet gate refuses zero | #3266 |
 | One timelocked pointer for every vault's code; the guardian can revoke a version while paused, but only to code already registered | #3204 ([design](VaultCentralImplementationDesign.md)) |
 | One vault outflow policy: typed destinations, a lien the vault itself recorded, payouts to the owner's own wallet when not protected, just-in-time approvals, signed orders that follow the pause; position NFTs in their own non-upgradeable contract, so counterparty payouts follow the real holder | #3205 ([design](VaultOutflowPolicyDesign.md)) |
 | Outflow circuit breaker: per-asset caps over a rolling window held in each vault's own storage, a delay on large wallet withdrawals for every account, and an automatic pause on an outflow spike | #3206 |
@@ -164,6 +173,14 @@ lands.
   Full tariff puts in more VPFI than its side can earn back, so only loops
   on the default fee mode can gain. The same bound holds on mirror chains,
   whose loans carry the same cap (#3360 part B).
+- **A signature given to a fake site** (grows with Stage B3 of #3205). Once
+  funded actions are signed, a wallet holds a standing approval to the one
+  shared permit contract and signs for each action. A fake site can ask for a
+  signature that names itself, and nothing on-chain can tell it from a wanted
+  one. The app asks for a signature only as the step before its own send,
+  names the user's own vault on the sign screen, and offers an approval for
+  the exact amount. A user who signs somewhere else is protected by none of
+  that.
 - **Misleading reads.** A lying indexer or proxy can show a misleading list.
   It cannot change what a signed accept does.
 - **Cross-chain message-only effects** (reward accounting, acknowledgements)
@@ -184,6 +201,14 @@ lands.
   copy with a tier. The two lists are matched by contract address and a
   disagreement shows the token as unverified; the tier is display only, so
   the protocol's own price and liquidity checks still decide every loan.
+- **A pending alert request's key in browser storage** (accepted, #3836).
+  A signed alert request names a key held by the requesting browser, and a
+  request a wallet has not answered yet keeps that key in the app's browser
+  storage for up to seven days. Any script running on the app's origin (an
+  injected script, a hostile browser extension) can read it there. That is
+  the same trust the rest of the browser session already carries; the
+  data-rights export leaves the key out, and finishing, discarding or
+  expiring the request removes it.
 
 ## 6. Keeping this current
 

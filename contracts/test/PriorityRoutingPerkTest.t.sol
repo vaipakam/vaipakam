@@ -21,12 +21,13 @@ import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPriorityRouting} from "../src/libraries/LibPriorityRouting.sol";
-import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -168,7 +169,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        _intentFacet().fundLenderIntent(mockERC20, mockCollateralERC20, 0, amount);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _setPriority(bool enabled) internal {
@@ -818,19 +819,19 @@ contract PriorityRoutingPerkTest is SetupTest {
     function test_PreviewIntent_AppliesTheCreditRule_LikeTheFill() public {
         _optedInFixture(1);
         uint256 cp = _postBorrower("b-preview");
-        LibOfferMatch.IntentPreviewResult memory r = RiskPreviewFacet(address(diamond)).previewIntent(
+        LibOfferMatch.IntentPreviewResult memory r = IntentPreviewFacet(address(diamond)).previewIntent(
             solver, solver, lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
         assertTrue(r.ok, "capacity covers: Ok");
         assertFalse(r.spendsPriorityCredit, "covered by capacity: the solver is charged, no credit spent");
         _exhaustSolver();
-        r = RiskPreviewFacet(address(diamond)).previewIntent(
+        r = IntentPreviewFacet(address(diamond)).previewIntent(
             solver, solver, lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
         assertTrue(r.ok, "exhausted + opted in + credit: the preview is Ok");
         assertTrue(r.spendsPriorityCredit, "and it names the credit as what carries the fill");
         _setPriority(false);
-        r = RiskPreviewFacet(address(diamond)).previewIntent(
+        r = IntentPreviewFacet(address(diamond)).previewIntent(
             solver, solver, lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
         assertFalse(r.ok, "opted out: refused");
@@ -839,7 +840,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         _expectExhausted();
         _fill(cp);
         _setPriority(true);
-        r = RiskPreviewFacet(address(diamond)).previewIntent(
+        r = IntentPreviewFacet(address(diamond)).previewIntent(
             solver, solver, lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
         assertTrue(r.ok, "opted back in: Ok again");

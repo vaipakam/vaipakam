@@ -7,6 +7,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ZeroExAggregatorAdapter} from "../../src/adapters/ZeroExAggregatorAdapter.sol";
 import {HandoverPlan} from "../../script/lib/HandoverPlan.sol";
 import {ChainContracts} from "../../script/lib/ChainContracts.sol";
+import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
 import {PlainOwnable2StepHarness, ChainlinkStyleOwnable2StepHarness} from "../mocks/GovernanceHarnesses.sol";
 
 /// @dev Stands in for the Diamond's registry getters, the only part of the
@@ -170,6 +171,41 @@ contract HandoverPlanDiscoveryTest is Test {
         assertFalse(_has(t, address(diamond)), "its own leg");
         assertFalse(_has(t, timelock), "its own leg");
         assertFalse(_has(t, address(facetLike)), "facets");
+    }
+
+    /// @dev #3337 design ruling 2026-11-22: on a testnet chain id the mock
+    ///      rate sources stay with the admin, the handover's one listed
+    ///      exception, and are named for the operator. A contract that only
+    ///      looks like one (same owner, other code) still moves.
+    function test_targets_leaveTheMockRateSourcesWithTheAdminOnATestnet() public {
+        vm.chainId(84532);
+        MockRateSource source = new MockRateSource(admin);
+        string memory json = _jsonWith(address(source));
+        HandoverPlan.Target[] memory t = HandoverPlan.targets(json, address(diamond), timelock);
+        assertFalse(_has(t, address(source)), "listed testnet exception");
+        assertTrue(_has(t, address(sanctionsList)), "a look-alike owned contract still moves");
+
+        ChainContracts.Found[] memory held = HandoverPlan.testnetAdminHeld(json, address(diamond));
+        assertEq(held.length, 1);
+        assertEq(held[0].addr, address(source));
+        assertEq(held[0].source, ".rateSource1");
+    }
+
+    /// @dev The exception is keyed on the chain id: the same code on a
+    ///      mainnet id is an owned contract like any other and moves.
+    function test_targets_moveTheMockRateSourcesOnAMainnetId() public {
+        vm.chainId(84532);
+        MockRateSource source = new MockRateSource(admin);
+        string memory json = _jsonWith(address(source));
+        vm.chainId(8453);
+        HandoverPlan.Target[] memory t = HandoverPlan.targets(json, address(diamond), timelock);
+        assertTrue(_has(t, address(source)), "no exception on a mainnet id");
+        assertEq(HandoverPlan.testnetAdminHeld(json, address(diamond)).length, 0);
+    }
+
+    function _jsonWith(address source) internal returns (string memory) {
+        _json();
+        return vm.serializeAddress("a", "rateSource1", source);
     }
 
     /// @dev A Diamond with no registry getters (an older facet set) reads as

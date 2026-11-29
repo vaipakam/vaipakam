@@ -24,15 +24,17 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *      ── Keeper-accessible surface (Phase 6) ────────────────────────────────
  *      Keeper authority is gated per-action via
  *      {requireKeeperFor(action, loan, lenderSide)} against the relevant
- *      NFT holder's `approvedKeeperActions` bitmask. Four actions are
- *      accepted at these six entry points:
+ *      NFT holder's `approvedKeeperActions` bitmask. Two actions are
+ *      accepted at these two entry points:
  *
  *        EarlyWithdrawalFacet.createLoanSaleOffer    → INIT_EARLY_WITHDRAW
- *        EarlyWithdrawalFacet.completeLoanSale       → COMPLETE_LOAN_SALE
- *        PrecloseFacet.precloseDirect                → initPreclose
- *        PrecloseFacet.transferObligationViaOffer    → initPreclose
- *        PrecloseOffsetFacet.offsetWithNewOffer            → initPreclose
- *        PrecloseOffsetFacet.completeOffset                → COMPLETE_OFFSET
+ *        EarlyWithdrawalSettleFacet.completeLoanSale       → COMPLETE_LOAN_SALE
+ *
+ *      (K1, KeeperApprovalsReviewDesign section 4, took the early close
+ *      out of automation: `precloseDirect`, `transferObligationViaOffer`
+ *      and `offsetWithNewOffer` take the borrower position's holder only,
+ *      and the external `completeOffset` is gone. INIT_PRECLOSE and
+ *      COMPLETE_OFFSET grant nothing until the setter refuses them.)
  *
  *      (#3042 retired `RefinanceFacet.refinanceLoan` → REFINANCE: a
  *      refinance now completes only inside the accept of its tagged offer.)
@@ -47,6 +49,11 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *      with the NFT, and keeper whitelist is also resolved against the
  *      current NFT holder.
  */
+/// @dev #3744 — the host of the offer-holder rule (OfferBookFacet).
+interface IOfferHolderHost {
+    function requireOfferHolder(uint256 offerId, address caller) external view;
+}
+
 library LibAuth {
     /// @notice #1638 — the one gate for a `KEEPER_ROLE` entry point: the
     ///         caller holds the role, and the global keeper pause is off.
@@ -84,15 +91,36 @@ library LibAuth {
         if (msg.sender != LibProtectedAccount.manager(loan.lender)) revert IVaipakamErrors.NotLender();
     }
 
-    /// @dev Caller must be the offer's creator, and that creator must still
-    ///      manage itself (#3526). The controller of a retired creator does
-    ///      not take over its offers: a retired creator's offer can never be
-    ///      accepted (every open refuses a retired account), so the only
-    ///      action left on it is cancelling, which `OfferCancelFacet` allows
-    ///      the manager. Every other creator action (changing terms or the
-    ///      escrowed amount, staging, a payoff permit) is refused to both.
-    function requireOfferCreator(LibVaipakam.Offer storage offer) internal view {
-        if (offer.creator != msg.sender || msg.sender != LibProtectedAccount.manager(msg.sender)) revert IVaipakamErrors.NotOfferCreator();
+    /// @dev #3744 — the holder of an open offer's position token acts on the
+    ///      offer: its terms, its staging, its keepers, its escrow. The offer's
+    ///      value follows its token (a fill gives the creator side to the
+    ///      token's holder), so the rights to change or withdraw it follow it
+    ///      too, and its refunds pay that holder ({LibVaultOutflow.toOfferHolder}).
+    ///      The rule has one runtime copy, {OfferBookFacet.requireOfferHolder}
+    ///      (see {offerHolderRule}); this is a self-call to it, so a facet near
+    ///      EIP-170 carries a call, not the rule.
+    function requireOfferHolder(LibVaipakam.Offer storage offer) internal view {
+        IOfferHolderHost(address(this)).requireOfferHolder(offer.id, msg.sender);
+    }
+
+    /// @dev #3744 — the rule {requireOfferHolder} reaches, run only by its
+    ///      host: `caller` is the holder of the offer's token and still manages
+    ///      itself (#3526), and the offer's creator still manages itself (a
+    ///      retired creator's offer can never be accepted, every open refuses
+    ///      a retired account, so the only action left on it is cancelling,
+    ///      which {managesOfferHolder} decides).
+    function offerHolderRule(LibVaipakam.Offer storage offer, address caller) internal view returns (bool) {
+        address holder = LibPositionNFT.holderOrZero(offer.positionTokenId);
+        return holder != address(0) && caller == holder && caller == LibProtectedAccount.manager(caller)
+            && offer.creator == LibProtectedAccount.manager(offer.creator);
+    }
+
+    /// @dev #3744 — whether the caller manages the holder of the offer's
+    ///      position token: the holder itself, or its controller once a
+    ///      protected-account replacement retired it. The cancel right.
+    function managesOfferHolder(LibVaipakam.Offer storage offer) internal view returns (bool) {
+        address holder = LibPositionNFT.holderOrZero(offer.positionTokenId);
+        return holder != address(0) && msg.sender == LibProtectedAccount.manager(holder);
     }
 
     /// @dev Caller must manage the holder of the loan's lender-side position.
@@ -127,6 +155,20 @@ library LibAuth {
         if (payer == loan.lender || payer == LibProtectedAccount.manager(loan.lender)) revert IVaipakamErrors.LenderCannotRepayOwnLoan();
         address holder = LibPositionNFT.ownerOf(loan.lenderTokenId);
         if (payer == holder || payer == LibProtectedAccount.manager(holder)) revert IVaipakamErrors.LenderCannotRepayOwnLoan();
+    }
+
+    /// @dev #3779 — who may pay a wallet repayment of an ERC-20 loan (in
+    ///      full, in part, or the interest so far): anyone not on the lender's
+    ///      side ({requireNotLenderSide}). The borrower position's current
+    ///      holder, or its manager, is never refused, so the lender can always
+    ///      be made whole; any other payer has no duty to the lender and is
+    ///      screened like a new deposit.
+    function requireRepaymentPayer(LibVaipakam.Loan storage loan, address payer) internal view {
+        requireNotLenderSide(loan, payer);
+        address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        if (payer != holder && payer != LibProtectedAccount.manager(holder)) {
+            LibVaipakam._assertNotSanctioned(payer);
+        }
     }
 
     /// @dev Canonical keeper-authorization helper (Phase 6).
@@ -224,7 +266,7 @@ library LibAuth {
     ///         whether `solver` is authorized to act for `principal` on
     ///         `action`, applying the IDENTICAL rules (diamond-internal / self
     ///         exempt, global keeper-pause, per-principal enable + action mask).
-    /// @dev    #625 WI-2b — `RiskPreviewFacet.previewIntent` calls this to tell a
+    /// @dev    #625 WI-2b — `IntentPreviewFacet.previewIntent` calls this to tell a
     ///         keeper, off-chain, whether a `requiresKeeperAuth` intent is
     ///         fillable BY THAT SOLVER before it spends gas on `matchIntent`
     ///         (which would revert `KeeperAccessRequired`). Reusing the same

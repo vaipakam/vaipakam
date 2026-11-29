@@ -512,7 +512,8 @@ contract LenderAdvanceTest is InstantMarketBase {
                 active: true,
                 retryAttempted: false,
                 rateNum: rateNum,
-                rateDen: rateDen
+                rateDen: rateDen,
+                lenderBonusDue: 0
             })
         );
         LenderSideHarnessFacet(address(diamond)).harnessRowInKind(loanId, mockCollateralERC20, slice);

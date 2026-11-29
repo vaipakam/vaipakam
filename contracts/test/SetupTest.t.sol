@@ -61,6 +61,9 @@ import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
+import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
+import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
@@ -70,6 +73,11 @@ import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
+import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -196,6 +204,8 @@ import {RewardStagingFacet} from "../src/facets/RewardStagingFacet.sol";
 import {RewardClaimWalkFacet} from "../src/facets/RewardClaimWalkFacet.sol";
 import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
@@ -256,6 +266,13 @@ interface IVpfiMintableForTest {
 }
 
 contract SetupTest is Test {
+    /// @dev Borrowing A — the borrowing `loanId` counts in (0 = none).
+    ///      An external view: call it BEFORE a `vm.prank`, which a view call
+    ///      would consume.
+    function _bOf(uint256 loanId) internal view returns (uint256) {
+        return BorrowingFacet(address(diamond)).borrowingOf(loanId);
+    }
+
     VaipakamDiamond diamond;
     address owner;
     address lender; // User1
@@ -500,6 +517,13 @@ contract SetupTest is Test {
             + VaultDepositoryFacet(address(diamond)).getDepositoryHolding(who, token, 0);
     }
 
+    /// @dev Payout rule (2026-11-19): what a party is paid lands in its vault
+    ///      as free balance. This reads that free (depository) balance of
+    ///      `asset` (ERC-20) for `user`.
+    function _vaultFree(address user, address asset) internal view returns (uint256) {
+        return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user, asset, 0);
+    }
+
     function setupHelper() public {
         owner = address(this);
         (lender, lenderPk) = makeAddrAndKey("lender");
@@ -697,7 +721,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](142);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](152);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1320,24 +1344,83 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateLinkFacetSelectors()
         });
-        // #3760 — lender cash-out: the door, the advance, the order of payment.
+        // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         cuts[138] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SaleAdmissionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSaleAdmissionFacetSelectors()
+        });
+        // #3843 — backstop Role B governance, split off BackstopFacet.
+        cuts[139] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBackstopAbsorbFacetSelectors()
+        });
+        // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
+        cuts[140] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(IntentPreviewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getIntentPreviewFacetSelectors()
+        });
+        // #3752 — sell and repay before liquidation.
+        cuts[141] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ExitInstructionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getExitInstructionFacetSelectors()
+        });
+        // #3811 — a lender's one lending balance per lending asset.
+        cuts[142] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LendingBalanceFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLendingBalanceFacetSelectors()
+        });
+        // Borrowing A — a borrower's loans on one pair as one record.
+        cuts[143] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBorrowingFacetSelectors()
+        });
+        // Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
+        cuts[144] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
+        });
+        cuts[145] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getExitInstructionSettingsFacetSelectors()
+        });
+        // #3902 — the listed sale's settlement and the reward staging reads,
+        // split off near-full facets.
+        cuts[146] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getEarlyWithdrawalSettleFacetSelectors()
+        });
+        cuts[147] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRewardStagingViewFacetSelectors()
+        });
+        // #3760 — lender cash-out: the door, the advance, the order of payment.
+        cuts[148] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderCashOutFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderCashOutFacetSelectors()
         });
-        cuts[139] = IDiamondCut.FacetCut({
+        cuts[149] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderAdvanceFacetSelectors()
         });
-        cuts[140] = IDiamondCut.FacetCut({
+        cuts[150] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderSideFacetSelectors()
         });
         // #3667 part D — the one public read of a position's worth.
-        cuts[141] = IDiamondCut.FacetCut({
+        cuts[151] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getPositionWorthFacetSelectors()

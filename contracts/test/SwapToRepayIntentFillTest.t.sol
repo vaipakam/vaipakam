@@ -35,6 +35,8 @@ import {LibLopDomain} from "../src/libraries/LibLopDomain.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 /**
  * @title  TakerReentry
@@ -912,6 +914,42 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
         vm.prank(taker);
         lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "straddle: unpaused, it fills");
+    }
+
+    /// @notice I20 (#3887). An order committed before the holder's positions became Held does not
+    ///         fill while they are: the pre-hook refuses by name and the lot stays in the vault under
+    ///         the lien (the holder cancels the order once the lock lifts, by its delayed unlock).
+    /// @dev    Kills: the pre-hook's Held check dropped (the lot would leave a locked holder's vault at
+    ///         the order's price).
+    function test_I20_aHeldHolder_stopsFills() public {
+        uint256 loanId = _commitWeth();
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        uint256 lienBefore = _lien(loanId);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+        assertEq(_lien(loanId), lienBefore, "the lot stays under the lien");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+    }
+
+    /// @notice I21 (#3887). A Held holder cannot commit a new order either.
+    function test_I21_aHeldHolder_cannotCommit() public {
+        uint256 loanId = _openWeth(++_seed);
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        this.commitOnExternal(loanId);
+    }
+
+    /// @dev External wrapper so `expectRevert` meets the commit itself, not the preview read before it.
+    function commitOnExternal(uint256 loanId) external {
+        _commitOn(loanId);
     }
 
     // ============================================================================================

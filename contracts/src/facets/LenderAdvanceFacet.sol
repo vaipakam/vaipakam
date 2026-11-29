@@ -55,7 +55,7 @@ import {RateLinkFacet} from "./RateLinkFacet.sol";
  *
  *         Opening, in order: the lender position is consolidated into its
  *         holder's vault (so the money that will repay the advance arrives
- *         where the holder is), the slot's capital lien is drawn by the
+ *         where the holder is), the slot owner's lending balance is drawn by the
  *         amount, the initiation fee of a loan of that amount for the time to
  *         the loan's due date goes from the slot owner's vault to the
  *         treasury, and the rest moves to the holder's vault as free balance
@@ -160,7 +160,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     error AdvanceRateOutOfRange(uint256 rateBps);
     /// @notice The slot's exposure would be exceeded.
     error AdvanceExposureExceeded(uint256 livePrincipal, uint256 amount, uint256 maxExposure);
-    /// @notice The slot's reserved capital is short of the amount.
+    /// @notice The slot owner's lending balance in the asset is short of the amount.
     error AdvanceCapitalShort(uint256 capital, uint256 amount);
     /// @notice What reached the holder's vault is below their stated least.
     error AdvanceReceivedBelowLeast(uint256 received, uint256 least);
@@ -326,7 +326,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     /// @notice A party to an advance may take on a new commitment: the Terms
     ///         in force accepted, and not locked or retired.
     function requireAdvanceParty(address who) external view {
-        LibTerms.requireCurrent(LibProtectedAccount.manager(who));
+        LibTerms.requireMayOpen(LibProtectedAccount.manager(who));
         LibProtectedAccount.requireCanOpen(who);
     }
 
@@ -544,7 +544,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             {
                 uint256 room = s.lenderIntentLivePrincipal[slotOwner][lend][coll][slot];
                 room = room >= intent.maxExposure ? 0 : intent.maxExposure - room;
-                uint256 capital = s.lenderIntentCapital[slotOwner][lend][coll][slot];
+                uint256 capital = s.lendingBalance[slotOwner][lend];
                 if (room < p.slotCeiling) p.slotCeiling = room;
                 if (capital < p.slotCeiling) p.slotCeiling = capital;
             }
@@ -565,7 +565,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
                 _add(r, abi.encodeWithSelector(AdvanceExposureExceeded.selector, live, p.amount, intent.maxExposure));
                 if (_full(r)) return p;
             }
-            uint256 capital = s.lenderIntentCapital[slotOwner][lend][coll][slot];
+            uint256 capital = s.lendingBalance[slotOwner][lend];
             if (capital < p.amount) {
                 _add(r, abi.encodeWithSelector(AdvanceCapitalShort.selector, capital, p.amount));
                 if (_full(r)) return p;
@@ -617,11 +617,10 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         a.setAsideAsset = lend;
         a.custody = holder;
 
-        // The slot's capital: the lien comes off by the whole amount, the fee
-        // goes to the treasury from the owner's vault, the rest to the
-        // holder's vault as free balance.
-        LibEncumbrance.unlienIntentCapital(slotOwner, lend, coll, slot, p.amount);
-        LibVaipakam.syncIntentRegistry(slotOwner, lend, coll, slot);
+        // The slot owner's lending balance in the asset (#3811): the lien
+        // comes off by the whole amount, the fee goes to the treasury from the
+        // owner's vault, the rest to the holder's vault as free balance.
+        LibEncumbrance.unlienLendingBalance(slotOwner, lend, p.amount);
         uint256 feePaid = p.fee == 0 ? 0 : LibFacet.vaultFeeToTreasury(slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
         uint256 send = p.amount - p.fee;
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.TO_HOLDER, send);

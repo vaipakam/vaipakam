@@ -100,6 +100,11 @@ export interface WorkerEnv {
   RPC_BNB_TESTNET?: SecretBinding;
   RPC_POLYGON_AMOY?: SecretBinding;
   CANCELLED_OFFER_RETENTION_DAYS?: string;
+  // #3918 — the failed-transaction pass's write token for
+  // `POST /internal/failed-tx`, a plain Worker secret
+  // (`wrangler secret put FAILED_TX_WRITER_TOKEN`) shared with that pass's
+  // Worker and nothing else. Unset ⇒ the route refuses every write.
+  FAILED_TX_WRITER_TOKEN?: string;
   // T-086 step 14 — OpenSea Listings API key for the autonomous
   // republish path (`apps/indexer/src/openseaPublish.ts`). The
   // indexer holds its own key (separate from the agent Worker's)
@@ -148,11 +153,20 @@ export interface WorkerEnv {
   // budget (`@vaipakam/lib/rateLimit`, fails closed).
   FRONTEND_ORIGIN?: string;
   WS_SUBSCRIBE_RATELIMIT?: RateLimitBinding;
+  // #3774 — per-IP budget on the public data feed (`/public/v1*`), fails
+  // closed (`@vaipakam/lib/rateLimit`).
+  PUBLIC_FEED_RATELIMIT?: RateLimitBinding;
+  // #3751 — per-IP budget on the public rate-curve reads (`/rates/curve*`),
+  // fails closed (`@vaipakam/lib/rateLimit`).
+  RATE_CURVE_RATELIMIT?: RateLimitBinding;
 
   /** Cloudflare version-metadata binding — makes "what's actually
    *  deployed?" a one-curl question (surfaced on the stats routes).
    *  Absent in local dev / tests. */
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
+  /** #3921 — the static builds whose `build.json` the build history reads,
+   *  as `service=https://origin` pairs separated by commas. */
+  BUILD_FILE_ORIGINS?: string;
 }
 
 /**
@@ -265,6 +279,8 @@ export interface Env {
    *  deployed?" a one-curl question (surfaced on the stats routes).
    *  Absent in local dev / tests. */
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
+  /** #3921 — see the raw env's field. */
+  BUILD_FILE_ORIGINS?: string;
 
   // Per-chain RPC URLs — chain-event scan + live-ownership multicalls.
   RPC_BASE?: string;
@@ -292,6 +308,10 @@ export interface Env {
   // (`@vaipakam/lib/rateLimit`, #2756): a deployment without it refuses
   // every post, so `wrangler.jsonc` declares it.
   SIGNED_OFFERS_RATELIMIT?: RateLimitBinding;
+  // #3774 — per-IP budget on the public data feed. Fails closed.
+  PUBLIC_FEED_RATELIMIT?: RateLimitBinding;
+  // #3751 — per-IP budget on the public rate-curve reads. Fails closed.
+  RATE_CURVE_RATELIMIT?: RateLimitBinding;
 }
 
 /**
@@ -353,10 +373,15 @@ export async function resolveEnv(
     // halves — see the `doIngestEnabled` field doc.
     doIngestEnabled: isDoIngestEnabled(raw),
     CF_VERSION_METADATA: raw.CF_VERSION_METADATA,
+    BUILD_FILE_ORIGINS: raw.BUILD_FILE_ORIGINS,
     CANCELLED_OFFER_RETENTION_DAYS: raw.CANCELLED_OFFER_RETENTION_DAYS,
     OPENSEA_API_KEY: secrets.OPENSEA_API_KEY,
     // #1131 — pass through the signed-offer book rate-limit binding.
     SIGNED_OFFERS_RATELIMIT: raw.SIGNED_OFFERS_RATELIMIT,
+    // #3774 — the public data feed's per-IP budget.
+    PUBLIC_FEED_RATELIMIT: raw.PUBLIC_FEED_RATELIMIT,
+    // #3751 — the rate-curve reads' per-IP budget.
+    RATE_CURVE_RATELIMIT: raw.RATE_CURVE_RATELIMIT,
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
     RPC_ARB: secrets.RPC_ARB,
@@ -435,6 +460,17 @@ const CHAIN_RPC_BINDINGS = [
 ] as const satisfies readonly { id: number; name: string; binding: keyof Env }[];
 
 const CHAIN_META_IDS = CHAIN_RPC_BINDINGS.map((c) => c.id);
+
+/**
+ * The RPC binding a chain is scanned through, from the table above, or null
+ * for a chain this build does not know. The deploy rehearsal (#3894) binds
+ * each fork under this name, for the indexer and the keeper alike, and then
+ * checks that each Worker's own chain list resolves exactly that chain.
+ */
+export function rpcBindingFor(chainId: number): { binding: (typeof CHAIN_RPC_BINDINGS)[number]['binding']; name: string } | null {
+  const c = CHAIN_RPC_BINDINGS.find((x) => x.id === chainId);
+  return c ? { binding: c.binding, name: c.name } : null;
+}
 
 /**
  * #2498 — the chains this deployment is CONFIGURED to scan: a deployment

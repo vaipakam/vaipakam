@@ -19,6 +19,7 @@ import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
@@ -30,7 +31,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
-import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -116,11 +117,11 @@ contract BackstopVaultTest is SetupTest {
         address poker = makeAddr("poker-preview");
         vm.prank(poker);
         BackstopFacet(address(diamond)).backstopFill(offerId1); // the poker's one free action
-        LibOfferMatch.IntentPreviewResult memory r = RiskPreviewFacet(address(diamond)).previewIntent(
+        LibOfferMatch.IntentPreviewResult memory r = IntentPreviewFacet(address(diamond)).previewIntent(
             vault, poker, vault, mockERC20, mockCollateralERC20, 0, offerId2, PRINCIPAL
         );
         assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.CapacityExhausted), "the exhausted poker is named");
-        r = RiskPreviewFacet(address(diamond)).previewIntent(
+        r = IntentPreviewFacet(address(diamond)).previewIntent(
             vault, makeAddr("fresh-initiator"), vault, mockERC20, mockCollateralERC20, 0, offerId2, PRINCIPAL
         );
         assertTrue(r.ok, "a fresh initiator's free action covers the same fill");
@@ -166,11 +167,7 @@ contract BackstopVaultTest is SetupTest {
         ERC20Mock(mockERC20).mint(address(diamond), amount);
         vm.startPrank(owner);
         TestMutatorFacet(address(diamond)).setTreasuryBalanceRaw(mockERC20, amount);
-        BackstopFacet(address(diamond)).seedBackstopOrigination(
-            mockERC20,
-            mockCollateralERC20,
-            amount
-        );
+        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, amount);
         vm.stopPrank();
     }
 
@@ -258,19 +255,22 @@ contract BackstopVaultTest is SetupTest {
 
     // ─── 1. Provisioning ──────────────────────────────────────────────────────
 
-    /// @dev #3714 — seeding the backstop's slot moves its reserved capital,
-    ///      so the ledger's Available takes it in, in the same step.
+    /// @dev #3714 / #3811 — seeding the backstop vault's lending balance
+    ///      moves Set aside by the seed and Available by the vault's share,
+    ///      in the same step.
     function test_seedBackstopOrigination_movesAvailable() public {
-        (, uint256 before, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
-        (, uint256 fillable, , uint256 capital) = MarketLedgerFacet(address(diamond)).getSlotLedger(
+        (uint256 setAsideBefore, uint256 before, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
+        (, uint256 couldFill, ) = MarketLedgerFacet(address(diamond)).getSlotLedger(
             vault, mockERC20, mockCollateralERC20, LibVaipakam.PROTOCOL_INTENT_SLOT
         );
-        assertEq(before, fillable, "the backstop slot is the only slot");
+        assertEq(before, couldFill, "the backstop slot is the only slot");
+        uint256 balance = LendingBalanceFacet(address(diamond)).getLendingBalance(vault, mockERC20);
         _seed(1 ether);
-        (, uint256 afterSeed, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
-        uint256 expected = capital + 1 ether;
+        (uint256 setAsideAfter, uint256 afterSeed, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
+        assertEq(setAsideAfter, setAsideBefore + 1 ether, "set aside follows the seed");
+        uint256 expected = balance + 1 ether;
         if (expected > MAX_EXPOSURE) expected = MAX_EXPOSURE;
-        assertEq(afterSeed, expected, "available follows the seeded capital");
+        assertEq(afterSeed, expected, "available follows the seeded balance");
     }
 
     function test_provision_setsVault() public view {
@@ -607,7 +607,7 @@ contract BackstopVaultTest is SetupTest {
     function test_setOfferBackstopEligible_notCreator_reverts() public {
         (uint256 offerId, ) = _postBorrowerOffer(base + 7 days);
         vm.prank(makeAddr("notCreator"));
-        vm.expectRevert(BackstopFacet.NotOfferCreator.selector);
+        vm.expectRevert(IVaipakamErrors.NotOfferHolder.selector);
         BackstopFacet(address(diamond)).setOfferBackstopEligible(
             offerId,
             base + 2 days
@@ -760,11 +760,7 @@ contract BackstopVaultTest is SetupTest {
         ERC20Mock(mockERC20).mint(address(diamond), SEED);
         TestMutatorFacet(address(diamond)).setTreasuryBalanceRaw(mockERC20, SEED);
         vm.expectRevert(BackstopFacet.VpfiLendingUnsupported.selector);
-        BackstopFacet(address(diamond)).seedBackstopOrigination(
-            mockERC20,
-            mockCollateralERC20,
-            SEED
-        );
+        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, SEED);
         vm.stopPrank();
     }
 
@@ -828,9 +824,7 @@ contract BackstopVaultTest is SetupTest {
         uint256 diamondBefore = ERC20(mockERC20).balanceOf(address(diamond));
 
         vm.prank(owner);
-        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(
-            mockERC20, mockCollateralERC20, amount
-        );
+        BackstopFacet(address(diamond)).withdrawBackstopToTreasury(mockERC20, amount);
 
         uint256 arrived = ERC20(mockERC20).balanceOf(address(diamond)) - diamondBefore;
         assertEq(arrived, amount - amount / 100, "fixture: the forward was charged 1%");

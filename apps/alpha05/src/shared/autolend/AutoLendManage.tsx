@@ -8,11 +8,12 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
-import { payoutOutcomes } from '../protection/payout';
-import { payoutLegs } from '../protection/payoutCopy';
+import { freedInVault, OWN_RELEASE } from '../protection/payout';
+import { freedLeg } from '../protection/payoutCopy';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
+import { addSplit } from '../vault/spendable';
 import { cleanUpLeg } from '../tx/cleanUp';
 import type { LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
@@ -145,17 +146,19 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
       const total = review.approvalSteps + 1;
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
       if (d.kind === 'add') {
-        // The approval, when needed: exactly the amount added, read again
+        // The approval, when needed: exactly the wallet's part of the amount
+        // added (the vault's spendable money pays first, #3811), read again
         // first, so a change since the review stops before any prompt.
+        const walletPart = addSplit(d.amount, review.facts.vaultSpendable).fromWallet;
         const io = allowanceIo(lending, (a, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('approval.step', { amount: exact(lending, a) })));
         const prior = await readAllowance(lending);
-        const steps = prior < d.amount ? await allowanceSteps(io, prior, d.amount) : [];
+        const steps = prior < walletPart ? await allowanceSteps(io, prior, walletPart) : [];
         if (steps.length !== review.approvalSteps) throw allowanceMoved(copy);
         if (steps.length > 0) {
-          const since = await approveExactly(io, lending, d.amount, prior);
+          const since = await approveExactly(io, lending, walletPart, prior);
           approvedAt = since;
-          approvalLeft.current = { prior, amount: d.amount, since };
-          putItBack = () => putBack(lending, prior, d.amount, since);
+          approvalLeft.current = { prior, amount: walletPart, since };
+          putItBack = () => putBack(lending, prior, walletPart, since);
         }
       }
       const stop = async (reason: string): Promise<never> => {
@@ -228,26 +231,16 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
             reason: format('autoLend.mReleasedOther', { amount: exact(lending, released), expected: exact(lending, d.amount) }),
           });
         }
-        const outcomes = payoutOutcomes(receipt.logs, diamond, account, lending);
-        const routed = outcomes.reduce((t, o) => t + o.amount, 0n);
-        // An unread vault leaves what reached the wallet unknown, never zero,
-        // unless the protocol's own routed payouts already account for it all.
-        if (vault === null && routed !== d.amount) {
-          legs.push({ status: 'unknown', label: format('autoLend.mLegReceived', { what: amt(d.amount) }), reason: text('accept.vaultUnknown') });
-          return legs;
-        }
-        const wallet = vault === null ? 0n : moved(receipt.logs, lending, vault, account);
+        // Released in the account's own vault as free balance (the payout
+        // rule), measured from the protocol's own record of the release.
         legs.push(
-          ...payoutLegs(
+          freedLeg(
             {
-              outcomes,
-              wallet,
+              freed: freedInVault(receipt.logs, diamond, account, lending, [OWN_RELEASE]),
               expected: d.amount,
-              protection: review.facts.protection,
               what: amt,
               exact: (v) => exact(lending, v),
-              walletLeg: (what) => format('autoLend.mLegReceived', { what }),
-              walletOther: (got, expected) => format('autoLend.mReceivedOther', { amount: got, expected }),
+              label: (what) => format('autoLend.mLegFreed', { what }),
             },
             copy,
           ),

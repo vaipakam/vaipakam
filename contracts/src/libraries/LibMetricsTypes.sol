@@ -82,12 +82,15 @@ library LibMetricsTypes {
         uint64 minHealthFactorAtInit;
     }
 
-    /// @dev #625 WI-2a — one row of `LenderIntentFacet.getActiveLenderIntents`: the lender's
+    /// @dev #625 WI-2a / #3811 — one slot row of `LenderIntentViewFacet`'s feeds
+    ///      (`getOwnerAssetSlots`, `getLenderIntentsByOwner`): the lender's
     ///      standing bounds plus the two figures a keeper needs to size a fill —
-    ///      `livePrincipal` (exposure already out) and `availableCapital` (un-lent, liened
-    ///      capital the fill draws from; a fill exceeding it reverts
-    ///      `IntentCapitalInsufficient`). `requiresKeeperAuth` lets the keeper skip an
-    ///      intent it isn't delegated to fill.
+    ///      `livePrincipal` (exposure already out) and `couldFill` (what the slot
+    ///      could lend now: the lesser of its unused exposure and its owner's
+    ///      lending balance in the asset, zero below its smallest fill or once its
+    ///      fill window has closed). The owner's other slots on the asset draw on
+    ///      the same balance, and the first fill is served. `requiresKeeperAuth`
+    ///      lets the keeper skip a slot it isn't delegated to fill.
     struct LenderIntentSummary {
         address owner;
         address lendingAsset;
@@ -102,7 +105,7 @@ library LibMetricsTypes {
         uint256 minFillAmount;
         bool requiresKeeperAuth;
         uint256 livePrincipal;
-        uint256 availableCapital;
+        uint256 couldFill;
         // #3618 — the intent's lend-until time (0 = none): a fill whose agreed
         // maturity falls after it is refused.
         uint64 lendUntil;
@@ -114,7 +117,7 @@ library LibMetricsTypes {
         LibVaipakam.IntentKey memory key,
         LibVaipakam.LenderIntent storage i,
         uint256 livePrincipal,
-        uint256 availableCapital
+        uint256 couldFill
     ) internal view returns (LenderIntentSummary memory s) {
         s = LenderIntentSummary({
             owner: key.owner,
@@ -128,22 +131,29 @@ library LibMetricsTypes {
             minFillAmount: i.minFillAmount,
             requiresKeeperAuth: i.requiresKeeperAuth,
             livePrincipal: livePrincipal,
-            availableCapital: availableCapital,
+            couldFill: couldFill,
             lendUntil: i.lendUntil,
             acceptsProRata: i.acceptsProRata
         });
     }
 
-    /// @dev #755 — one row of `LenderIntentFacet.getLenderIntentsByOwner`: the
-    ///      lender's own standing intent PLUS an `active` flag. The global
-    ///      keeper feed (`getActiveLenderIntents`) lists only ACTIVE intents, so
-    ///      it needs no such flag; the per-owner management view also surfaces
-    ///      PAUSED (cancelled-but-capital-reserved) intents and so must tell the
-    ///      two apart. This is a SEPARATE wrapper type — deliberately NOT a new
-    ///      field on the shared {LenderIntentSummary} — so the global feed's
-    ///      tuple-array ABI stays byte-for-byte stable across a diamond upgrade
-    ///      (an extra field there would shift every decoder's per-row stride;
-    ///      Codex #756 P1).
+    /// @dev #3811 — one row of `LenderIntentViewFacet.getFundedBalances`, the
+    ///      keeper feed: a lending balance whose owner has an active slot on the
+    ///      asset and which is at least the smallest fill of those slots.
+    ///      `getOwnerAssetSlots(owner, lendingAsset)` returns the slots.
+    struct FundedBalance {
+        address owner;
+        address lendingAsset;
+        uint256 balance;
+        uint256 activeSlots;
+    }
+
+    /// @dev #755 — one row of `LenderIntentViewFacet.getLenderIntentsByOwner`: the
+    ///      lender's own standing intent PLUS an `active` flag. Since #3811 the
+    ///      per-owner registry lists active slots only (a slot holds no money,
+    ///      so nothing is left to manage once it is switched off), so `active`
+    ///      is true on every row the registry returns; it stays so a reader
+    ///      never has to infer it.
     struct OwnerLenderIntentSummary {
         LenderIntentSummary intent;
         bool active;
@@ -153,10 +163,10 @@ library LibMetricsTypes {
         LibVaipakam.IntentKey memory key,
         LibVaipakam.LenderIntent storage i,
         uint256 livePrincipal,
-        uint256 availableCapital
+        uint256 couldFill
     ) internal view returns (OwnerLenderIntentSummary memory s) {
         s = OwnerLenderIntentSummary({
-            intent: toLenderIntentSummary(key, i, livePrincipal, availableCapital),
+            intent: toLenderIntentSummary(key, i, livePrincipal, couldFill),
             active: i.active
         });
     }

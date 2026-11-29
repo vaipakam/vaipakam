@@ -11,7 +11,8 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
-import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -60,7 +61,7 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -122,7 +123,7 @@ contract IntentCalmCheckTest is SetupTest {
     }
 
     function _preview(uint256 cp) internal view returns (LibOfferMatch.IntentPreviewResult memory) {
-        return RiskPreviewFacet(address(diamond)).previewIntent(
+        return IntentPreviewFacet(address(diamond)).previewIntent(
             solver, solver, lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
     }
@@ -360,8 +361,6 @@ contract IntentCalmCheckTest is SetupTest {
     }
 
     function _capital() internal view returns (uint256 c) {
-        c = LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0
-        );
+        c = LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 }

@@ -274,7 +274,7 @@ export async function refreshOnce(chainId: number, deps: RefreshDeps): Promise<R
         spends: 'the gas',
         target: standIn,
       },
-      { context: deps.context, sendDeadline: deps.sendDeadline },
+      { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
     );
     const res = await sender.call('refresh', standIn, 'markUpdated', []);
     report.refresh = res;

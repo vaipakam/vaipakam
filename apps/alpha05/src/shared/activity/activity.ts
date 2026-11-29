@@ -310,6 +310,7 @@ export const DETAIL_KINDS: ReadonlySet<string> = new Set([
   'LenderEntryStamped',
   'OwedAtDefaultRecorded',
   'OwedAtInternalMatchRecorded',
+  'FallbackShortfallAtInternalMatch',
   'PaymentCreditedToVault',
   'VPFIYieldFeeDiscountApplied',
   'VaultOutflow',

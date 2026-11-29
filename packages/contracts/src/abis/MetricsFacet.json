@@ -931,11 +931,6 @@
             "internalType": "uint64"
           },
           {
-            "name": "interestPaidSinceLastPeriod",
-            "type": "uint128",
-            "internalType": "uint128"
-          },
-          {
             "name": "durationDays",
             "type": "uint256",
             "internalType": "uint256"
@@ -2025,7 +2020,23 @@
   },
   {
     "type": "error",
+    "name": "LedgerReadFailed",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "PositionNFTNotSet",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceReadOutOfGas",
     "inputs": []
   },
   {

@@ -19,6 +19,7 @@ import {RewardReconciliationFacet} from "../src/facets/RewardReconciliationFacet
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
 import {RewardHorizonSweepFacet} from "../src/facets/RewardHorizonSweepFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -255,7 +256,9 @@ abstract contract RewardDayDeliveryGateBase is SetupTest, IVaipakamErrors {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }
@@ -725,7 +728,7 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
         assertEq(_row(LibVaipakam.RewardCustodyRow.Unclassified), uncl, "nor the unclassified row");
         assertEq(_mut().getArmedFreshPaidRaw(), 0, "nothing charged to the delivered ledger");
         assertEq(_cfg().getRecycleBucket(), bucket, "nor to the bucket");
-        assertEq(vpfi.balanceOf(alice), 0, "nothing reached the claimant");
+        assertEq(_vaultFree(alice, address(vpfi)), 0, "nothing reached the claimant");
 
         // The fold itself halts BEFORE the day: driven directly, it reaches day 1 and stops.
         assertEq(_mut().advanceCumThroughRaw(0, 2), 1, "the lender fold stops before day 2");
@@ -768,7 +771,7 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
 
         uint256 uncl = _row(LibVaipakam.RewardCustodyRow.Unclassified);
         assertEq(_claim(), NEED, "the delivery pays the day");
-        assertEq(vpfi.balanceOf(alice), NEED, "to the claimant");
+        assertEq(_vaultFree(alice, address(vpfi)), NEED, "to the claimant");
         assertEq(uncl - _row(LibVaipakam.RewardCustodyRow.Unclassified), NEED, "out of its epoch");
         assertGe(_cursor(), 2, "stored: the fold passed day 2");
     }
@@ -803,7 +806,7 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
         // claim until Base prices the day. Nothing waits on the gate.
         assertEq(_claim(), 0, "a claim before the stamp pays nothing");
         assertEq(_claim(), 0, "and so does the next one");
-        assertEq(vpfi.balanceOf(alice), 0, "nothing moved");
+        assertEq(_vaultFree(alice, address(vpfi)), 0, "nothing moved");
 
         _broadcastV2(_armedPacket(1));
         g = _gd(1);
@@ -1381,12 +1384,12 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
     /// @dev The (alice, lender) staging domain's progress scalars.
     function _domainOf() internal view returns (uint8 phase, uint64 prepared, uint64 lastDay, uint32 records) {
         (, phase, , lastDay, prepared, , , , records, , , , ) =
-            RewardStagingDomainFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+            RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev The phase of alice's lender staging record for day `d`.
     function _recordPhase(uint256 d) internal view returns (uint8) {
-        return RewardStagingDomainFacet(address(diamond)).getStagingRecord(
+        return RewardStagingViewFacet(address(diamond)).getStagingRecord(
             LibRewardCustody.stagingKey(alice, LibVaipakam.RewardSide.Lender, d)
         ).phase;
     }
@@ -1546,7 +1549,7 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
         uint256 live = _payable();
         _expectHeld(1);
         assertEq(_payable(), live, "nothing paid while held");
-        assertEq(vpfi.balanceOf(alice), 0, "nothing reached the claimant");
+        assertEq(_vaultFree(alice, address(vpfi)), 0, "nothing reached the claimant");
     }
 
     // ─────────────────────── cell 15: replays ───────────────────────

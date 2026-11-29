@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
@@ -19,6 +20,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
@@ -61,6 +63,7 @@ import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {LibSaleListing} from "../src/libraries/LibSaleListing.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -87,6 +90,8 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
+import {LibTerms} from "../src/libraries/LibTerms.sol";
 
 /**
  * @title EarlyWithdrawalFacetTest
@@ -289,7 +294,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // reads to prove a torn-down vehicle drops out of the open-position view.
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](43);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](44);
         cuts[25] = IDiamondCut.FacetCut({
             facetAddress: address(metricsFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -309,6 +314,12 @@ contract EarlyWithdrawalFacetTest is Test {
             facetAddress: address(riskPreviewFacet),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRiskPreviewFacetSelectors()
+        });
+        // #3843 — the sale reads, split off RiskPreviewFacet.
+        cuts[43] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SaleAdmissionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSaleAdmissionFacetSelectors()
         });
         // #980 — OfferPreviewFacet (previewAccept split out of OfferAcceptFacet).
         cuts[23] = IDiamondCut.FacetCut({
@@ -468,6 +479,7 @@ contract EarlyWithdrawalFacetTest is Test {
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
@@ -1415,7 +1427,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _mockSaleSideEffects();
         uint256 openingSeller = _owned(lender, mockERC20);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
 
         assertEq(
@@ -1501,12 +1513,12 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(truncLoanId, l);
 
         uint256 listedAt = block.timestamp;
-        (uint256 floorAtListing, ) = RiskPreviewFacet(address(diamond))
+        (uint256 floorAtListing, ) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(truncLoanId, 3, listedAt + 280_800);
 
         // The interior second whose truncated cost exceeds BOTH endpoints.
         vm.warp(listedAt + 46);
-        (uint256 floorAtThatSecond, ) = RiskPreviewFacet(address(diamond))
+        (uint256 floorAtThatSecond, ) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(truncLoanId, 3, block.timestamp);
         uint256 trueNetAtThatSecond =
             floorAtThatSecond + LibSaleListing.TRUNCATION_SLACK;
@@ -1550,7 +1562,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // No warp: the buyer fills at once, which is the costliest moment here.
         _mockSaleSideEffects();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).status),
@@ -1565,7 +1577,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 6 days);
         _mockSaleSideEffects();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).status),
@@ -1602,7 +1614,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // The SELECTOR, not a bare expectRevert, so a refusal for another
         // reason (an expired window, a stale listing) cannot pass this test.
         vm.expectPartialRevert(IVaipakamErrors.SaleBelowSellerFloor.selector);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -1621,7 +1633,7 @@ contract EarlyWithdrawalFacetTest is Test {
                 1e6
             )
         );
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -1631,7 +1643,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      recorded bounds equal the reviewed ones exactly — equality must
     ///      PASS (only adverse drift is refused).
     function test_1810_boundListingAcceptsTheReviewedQuote() public {
-        (uint256 quotedFloor, uint256 quotedHeld) = RiskPreviewFacet(address(diamond))
+        (uint256 quotedFloor, uint256 quotedHeld) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(activeLoanId, 500, block.timestamp + 7 days);
         vm.mockCall(address(diamond), abi.encodeWithSelector(OfferCreateFacet.createOfferInternal.selector), abi.encode(uint256(50)));
         vm.prank(lender);
@@ -1654,7 +1666,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      seller's net, the listing would record a floor BELOW the one the
     ///      seller reviewed, and the bound entry refuses it.
     function test_1810_boundListingRefusesAdverseFloorDrift() public {
-        (uint256 quotedFloor, uint256 quotedHeld) = RiskPreviewFacet(address(diamond))
+        (uint256 quotedFloor, uint256 quotedHeld) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(activeLoanId, 500, block.timestamp + 7 days);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         l.principal = l.principal - 1 ether;
@@ -1674,7 +1686,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev The converse: a day passing at the loan's own rate leaves the
     ///      floor where the seller reviewed it, so the bound listing passes.
     function test_1810_boundListingAcceptsTimeAtTheLoansOwnRate() public {
-        (uint256 quotedFloor, uint256 quotedHeld) = RiskPreviewFacet(address(diamond))
+        (uint256 quotedFloor, uint256 quotedHeld) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(activeLoanId, 500, block.timestamp + 7 days);
         vm.warp(block.timestamp + 1 days);
         vm.mockCall(address(diamond), abi.encodeWithSelector(OfferCreateFacet.createOfferInternal.selector), abi.encode(uint256(50)));
@@ -1691,7 +1703,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      listing would record exceeds the reviewed one, and the bound
     ///      entry refuses with both figures named.
     function test_1810_boundListingRefusesNewParkAboveReviewedCeiling() public {
-        (uint256 quotedFloor, uint256 quotedHeld) = RiskPreviewFacet(address(diamond))
+        (uint256 quotedFloor, uint256 quotedHeld) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(activeLoanId, 500, block.timestamp + 7 days);
         assertEq(quotedHeld, 0, "fixture starts with nothing held");
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, 1e6);
@@ -1715,7 +1727,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      and a HIGHER ceiling than the listing records is strictly better
     ///      off, and refusing that would block ordinary favorable drift.
     function test_1810_boundListingPassesOnFavorableDrift() public {
-        (uint256 quotedFloor, uint256 quotedHeld) = RiskPreviewFacet(address(diamond))
+        (uint256 quotedFloor, uint256 quotedHeld) = SaleAdmissionFacet(address(diamond))
             .quoteSellerBounds(activeLoanId, 500, block.timestamp + 7 days);
         assertGt(quotedFloor, 0, "fixture floor is nonzero, so a weaker review exists");
         vm.mockCall(address(diamond), abi.encodeWithSelector(OfferCreateFacet.createOfferInternal.selector), abi.encode(uint256(50)));
@@ -1739,7 +1751,7 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, 1e6);
         _mockSaleSideEffects();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).status),
@@ -1863,18 +1875,18 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      listing's terms.
     function testSaleListingBoundsReadBackTheRecordedFigures() public {
         (bool before_, , , , ) =
-            RiskPreviewFacet(address(diamond)).getSaleListingBounds(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).getSaleListingBounds(activeLoanId);
         assertFalse(before_, "nothing recorded before listing");
 
         vm.prank(lender);
         EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
 
         (bool recorded, uint256 floorNet, uint256 maxHeld, uint256 expiry, uint256 heldNow) =
-            RiskPreviewFacet(address(diamond)).getSaleListingBounds(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).getSaleListingBounds(activeLoanId);
         assertTrue(recorded, "bounds recorded at listing");
         assertGt(expiry, block.timestamp, "finite expiry recorded");
         (uint256 qFloor, uint256 qHeld) =
-            RiskPreviewFacet(address(diamond)).quoteSellerBounds(activeLoanId, 500, expiry);
+            SaleAdmissionFacet(address(diamond)).quoteSellerBounds(activeLoanId, 500, expiry);
         assertEq(floorNet, qFloor, "recorded floor = quoted floor");
         assertEq(maxHeld, qHeld, "recorded ceiling = quoted ceiling");
         assertLe(heldNow, maxHeld, "held now within the recorded ceiling");
@@ -1915,7 +1927,7 @@ contract EarlyWithdrawalFacetTest is Test {
     function testCompleteLoanSaleInternalRejectsExternalCaller() public {
         vm.prank(lender);
         vm.expectRevert(); // UnauthorizedCrossFacetCall (msg.sender != address(this))
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     /// @dev List a sale offer for `activeLoanId` and return its id (from the
@@ -2404,11 +2416,11 @@ contract EarlyWithdrawalFacetTest is Test {
         uint256 snap = vm.snapshotState();
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, activeLoanId),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.SaleNotLinked.selector)
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, activeLoanId),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.SaleNotLinked.selector)
         );
         vm.prank(buyer);
-        vm.expectRevert(EarlyWithdrawalFacet.SaleNotLinked.selector);
+        vm.expectRevert(EarlyWithdrawalSettleFacet.SaleNotLinked.selector);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
         vm.clearMockedCalls();
         assertFalse(OfferCancelFacet(address(diamond)).getOffer(saleOfferId).accepted, "nothing accepted");
@@ -2422,8 +2434,8 @@ contract EarlyWithdrawalFacetTest is Test {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lender, buyer, "the sale is complete");
         // Nothing is left for a later completion to act on.
         vm.prank(address(diamond));
-        vm.expectRevert(EarlyWithdrawalFacet.SaleNotLinked.selector);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        vm.expectRevert(EarlyWithdrawalSettleFacet.SaleNotLinked.selector);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     function _admitSale() internal {
@@ -2433,7 +2445,7 @@ contract EarlyWithdrawalFacetTest is Test {
         mockPrice(mockCollateralERC20, 1e8, 8);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(RiskPreviewFacet.saleAdmission.selector, activeLoanId),
+            abi.encodeWithSelector(SaleAdmissionFacet.saleAdmission.selector, activeLoanId),
             abi.encode(uint8(0), uint256(0), uint256(0))
         );
     }
@@ -3076,7 +3088,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // Mock the auto-complete hop so the accept resolves after the bind passes.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector),
             ""
         );
         vm.prank(buyer);
@@ -3165,7 +3177,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // paired lifecycle in isolation (the completion half is pinned below).
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector),
             ""
         );
 
@@ -3278,7 +3290,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _mockSaleSideEffects();
         vm.recordLogs();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         vm.clearMockedCalls();
 
@@ -3630,7 +3642,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _mockSaleSideEffects();
         vm.recordLogs();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         vm.clearMockedCalls();
 
@@ -3689,7 +3701,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _mockSaleSideEffects();
         vm.recordLogs();
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         vm.clearMockedCalls();
 
@@ -3732,7 +3744,7 @@ contract EarlyWithdrawalFacetTest is Test {
         );
         vm.prank(address(diamond));
         vm.expectRevert(bytes("boom"));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -3749,7 +3761,7 @@ contract EarlyWithdrawalFacetTest is Test {
         );
         vm.prank(address(diamond));
         vm.expectRevert(IVaipakamErrors.RewardMigrationFailed.selector);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -4618,9 +4630,9 @@ contract EarlyWithdrawalFacetTest is Test {
 
     /// @dev Covers SaleNotLinked revert
     function testCompleteLoanSaleRevertsSaleNotLinked() public {
-        vm.expectRevert(EarlyWithdrawalFacet.SaleNotLinked.selector);
+        vm.expectRevert(EarlyWithdrawalSettleFacet.SaleNotLinked.selector);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     /// @dev Covers LoanNotActive revert in completeLoanSale
@@ -4629,7 +4641,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(IVaipakamErrors.LoanNotActive.selector);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     /// @dev Covers createLoanSaleOffer past maturity revert
@@ -4952,9 +4964,9 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.clearMockedCalls();
 
         // Offer 50 is not accepted → should revert
-        vm.expectRevert(EarlyWithdrawalFacet.SaleOfferNotAccepted.selector);
+        vm.expectRevert(EarlyWithdrawalSettleFacet.SaleOfferNotAccepted.selector);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     /// @dev Covers completeLoanSale success path with shortfall (higher sale rate)
@@ -4983,7 +4995,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 5 days);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5116,7 +5128,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // Pre-#831 this reverted `SanctionedAddress(newLender)` from the buyer's
         // vault deposit; now it completes (proceeds parked frozen).
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender, "sale completes despite flagged buyer");
@@ -5141,7 +5153,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5160,7 +5172,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(IVaipakamErrors.LenderResolutionFailed.selector);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     /// @dev Covers completeLoanSale burn temp lender NFT failure
@@ -5186,7 +5198,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(bytes("burn fail"));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5209,7 +5221,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // No warp: accrued = 0 < shortfall
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5234,7 +5246,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 10 days);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5290,7 +5302,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(IVaipakamErrors.LenderResolutionFailed.selector);
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
     }
 
     // ERC721/ERC1155 collateral release failure tests removed — storage layout too fragile for vm.store
@@ -5315,7 +5327,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // No warp → accrued = 0, same rate → no shortfall, accrued == 0 → skips safeTransferFrom
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5355,7 +5367,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(bytes("burn fail"));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5380,7 +5392,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 15 days);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5450,7 +5462,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(bytes("burn fail"));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5473,7 +5485,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.expectRevert(bytes("mint fail"));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5495,7 +5507,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5522,13 +5534,20 @@ contract EarlyWithdrawalFacetTest is Test {
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeCall(VaultOutflowFacet.vaultOutflowToOwner, (lender, uint8(VaultOutflowTypes.AssetKind.ERC20), mockERC20, uint256(0), uint256(500 ether), OutflowReason.COLLATERAL_RELEASE)),
+            abi.encodeCall(
+                VaultOutflowFacet.vaultOutflowArgs,
+                (
+                    lender, uint8(VaultOutflowTypes.AssetKind.ERC20), mockERC20, uint256(0), uint256(500 ether),
+                    address(0), uint8(VaultOutflowTypes.OutflowClass.OwnRelease), uint256(2), uint256(0),
+                    OutflowReason.COLLATERAL_RELEASE
+                )
+            ),
             "release fail"
         );
 
         vm.expectRevert(bytes("release fail"));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5554,7 +5573,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector), abi.encode(address(0x123)));
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5583,7 +5602,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // vault withdraw will fail.
         vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5621,7 +5640,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5676,7 +5695,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5708,7 +5727,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5739,7 +5758,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 20 days);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5899,7 +5918,7 @@ contract EarlyWithdrawalFacetTest is Test {
         deal(mockERC20, address(diamond), 100 ether);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -5936,7 +5955,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.prank(address(diamond));
         vm.expectRevert();
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -5971,7 +5990,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.prank(address(diamond));
         vm.expectRevert();
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -6007,7 +6026,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.prank(address(diamond));
         vm.expectRevert();
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
     }
 
@@ -6032,7 +6051,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 1 days);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
@@ -6375,7 +6394,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
 
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
 
         (uint40 buyerStart, , , ) =
@@ -6435,7 +6454,7 @@ contract EarlyWithdrawalFacetTest is Test {
             abi.encodePacked(VaultOutflowFacet.vaultOutflowToDiamondERC20.selector, abi.encode(lender, mockERC20))
         );
         vm.prank(address(diamond));
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
 
         (uint40 buyerStart1, , , ) =
@@ -6772,7 +6791,7 @@ contract EarlyWithdrawalFacetTest is Test {
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, buyerPk);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector),
             ""
         );
         vm.prank(buyer);
@@ -7115,7 +7134,7 @@ contract EarlyWithdrawalFacetTest is Test {
         uint256 saleOfferId = _listSaleOffer();
         vm.warp(block.timestamp + 7 days); // expire the listing
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit OfferCancelFacet.OfferCanceled(saleOfferId, lender);
+        emit OfferCancelFacet.OfferCanceled(saleOfferId, lender, lender);
         vm.prank(makeAddr("canonicalEventCleaner"));
         OfferCancelFacet(address(diamond)).teardownStaleSaleListing(activeLoanId);
     }
@@ -7493,12 +7512,12 @@ contract EarlyWithdrawalFacetTest is Test {
     function test_saleAdmission_unpriceableRefusedRegardlessOfTheRiskGate() public {
         mockLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
 
-        (uint8 codeGateOff, , ) = RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+        (uint8 codeGateOff, , ) = SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(codeGateOff, 6, "gate off: unmeasurable, so refused");
 
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
         (uint8 codeGateOn, uint256 a, uint256 b) =
-            RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(codeGateOn, 6, "gate on: still refused - the ladder cannot consent to this");
         assertEq(a, 0, "collateral leg named");
         assertEq(b, 0, "no figure to report: nothing was measured");
@@ -7522,7 +7541,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // the whole mechanism: `_isBlueChip` short-circuits on
         // `asset == weth` (the price guard's, #3272) without reading liquidity.
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.Weth, mockCollateralERC20);
-        (uint8 before, , ) = RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+        (uint8 before, , ) = SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(
             before,
             0,
@@ -7536,7 +7555,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // while its blue-chip standing is unchanged.
         mockLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
 
-        (uint8 code, , ) = RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+        (uint8 code, , ) = SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(
             code,
             6,
@@ -7609,7 +7628,7 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         TestMutatorFacet(address(diamond)).setDepthTieredLtvEnabledRaw(true);
 
-        (uint8 code, , ) = RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+        (uint8 code, , ) = SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertTrue(
             code != 2,
             "a tiered-originated loan must not be flagged on the admission-floor branch"
@@ -7644,7 +7663,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _setLiveTreasuryFeeBps(lowered);
 
         (uint8 code, uint256 a, uint256 b) =
-            RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(code, 7, "a higher inherited fee must be classified on its own code");
         assertEq(a, inherited, "must report the inherited rate");
         assertEq(b, lowered, "must report the rate a fresh loan would carry");
@@ -7674,7 +7693,7 @@ contract EarlyWithdrawalFacetTest is Test {
             LoanFacet(address(diamond)).getLoanDetails(activeLoanId).treasuryFeeBpsAtInit;
         _setLiveTreasuryFeeBps(uint16(inherited + 100));
 
-        (uint8 code, , ) = RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+        (uint8 code, , ) = SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(code, 0, "a cheaper inherited fee must stay admissible");
 
         MockVaultWithdraw.deliversAll(address(diamond));
@@ -7708,7 +7727,7 @@ contract EarlyWithdrawalFacetTest is Test {
         _setLiveTreasuryFeeBps(belowLegacy);
 
         (uint8 code, uint256 a, uint256 b) =
-            RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(code, 7, "an unstamped loan must be judged at the legacy fallback");
         assertEq(
             a,
@@ -7766,7 +7785,7 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
 
         (uint8 code, uint256 liveLtv, uint256 cap) =
-            RiskPreviewFacet(address(diamond)).saleAdmission(activeLoanId);
+            SaleAdmissionFacet(address(diamond)).saleAdmission(activeLoanId);
         assertEq(code, 5, "live LTV over the admission cap must be classified");
         assertGt(liveLtv, cap, "reported figures must show the breach");
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
@@ -7855,7 +7874,7 @@ contract EarlyWithdrawalFacetTest is Test {
         uint256 saleOfferId = _listSaleOffer();
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(RiskPreviewFacet.saleAdmission.selector),
+            abi.encodeWithSelector(SaleAdmissionFacet.saleAdmission.selector),
             "oracle down"
         );
 
@@ -7891,7 +7910,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(RiskPreviewFacet.saleAdmission.selector),
+            abi.encodeWithSelector(SaleAdmissionFacet.saleAdmission.selector),
             "oracle down"
         );
 
@@ -8054,23 +8073,24 @@ contract EarlyWithdrawalFacetTest is Test {
         assertEq(listing[0].reason, notOwner);
     }
 
-    /// @dev #3864 — a closing network refuses both sale routes first, with no
-    ///      reopening time, and the entries raise the same refusal.
+    /// @dev #3864 — a closing network refuses both sale routes (first, with
+    ///      no pause in force), with no reopening time, and the entries raise
+    ///      the same refusal. Reopening clears it.
     function test_SaleExitVerdict_NetworkClosingRefusesBothRoutes() public {
-        vm.mockCall(address(diamond), abi.encodeWithSignature("getNetworkClosing()"), abi.encode(true, uint64(1)));
+        LegalFacet(address(diamond)).setNetworkClosing(true);
+        (, uint64 since) = LegalFacet(address(diamond)).getNetworkClosing();
         (
             SaleExitVerdictFacet.SaleRefusal[] memory direct,
             SaleExitVerdictFacet.SaleRefusal[] memory listing
         ) = _verdict(activeLoanId, lender);
-        bytes memory closing = abi.encodeWithSelector(SaleExitVerdictFacet.NetworkClosing.selector, uint64(1));
+        bytes memory closing = abi.encodeWithSelector(LibTerms.NetworkClosing.selector, since);
         assertEq(direct[0].reason, closing, "direct: closing first");
         assertEq(direct[0].reopensAt, 0, "direct: no reopening");
         assertEq(listing[0].reason, closing, "listing: closing first");
         assertEq(listing[0].reopensAt, 0, "listing: no reopening");
         _assertEntriesMatchVerdict(activeLoanId, lender);
 
-        // Open again (0) or a Diamond without the view: no closing refusal.
-        vm.mockCall(address(diamond), abi.encodeWithSignature("getNetworkClosing()"), abi.encode(false, uint64(0)));
+        LegalFacet(address(diamond)).setNetworkClosing(false);
         (direct, listing) = _verdict(activeLoanId, lender);
         for (uint256 i; i < direct.length; ++i) assertTrue(keccak256(direct[i].reason) != keccak256(closing));
         for (uint256 i; i < listing.length; ++i) assertTrue(keccak256(listing[i].reason) != keccak256(closing));
@@ -8330,7 +8350,7 @@ contract EarlyWithdrawalFacetTest is Test {
     function test_SaleExitVerdict_AdmissionThatCannotRunIsNotClear() public {
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(RiskPreviewFacet.saleAdmission.selector, activeLoanId),
+            abi.encodeWithSelector(SaleAdmissionFacet.saleAdmission.selector, activeLoanId),
             ""
         );
         (SaleExitVerdictFacet.SaleRefusal[] memory direct,) = _verdict(activeLoanId, lender);

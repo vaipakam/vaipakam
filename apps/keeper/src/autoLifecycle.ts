@@ -84,6 +84,8 @@ import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed } from './keeper';
+import { OPENING_RULE_ERRORS, TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
+import { revertArgs } from './callErrors';
 import { reportSendError } from './submissionQueue';
 import { runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
@@ -91,7 +93,9 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 
 const ADMIN_ABI: Abi = AdminFacetABI as Abi;
-const AUTO_LIFECYCLE_ABI: Abi = AutoLifecycleFacetABI as Abi;
+// The opening rule's errors ride along: the extension asks it behind a
+// self-call to LegalFacet, whose errors this facet's ABI does not declare.
+const AUTO_LIFECYCLE_ABI: Abi = [...(AutoLifecycleFacetABI as Abi), ...OPENING_RULE_ERRORS] as Abi;
 /** #3410 — the consent and caps readers, split out of AutoLifecycleFacet. */
 const AUTO_LIFECYCLE_SETTINGS_ABI: Abi = AutoLifecycleSettingsFacetABI as Abi;
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
@@ -345,6 +349,14 @@ async function tryExtend(
     );
     return true;
   } catch (err) {
+    // #3734 — a party is not current on the Terms: the loan runs to its
+    // agreed end unless that wallet accepts. Named, not left to the generic
+    // line.
+    const terms = extendTermsRefusal(err);
+    if (terms !== null) {
+      console.log(`[keeper] autoLifecycle loan=${loanIdBig} not extended: ${terms}`);
+      return false;
+    }
     // Most reverts here are benign (loan in last day, grace
     // expired, both-side consent flipped between read + write).
     // Log at info, not error.
@@ -352,6 +364,16 @@ async function tryExtend(
     return false;
   }
 }
+
+/** #3734 — the words for an extension the Terms refused, or null when `err`
+ *  is another failure. The extension's ABI carries the opening rule's errors,
+ *  so the refusal is decoded with the wallet and version it names. */
+export function extendTermsRefusal(err: unknown): string | null {
+  return revertErrorName(err) === TERMS_REFUSAL ? termsRefusalWords(revertArgs(err)) : null;
+}
+
+/** The ABI the extension is sent with (exported for the tests). */
+export const EXTEND_ABI = AUTO_LIFECYCLE_ABI;
 
 /** The contract's window for one loan, judged at `now`; null when open,
  *  otherwise the reason the loan is not extended. A loan that left Active

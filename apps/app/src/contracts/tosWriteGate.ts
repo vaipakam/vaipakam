@@ -89,7 +89,11 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // A past seller's interest claim (#1209): the interest they earned on a
   // position they sold, paid into their vault and withdrawn from there.
   'claimAsSeller',
-  'withdrawLoanReserve',
+  // #3808 — a borrowing's unused reserve: the depositor's own money.
+  'withdrawBorrowingReserve',
+  // #3808 — cancelling a queued gather of the caller's own loan: it opens
+  // nothing and only stops a pending change from taking effect.
+  'cancelGather',
   'claimInteractionRewards',
   // The held-apart balance alone (#2489 r2) — the same settled funds as the
   // combined claim, taken on their own.
@@ -256,9 +260,10 @@ const DISABLE_ONLY: Readonly<Record<string, number>> = {
   setKeeperAccess: 0,
   setLoanKeeperEnabled: 2,
   setVPFIDiscountConsent: 0,
-  // #2814 — turning one's own auto-extend consent off is always open; `(loanId,
-  // bool enabled, …)`.
-  setAutoExtendBorrowerCaps: 1,
+  // #2814 — turning one's own auto-extend consent off is always open. #3808 —
+  // the borrower's limits are a borrowing's: `(borrowingId, loanId, bool
+  // enabled, …)`; the lender's stay per loan, `(loanId, bool enabled, …)`.
+  setAutoExtendBorrowerCaps: 2,
   setAutoExtendLenderCaps: 1,
 };
 

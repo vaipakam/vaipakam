@@ -16,7 +16,7 @@ function sender(simulate: () => Promise<{ result: unknown }>) {
   const ctx = { client, diamond: '0x00000000000000000000000000000000000000d1', chainId: 1, wallet: { account: { address: KEEPER } } } as unknown as KeeperContext;
   return new StepSender(
     { pass: 'test', abi: ABI, maxSends: 4, receiptTimeoutMs: 1000, races: new Set(), pausedRefusal: 'EnforcedPause', unrecorded: new Set(['DayDeliverySkipTooEarly']), describe: String, spends: 'the gas' },
-    { context: () => ctx, sendDeadline: Number.POSITIVE_INFINITY },
+    { chainId: 1, context: () => ctx, sendDeadline: Number.POSITIVE_INFINITY },
   );
 }
 

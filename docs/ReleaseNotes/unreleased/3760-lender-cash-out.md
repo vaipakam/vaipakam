@@ -39,3 +39,5 @@ Three new facets: `LenderCashOutFacet`, `LenderAdvanceFacet` and
 `docs/DesignsAndPlans/LenderCashOutDesign.md`. Advances #3760.
 
 > A position sells whole: the part sale (#3674) was withdrawn on 2026-11-29, and "Sell now" refuses any other amount by name. The sale to an Auto-lend slot at a price arrives with #3667 Part B in the same batch. Renewal with another lender (#3763) is not built, so only the extension lock applies.
+
+Bringing this work onto the batch put three facets over the contract size limit, so three pieces moved to a facet with room, each beside the code it belongs with and under its old name: the share-out of a fallback retry's proceeds now runs on the fallback host next to the retry itself, the two slot-route previews (the takeover and the sale to a buying slot) sit on the cash-out door next to its own preview, and the extension's lend-until read sits on the extension settings facet next to the other extension sizing read. Nothing they do changed.

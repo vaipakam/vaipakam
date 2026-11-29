@@ -69,14 +69,14 @@ const ALLOWLIST = {
   'LibLenderSide.sol::settleFinalInKind': 'the one writer of lenderClaims / heldForLender (#3760); every call to it counts as a lender-lane write in its CALLER, which this scan holds to the register rule (LENDER_SIDE_WRITE_RE)',
   'LenderSideFacet.sol::bookFinal':
     'the runtime host LibLenderSide.setFinal / setFinalAmount self-call while an advance is open (#3760); it applies the advance\'s order of payment to the row its caller decided, and that caller is scanned as the writer',
-  'EarlyWithdrawalFacet.sol::_completeLoanSaleImpl':
+  'EarlyWithdrawalSettleFacet.sol::_completeLoanSaleImpl':
     'temp-loan-sale close writes only ZERO / claimed:true artifact rows to avoid a stuck record; BOTH temp-loan position NFTs are burned first, so there is no live-NFT deferred payout to freeze (design §2 Invariant A, r5 R5-2)',
   'LibFacet.sol::depositForNewLender':
     'new-lender shortfall funding on the lender-SALE path; the incoming lender is sanctions-screened Tier-1 at sale entry (EarlyWithdrawalFacet), not a deferred close-out payout to a possibly-flagged holder',
   'LibFacet.sol::depositFromPayerForLender':
     'new-lender cross-payer funding on the lender-SALE path; same Tier-1-screened-at-entry rationale as depositForNewLender',
-  'ClaimFacet.sol::_distributeRetryProceeds':
-    'retry-swap distribution helper — writes both lanes but BOTH callers register both holders in the same tx: _claimViaBackstopImpl terminalizes FallbackPending→Defaulted immediately after this call, and _resolveFallbackIfActive is called by _claimAsLenderImpl which records both holders at its top (recordSanctionsFrozenClaimantBoth) + terminalizes',
+  'FallbackCustodyFacet.sol::distributeRetryProceeds':
+    'retry-swap distribution (moved off ClaimFacet, #3760; self-called only by ClaimFacet._distributeRetryProceeds) — writes both lanes but BOTH ClaimFacet callers register both holders in the same tx: _claimViaBackstopImpl terminalizes FallbackPending→Defaulted immediately after this call, and _resolveFallbackIfActive is called by _claimAsLenderImpl which records both holders at its top (recordSanctionsFrozenClaimantBoth) + terminalizes',
   'ClaimFacet.sol::_resolveFallbackIfActive':
     '#2440 failed-retry branch resizes the FallbackPending lender claim row to the slice its vault actually received; the row was registered at fallback ENTRY (enterFallback terminalizes Active→FallbackPending, recording both holders) and the only caller, _claimAsLenderImpl, records both holders again at its top (recordSanctionsFrozenClaimantBoth) and terminalizes in the same tx',
   'FallbackCustodyFacet.sol::_absorbCustodyShortfall':

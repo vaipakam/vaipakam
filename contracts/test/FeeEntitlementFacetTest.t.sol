@@ -45,6 +45,9 @@ import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /**
  * @title  FeeEntitlementFacetTest
@@ -695,7 +698,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         // survive it, because the numeraire guard catches the rental anyway.
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 stamped = keccak256(
-            "FeeEntitlementStamped(uint256,uint8,uint8,uint256,uint256,uint256)"
+            "FeeEntitlementStamped(uint256,uint8,uint8,uint256,uint256,uint256,uint256)"
         );
         for (uint256 i = 0; i < logs.length; i++) {
             assertTrue(
@@ -813,6 +816,155 @@ contract FeeEntitlementFacetTest is SetupTest {
         assertEq(uint256(fe.openDays), 30, "a mirror plain loan carries its cap");
         assertEq(fe.cStarOpen, _cStar());
         assertGt(uint256(fe.loanSideRewardCapOpen), 0, "the per-side ceiling is cached");
+    }
+
+    // ─── #3360 — the reward cap never exceeds the kept initiation fee ──────
+
+    /// @dev A lender ERC-20 offer like {_createLenderErc20Offer} at a chosen
+    ///      principal and term.
+    function _createLenderErc20OfferAt(uint256 amount, uint256 termDays) internal returns (uint256 oid_) {
+        ERC20Mock(mockERC20).mint(lender, amount);
+        LibVaipakam.CreateOfferParams memory p;
+        p.offerType = LibVaipakam.OfferType.Lender;
+        p.lendingAsset = mockERC20;
+        p.amount = amount;
+        p.amountMax = amount;
+        p.interestRateBps = 500;
+        p.interestRateBpsMax = 500;
+        p.collateralAsset = mockCollateralERC20;
+        p.collateralAmount = amount * 2;
+        p.collateralAmountMax = amount * 2;
+        p.durationDays = termDays;
+        p.assetType = LibVaipakam.AssetType.ERC20;
+        p.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        p.creatorRiskAndTermsConsent = true;
+        p.prepayAsset = mockERC20;
+        p.fillMode = LibVaipakam.FillMode.Partial;
+        vm.prank(lender);
+        oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestTiming.waitOutTermsAge(address(diamond), oid_);
+    }
+
+    /// @dev The stamped invariant every #3360 test checks: each side's cap is
+    ///      half of the lower of `C*` and the kept fee after the snapshotted
+    ///      haircut, so both sides together never exceed the kept fee less the
+    ///      haircut, and the view names the figure that binds.
+    function _assertKeptFeeBound(uint256 loanId) internal view returns (LibVaipakam.FeeEntitlement memory fe) {
+        fe = _feFacet().getFeeEntitlement(loanId);
+        uint256 h = fe.rewardHaircutBpsAtOpen;
+        uint256 base = fe.cStarOpen < fe.keptFeeNumeraire18 ? fe.cStarOpen : fe.keptFeeNumeraire18;
+        assertEq(uint256(fe.loanSideRewardCapOpen), Math.mulDiv(base, 10_000 - h, 10_000) / 2, "cap = half the lower figure");
+        assertLe(
+            2 * uint256(fe.loanSideRewardCapOpen),
+            Math.mulDiv(fe.keptFeeNumeraire18, 10_000 - h, 10_000),
+            "both sides together never exceed the kept fee less the haircut"
+        );
+        (uint256 c, uint256 k, uint256 cap, bool keptBinds) = _feFacet().getLoanRewardCapBasis(loanId);
+        assertEq(c, fe.cStarOpen);
+        assertEq(k, fe.keptFeeNumeraire18);
+        assertEq(cap, uint256(fe.loanSideRewardCapOpen));
+        assertEq(keptBinds, k < c, "the view names the figure that binds");
+    }
+
+    /// @dev Every combination of hold discount and fee shares reaches the
+    ///      stamp as one measured figure: what the fee host received. Fuzz that
+    ///      figure (anything from nothing to the whole list fee) with the term
+    ///      and the size, and the bound holds for each.
+    function testFuzz3360_CapNeverExceedsKeptFeeLessHaircut(uint256 amount, uint256 termDays, uint256 kept)
+        public
+    {
+        amount = bound(amount, 1_000 ether, 40_000 ether); // the borrower posts twice it in collateral
+        termDays = bound(termDays, 7, 365);
+        (uint256 listFee,,) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(amount, termDays);
+        kept = bound(kept, 0, listFee);
+        uint256 offerId = _createLenderErc20OfferAt(amount, termDays);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(ITreasuryFeeHost.collectFeeFromVault.selector),
+            abi.encode(kept)
+        );
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        vm.clearMockedCalls();
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        // The figure is the host's measured receipt, clamped to what was handed
+        // to the host: the list fee less the accepting caller's matcher share
+        // (1% of the part above the floor, so the handed amount is at least 99%
+        // of the list fee). Below that the measured figure is recorded as is.
+        assertLe(fe.keptFeeOpen, kept, "never more than the host reported");
+        assertLe(fe.keptFeeOpen, listFee, "never more than the list fee");
+        if (kept * 100 <= listFee * 99) assertEq(fe.keptFeeOpen, kept, "the kept fee is the host's measured figure");
+    }
+
+    /// @dev A real accept with the borrower at a fuzzed hold-discount tier:
+    ///      the kept fee recorded is exactly what reached the treasury, and the
+    ///      bound holds.
+    function testFuzz3360_DiscountTier_KeptFeeIsWhatTheTreasuryReceived(uint256 stake, uint256 termDays) public {
+        stake = bound(stake, 0, PARTY_VPFI_STAKE);
+        termDays = bound(termDays, 7, 365);
+        if (stake != 0) {
+            _stakeVpfi(borrower, stake);
+            vm.prank(borrower);
+            VPFIDiscountFacet(address(diamond)).setVPFIDiscountConsent(true);
+            vm.warp(block.timestamp + 31 days);
+        }
+        uint256 offerId = _createLenderErc20OfferAt(PRINCIPAL, termDays);
+        uint256 before = IERC20(mockERC20).balanceOf(treasuryRecipient);
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        assertEq(fe.keptFeeOpen, IERC20(mockERC20).balanceOf(treasuryRecipient) - before, "measured, not recomputed");
+    }
+
+    /// @dev Where `C*` is the lower figure, the cap is exactly what it was
+    ///      before the kept-fee bound.
+    function test3360_CStarLower_CapUnchanged() public {
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, _createLenderErc20Offer());
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        assertLt(fe.cStarOpen, fe.keptFeeNumeraire18, "fixture: a short term leaves C* lower");
+        uint256 today = Math.mulDiv(fe.cStarOpen, 10_000 - fe.rewardHaircutBpsAtOpen, 10_000) / 2;
+        assertEq(uint256(fe.loanSideRewardCapOpen), today, "the cap equals the C*-only cap");
+    }
+
+    /// @dev Where the kept fee is the lower figure, it binds.
+    function test3360_KeptFeeLower_Binds() public {
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, _createLenderErc20OfferAt(PRINCIPAL, 365));
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        (,,, bool keptBinds) = _feFacet().getLoanRewardCapBasis(loanId);
+        assertTrue(keptBinds, "a long term leaves the kept fee lower");
+        assertGt(fe.keptFeeNumeraire18, 0);
+    }
+
+    /// @dev #3360 — a fee host that reports more than it was handed can never
+    ///      raise the cap: the kept fee is clamped to the amount passed to it.
+    function test3360_OverReportedReceipt_ClampedToTheAmountPassed() public {
+        uint256 offerId = _createLenderErc20Offer();
+        (uint256 listFee,,) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(PRINCIPAL, 30);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(ITreasuryFeeHost.collectFeeFromVault.selector),
+            abi.encode(listFee * 1000)
+        );
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        vm.clearMockedCalls();
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        assertGt(fe.keptFeeOpen, 0);
+        assertLe(fe.keptFeeOpen, listFee, "never more than the fee handed to the host");
+    }
+
+    /// @dev A kept fee of zero gives a cap of zero: no floor, nothing paid.
+    function test3360_ZeroKeptFee_CapIsZero() public {
+        uint256 offerId = _createLenderErc20Offer();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(ITreasuryFeeHost.collectFeeFromVault.selector),
+            abi.encode(uint256(0))
+        );
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        vm.clearMockedCalls();
+        LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
+        assertGt(fe.cStarOpen, 0, "the loan has a notional C*");
+        assertEq(fe.keptFeeNumeraire18, 0);
+        assertEq(uint256(fe.loanSideRewardCapOpen), 0, "no kept fee, no reward");
+        assertEq(uint256(fe.openDays), 30, "still stamped, so the zero cap binds");
     }
 
     function testDark_FullOptIn_RevertsClosed() public {
@@ -1050,6 +1202,46 @@ contract FeeEntitlementFacetTest is SetupTest {
             uint8(LibVaipakam.FeeEntitlementMode.Full),
             "borrower stamped Full"
         );
+    }
+
+    /// #3744 — a holder's Full-tariff consent lapses when the offer token
+    /// moves, and a round trip (away and back) does not revive it: the fill
+    /// then runs on the standard tariff and draws no VPFI from the vault.
+    function test_3744_fullConsent_roundTrip_lapses() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(lender, PARTY_VPFI_STAKE);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        vm.prank(lender);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, c, /*allowDowngrade=*/ false);
+
+        uint256 token = OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId;
+        address away = makeAddr("roundTripAway");
+        LibTestPositionNFT.move(address(diamond), token, away);
+        LibTestPositionNFT.move(address(diamond), token, lender);
+
+        address lVault = _vault(lender);
+        uint256 before = vpfiToken.balanceOf(lVault);
+        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
+        LibVaipakam.FeeEntitlement memory fe = _feFacet().getFeeEntitlement(loanId);
+        assertTrue(fe.lenderMode != LibVaipakam.FeeEntitlementMode.Full, "round trip lapsed the consent");
+        assertEq(fe.lenderTariffPaid, 0, "no tariff charged");
+        assertEq(vpfiToken.balanceOf(lVault), before, "no VPFI drawn from the lender's vault");
+    }
+
+    /// Control for the test above: the same consent with the token unmoved
+    /// still charges Full.
+    function test_3744_fullConsent_unmoved_charges() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(lender, PARTY_VPFI_STAKE);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        vm.prank(lender);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, c, /*allowDowngrade=*/ false);
+
+        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
+        LibVaipakam.FeeEntitlement memory fe = _feFacet().getFeeEntitlement(loanId);
+        assertEq(uint8(fe.lenderMode), uint8(LibVaipakam.FeeEntitlementMode.Full), "unmoved consent charges Full");
     }
 
     /// The substitution must not leak: a lender who did NOT authorize Full on
@@ -1347,11 +1539,98 @@ contract FeeEntitlementFacetTest is SetupTest {
 
     function testCreatorFullTariff_OnlyCreator() public {
         uint256 offerId = _createLenderErc20Offer();
-        vm.prank(borrower); // not the creator
-        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        vm.prank(borrower); // not the holder of the offer's token
+        vm.expectRevert(IVaipakamErrors.NotOfferHolder.selector);
         ProfileFacet(address(diamond)).setOfferCreatorFullTariff(
             offerId, true, 1 ether, false
         );
+    }
+
+    // ─── #3744 — the Full consent belongs to the wallet that would pay ──────
+
+    /// @dev Hand a lender offer's position token to a fresh, VPFI-staked
+    ///      wallet and return it.
+    function _offerTokenTo(uint256 offerId, string memory label) private returns (address who) {
+        who = makeAddr(label);
+        vpfiToken.transfer(who, PARTY_VPFI_STAKE);
+        _stakeVpfi(who, PARTY_VPFI_STAKE);
+        LibTestPositionNFT.move(
+            address(diamond), OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId, who
+        );
+    }
+
+    /// A transfer lapses the creator's consent: the fill runs on the standard
+    /// tariff (no revert, even with no downgrade allowed) and no VPFI leaves
+    /// either the creator's or the new holder's vault.
+    function test3744_TransferLapsesTheCreatorsConsent() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(lender, PARTY_VPFI_STAKE);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        vm.prank(lender);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, c, /*allowDowngrade=*/ false);
+        address holder = _offerTokenTo(offerId, "full-new-holder");
+
+        uint256 creatorBefore = vpfiToken.balanceOf(_vault(lender));
+        uint256 holderBefore = vpfiToken.balanceOf(_vault(holder));
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+
+        LibVaipakam.FeeEntitlement memory fe = _feFacet().getFeeEntitlement(loanId);
+        assertTrue(fe.lenderMode != LibVaipakam.FeeEntitlementMode.Full, "the lapsed consent is not Full");
+        assertEq(fe.lenderTariffPaid, 0, "no lender tariff");
+        assertEq(vpfiToken.balanceOf(_vault(lender)), creatorBefore, "the creator pays nothing");
+        assertEq(vpfiToken.balanceOf(_vault(holder)), holderBefore, "the holder pays nothing it did not consent to");
+    }
+
+    /// The old creator can no longer give or change the consent once it no
+    /// longer holds the token.
+    function test3744_CreatorCannotConsentAfterTransfer() public {
+        uint256 offerId = _createLenderErc20Offer();
+        _offerTokenTo(offerId, "full-new-holder-2");
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.NotOfferHolder.selector);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, 1 ether, false);
+    }
+
+    /// The new holder gives its own consent, which counts at the fill and is
+    /// charged from the new holder's vault only.
+    function test3744_NewHolderConsent_ChargesTheHoldersVault() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(lender, PARTY_VPFI_STAKE);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        address holder = _offerTokenTo(offerId, "full-new-holder-3");
+        vm.prank(holder);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, c, /*allowDowngrade=*/ false);
+
+        uint256 creatorBefore = vpfiToken.balanceOf(_vault(lender));
+        uint256 holderBefore = vpfiToken.balanceOf(_vault(holder));
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+
+        LibVaipakam.FeeEntitlement memory fe = _feFacet().getFeeEntitlement(loanId);
+        assertEq(uint8(fe.lenderMode), uint8(LibVaipakam.FeeEntitlementMode.Full), "the holder's consent counts");
+        assertEq(fe.lenderTariffPaid, c, "C* charged");
+        assertEq(holderBefore - vpfiToken.balanceOf(_vault(holder)), c, "from the holder's vault");
+        assertEq(vpfiToken.balanceOf(_vault(lender)), creatorBefore, "never from the creator's vault");
+    }
+
+    /// A consent given by a holder that then passes the token on lapses too:
+    /// it counts only while its giver holds the token.
+    function test3744_HoldersConsentLapsesWhenItPassesTheTokenOn() public {
+        _config().setFeeEntitlementEnabled(true);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        address first = _offerTokenTo(offerId, "full-holder-a");
+        vm.prank(first);
+        ProfileFacet(address(diamond)).setOfferCreatorFullTariff(offerId, true, c, false);
+        address second = _offerTokenTo(offerId, "full-holder-b");
+
+        uint256 firstBefore = vpfiToken.balanceOf(_vault(first));
+        uint256 secondBefore = vpfiToken.balanceOf(_vault(second));
+        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        assertEq(_feFacet().getFeeEntitlement(loanId).lenderTariffPaid, 0, "lapsed");
+        assertEq(vpfiToken.balanceOf(_vault(first)), firstBefore, "the giver pays nothing");
+        assertEq(vpfiToken.balanceOf(_vault(second)), secondBefore, "the holder pays nothing");
     }
 
     // ─── #1353 (M2 PR-5c) — loan-side reward-cap stamp + haircut knob ──────────

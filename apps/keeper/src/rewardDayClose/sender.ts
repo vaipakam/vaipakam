@@ -13,7 +13,7 @@ import type { DayCloseDeps } from './deps';
 export type { CallResult } from '../stepSender';
 
 export class Sender extends StepSender {
-  constructor(deps: DayCloseDeps) {
+  constructor(deps: DayCloseDeps & { chainId: number }) {
     super(
       {
         pass: 'rewardDayClose',

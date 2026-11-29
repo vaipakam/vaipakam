@@ -308,7 +308,7 @@ jobs:
           # installer (.github/actions/setup-foundry): contracts-fast,
           # slither and build-docs are the only consumers of its v1.8.3 and
           # v1.7.1 pins, so a change to it must run them.
-          CONTRACTS_RE='^(contracts/|\.gitmodules$|\.github/workflows/(ci|mainnet-gate)\.yml$|\.github/actions/setup-foundry/|packages/contracts/src/abis/|packages/contracts/src/deployments\.(json|ts)$|packages/contracts/scripts/diamond-facets\.json$)'
+          CONTRACTS_RE='^(contracts/|\.gitmodules$|\.github/workflows/(ci|mainnet-gate)\.yml$|\.github/actions/setup-foundry/|packages/contracts/src/abis/|packages/contracts/src/deployments\.(json|ts)$|packages/contracts/scripts/diamond-facets\.json$|packages/contracts/src/errorRaisers\.json$)'
           if echo "$CHANGED" | grep -Eq "$CONTRACTS_RE"; then
             echo "contracts=true" >> "$GITHUB_OUTPUT"
           else
@@ -374,10 +374,10 @@ jobs:
           # must still run them (#1274 / #2092). The same holds for
           # contracts/script/check-measured-delivery.mjs (#2440), the
           # permissionless-steps ledger guard (#2984; its ledger is a .json, so
-          # already matched), and for the
+          # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -1161,6 +1161,54 @@ jobs:
       - name: Typecheck — packages/anvil-harness
         run: pnpm --filter @vaipakam/anvil-harness typecheck
 
+      # The deploy rehearsal's fork relay (#3892): which on-ramp logs it
+      # delivers and which ramp versions it refuses. No anvil, no forge build.
+      - name: Tests — packages/anvil-harness (fork relay)
+        run: pnpm --filter @vaipakam/anvil-harness test
+
+      # The canonical specification's folder check (#3948): the parser and
+      # every rule it refuses, then the folder itself once it exists. Draft
+      # findings never reach CI; only the committed folder is checked.
+      - name: Tests — packages/canonical-spec (folder check)
+        run: pnpm --filter @vaipakam/canonical-spec test
+
+      - name: Check — docs/CanonicalSpec
+        run: |
+          if [ -d docs/CanonicalSpec ]; then
+            node packages/canonical-spec/bin/check.mjs
+          else
+            echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
+          fi
+
+      # The transaction explainer's operator command and the explainer it
+      # wraps (#3917). Only those files: the rest of the library is
+      # typechecked by the apps that import it.
+      - name: Typecheck — packages/lib (transaction explainer)
+        run: pnpm --filter @vaipakam/lib typecheck
+
+      # The failed transaction pass (#3919). Its tests run the pass against
+      # a model chain and the indexer's real /internal/failed-tx route, so a
+      # drift between the writer and the route fails here.
+      - name: Typecheck — apps/failed-tx-pass
+        run: pnpm --filter @vaipakam/failed-tx-pass typecheck
+
+      - name: Unit tests — apps/failed-tx-pass
+        run: pnpm --filter @vaipakam/failed-tx-pass test
+
+      # The canonical specification's folder check (#3948): the parser and
+      # every rule it refuses, then the folder itself once it exists. Draft
+      # findings never reach CI; only the committed folder is checked.
+      - name: Tests — packages/canonical-spec (folder check)
+        run: pnpm --filter @vaipakam/canonical-spec test
+
+      - name: Check — docs/CanonicalSpec
+        run: |
+          if [ -d docs/CanonicalSpec ]; then
+            node packages/canonical-spec/bin/check.mjs
+          else
+            echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
+          fi
+
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck
 
@@ -1242,6 +1290,32 @@ jobs:
           git fetch --depth=1 origin "$BASE"
           pnpm --filter @vaipakam/app exec tsx \
             scripts/check-baselines-shrink-only.ts --base "$BASE"
+
+      # A gas budget may be raised only with a changed reason (#3915). The
+      # rule needs the budgets as they stood at the base, and no measurement,
+      # so it runs here on every change rather than only in the pre-deploy
+      # full run. Same trusted base as the step above.
+      - name: Gas budgets raised only with a reason
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            BASE="${PR_BASE_SHA}"
+          else
+            BASE="${PUSH_BEFORE_SHA}"
+            if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+              echo "First push to this ref — no prior budgets to compare."
+              exit 0
+            fi
+          fi
+          git fetch --depth=1 origin "$BASE"
+          if ! git cat-file -e "$BASE:contracts/gas-suite/budgets.json" 2>/dev/null; then
+            echo "contracts/gas-suite/budgets.json is new since the base — nothing to compare."
+            exit 0
+          fi
+          git show "$BASE:contracts/gas-suite/budgets.json" > "$RUNNER_TEMP/gas-budgets-base.json"
+          node contracts/script/check-gas-budgets.mjs --raises-only --base "$RUNNER_TEMP/gas-budgets-base.json"
 
       # `pnpm -r test` is intentionally NOT wired into this required-check
       # workflow. The suites that matter gate elsewhere and per-workspace:
@@ -1562,6 +1636,17 @@ jobs:
 
       - name: .env is read as data, in both modes
         run: bash contracts/script/lib/load-env.test.sh
+
+      # The deploy rehearsal's shell seam (#3891): entering the mode, the key
+      # pinning, the scratch roots and the one send function. Stubs only.
+      - name: The deploy rehearsal's shell seam
+        run: bash contracts/script/lib/rehearsal.test.sh
+
+      # The rehearsal driver (#3891): the plan, its step kinds, the stages, the
+      # verdict and the tree check, with stub commands and fake forks. Needs
+      # node and git only.
+      - name: The deploy rehearsal driver
+        run: bash contracts/script/rehearse.test.sh
 
   offchain-data-warm:
     name: ops/offchain-data-warm (typecheck + tests)

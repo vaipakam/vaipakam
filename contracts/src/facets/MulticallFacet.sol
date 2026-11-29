@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibRevert} from "../libraries/LibRevert.sol";
+import {LibBatchCredit} from "../libraries/LibBatchCredit.sol";
 
 /**
  * @title  MulticallFacet
@@ -10,7 +11,7 @@ import {LibRevert} from "../libraries/LibRevert.sol";
  * @notice Batches several state-changing Diamond calls into ONE transaction —
  *         the on-chain substance behind the E-10 "Claim All" one-click flow
  *         (#1212): a user claims every eligible payout (lender/borrower loan
- *         proceeds, interaction rewards, vault VPFI, lender-intent capital,
+ *         proceeds, interaction rewards, vault VPFI, lending balance,
  *         payroll) in a single signature instead of one tx per claim.
  *
  * @dev    ── Why delegatecall-to-self, un-guarded, best-effort ───────────────
@@ -130,6 +131,11 @@ contract MulticallFacet {
         results = new Result[](len);
         bytes4 selfSelector = this.multicall.selector;
 
+        // "And withdraw" (payout rule §4.4): count what the items credit to
+        // the caller's free balance, so a last `withdrawCredited` item can
+        // withdraw exactly that. The figure only sizes; it grants nothing.
+        LibBatchCredit.open(msg.sender);
+
         for (uint256 i; i < len; ) {
             bytes calldata cd = calls[i].callData;
             // Every item MUST carry at least a 4-byte selector. Empty/short
@@ -155,5 +161,6 @@ contract MulticallFacet {
                 ++i;
             }
         }
+        LibBatchCredit.close();
     }
 }

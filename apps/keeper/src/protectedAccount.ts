@@ -64,6 +64,7 @@
 
 import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import {
+  BorrowingFacetABI,
   ProtectedAccountFacetABI,
   VaipakamDiamondABI,
   VaipakamNFTFacetABI,
@@ -120,6 +121,8 @@ const PICK: ReadonlySet<string> = new Set([
   'SignerAdded',
   'SignerRemoved',
   'PrimaryReplaced',
+  // The owner of a borrowing a gather is queued into (the alert's vault).
+  'getBorrowing',
 ]);
 const pick = (abi: unknown) => (abi as Abi).filter((x) => x.type === 'error' || ('name' in x && PICK.has(x.name)));
 export const ABI = dedupe([
@@ -128,6 +131,7 @@ export const ABI = dedupe([
   ...pick(ProtectedAccountFacetABI),
   ...pick(VaultDepositoryFacetABI),
   ...pick(VaipakamVaultImplementationABI),
+  ...pick(BorrowingFacetABI),
   // The pending setting times, the lock time and the replacement's tally
   // (inline until the vault ABI is re-exported with them).
   ...(VAULT_PROTECTION_VIEWS_ABI as unknown as Abi),
@@ -440,7 +444,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: ProtectedReport = {
     chainId,

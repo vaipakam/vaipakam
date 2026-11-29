@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -2052,7 +2053,7 @@ contract MetricsFacet {
         view
         returns (uint256)
     {
-        return LibVaipakam.storageSlot().encumbered[user][asset][tokenId];
+        return LibVaultLedger.liened(user, asset, tokenId);
     }
 
     /// @notice Convenience: `rawBalance − Σ(activeLiens)` (saturating

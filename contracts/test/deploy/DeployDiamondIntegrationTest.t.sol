@@ -16,6 +16,7 @@ import {IVaultTreasuryEndpoint} from "../../src/libraries/LibTreasury.sol";
 import {OwnershipFacet} from "../../src/facets/OwnershipFacet.sol";
 import {AccessControlFacet} from "../../src/facets/AccessControlFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
+import {AggregatorAdapterFactoryFacet} from "../../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {VPFIDiscountFacet} from "../../src/facets/VPFIDiscountFacet.sol";
@@ -198,7 +199,7 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
     ///         is observable from outside the deploy script.
     function test_DeployedDiamond_HasExactCutFacetCount() public {
         (address diamond,,) = _deploy(true);
-        string[141] memory names = cutFacetNames();
+        string[151] memory names = cutFacetNames();
         uint256 observed = DiamondLoupeFacet(diamond).facetAddresses().length;
         assertEq(
             observed,
@@ -410,6 +411,19 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
         (address impl, ) = beacon.versionOf(1);
         assertGt(impl.code.length, 0, "vault impl has no code");
         assertEq(beacon.implementation(), impl, "the beacon does not resolve to version 1");
+    }
+
+    /// @notice #3893 — the deploy sets the aggregator adapter template once,
+    ///         so the storage-layout anchor it writes binds it, and a second
+    ///         initialization is refused.
+    function test_DeployedDiamond_AggregatorAdapterTemplateInitialized() public {
+        (address diamond, address admin,) = _deploy(true);
+        address template = AggregatorAdapterFactoryFacet(diamond).aggregatorAdapterTemplate();
+        assertTrue(template != address(0), "adapter template not set");
+        assertGt(template.code.length, 0, "adapter template has no code");
+        vm.prank(admin);
+        vm.expectRevert(AggregatorAdapterFactoryFacet.AdapterAlreadyInitialized.selector);
+        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation();
     }
 
     /// @notice #3272 — Step 5c-ii builds the PriceGuard on the chain's feed

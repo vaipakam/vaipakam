@@ -8,6 +8,7 @@ import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
@@ -52,13 +53,6 @@ import {OfferCreateFacet} from "./OfferCreateFacet.sol";
  *         checks overdue periodic interest or the periodic switch.
  */
 contract SaleExitVerdictFacet {
-    /// @notice The network is closing (#3864): no lender position leaves by
-    ///         sale on either route from `since`. It names no reopening time.
-    /// @dev    STUB, same signature (so the same selector) as #3864's
-    ///         `LibTerms.NetworkClosing(uint64 since)`; on rebase onto #3864
-    ///         this declaration goes and the refusal raises LibTerms'.
-    error NetworkClosing(uint64 since);
-
     /// @notice The two lender exit routes the verdict answers for.
     enum SaleRoute {
         Direct,
@@ -146,17 +140,6 @@ contract SaleExitVerdictFacet {
         LibSaleSolvency.assertSaleSolvent(loanId);
     }
 
-    /// @dev When the network began closing (#3864), 0 = open. STUB until
-    ///      #3864 is on this base: it reads `LegalFacet.getNetworkClosing()`
-    ///      through the Diamond, and a Diamond that does not route it reads as
-    ///      open. On rebase onto #3864 this becomes a direct read of
-    ///      `LibVaipakam.Storage.networkClosingSince`, which cannot fail open.
-    function _networkClosingSince() private view returns (uint64 since) {
-        (bool ok, bytes memory ret) =
-            address(this).staticcall(abi.encodeWithSignature("getNetworkClosing()"));
-        if (ok && ret.length >= 64) (, since) = abi.decode(ret, (bool, uint64));
-    }
-
     function _classify(uint256 loanId, address caller, SaleRoute route, bool stopAtFirst)
         private
         view
@@ -166,13 +149,6 @@ contract SaleExitVerdictFacet {
         bool listing = route == SaleRoute.Listing;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-
-        // #3864 — a closing network sells no position, on either route.
-        uint64 closingSince = _networkClosingSince();
-        if (closingSince != 0) {
-            _add(r, abi.encodeWithSelector(NetworkClosing.selector, closingSince), 0);
-            if (_full(r)) return _trim(r);
-        }
 
         // The global pause (both entries are `whenNotPaused`). An auto-pause
         // window names its end; a manual pause names none.
@@ -184,6 +160,19 @@ contract SaleExitVerdictFacet {
                 LibPausable.manuallyPaused() ? 0 : uint64(LibPausable.pausedUntil())
             );
             if (_full(r)) return _trim(r);
+        }
+
+        // #3864 — a closing network opens no new position, and the buyer or
+        // incoming slot takes one: the position move refuses every sale and
+        // takeover there (`LibLoan.migrateLenderPosition`). Reported here so
+        // the previews and the exit chooser say so. Lifts only by the
+        // Unpauser's decision, so no reopening time.
+        {
+            uint64 closingSince = LibTerms.closingSince(s);
+            if (closingSince != 0) {
+                _add(r, abi.encodeWithSelector(LibTerms.NetworkClosing.selector, closingSince), 0);
+                if (_full(r)) return _trim(r);
+            }
         }
 
         // Tier-1 screen of the submitting address (fail-open, as at the entry).

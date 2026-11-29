@@ -44,14 +44,43 @@
  *     a changed response shape, not a chain with no tokens. Writing it would
  *     tell the app that every asset on the chain is unranked.
  *
- * Nothing here signs or sends a transaction. The pass reads two public HTTP
- * APIs without a key and writes two shared tables the app reads.
+ * Nothing here signs or sends a transaction. The pass reads the market-data
+ * APIs of the sources switched on and writes two shared tables the app reads.
  *
- * Gated by KEEPER_ENABLED + ASSET_RANKINGS_ENABLED. Ships disarmed.
+ * ── Which sources run (#4077) ────────────────────────────────────────
+ *
+ * The free access of both sources does not cover a commercial app showing
+ * their rankings (owner decision 2026-11-29): the app's trust badge reads the
+ * platform's own liquidity tier, and these rankings are an optional extra
+ * line. So each source has its own switch and its own key setting, shared
+ * with every other pass that reads the source (`marketDataSources.ts`), and
+ * one rule decides, the same way at start-up and on every run:
+ *   - switch not on: the source is off and is not fetched;
+ *   - switch on with its key: the source is read through its paid API, with
+ *     the key in a request header (never in the URL, a log or a stored row);
+ *   - switch on, no key, and the keeper serves no mainnet: the public keyless
+ *     API, as before, so testnets keep today's behaviour;
+ *   - switch on, no key, and the keeper serves a mainnet: REFUSED by name. A
+ *     mainnet shows a source's rankings only under a plan that allows it, and
+ *     the key is the one sign of that plan the keeper can see. A refused
+ *     source writes nothing, so its stored rows keep aging and the app stops
+ *     showing them once they are stale.
+ * A source switched off is not cleared either; the same aging applies.
+ *
+ * Gated by KEEPER_ENABLED + ASSET_RANKINGS_ENABLED, then the per-source
+ * switches. Ships disarmed, every switch unset.
  */
 import type { Env } from './env';
 import type { PassTick } from './passSchedule';
 import { passIsArmed } from './keeper';
+import {
+  describePostures,
+  sourcePostures,
+  type MarketDataSettings,
+  type MarketDataSource,
+  type SourceEndpoint,
+  type SourcePosture,
+} from './marketDataSources';
 import { D1_MAX_BOUND_PARAMETERS } from '@vaipakam/lib/d1Binds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
@@ -109,8 +138,34 @@ export const RANKING_CHAINS: readonly RankingChain[] = [
   { chainId: 56, name: 'BNB Chain', cg: 'binance-smart-chain', cp: 'bnb-binance-coin' },
 ];
 
-const CG_API = 'https://api.coingecko.com/api/v3';
-const CP_API = 'https://api.coinpaprika.com/v1';
+// ─── Sources (#4077) ─────────────────────────────────────────────────
+
+/** The market-data source behind each stored source tag. The switch and key
+ *  of each are the shared ones in `marketDataSources.ts`. */
+export const RANKING_SOURCE_OF: Record<RankingSource, MarketDataSource> = {
+  cg: 'coingecko',
+  cp: 'coinpaprika',
+};
+
+/** One source this run reads, with where it reads it from. */
+export interface RankingEndpoint {
+  readonly source: RankingSource;
+  readonly endpoint: SourceEndpoint;
+}
+
+/** The two ranking sources' postures, in {@link RANKING_SOURCES} order. */
+export function rankingPostures(settings: MarketDataSettings): SourcePosture[] {
+  return sourcePostures(settings, RANKING_SOURCES.map((s) => RANKING_SOURCE_OF[s]));
+}
+
+/** The sources a run reads, from their postures. */
+export function rankingEndpoints(postures: readonly SourcePosture[]): RankingEndpoint[] {
+  return postures.flatMap((p) =>
+    p.state === 'on'
+      ? RANKING_SOURCES.filter((s) => RANKING_SOURCE_OF[s] === p.source).map((source) => ({ source, endpoint: p.endpoint }))
+      : [],
+  );
+}
 
 /** One coin in a source's ranked list. */
 export interface RankedCoin {
@@ -338,7 +393,12 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
  * so a wrong, oversized answer is cut off at the cap rather than held whole.
  * Errors name the HTTP status or the failure, never a header.
  */
-export async function fetchJson(fetchFn: FetchFn, url: string, deadlineMs: number): Promise<unknown> {
+export async function fetchJson(
+  fetchFn: FetchFn,
+  url: string,
+  deadlineMs: number,
+  headers: Readonly<Record<string, string>> = {},
+): Promise<unknown> {
   const path = new URL(url).pathname;
   const fail = (what: string): SourceFetchError => new SourceFetchError(path, what);
   const budget = Math.min(FETCH_TIMEOUT_MS, deadlineMs - Date.now());
@@ -346,7 +406,7 @@ export async function fetchJson(fetchFn: FetchFn, url: string, deadlineMs: numbe
   let res: Response;
   try {
     res = await fetchFn(url, {
-      headers: { accept: 'application/json' },
+      headers: { ...headers, accept: 'application/json' },
       signal: AbortSignal.timeout(budget),
     });
   } catch (err) {
@@ -502,6 +562,9 @@ interface SourceDeps {
   readonly fetchFn: FetchFn;
   readonly deadlineMs: number;
   readonly nowSec: () => number;
+  /** The sources to run, each with where it is read from. A source absent
+   *  here is not fetched and writes nothing. */
+  readonly endpoints: readonly RankingEndpoint[];
 }
 
 /**
@@ -511,9 +574,11 @@ interface SourceDeps {
  */
 export async function runSource(
   deps: SourceDeps,
-  source: RankingSource,
+  { source, endpoint }: RankingEndpoint,
   dueChains: readonly RankingChain[],
 ): Promise<PairOutcome[]> {
+  const get = (path: string): Promise<unknown> =>
+    fetchJson(deps.fetchFn, endpoint.url(path), deps.deadlineMs, endpoint.headers);
   const out: PairOutcome[] = [];
   const fail = async (chain: RankingChain, reason: string): Promise<void> => {
     await writeFailedRun(deps.db, source, chain.chainId, reason, deps.nowSec());
@@ -529,20 +594,14 @@ export async function runSource(
     if (source === 'cg') {
       const pages: unknown[] = [];
       for (let page = 1; page <= Math.ceil(RANKING_DEPTH / 250); page++) {
-        pages.push(
-          await fetchJson(
-            deps.fetchFn,
-            `${CG_API}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}`,
-            deps.deadlineMs,
-          ),
-        );
+        pages.push(await get(`/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}`));
       }
       ranked = parseCgMarkets(pages);
       requireFullRanking(source, ranked);
-      const list = await fetchJson(deps.fetchFn, `${CG_API}/coins/list?include_platform=true`, deps.deadlineMs);
+      const list = await get('/coins/list?include_platform=true');
       cgPairs = parseCgPlatforms(list, new Set(ranked.map((c) => c.id)), dueChains.map((c) => c.cg));
     } else {
-      ranked = parseCpTickers(await fetchJson(deps.fetchFn, `${CP_API}/tickers`, deps.deadlineMs));
+      ranked = parseCpTickers(await get('/tickers'));
       requireFullRanking(source, ranked);
     }
   } catch (err) {
@@ -550,7 +609,7 @@ export async function runSource(
       outOfTime(dueChains);
       return out;
     }
-    const reason = reasonOf(err);
+    const reason = endpoint.scrub(reasonOf(err));
     for (const chain of dueChains) await fail(chain, reason);
     return out;
   }
@@ -565,12 +624,12 @@ export async function runSource(
       const pairs =
         source === 'cg'
           ? (cgPairs!.get(chain.cg) ?? [])
-          : parseCpContracts(await fetchJson(deps.fetchFn, `${CP_API}/contracts/${chain.cp}`, deps.deadlineMs), rankedIds);
+          : parseCpContracts(await get(`/contracts/${chain.cp}`), rankedIds);
       const rows = buildChainRows(source, chain, ranked, pairs);
       await writeGoodRun(deps.db, source, chain.chainId, rows, deps.nowSec());
       out.push({ source, chainId: chain.chainId, result: 'written', rows: rows.length });
     } catch (err) {
-      await fail(chain, reasonOf(err));
+      await fail(chain, endpoint.scrub(reasonOf(err)));
     }
   }
   return out;
@@ -591,32 +650,44 @@ export function describeOutcomes(outcomes: readonly PairOutcome[]): string {
     .join('; ');
 }
 
-/** The pass body, with its inputs injected. Runs every due pair. */
+/** The pass body, with its inputs injected. Runs every due pair of every
+ *  source in `deps.endpoints`. */
 export async function runAssetRankingsWith(deps: SourceDeps): Promise<PairOutcome[]> {
   const states = new Map(
     (await readRunStates(deps.db)).map((s) => [`${s.source}:${s.chainId}`, s] as const),
   );
   const now = deps.nowSec();
   const outcomes: PairOutcome[] = [];
-  for (const source of RANKING_SOURCES) {
+  for (const read of deps.endpoints) {
+    const { source } = read;
     const due = RANKING_CHAINS.filter((c) => isPairDue(states.get(`${source}:${c.chainId}`), now));
     if (due.length === 0) continue;
     if (Date.now() >= deps.deadlineMs) {
       for (const c of due) outcomes.push({ source, chainId: c.chainId, result: 'out of time' });
       continue;
     }
-    outcomes.push(...(await runSource(deps, source, due)));
+    outcomes.push(...(await runSource(deps, read, due)));
   }
   return outcomes;
 }
 
 export async function runAssetRankings(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'assetRankings', 'ASSET_RANKINGS_ENABLED')) return;
+  const postures = rankingPostures(env);
+  for (const p of postures) {
+    if (p.state === 'refused') console.log(`[keeper] assetRankings: ${p.why}`);
+  }
+  const endpoints = rankingEndpoints(postures);
+  if (endpoints.length === 0) {
+    console.log(`[keeper] assetRankings: no source runs: ${describePostures(postures)}`);
+    return;
+  }
   const outcomes = await runAssetRankingsWith({
     db: env.DB,
     fetchFn: (input, init) => fetch(input, init),
     deadlineMs: tick.deadlineMs,
     nowSec: () => Math.floor(Date.now() / 1000),
+    endpoints,
   });
-  console.log(`[keeper] assetRankings: ${describeOutcomes(outcomes)}`);
+  console.log(`[keeper] assetRankings: ${describePostures(postures)}; ${describeOutcomes(outcomes)}`);
 }

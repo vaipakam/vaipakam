@@ -454,7 +454,7 @@ async function conflictsOnce(env: Env, chain: ChainConfig, sendDeadline: number,
       describe: (s) => `day ${s}`,
       spends: 'the gas',
     },
-    { context: (): KeeperContext | null => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }), sendDeadline },
+    { chainId, context: (): KeeperContext | null => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }), sendDeadline },
   );
   const deps: ConflictDeps = {
     chainId,

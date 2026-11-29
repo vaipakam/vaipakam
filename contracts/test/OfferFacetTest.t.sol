@@ -7,6 +7,7 @@ import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestSettlementLeg} from "./helpers/LibTestSettlementLeg.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -34,6 +35,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -73,7 +75,7 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
-import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -287,6 +289,7 @@ contract OfferFacetTest is Test {
         // Initialize vault implementation
         vm.prank(owner);
         LibTestVaultBeacon.install(address(diamond), address(this));
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
 
         // Mock balances/approvals
@@ -341,7 +344,7 @@ contract OfferFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoanInitMaxLtvBpsRaw(mockERC20, 8000);
         TestMutatorFacet(address(diamond)).setLoanInitMaxLtvBpsRaw(mockCollateralERC20, 8000);
         // #1503 PR-E — accepting a SALE VEHICLE now runs the sale-admission
-        // classification (`LibSaleSolvency` → `RiskPreviewFacet`).
+        // classification (`LibSaleSolvency` → `SaleAdmissionFacet`).
         // This bespoke diamond does not cut it (see the note above), so the
         // sale-path tests would fail on `FunctionDoesNotExist` rather than on
         // anything they assert. Mocked healthy — the solvency floor's own
@@ -349,7 +352,7 @@ contract OfferFacetTest is Test {
         // HERE that expects the floor to BLOCK would need this mock removed.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(RiskPreviewFacet.saleAdmission.selector),
+            abi.encodeWithSelector(SaleAdmissionFacet.saleAdmission.selector),
             abi.encode(uint8(0), uint256(0), uint256(0))
         );
 
@@ -467,7 +470,7 @@ contract OfferFacetTest is Test {
         // #3205 — the facet's whole routed surface, as `HelperTest` cuts it:
         // `initializeNFT` records the PositionNFT core and the core calls
         // back `checkPositionTransfer` on every transfer.
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         selectors[0] = VaipakamNFTFacet.mintNFT.selector;
         selectors[1] = VaipakamNFTFacet.updateNFTStatus.selector;
         selectors[2] = VaipakamNFTFacet.retirePosition.selector;
@@ -482,6 +485,8 @@ contract OfferFacetTest is Test {
         selectors[11] = VaipakamNFTFacet.checkPositionTransfer.selector;
         selectors[12] = VaipakamNFTFacet.retireTerminalOfferTokens.selector;
         selectors[13] = VaipakamNFTFacet.isPositionRouteDead.selector;
+        // #3744 — an offer refund marks the offer's token through this host.
+        selectors[14] = VaipakamNFTFacet.markOfferPositions.selector;
         return selectors;
     }
 
@@ -1011,14 +1016,16 @@ contract OfferFacetTest is Test {
         );
 
         uint256 balanceBefore = ERC20(mockERC20).balanceOf(user1);
-        console.log("User balanceBefore: ", balanceBefore);
+        uint256 freeBefore = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user1, mockERC20, 0);
 
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
         vm.prank(user1);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
 
-        assertEq(ERC20(mockERC20).balanceOf(user1), balanceBefore + 1000); // Released
+        // #3744 — released into user1's vault as its free balance.
+        assertEq(ERC20(mockERC20).balanceOf(user1), balanceBefore);
+        assertEq(VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user1, mockERC20, 0), freeBefore + 1000);
     }
 
     /// @dev Verifies cancelOffer emits the rich `OfferCanceledDetails`
@@ -1087,7 +1094,7 @@ contract OfferFacetTest is Test {
             0
         );
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit OfferCancelFacet.OfferCanceled(offerId, user1);
+        emit OfferCancelFacet.OfferCanceled(offerId, user1, user1);
 
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
@@ -1725,8 +1732,9 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
 
-        // NFT returned to user1
-        assertEq(MockRentableNFT721(mockNft721).ownerOf(1), user1);
+        // #3744 — the NFT stays in user1's vault as its free holding.
+        assertEq(MockRentableNFT721(mockNft721).ownerOf(1), lenderVault);
+        assertEq(VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user1, mockNft721, 1), 1);
     }
 
     /// @dev Covers cancelOffer for Borrower ERC20 offer
@@ -1836,8 +1844,9 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
 
-        // NFT collateral returned to user
-        assertEq(collateralNft.ownerOf(42), user2);
+        // #3744 — the NFT collateral stays in the vault, free.
+        assertEq(collateralNft.ownerOf(42), vault);
+        assertEq(VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user2, address(collateralNft), 42), 1);
     }
 
     /// @dev Covers cancelOffer for ERC-20 loan with ERC-1155 collateral.
@@ -1898,8 +1907,9 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
 
-        // ERC-1155 collateral returned to user
-        assertEq(collateral1155.balanceOf(user2, 7), 10);
+        // #3744 — the ERC-1155 collateral stays in the vault, free.
+        assertEq(collateral1155.balanceOf(vault, 7), 10);
+        assertEq(VaultDepositoryFacet(address(diamond)).getDepositoryHolding(user2, address(collateral1155), 7), 10);
     }
 
     /// @dev Covers Borrower offer acceptOffer path (lender = msg.sender, borrower = creator)
@@ -2179,7 +2189,7 @@ contract OfferFacetTest is Test {
 
         vm.prank(user1);
         vm.expectEmit(true, true, false, false);
-        emit OfferCancelFacet.OfferCanceled(offerId, user1);
+        emit OfferCancelFacet.OfferCanceled(offerId, user1, user1);
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
@@ -3858,7 +3868,7 @@ contract OfferFacetTest is Test {
         // the mock must target that selector.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(42)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(42)),
             ""
         );
         vm.mockCall(
@@ -3938,7 +3948,7 @@ contract OfferFacetTest is Test {
         // revert mock must target that selector (see the success-path test).
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(42)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(42)),
             "sale fail"
         );
         vm.mockCall(
@@ -4175,7 +4185,7 @@ contract OfferFacetTest is Test {
         // #951 (Codex #959) — routes through `completeLoanSaleInternal` now.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalFacet.completeLoanSaleInternal.selector, uint256(77)),
+            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(77)),
             ""
         );
         vm.mockCall(

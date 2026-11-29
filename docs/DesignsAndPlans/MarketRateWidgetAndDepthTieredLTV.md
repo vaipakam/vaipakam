@@ -5,6 +5,23 @@ contracts LANDED behind the `depthTieredLtvEnabled` kill-switch (default
 `false` ⇒ no behaviour change); audit + the §4.4 follow-ups pending
 before the switch flips on any chain.**
 
+**Amended 2026-11-22 (owner decision).** `LiquidityTiersAndExposureDesign.md`
+is the design of record for the tiers, the standing of a loan and the
+exposure limit. It replaces three points wherever the sections below state
+them (§4.1.b, §4.2, §5 decisions 2 and 9, and §9.ii): an asset no longer
+starts at Tier 1 (it starts with no confidence tier and earns each step over
+time), a confidence tier that is not renewed lapses, and a liquid asset with
+no tier still backs a new loan on the most conservative terms.
+
+**Amended again 2026-11-22 (owner decision on the risk figures).**
+`RiskFiguresDesign.md` is the design of record for the figures a tier gives.
+It replaces three points wherever the sections below state them (§4.2, §4.3
+and §5 decisions 2 and 11): with `depthTieredLtvEnabled` off a tier's cap
+still holds and the `HF ≥ 1.5` floor is added to it, so the switch admits no
+loan that the caps refuse; no setting gives one asset a figure of its own,
+so the per-asset ceiling on the cap goes; and governance may lower an asset's
+confidence tier, a lowering that stands until governance lifts it.
+
 Implementation snapshot (branch `feat/market-rate-widget-and-tiered-ltv`):
 - **§4.4 step 1 — Piece A — SHIPPED & deployed** (base-sepolia
   `a1eb9fcb`): the widget on OfferBook, auto min-collateral, deep-link to
@@ -59,6 +76,15 @@ Implementation snapshot (branch `feat/market-rate-widget-and-tiered-ltv`):
   show the asset enabled as collateral (DeFiLlama `/lendBorrow` LTV above
   zero on an Aave v3 / Compound v3 pool; Morpho Blue no longer counts), and
   ② or ③ must back it; with ① disabled nothing reaches Tier 3.
+  **Superseded again (owner decision 2026-11-29, approved confidence-tier
+  rule):** the platform's own sale routes decide every tier, confirmed by
+  the chain's own measurement, for 24 hours per step (7 days for the top),
+  with no time counted across a gap over one run interval; outside data
+  (each source behind its own switch, #4077) only holds the top tier back
+  on a clear answer against the asset. The min-checks / window knobs and
+  `LIQ_TIER3_DISABLE_DEFI_LISTING` are retired; sends sit behind
+  `LIQUIDITY_TIER_ENABLED`; the evidence moved to the keeper-private
+  `keeper_tier_evidence` table. See `apps/keeper/src/tierEvidence.ts`.
   Cron-wired (`runLiquidityConfidence` in `apps/keeper/src/index.ts`),
   tsc clean; not deployed.
 - **Piece B follow-up (c) — `LibOfferMatch.previewMatch` AND
@@ -420,6 +446,8 @@ Governance owns only the **global** knobs (test sizes, slippage
 thresholds, per-tier LTVs, kill-switch). So the on-chain check has to
 *be* the tier authority. Good news: a useful one is cheap.
 
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
+
 **The metric: simulated-swap slippage.** Instead of `pool.liquidity()`
 (not a USD figure — see §3) or its `L × sqrtP × price` reconstruction
 (over-states correlated/stable pools by 2–4 orders of magnitude),
@@ -733,6 +761,8 @@ allowlist, both permissionless-compatible:
   (Lender-sale vehicles / both-legs-illiquid loans keep their existing
   LTV/HF skip.)
 
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
+
 ### 4.3 Proposed launch defaults (all governance globals)
 
 | Knob | Default | Meaning |
@@ -860,6 +890,10 @@ liquidator bot has been hardened for it.
    trade-off: single-hop only — SHIB-likes (deep *via* a stable pair,
    thin *against* one) stay low-tier / manual until a multi-hop-aware
    check exists.
+   *Amended 2026-11-22: the start at Tier 1 is replaced. The confidence
+   tier starts at none, each step is held only after renewals over the
+   time at depth, and a tier that is not renewed lapses
+   (`LiquidityTiersAndExposureDesign.md` §4).*
 3. **Tier LTVs — Tier 1 50% / Tier 2 60% / Tier 3 65%. ✅** (Init HF ≈
    1.26 vs an ~82% liq-threshold.) Risk committee may open Tier 3 lower
    and ramp; ramp gated on the liquidator-bot hardening (§4.4 deferred).
@@ -898,6 +932,9 @@ liquidator bot has been hardened for it.
    confidence window, and demotes immediately on degradation;
    `effectiveTier = min(onChainSlippageTier, keeperTier)` so the keeper
    can never promote past the on-chain ceiling. (rationale: see §9.ii.)
+   *Amended 2026-11-22: a new asset starts with no confidence tier, not
+   at Tier 1 (`LiquidityTiersAndExposureDesign.md` §4). The rule that the
+   keeper never raises a tier past the on-chain reading stands.*
 10. **Cross-chain "thin here" warning — ship the generic version with
     Piece A. ✅** "Which chain is deeper" hint is a Phase 2.5/3 follow-up
     (needs a cross-(asset, chain) depth index).
@@ -905,6 +942,11 @@ liquidator bot has been hardened for it.
     default `false`. ✅** While off, the init gate is exactly today's
     `HF ≥ 1.5`; flip per chain after that chain's census + the relay
     being live.
+    *Amended 2026-11-22: while off, a tier's cap still holds and the
+    `HF ≥ 1.5` floor is added to it. Turning the caps off acts at once, and
+    turning them on waits as a setting does (`RiskFiguresDesign.md` §4).*
+
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
 
 ### 9.ii — the keeper liquidity-confidence relay, in detail
 

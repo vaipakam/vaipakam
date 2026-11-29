@@ -8,10 +8,14 @@ import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {RateReference} from "../../src/oracle/reference/RateReference.sol";
+import {RateReferenceReads} from "../../src/oracle/reference/RateReferenceReads.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
+import {VaultLedger} from "../../src/vault/VaultLedger.sol";
+import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
  * @title FacetSizeLimitTest
@@ -82,7 +86,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[141] memory facets = cutFacetNames();
+        string[151] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -106,6 +110,22 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         _assertUnderLimit(type(VaultRecovery).name);
     }
 
+    /// @notice #3379 B3 — the vault code and the delegated code contracts it
+    ///         fixes in its constructor. None is a facet, so `cutFacetNames()`
+    ///         never names them. The vault code had about 700 bytes of room
+    ///         when B3 began, which is why the records live in {VaultLedger}
+    ///         and not in the vault itself.
+    function test_VaultCodeAndLedgerUnderSizeLimit() public view {
+        _assertUnderLimit(type(VaipakamVaultImplementation).name);
+        _assertUnderLimit(type(VaultLedger).name);
+        // The vault's creation code carries the ledger's, which it creates.
+        assertLe(
+            type(VaipakamVaultImplementation).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "vault code initcode exceeds the EIP-3860 49,152-byte limit"
+        );
+    }
+
     /// @notice #2975 — the LaunchGate and the companion it creates are
     ///         deployed by every chain's `contracts` phase, and no facet list
     ///         names them, so they are size-checked here. The gate went over
@@ -124,6 +144,19 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
             type(LaunchCrossChainChecks).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "LaunchCrossChainChecks initcode exceeds the EIP-3860 limit"
+        );
+    }
+
+    /// @notice #3337 part 2 — the rate reference and the read side split off
+    ///         it so the cap and floor levels fit; the reference's creation
+    ///         code carries the read side's.
+    function test_RateReferenceUnderSizeLimits() public view {
+        _assertUnderLimit(type(RateReference).name);
+        _assertUnderLimit(type(RateReferenceReads).name);
+        assertLe(
+            type(RateReference).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "RateReference initcode (with its read side inside) exceeds the EIP-3860 limit"
         );
     }
 
@@ -146,7 +179,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[141] memory facets = cutFacetNames();
+        string[151] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -175,7 +208,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[141] memory facets,
+        string[151] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

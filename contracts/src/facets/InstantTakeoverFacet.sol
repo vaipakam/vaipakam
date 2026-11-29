@@ -130,7 +130,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         largest initial loan-to-value, its health factor at or above
     ///         the minimum for a new loan, its due date inside the slot's
     ///         longest term and lend-until time, and room in the slot's
-    ///         exposure. The incoming slot's capital pays the outstanding
+    ///         exposure. The incoming slot's owner's lending balance pays the outstanding
     ///         principal into the outgoing holder's vault; the position moves
     ///         on the same loan record; the outgoing holder's earned interest
     ///         stays a seller claim. The borrower signs nothing and none of
@@ -209,25 +209,6 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         return _takeover(caller, loanId, incoming, slot, true, least);
-    }
-
-    /// @notice Whether {sellToSlot} would accept selling `loanId` to
-    ///         `incoming`'s slot `slot` if `caller` sent it now, and the
-    ///         price. Runs the sale's own admission. What it does not cover:
-    ///         the deadline, the pause and the seller's least. Under the
-    ///         holder's instruction the price is the holder's own. A token
-    ///         that charges on transfer delivers
-    ///         less than the price; the sale measures what arrives.
-    function previewSellToSlot(uint256 loanId, address caller, address incoming, uint8 slot)
-        external
-        view
-        returns (bool accepted, bytes memory refusal, uint256 price)
-    {
-        try this.requireSellToSlotAdmissible(loanId, caller, incoming, slot) returns (uint256 p) {
-            return (true, "", p);
-        } catch (bytes memory reason) {
-            return (false, reason, 0);
-        }
     }
 
     /// @notice Reverts with the first reason {sellToSlot} would refuse;
@@ -312,11 +293,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             bytes4(0)
         );
 
-        // The incoming slot's capital pays the price (face value on a
-        // takeover) into the outgoing holder's vault, measured on arrival.
+        // The incoming slot owner's lending balance (#3811) pays the price
+        // (face value on a takeover) into the outgoing holder's vault,
+        // measured on arrival.
         uint256 principal = loan.principal;
-        LibEncumbrance.unlienIntentCapital(incoming, loan.principalAsset, loan.collateralAsset, slot, price);
-        LibVaipakam.syncIntentRegistry(incoming, loan.principalAsset, loan.collateralAsset, slot);
+        LibEncumbrance.unlienLendingBalance(incoming, loan.principalAsset, price);
         LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, price, loanId, OutflowReason.SALE);
         paid = LibFacet.creditOwnVault(loan.principalAsset, holder, price);
         if (buy) {
@@ -349,34 +330,6 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         );
         if (buy) emit LoanSoldToSlot(loanId, holder, incoming, slot, principal, paid, earned);
         else emit InstantTakenOver(loanId, holder, incoming, slot, paid, earned);
-    }
-
-    /// @notice #3761 — whether {takeoverInstant} would accept handing
-    ///         `loanId` to `incoming`'s slot `slot` if `caller` sent it now,
-    ///         and what the outgoing holder would receive.
-    /// @dev    Runs the same admission the takeover runs ({_requireAdmissible}),
-    ///         so the two cannot disagree. A refusal is returned as the custom
-    ///         error the takeover would raise. What it does not cover: the
-    ///         transaction deadline and the pause.
-    /// @return accepted      Whether the takeover would be accepted.
-    /// @return refusal       The ABI-encoded error it would revert with, or
-    ///                       empty when accepted.
-    /// @return principalPaid The principal outstanding the incoming slot pays
-    ///                       into the outgoing holder's vault. A token that
-    ///                       charges on transfer delivers less; the takeover
-    ///                       measures what arrives. The holder's earned
-    ///                       interest is not in it: it stays a seller claim on
-    ///                       the loan, paid as the borrower pays interest.
-    function previewTakeover(uint256 loanId, address caller, address incoming, uint8 slot)
-        external
-        view
-        returns (bool accepted, bytes memory refusal, uint256 principalPaid)
-    {
-        try this.requireTakeoverAdmissible(loanId, caller, incoming, slot) returns (uint256 principal) {
-            return (true, "", principal);
-        } catch (bytes memory reason) {
-            return (false, reason, 0);
-        }
     }
 
     /// @notice Reverts with the first reason {takeoverInstant} would refuse
@@ -514,12 +467,13 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
                 > intent.maxExposure
         ) revert LibIntentFill.LenderIntentExposureExceeded();
         {
-            // The slot pays the price out of its funded capital, which an
-            // active slot can lack (never funded, or withdrawn).
-            uint256 funded = s.lenderIntentCapital[incoming][loan.principalAsset][loan.collateralAsset][slot];
-            if (price > funded) {
-                revert LibEncumbrance.IntentCapitalInsufficient(
-                    incoming, loan.principalAsset, loan.collateralAsset, slot, price, funded
+            // #3811 — the slot pays the price out of its owner's lending
+            // balance in the asset, which can be short (never added, already
+            // lent by another slot, or withdrawn).
+            uint256 balance = s.lendingBalance[incoming][loan.principalAsset];
+            if (price > balance) {
+                revert LibEncumbrance.LendingBalanceInsufficient(
+                    incoming, loan.principalAsset, price, balance
                 );
             }
         }

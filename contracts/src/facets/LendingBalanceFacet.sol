@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
+import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+
+/**
+ * @title  LendingBalanceFacet
+ * @author Vaipakam Developer Team
+ * @notice #3811 (LendingBalanceDesign §3.2) — a lender's one lending balance
+ *         per lending asset: an amount in the lender's own vault, under one
+ *         lien, that only the lender's Auto-lend slots on that asset may lend.
+ *         A slot holds terms, never money; every slot of the owner on the
+ *         asset draws on the same balance, and the first fill is served.
+ *         This facet adds to and withdraws from the balance and reads it.
+ * @dev    The balance is written only by `LibEncumbrance`'s two writers, which
+ *         also move the asset's Set aside total and keep the keeper feed of
+ *         funded balances. Every change made here reconciles the ledger on its
+ *         host (`MarketLedgerFacet.syncBalance`) in the same step. Fills,
+ *         takeovers, the roll of a repaid loan and the re-commit of held
+ *         payments move the balance on their own routes.
+ */
+contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
+    using EnumerableSet for EnumerableSet.AddressSet;
+
+    /// @notice `owner` added `amount` to its lending balance in
+    ///         `lendingAsset`: `fromWallet` of it came from the wallet, the
+    ///         rest was already free in the owner's vault.
+    /// @custom:event-category state-change/lending-balance
+    event LendingBalanceAdded(
+        address indexed owner,
+        address indexed lendingAsset,
+        uint256 amount,
+        uint256 fromWallet,
+        uint256 newBalance
+    );
+
+    /// @notice `amount` of `owner`'s lending balance in `lendingAsset` left
+    ///         the balance through the owner's door of the outflow policy:
+    ///         paid to the owner's wallet (or its controller), queued behind a
+    ///         protected account's delay, or kept free in the vault of a
+    ///         locked or recovered account. `by` = whoever ran the step.
+    /// @custom:event-category state-change/lending-balance
+    event LendingBalanceWithdrawn(
+        address indexed owner,
+        address indexed lendingAsset,
+        address indexed by,
+        uint256 amount,
+        uint256 newBalance
+    );
+
+    /// @notice A zero amount or a zero asset.
+    error LendingBalanceInvalidAmount();
+
+    // ─── Add ──────────────────────────────────────────────────────────────
+
+    /// @notice Add `amount` to the caller's lending balance in
+    ///         `lendingAsset`. Free balance already in the caller's vault is
+    ///         taken first (for a protected account, only its Ready balance),
+    ///         then one transfer from the wallet for the rest; the caller must
+    ///         have approved the Diamond for that part. No slot has to exist
+    ///         first: the money is set aside to lend, and a slot lends it.
+    /// @dev    Tier-1: the caller is unflagged, may open new commitments and
+    ///         is current on the Terms on an open network (#3864), and the lending asset is not paused. A
+    ///         collateral asset's pause is a matter for the slot and the fill.
+    function addLendingBalance(address lendingAsset, uint256 amount) external nonReentrant whenNotPaused {
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibProtectedAccount.requireCanOpen(msg.sender);
+        LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
+        if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
+        LibFacet.requireAssetNotPaused(lendingAsset);
+        uint256 fromWallet = _fund(msg.sender, lendingAsset, amount);
+        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount);
+        _syncLedger(msg.sender, lendingAsset);
+        emit LendingBalanceAdded(
+            msg.sender, lendingAsset, amount, fromWallet, LibVaipakam.storageSlot().lendingBalance[msg.sender][lendingAsset]
+        );
+    }
+
+    // ─── Withdraw ─────────────────────────────────────────────────────────
+
+    /// @notice Withdraw `amount` of `account`'s lending balance in
+    ///         `lendingAsset`, open at all times whatever the state of the
+    ///         slots or the switches. Paid through the owner's door of the
+    ///         outflow policy: to the account's own wallet, or to its
+    ///         controller once a replacement retired it; a protected
+    ///         account's payout waits its own delay, and a locked one is kept
+    ///         in its vault.
+    /// @dev    Called by the account's manager. A RECOVERED account's slots can
+    ///         never fill again and its key may be lost, so anyone may run it:
+    ///         the policy keeps the amount in the account's vault, free for
+    ///         the recovered account's sweep (#3246 part 2). Reverts
+    ///         `LendingBalanceInsufficient` past the balance. The lien is
+    ///         released before the withdrawal, so the policy sees the amount
+    ///         as free. Open during a manual pause once the escape route has
+    ///         opened, as the owner's ordinary Withdraw is: the balance is the
+    ///         owner's own money and must not be the one balance a long pause
+    ///         keeps from them.
+    function withdrawLendingBalance(address account, address lendingAsset, uint256 amount)
+        external
+        nonReentrant
+    {
+        if (LibPausable.paused() && !LibProtectedAccount.escapeOpen()) revert LibPausable.EnforcedPause();
+        if (!LibProtectedAccount.isRecovered(account)) {
+            LibProtectedAccount.requireManager(account);
+            LibVaipakam._assertNotSanctioned(msg.sender);
+        }
+        if (amount == 0) revert LendingBalanceInvalidAmount();
+        LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
+        LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
+        _syncLedger(account, lendingAsset);
+        emit LendingBalanceWithdrawn(
+            account, lendingAsset, msg.sender, amount, LibVaipakam.storageSlot().lendingBalance[account][lendingAsset]
+        );
+    }
+
+    // ─── Views ────────────────────────────────────────────────────────────
+
+    /// @notice `owner`'s lending balance in `lendingAsset`.
+    function getLendingBalance(address owner, address lendingAsset) external view returns (uint256) {
+        return LibVaipakam.storageSlot().lendingBalance[owner][lendingAsset];
+    }
+
+    /// @notice A page of the lending assets on which `owner` has a balance
+    ///         or an active slot, with the balance and the number of active
+    ///         slots on each.
+    /// @return assets      The assets of the page.
+    /// @return balances    The balance in each.
+    /// @return activeSlots The number of the owner's active slots on each.
+    /// @return total       How many assets the owner has in all.
+    function getOwnerLendingAssets(address owner, uint256 offset, uint256 limit)
+        external
+        view
+        returns (address[] memory assets, uint256[] memory balances, uint256[] memory activeSlots, uint256 total)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        EnumerableSet.AddressSet storage set = s.ownerLendingAssets[owner];
+        total = set.length();
+        uint256 end = offset >= total ? offset : (limit > total - offset ? total : offset + limit);
+        uint256 n = end - offset;
+        assets = new address[](n);
+        balances = new uint256[](n);
+        activeSlots = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            address a = set.at(offset + i);
+            assets[i] = a;
+            balances[i] = s.lendingBalance[owner][a];
+            activeSlots[i] = s.assetSlotKeys[owner][a].length;
+        }
+    }
+
+    // ─── Internals ────────────────────────────────────────────────────────
+
+    /// @dev Make `amount` free in `owner`'s vault: free vault balance first
+    ///      (only what the owner may spend at once: all free balance, or a
+    ///      protected account's Ready balance, drawn from the depository
+    ///      ledger and Ready so neither is counted twice), then one deposit
+    ///      of the rest from the wallet. Returns the deposit.
+    function _fund(address owner, address asset, uint256 amount) private returns (uint256 fromWallet) {
+        uint256 free = LibEncumbrance.freeBalance(owner, asset, 0, LibVaipakam.trackedHolding(owner, asset, 0));
+        uint256 usable = LibReadyBalance.spendableViaHost(owner, asset);
+        if (usable > free) usable = free;
+        uint256 fromVault = usable >= amount ? amount : usable;
+        LibDepositoryLedger.spend(owner, asset, 0, fromVault);
+        LibReadyBalance.spendViaHost(owner, asset, fromVault);
+        if (fromVault == amount) return 0;
+        fromWallet = amount - fromVault;
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20.selector, owner, asset, fromWallet),
+            IVaipakamErrors.VaultDepositFailed.selector
+        );
+    }
+
+    /// @dev The owner's share of Available, on the ledger's one host.
+    function _syncLedger(address owner, address lendingAsset) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(MarketLedgerFacet.syncBalance.selector, owner, lendingAsset),
+            IVaipakamErrors.CrossFacetCallFailed.selector
+        );
+    }
+}

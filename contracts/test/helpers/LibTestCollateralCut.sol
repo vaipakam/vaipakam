@@ -32,11 +32,13 @@ library LibTestCollateralCut {
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](6);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
         s[3] = CollateralLienFacet.recreateCollateralLien.selector;
+        s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
+        s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
     }
 
     /// @notice `cuts` with both collateral hosts appended.

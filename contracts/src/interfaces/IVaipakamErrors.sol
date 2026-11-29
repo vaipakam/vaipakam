@@ -116,7 +116,9 @@ interface IVaipakamErrors {
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these
     ///         silently; the explicit caller gets this revert.
     error ConsolidationNotAllowed();
-    error NotOfferCreator();
+    /// @notice #3744 — the caller does not hold the offer's position token
+    ///         (or a retired account is involved); see `LibAuth.requireOfferHolder`.
+    error NotOfferHolder();
     error InvalidAddress();
     error InvalidAmount();
     /// @notice A governance-tunable parameter setter rejected the
@@ -436,6 +438,11 @@ interface IVaipakamErrors {
     ///         delivered the same message twice, or two sources collided on
     ///         one id. The second landing is refused whole.
     error IngressPacketReplayed(bytes32 packetHash);
+    /// @notice #2204 — a packet-ledger write or read met a kind outside the
+    ///         ledger's known set (1 budget, 2 compensation, 3 stranded
+    ///         return, 4 ceremony inflow, 5 repatriation return). Refused
+    ///         rather than read as any default kind.
+    error IngressPacketKindUnknown(uint8 kind);
     /// @notice #1566 closure 2 cutover PR 1 (Codex #2198 r1) — a delivery or
     ///         a compensation arrived for a receipt that has already been
     ///         delivered: a distinct transport message, past the stamp
@@ -460,6 +467,10 @@ interface IVaipakamErrors {
     ///         record: its value is reserved for the R4 return and is not
     ///         classifiable.
     error ReconciliationPacketReserved(bytes32 packetHash, uint256 reserved);
+    /// @notice #2204 — the packet is of a kind typed in full when it landed
+    ///         (a ceremony inflow or a repatriation return): it never holds
+    ///         an untyped remainder, so there is nothing to classify.
+    error ReconciliationPacketTyped(bytes32 packetHash, uint8 kind);
     /// @notice #1566 closure 2 cutover PR 2 (Codex #2206 r3) — the evidence
     ///         rule: an entry's fresh side would exceed its authenticated
     ///         fresh figure (the packet's transport-attested remainder
@@ -1811,6 +1822,13 @@ interface IVaipakamErrors {
     ///         unacceptable — cancel it (and post a new one if still wanted).
     error RefinanceRequestNotRecorded(uint256 loanId, uint256 offerId);
 
+    /// @notice #3744 — refinance request `offerId`'s own position token has
+    ///         moved since the request was posted (away, or away and back),
+    ///         so the request no longer stands and can never be taken. Its
+    ///         creator cancels it to release a fresh pledge; the loan's
+    ///         holder may post a new request in its place.
+    error RefinanceRequestTokenMoved(uint256 loanId, uint256 offerId);
+
     /// @notice #2407 — `loanId` has a live offset (`offsetOfferId`, the
     ///         borrower's early-close offset offer), so a refinance request for
     ///         it is refused: completing the offset closes the loan and would
@@ -1855,4 +1873,17 @@ interface IVaipakamErrors {
     ///         `matchCollectionOffer`), one token at a time; it cannot be
     ///         accepted, matched, edited or sold into directly.
     error CollectionParentNotFillable(uint256 offerId);
+    /// @notice #903 — a Base-to-mirror reward message (a tier push, a tier
+    ///         table version bump or a day broadcast) arrived from a chain
+    ///         that is not the Base this deployment takes reward facts
+    ///         from. `expected` is that chain (0 when the deployment has
+    ///         none: canonical, never configured, or detached with no
+    ///         recorded origin), so every such message is refused there.
+    ///         Raised only by `LibVaipakam.requireRewardBaseSource`.
+    error WrongSourceChain(uint256 got, uint32 expected);
+    /// @notice #3752 — a loan carrying both the collateral top-up and the
+    ///         exit instruction for one holder needs the exit's level below
+    ///         the top-up's trigger by the governed margin, so the top-up
+    ///         acts first.
+    error ExitLevelNotBelowTopUp(uint64 exitLevelHf, uint64 topUpTriggerHf);
 }

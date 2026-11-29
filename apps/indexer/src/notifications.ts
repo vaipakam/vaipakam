@@ -71,6 +71,21 @@ export const NOTIF_KINDS = [
   // at which an unclaimed one returned to the programme.
   'reward_final_notice',
   'reward_expired',
+  // #3719 — the platform's own record of a user's terms and of each step
+  // that lowers their protection, addressed to the wallet the step belongs
+  // to (`@vaipakam/lib/termsAlertNotifications`). The loan-opened terms ride
+  // on `loan_matched` above rather than adding a kind.
+  'offer_terms',
+  'slot_terms',
+  'protection_lowered',
+  'protection_changed',
+  // #3808 — a protected owner's gather of a loan into a borrowing that
+  // carries an exit instruction waits the account's delay. The row is
+  // written when it is queued and UPDATED IN PLACE when it joins, is
+  // cancelled or is replaced by a later gather ({@link planGatherUpdates}),
+  // like the other delayed changes on a protected account: which loan, which
+  // borrowing, when it takes effect, and a cancel while it waits.
+  'borrowing_gather',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 
@@ -90,6 +105,10 @@ interface NotifMapping {
  */
 export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   LoanInitiated: { kind: 'loan_matched', recipients: 'both' },
+  // #3808 — a gather waiting the owner's protected delay, to the loan's
+  // borrower-position holder, who is the borrowing's owner (a loan joins
+  // only a borrowing its holder owns). Updated in place later.
+  BorrowingGatherQueued: { kind: 'borrowing_gather', recipients: 'borrower' },
   PartialRepaid: { kind: 'partial_repay', recipients: 'lender' },
   LoanRepaid: { kind: 'loan_repaid', recipients: 'both' },
   LoanDefaulted: { kind: 'loan_defaulted', recipients: 'both' },
@@ -111,6 +130,13 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // lender NFT is burned in this path, so `recipientFor` skips that
   // side; the borrower (with the residual collateral claim) is notified.
   BackstopAbsorbedLoan: { kind: 'loan_defaulted', recipients: 'both' },
+  // #3865 — the dated finish of a loan left in the fallback state
+  // terminalizes it to Defaulted and emits ONLY `FallbackFinishedInKind` (no
+  // `LoanDefaulted` companion). Both holders now have a claim ready: the
+  // lender's part waits in the lender's vault, the borrower's part stays in
+  // the borrower's vault. The `loan_defaulted` row reads "A loan defaulted —
+  // see what you can claim.", which is that message.
+  FallbackFinishedInKind: { kind: 'loan_defaulted', recipients: 'both' },
   // HF-based liquidation is a DISTINCT terminal path from a time-based
   // default: the full-close (RiskFacet.sol:930) and split-terminal
   // (RiskSplitLiquidationFacet.sol:368) both `terminalize`→Defaulted and
@@ -191,18 +217,38 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanObligationTransferred: 'PR2 — obligation transfer → both sides',
   LoanExtended: 'PR2 — loan extended → both sides',
   PeriodicInterestAutoLiquidated: 'PR2 — periodic-interest auto-liquidation → borrower',
+  // ── #3808 borrowings (a group of one owner's loans) ────────────────
+  BorrowingOpened: "#3808 — the owner's own grouping of their loans; the app shows it, no inbox row",
+  BorrowingLoanAdded:
+    "#3808 — membership of the owner's own borrowing, no row of its own; when it completes a queued gather it updates that gather's `borrowing_gather` row (planGatherUpdates)",
+  BorrowingLoanDropped: "#3808 — follows the loan's own close or token move, whose event carries the row",
+  BorrowingLoanSeparated: "#3808 — the owner's own change to a borrowing; the app shows it, no inbox row",
+  BorrowingGatherCancelled:
+    "#3808 — no row of its own: it updates the queued gather's `borrowing_gather` row to cancelled (planGatherUpdates)",
   // ── #3681 standing instructions and loan reserves ──────────────────
   StandingInstructionsSet: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   StandingInstructionsCleared: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   CollateralTopUpRun: "PR2 — a top-up from the collateral reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
+  InterestPaidFromWallet: "#3779 — interest paid from a wallet; the holder's alert for a payment by another address follows with the app work",
   InterestPaidFromReserve: "PR2 — interest paid from the payment reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
   DueRepaymentRun: '#3681 — companion of LoanRepaid in the same transaction, which carries the loan_repaid row',
   RepaymentLegsFromReserve: "#3681 — companion of the reserve repayment's LoanRepaid, which carries the row",
-  InterestPaymentBooked: 'companion of InterestPaidFromReserve or the periodic sale, which carry the user-facing meaning',
+  InterestPaymentBooked:
+    'companion of InterestPaidFromReserve, the periodic sale or an internal match (#3819), which carry the user-facing meaning',
   LoanInterestPaid: '#3755 — companion statement of the interest inside a repayment, settlement or sale whose own event carries the row; the lending totals read it',
   LoanInterestUndelivered: '#3755 — companion statement of interest a payment left undelivered; the payment event carries the row and the lending totals read it',
   IntentCalmCheckSet: "a lender intent slot's own setting, changed by its owner; no inbox row",
-  LenderIntentRateTermsSet: "a lender intent slot's own market link and warnings, set by its owner (#3635 A); no inbox row",
+  LenderIntentRateTermsSet: "no LOAN-PARTY row: the owner's own terms row (`slot_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
+  // ── #3752 exit before liquidation ──────────────────────────────────
+  ExitInstructionSet: "#3752 — the owner's own settings change; the app shows them, no inbox row",
+  ExitInstructionChangeQueued: "#3752 — the owner's own settings change, waiting its protected delay; the app shows it, no inbox row",
+  ExitInstructionCleared: "#3752 — the owner's own settings change; the app shows them, no inbox row",
+  ExitInstructionChangeApplied:
+    '#3808 — a due exit-instruction change recorded as live by the next run or setting (never at a lock); the queued change itself has no inbox row (#3752), so neither does its end',
+  ExitInstructionChangeCancelled:
+    "#3808 — a waiting exit-instruction change, due or not, cancelled by a lock or replacement of the owner's protected vault; the queued change has no inbox row (#3752), and the lock's own alerts tell the owner",
+  ExitInstructionRun: "PR2 — a loan closed by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
+  ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
@@ -231,14 +277,14 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the settlement it rides in — that event notifies; the parked leg is shown on both parties\' Activity page',
   SettlementLegReleased:
     'companion to the claim or release that moved the parked leg — shown on both parties\' Activity page',
-  LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row',
+  LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
-  OfferCreatedDetails: 'companion to OfferCreated — no row',
+  OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',
   CollectionOfferFilled:
@@ -247,7 +293,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the same transaction\'s LoanInitiated (mapped, both sides), which tells the signer and the borrower the loan opened (#3328)',
   HeldRecommittedToIntent:
     'own action — the intent owner (or its keeper) re-committed held capital to its own intent; the loan keeps running, nothing changes for the borrower',
-  OfferModified: 'own action — the creator repriced their own offer',
+  OfferModified: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`, edited) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   OfferCanceled: 'own action — the creator cancelled their own offer',
   OfferCanceledDetails: 'companion to OfferCanceled — no row',
   OfferClosed: 'bookkeeping status flip — no distinct user meaning',
@@ -256,6 +302,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OfferPriceGuardSet: 'the maker\'s own price-move guard setting (#3358) — own config action, shown on their Activity page',
   OfferCreatorFullTariffSet:
     'per-offer creator Full VPFI tariff opt-in (#1347) — the creator’s own pre-acceptance config action, not a counterparty-facing event (dark until the fee-entitlement master switch arms)',
+  OfferFullTariffConsentBy:
+    'who an offer’s Full-tariff consent belongs to (#3744) — the holder’s own pre-acceptance config action, not a counterparty-facing event (dark until the fee-entitlement master switch arms)',
   LoanKeeperEnabled: 'per-loan keeper authorization — own config action',
   OffsetOfferCreated: 'own action — offset offer creation',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
@@ -446,9 +494,20 @@ export function planNotifications(
   nowSec: number,
 ): NotifRow[] {
   const rows: NotifRow[] = [];
+  const openedDetails = loanOpenedDetailsByLoan(logs);
   for (const log of logs) {
     const mapping = EVENT_NOTIF_MAP[log.eventName];
     if (!mapping) continue;
+    // #3719 — a loan opening carries its true terms, from the chain's own
+    // events, so the platform tells both parties what was opened whichever
+    // website opened it.
+    let dataJson: string | null = null;
+    if (mapping.kind === 'loan_matched' && log.eventName === 'LoanInitiated') {
+      const id = toLoanId(log.args.loanId);
+      const bag = loanOpenedTermsData(log.args, id === null ? null : openedDetails.get(id));
+      dataJson = bag === null ? null : JSON.stringify(bag);
+    }
+    if (mapping.kind === 'borrowing_gather') dataJson = JSON.stringify(gatherQueuedData(log.args));
     const sides: ('lender' | 'borrower')[] =
       mapping.recipients === 'both'
         ? ['lender', 'borrower']
@@ -502,11 +561,155 @@ export function planNotifications(
         logIndex: log.logIndex,
         createdAt,
         dedupKey,
+        dataJson,
       });
       }
     }
   }
   return rows;
+}
+
+/** A decimal string for a whole-number event value; null otherwise. */
+function decOf(v: unknown): string | null {
+  if (typeof v === 'bigint') return v >= 0n ? v.toString() : null;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return String(v);
+  if (typeof v === 'string' && /^[0-9]+$/.test(v)) return v;
+  return null;
+}
+
+/** A lowercased address; null otherwise. */
+function addrOf(v: unknown): string | null {
+  return typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? v.toLowerCase() : null;
+}
+
+/** #3808 — the bag a queued gather's row starts with. `state` moves on from
+ *  `pending` only through {@link planGatherUpdates}. */
+export function gatherQueuedData(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { state: 'pending' };
+  const borrowingId = decOf(args.borrowingId);
+  const effectiveAt = decOf(args.effectiveAt);
+  const setBy = addrOf(args.setBy);
+  if (borrowingId !== null) out.borrowingId = borrowingId;
+  if (effectiveAt !== null) out.effectiveAt = Number(effectiveAt);
+  if (setBy !== null) out.setBy = setBy;
+  return out;
+}
+
+/** What a later event does to a waiting gather's row. */
+export interface GatherUpdate {
+  chainId: number;
+  loanId: number;
+  /** The borrowing the waiting row names; null = any (a later gather of the
+   *  same loan replaces whatever was waiting). */
+  borrowingId: string | null;
+  state: 'joined' | 'cancelled' | 'replaced';
+  /** Only rows queued strictly before this event change. */
+  blockNumber: number;
+  logIndex: number;
+  closedAt: number;
+  /** The wallet that cancelled, when the event names one. */
+  by: string | null;
+}
+
+/**
+ * #3808 — the in-place updates a scan makes to waiting `borrowing_gather`
+ * rows, in chain order: `BorrowingLoanAdded` for the waiting pair marks it
+ * joined (an immediate gather has no waiting row, so it changes nothing),
+ * `BorrowingGatherCancelled` marks it cancelled, and a later
+ * `BorrowingGatherQueued` of the same loan marks any earlier waiting row
+ * replaced (the contract overwrites the waiting gather without a cancel
+ * event). Pure, for the unit test.
+ */
+export function planGatherUpdates(
+  chainId: number,
+  logs: NotifSourceLog[],
+  blockTimestamps: Map<bigint, number>,
+  nowSec: number,
+): GatherUpdate[] {
+  const out: GatherUpdate[] = [];
+  for (const log of logs) {
+    const state =
+      log.eventName === 'BorrowingLoanAdded'
+        ? 'joined'
+        : log.eventName === 'BorrowingGatherCancelled'
+          ? 'cancelled'
+          : log.eventName === 'BorrowingGatherQueued'
+            ? 'replaced'
+            : null;
+    if (state === null) continue;
+    const loanId = toLoanId(log.args.loanId);
+    if (loanId === null) continue;
+    out.push({
+      chainId,
+      loanId,
+      borrowingId: state === 'replaced' ? null : decOf(log.args.borrowingId),
+      state,
+      blockNumber: Number(log.blockNumber),
+      logIndex: log.logIndex,
+      closedAt: blockTimestamps.get(log.blockNumber) ?? nowSec,
+      by: state === 'cancelled' ? addrOf(log.args.by) : null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Apply {@link planGatherUpdates}' updates, in order. Each touches only a row
+ * still `pending`, queued before the event, so a re-scan or an archive replay
+ * changes nothing twice and a replayed queue cannot reopen a closed row (its
+ * INSERT is ignored on the dedup key). Returns the rows changed.
+ */
+export async function applyGatherUpdates(db: D1Database, updates: GatherUpdate[]): Promise<number> {
+  if (updates.length === 0) return 0;
+  const stmt = db.prepare(
+    `UPDATE notifications
+        SET data_json = json_set(COALESCE(data_json, '{}'), '$.state', ?, '$.closedAt', ?, '$.closedBy', ?)
+      WHERE chain_id = ? AND kind = 'borrowing_gather' AND loan_id = ?
+        AND json_extract(data_json, '$.state') = 'pending'
+        AND (? IS NULL OR json_extract(data_json, '$.borrowingId') = ?)
+        AND (block_number < ? OR (block_number = ? AND log_index < ?))`,
+  );
+  const results = await db.batch(
+    updates.map((u) =>
+      stmt.bind(
+        u.state,
+        u.closedAt,
+        u.by,
+        u.chainId,
+        u.loanId,
+        u.borrowingId,
+        u.borrowingId,
+        u.blockNumber,
+        u.blockNumber,
+        u.logIndex,
+      ),
+    ),
+  );
+  let changed = 0;
+  for (const res of results) changed += res.meta?.changes ?? 0;
+  return changed;
+}
+
+/** #3719 — each loan's `LoanInitiatedDetails` args in a batch, by loan id.
+ *  The opening emits it beside `LoanInitiated` in the same transaction. */
+function loanOpenedDetailsByLoan(logs: NotifSourceLog[]): Map<number, Record<string, unknown>> {
+  const out = new Map<number, Record<string, unknown>>();
+  for (const log of logs) {
+    if (log.eventName !== 'LoanInitiatedDetails') continue;
+    const id = toLoanId(log.args.loanId);
+    if (id !== null && !out.has(id)) out.set(id, log.args);
+  }
+  return out;
+}
+
+/** #3719 — the platform's own contracts on a chain (lowercased): an approval
+ *  of one of them over a position token lowers nobody's protection. */
+function platformAddresses(chainId: number): Set<string> {
+  const d = getDeployment(chainId);
+  const out = new Set<string>();
+  if (d?.diamond) out.add(d.diamond.toLowerCase());
+  if (d?.positionNFT) out.add(d.positionNFT.toLowerCase());
+  return out;
 }
 
 /**
@@ -539,6 +742,11 @@ export async function materializeNotifications(
   // never depend on the loan path below — a failed party lookup must not cost
   // a reward owner their pre-expiry notice.
   const rows = planOwnerNotifications(chainId, logs, blockTimestamps, nowSec);
+  // #3719 — the terms and protection rows name their wallet in the event,
+  // so they need no lookup either.
+  rows.push(
+    ...planTermsAlertNotifications(chainId, logs, { platform: platformAddresses(chainId) }, blockTimestamps, nowSec),
+  );
 
   const worthy = logs.filter((l) => l.eventName in EVENT_NOTIF_MAP);
   const loanIds = [
@@ -548,12 +756,17 @@ export async function materializeNotifications(
   if (loanIds.length > 0) {
     const partiesByLoan = await loadLoanParties(db, chainId, loanIds);
     if (partiesByLoan !== null) {
-      rows.push(...planNotifications(chainId, worthy, partiesByLoan, blockTimestamps, nowSec));
+      // The details companions ride along so a loan opening carries its terms.
+      const details = logs.filter((l) => l.eventName === 'LoanInitiatedDetails');
+      rows.push(...planNotifications(chainId, [...worthy, ...details], partiesByLoan, blockTimestamps, nowSec));
     } else {
       partiesFailed = true;
     }
   }
   const inserted = rows.length === 0 ? 0 : await insertNotificationRows(db, rows);
+  // #3808 — after the inserts, so a gather queued and completed in one scan
+  // lands and is then closed.
+  await applyGatherUpdates(db, planGatherUpdates(chainId, logs, blockTimestamps, nowSec));
   if (partiesFailed) {
     throw new Error(
       `loan-party lookup failed for ${loanIds.length} loan(s): the loan rows were not planned — the notified watermark holds and the archive replays this scan`,
@@ -637,7 +850,17 @@ export function planNotifiedWatermark(
 }
 
 /** The kinds the planners act on — the only archive rows a replay re-plans. */
-const REPLAYED_KINDS: ReadonlySet<string> = new Set([...Object.keys(EVENT_NOTIF_MAP), ...Object.keys(EVENT_OWNER_NOTIF_MAP)]);
+const REPLAYED_KINDS: ReadonlySet<string> = new Set([
+  ...Object.keys(EVENT_NOTIF_MAP),
+  ...Object.keys(EVENT_OWNER_NOTIF_MAP),
+  // #3719 — the terms and protection rows, and the loan-opened details the
+  // `loan_matched` row's terms bag is read from.
+  ...TERMS_ALERT_EVENTS,
+  'LoanInitiatedDetails',
+  // #3808 — the events that close a waiting gather's row.
+  'BorrowingLoanAdded',
+  'BorrowingGatherCancelled',
+]);
 
 /**
  * `activity_events.args_json` back to the shape the planners read. The
@@ -839,6 +1062,12 @@ import {
   REWARD_OWNER_NOTIF_MAP,
   planOwnerNotifications as planSharedOwnerNotifications,
 } from '@vaipakam/lib/rewardOwnerNotifications';
+import {
+  TERMS_ALERT_EVENTS,
+  loanOpenedTermsData,
+  planTermsAlertNotifications,
+} from '@vaipakam/lib/termsAlertNotifications';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 

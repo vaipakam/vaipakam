@@ -16,6 +16,7 @@ import type { RiskNeed } from '../risk/riskAccess';
 import { readRiskNeed } from '../risk/riskNeed';
 import type { Receipt, ReceiptRow, ReceiptText, ReceiptValue } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
+import { addSplit } from '../vault/spendable';
 import { chainValidUntil } from '../tx/deadline';
 import { askThrough } from '../tx/simulate';
 import { readCalmStatus, type CalmStatus } from './calmCheck';
@@ -139,15 +140,17 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   const account = own.account;
   const rollRunner = await readRollRunner(indexer, own.chainId, diamond);
   const facts = (await own.read((c) => readSetupFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot))).value;
-  const fund = draft.parsed.fund;
+  // Only the wallet's part of the funding is pulled from the wallet, so only
+  // it is approved; the vault's spendable money pays first (#3811).
+  const walletPart = addSplit(draft.parsed.fund, facts.vaultSpendable).fromWallet;
   const approvalSteps =
-    facts.allowance >= fund
+    facts.allowance >= walletPart
       ? 0
       : (
           await allowanceSteps(
             { accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, draft.lending, account, diamond, amount)).then((x) => x.value) },
             facts.allowance,
-            fund,
+            walletPart,
           )
         ).length;
   const base = draft.change ? facts.record : null;
@@ -201,7 +204,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
     // is dry-run again with the approval in place before it is sent.
     const covers = approvalSteps === 0;
     const dry = await askThrough(own, async (c) =>
-      c.simulateContract({ address: diamond, ...setupCall(draft, minFill, await chainValidUntil(c), base, !covers, effective), account }),
+      c.simulateContract({ address: diamond, ...setupCall(draft, minFill, await chainValidUntil(c, 'autoLendSetup'), base, !covers, effective), account }),
     );
     const v = judgeDryRun(dry, true);
     verdict = v.kind === 'ok' && !covers ? { kind: 'needs-approval' } : v;
@@ -353,7 +356,12 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     { label: text('autoLend.rowFiller'), value: { kind: 'text', text: text(base?.requiresKeeperAuth === true ? 'autoLend.fillerAllowed' : 'autoLend.fillerAny') }, binding: true },
     { label: text('autoLend.rowFirstFill'), value: { kind: 'time', unixSeconds: Number(r.facts.chainNow + r.facts.minTermsAgeSec) }, binding: false },
   ];
-  if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(p.fund), binding: true, movesOut: true });
+  const split = addSplit(p.fund, r.facts.vaultSpendable);
+  if (p.fund > 0n) {
+    rows.push({ label: text('autoLend.rowFromVault'), value: amount(split.fromVault), binding: false });
+    rows.push({ label: text('autoLend.rowFromWallet'), value: amount(split.fromWallet), binding: false });
+  }
+  if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
 
   const consequences: ReceiptText[] = [
     text('autoLend.loseNoDirect'),

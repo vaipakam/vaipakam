@@ -50,18 +50,46 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3755 — the take-back counterpart of LoanInterestPaid; handled together with it, so this entry goes with that one',
   IntentCalmCheckSet:
     "a lender intent slot's calm-price setting; the indexer models no per-slot settings, and the app reads the slot from the contract",
+  BorrowingOpened:
+    "#3808 — a borrowing (a group of one owner's loans sharing reserves and standing instructions) opened; the indexer models no borrowing groups, the app reads membership from the contract (borrowingOf / getBorrowing), and no loans-row field changes",
+  BorrowingLoanAdded:
+    '#3808 — a loan joined a borrowing; membership only, read from the contract as BorrowingOpened is, no loans-row field changes',
+  BorrowingLoanDropped:
+    "#3808 — a loan stopped counting in a borrowing (closed, its token moved, or added elsewhere); the loan's own state change is the event that caused it, which the indexer handles",
+  BorrowingLoanSeparated:
+    '#3808 — the owner took a loan out of its borrowing; membership only, no loans-row field changes',
+  BorrowingGatherQueued:
+    '#3808 — a request to add a loan to a borrowing, waiting its delay; membership only, no loans-row field changes',
+  BorrowingGatherCancelled:
+    '#3808 — a queued gather withdrawn; membership only, no loans-row field changes',
   StandingInstructionsSet:
     "#3681 — a loan's standing instructions are settings the app reads from the contract; no loans-row field changes",
   StandingInstructionsCleared:
     "#3681 — as StandingInstructionsSet: settings only, no loans-row field changes",
   InterestPaidFromReserve:
     '#3681 — interest paid from the payment reserve; a payment that closes the period emits PeriodicInterestSettled in the same transaction, which advances last_period_settled_at',
+  InterestPaidFromWallet:
+    '#3779 — the interest so far, paid from a wallet; a payment that closes the period emits PeriodicInterestSettled in the same transaction, which advances last_period_settled_at',
   InterestPaymentBooked:
-    'the one interest booking shared by the periodic sale and the reserve payment; the period advance it can cause is PeriodicInterestSettled, which the indexer handles',
+    'the one interest booking shared by the periodic sale, the reserve payment and the internal match (#3819); the period advance it can cause is PeriodicInterestSettled, which the indexer handles',
   RepaymentLegsFromReserve:
     "#3681 — the legs of a repayment drawn from the reserve; the loan's state changes through LoanRepaid in the same transaction, which the indexer handles",
   DueRepaymentRun:
     '#3681 — a due repayment run from the reserve; the repayment itself is RepayFacet.repayLoan, whose LoanRepaid the indexer handles',
+  ExitInstructionSet:
+    "#3752 — a loan's exit instruction is a setting the app reads from the contract; no loans-row field changes",
+  ExitInstructionChangeQueued:
+    '#3752 — as ExitInstructionSet: a waiting change to a setting, no loans-row field changes',
+  ExitInstructionCleared:
+    '#3752 — as ExitInstructionSet: settings only, no loans-row field changes',
+  ExitInstructionChangeApplied:
+    '#3808 — a due exit-instruction change of a borrowing written as the live settings by an ordinary write (a run or the next setting) while the vault is unlocked, never at a lock; settings only, no loans-row field changes',
+  ExitInstructionChangeCancelled:
+    '#3808 — a waiting exit-instruction change of a borrowing was cancelled by a protected-vault lock or replacement, due or not; settings only, no loans-row field changes',
+  ExitInstructionRun:
+    "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
+  ExitReductionRun:
+    "#3752 — the run record of a reduction on the holder's instruction; the loan's principal and collateral change through SwapToRepayPartialExecuted in the same transaction, which the indexer handles",
   ExtensionFeeCharged:
     '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanExtended in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
   PartialCollateralWithdrawn:
@@ -75,7 +103,7 @@ const DELIBERATELY_NOT_HANDLED = {
   FallbackCustodyMoved:
     '#1566 slice 2 — custody provenance for liquidation-fallback collateral held in the borrower vault under a lien: one event per row move (entry, each settlement slice, retry pull and restore, match legs, return to the pledge) with its amount and the amount still held. Loan status still derives from the status events (LoanFallbackPending, LoanCuredFromFallback and the terminal events), so no loans-row field changes; indexer surfacing of the custody trail is deferred',
   HeldRecommittedToIntent:
-    '#3629 — held payments of an OPEN intent loan moved back behind the owner\'s standing intent. The loan stays Active with the same principal and collateral, so no loans-row field changes; the intent\'s capital is read live (getLenderIntentCapital), and the event is surfaced through activity_events',
+    '#3629 — held payments of an OPEN intent loan moved back into the owner\'s lending balance (#3811). The loan stays Active with the same principal and collateral, so no loans-row field changes; the balance is read live (getOwnerAssetSlots), and the event is surfaced through activity_events',
   CollectionOfferCreated:
     '#3328 — the parent offer\'s row comes from its OfferCreated; the set (kind, range or list root, exclusions, published ids) and the loan count are read live through getCollectionOffer and surfaced through activity_events. A typed collection table, which the keeper matcher (#3688) and the app need to list sets, is deferred to that work',
   SettlementLegParked:
@@ -88,6 +116,8 @@ const DELIBERATELY_NOT_HANDLED = {
     'the maker\'s price-move guard (#3358) — read live through getOfferPriceGuard; no offer row column depends on it yet (follow-up: lets the price-checkpoint keeper find guarded pairs)',
   OfferCreatorFullTariffSet:
     'per-offer creator Full VPFI fee-entitlement tariff opt-in (#1347) — a pre-acceptance authorization knob, not an offer-lifecycle state the indexer projects (dark until the fee-entitlement master switch arms)',
+  OfferFullTariffConsentBy:
+    'the wallet whose Full-tariff consent an offer carries (#3744; zero address = withdrawn) — a pre-acceptance authorization the indexer does not project, read live from the contract (dark until the fee-entitlement master switch arms)',
   OfferCreatedDetails:
     'companion to OfferCreated — the offer row is still built via a getOfferDetails read-back; switching the offer side to consume this companion event (the loan side already consumes LoanInitiatedDetails) is a follow-up',
   OfferCanceledDetails: 'companion to OfferCanceled — extra fields not needed beyond the status flip',

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
@@ -58,12 +59,15 @@ contract OfferBookFacet is IVaipakamErrors {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage offer = s.offers[offerId];
-        // #3734 — an offer that would give its poster a new position (lend,
-        // borrow, rent, buy a loan, an offset) is a standing commitment, so
-        // its creator must have accepted the Terms in force. A loan-sale
-        // listing only ends the lister's position (its buyer is asked at the
-        // fill), so it is not asked.
-        if (!s.saleVehicleCreate) LibTerms.requireCurrent(offer.creator);
+        // #3734 / #3864 — an offer that would give its poster a new position
+        // (lend, borrow, rent, buy a loan, an offset) is a standing
+        // commitment, so it asks the opening rule: the network is open and
+        // its creator has accepted the Terms in force. A loan-sale listing
+        // only ends the lister's position (its buyer is asked at the fill),
+        // so it is not asked the Terms; it is still an offer that can only
+        // fill as a new position, so a closing network refuses it too.
+        if (s.saleVehicleCreate) LibTerms.requireNetworkOpen(s);
+        else LibTerms.requireMayOpen(offer.creator);
         LibOfferAdmission.enforceLifecycleFlex(offer, route);
         LibOfferAdmission.enforceBounds(offer, route);
         // #3635 A / #3713 — the rate terms, through their one host: a link the
@@ -135,6 +139,22 @@ contract OfferBookFacet is IVaipakamErrors {
      */
     function getMinOfferAmount(address lendingAsset) external view returns (bool binds, uint256 amount) {
         return LibOfferAdmission.minAdmittedAmount(lendingAsset);
+    }
+
+    /**
+     * @notice #3744 — reverts `NotOfferHolder` unless `caller` may act on
+     *         open offer `offerId`: change its terms or escrow, stage it, or
+     *         choose its keepers. That is whoever holds the offer's position
+     *         token, since the offer's value follows its token (a fill gives
+     *         the creator side to that holder), while it still manages itself
+     *         and the offer's creator does too. A cancel follows the same
+     *         token but is also open to the holder's controller and, once the
+     *         offer is expired, to anyone.
+     * @dev    The one runtime copy of the rule ({LibAuth.offerHolderRule});
+     *         every facet reaches it through {LibAuth.requireOfferHolder}.
+     */
+    function requireOfferHolder(uint256 offerId, address caller) external view {
+        if (!LibAuth.offerHolderRule(LibVaipakam.storageSlot().offers[offerId], caller)) revert NotOfferHolder();
     }
 
     /// @dev Emits `OfferCreatedDetails`. Moved verbatim from

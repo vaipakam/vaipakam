@@ -11,6 +11,7 @@ import {LibOfferBounds} from "./LibOfferBounds.sol";
 import {LibInitRiskGate} from "./LibInitRiskGate.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
 import {LibAuth} from "./LibAuth.sol";
+import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibPausable} from "./LibPausable.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
@@ -115,7 +116,7 @@ library LibOfferMatch {
         // `CollectionParentNotFillable(lenderOfferId)`. Appended last.
         CollectionParent,
         // #3734 — a party of the loan has not accepted the Terms in force
-        // (`LibTerms.TermsNotAccepted`); `LegalFacet.termsBlocker` names it.
+        // (`LibTerms.TermsNotAccepted`); `LegalFacet.openingBlocker` names it.
         // Reported by the match and intent previews. Appended.
         TermsNotAccepted,
         // #3635 A — a maker's rate limit is linked to the rate reference and
@@ -125,7 +126,17 @@ library LibOfferMatch {
         // (`ReferenceUnusual`). `matchOffers` reverts
         // `RateLinkUnavailable(refusal)`. Transient. Appended.
         ReferenceUnavailable,
-        ReferenceUnusual
+        ReferenceUnusual,
+        // #3864 — the network is closing (`LibTerms.NetworkClosing`): no new
+        // loan opens here, whatever the makers' Terms. Reported by the match
+        // and intent previews before `TermsNotAccepted`; `matchOffers`
+        // reverts `NetworkClosing(since)`. Appended.
+        NetworkClosing,
+        // #3744 — the holder of either offer's position token, who owns the
+        // loan side that offer creates, is flagged by the sanctions oracle.
+        // The match reverts `SanctionedAddress(holder)`. Reported by
+        // the match and intent previews. Appended.
+        OfferHolderFlagged
     }
 
     /// @notice Structured return from `previewMatch`. Bots check
@@ -171,7 +182,7 @@ library LibOfferMatch {
         FullTermRequired,        // LenderIntentFullTermRequired
         PartialRepayNotAllowed,  // LenderIntentPartialRepayNotAllowed
         CollateralUnresolvable,  // LenderIntentCollateralUnresolvable
-        CapitalInsufficient,     // funded capital < fillAmount (IntentCapitalInsufficient)
+        CapitalInsufficient,     // owner's lending balance < fillAmount (LendingBalanceInsufficient, #3811)
         // ── #747 Codex r1: the slice the fill MATERIALIZES (createSignedOfferVault)
         //    can itself trip create-time validators a controlled slice still
         //    reaches; mirror them so Ok can't precede a guaranteed materialize
@@ -215,10 +226,16 @@ library LibOfferMatch {
         // it. APPENDED.
         PairNoCheckpoint,
         PairNotCalm,
-        PairUnpriced
+        PairUnpriced,
+        // #3849 — the fill is the backstop's (its vault lending from the
+        // protocol slot) and would take the backstop's lending in the asset
+        // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
+        // last, after the capacity charge, where the fill records the slot
+        // loan. APPENDED.
+        BackstopDailyLimit
     }
 
-    /// @notice Structured outcome of `RiskPreviewFacet.previewIntent`. `ok` is
+    /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
     ///         true iff EVERY layer cleared: `intentError == Ok` AND
     ///         `matchError == Ok` AND `riskBlock == 0`. The numeric figures
     ///         mirror what the on-chain fill would lock, so a solver can size a
@@ -235,7 +252,7 @@ library LibOfferMatch {
         uint256 matchAmount;      // principal the fill would draw (== fillAmount on Ok)
         uint256 matchRateBps;     // midpoint rate the resulting loan would carry
         uint256 reqCollateral;    // collateral the borrower must post
-        uint256 availableCapital; // un-lent funded capital this intent can still deploy
+        uint256 lendingBalance;   // #3811 — the owner's lending balance in the asset, which every slot of the owner on it draws
         /// @dev #2559 (Codex #2563 r4) — WHICH clear case an Ok preview is: false =
         ///      the solver's service capacity covers the fill (or the limiter is
         ///      dark) and it will be charged; true = capacity would refuse it and the
@@ -409,11 +426,18 @@ library LibOfferMatch {
         // mirror serves both stored-offer matches and a synthesized #625
         // auto-lend intent slice — the latter has no stored lender offer to
         // pass an id for (it is materialised only inside the state-changing
-        // `matchIntent`), so `RiskPreviewFacet.previewIntent` builds the slice
+        // `matchIntent`), so `IntentPreviewFacet.previewIntent` builds the slice
         // in memory and previews it through this same core.
         return _previewMatchCore(
             s.offers[lenderOfferId], s.offers[borrowerOfferId], s, borrowerCollFloor
         );
+    }
+
+    /// @dev #3744 — the owner of the loan side an offer creates: the holder
+    ///      of its position token, or its creator when it carries none.
+    function _sideOwner(uint256 token, address creator) private view returns (address h) {
+        if (token != 0) h = LibPositionNFT.core().holderOf(token);
+        if (h == address(0)) h = creator;
     }
 
     /// @notice Struct-based core of `previewMatch` — runs the full
@@ -509,7 +533,10 @@ library LibOfferMatch {
         // when that happens (the load-bearing gate). Surfacing it here
         // as a typed `MatchError` saves bots an `acceptOfferInternal`
         // submission + revert + gas burn for an obviously-bad pair.
-        if (L.creator == B.creator) {
+        // #3744 — each side belongs to the holder of its offer's token, so
+        // the holders are compared too: a creator cannot take back the side
+        // its transferred offer now gives another wallet by matching itself.
+        if (L.creator == B.creator || _sideOwner(L.positionTokenId, L.creator) == _sideOwner(B.positionTokenId, B.creator)) {
             r.errorCode = MatchError.SelfTrade;
             return r;
         }
@@ -904,8 +931,8 @@ library LibOfferMatch {
     ///         solver can decide whether to submit `matchIntent` without
     ///         spending gas on a revert.
     /// @dev    The risk-access gate (#671) is layered on by the
-    ///         `RiskPreviewFacet.previewIntent` wrapper — it owns the actor
-    ///         resolver — so `ok` here is provisional (intent + match only);
+    ///         `IntentPreviewFacet.previewIntent` wrapper — it resolves the
+    ///         gated actors — so `ok` here is provisional (intent + match only);
     ///         the wrapper downgrades it if `riskBlock != 0`. The binding
     ///         guarantee that this preview agrees with the live path is the
     ///         `previewIntent` Ok ⟺ `matchIntent` succeeds agreement test.
@@ -997,13 +1024,13 @@ library LibOfferMatch {
             return _intentFail(res, IntentError.CollateralUnresolvable);
         }
 
-        // Funded-capital sufficiency: matchIntent's `unlienIntentCapital`
-        // reverts `IntentCapitalInsufficient` when the fill exceeds funded
-        // capital — the hard funding guard (distinct from `maxExposure`).
-        uint256 capital =
-            s.lenderIntentCapital[lender][lendingAsset][collateralAsset][slot];
-        res.availableCapital = capital;
-        if (fillAmount > capital) {
+        // Lending-balance sufficiency (#3811): matchIntent's
+        // `unlienLendingBalance` reverts `LendingBalanceInsufficient` when the
+        // fill exceeds the owner's balance in the asset — the hard funding
+        // guard (distinct from `maxExposure`).
+        uint256 balance = s.lendingBalance[lender][lendingAsset];
+        res.lendingBalance = balance;
+        if (fillAmount > balance) {
             return _intentFail(res, IntentError.CapitalInsufficient);
         }
 

@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -17,6 +15,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibBackstopOracleGate} from "../libraries/LibBackstopOracleGate.sol";
+import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
 import {BackstopVaultImplementation} from "../BackstopVaultImplementation.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -33,8 +32,13 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
  *         All policy (kill-switches, the on-chain `backstopEligibleAfter` trigger,
  *         treasury seeding, caps) lives here, where storage is directly
  *         accessible; the vault is a thin owner-gated executor of as-self Diamond
- *         calls (owner = this Diamond). Role B (liquidator-of-last-resort) is a
- *         separate PR (#630). See docs/DesignsAndPlans/BackstopVaultV0Design.md.
+ *         calls (owner = this Diamond). Role B (liquidator-of-last-resort)
+ *         governance — the absorb cap, the absorb-cash seed and withdrawal,
+ *         the warehoused-collateral sweep, the exposure release, the absorb
+ *         kill-switch and the absorb view — moved to `BackstopAbsorbFacet`
+ *         in #3843, when this facet neared the EIP-170 ceiling. **Those
+ *         functions are NOT here any more**; the two facets are refreshed
+ *         together. See docs/DesignsAndPlans/BackstopVaultV0Design.md.
  */
 contract BackstopFacet is
     DiamondReentrancyGuard,
@@ -54,16 +58,17 @@ contract BackstopFacet is
         uint256 maxExposure,
         uint256 minRateBps
     );
-    /// @notice Treasury capital was seeded into a backstop origination intent.
+    /// @notice Treasury capital was seeded into the backstop vault's lending
+    ///         balance in `lend` (#3811), which every backstop slot on `lend`
+    ///         lends from.
     event BackstopSeeded(
         address indexed lend,
-        address indexed coll,
         uint256 amount
     );
-    /// @notice Idle backstop capital was returned to treasury.
+    /// @notice Idle backstop capital (from its lending balance in `lend`) was
+    ///         returned to treasury.
     event BackstopWithdrawnToTreasury(
         address indexed lend,
-        address indexed coll,
         uint256 amount
     );
     /// @notice The backstop auto-filled an unmatched offer.
@@ -89,37 +94,6 @@ contract BackstopFacet is
     /// @notice VPFI interaction rewards earned by the backstop were claimed to
     ///         treasury.
     event BackstopRewardsClaimed(address indexed vpfi, uint256 amount);
-    /// @notice Role B per-pair absorb cap was set.
-    event BackstopAbsorbCapSet(
-        address indexed principal,
-        address indexed collateral,
-        uint256 cap
-    );
-    /// @notice Treasury cash was seeded into the per-pair absorb-cash bucket.
-    event BackstopAbsorbSeeded(
-        address indexed principal,
-        address indexed collateral,
-        uint256 amount
-    );
-    /// @notice Unused absorb cash was returned from the bucket to treasury.
-    event BackstopAbsorbWithdrawn(
-        address indexed principal,
-        address indexed collateral,
-        uint256 amount
-    );
-    /// @notice Warehoused absorb collateral was swept out of the backstop vault.
-    event BackstopAbsorbCollateralSwept(
-        address indexed collateral,
-        address indexed to,
-        uint256 amount
-    );
-    /// @notice Outstanding absorb exposure was released on realized-cash sale /
-    ///         governance write-off (§5.1).
-    event BackstopAbsorbExposureReleased(
-        address indexed principal,
-        address indexed collateral,
-        uint256 released
-    );
     /// @notice A borrower opted their offer into backstop eligibility.
     event OfferBackstopEligibilitySet(
         uint256 indexed offerId,
@@ -133,24 +107,24 @@ contract BackstopFacet is
     /// @notice #2685 — the Role A (fill) kill-switch changed.
     /// @custom:event-category informational/config
     event BackstopFillEnabledSet(bool enabled);
-    /// @notice #2685 — the Role B (absorb) kill-switch changed.
-    /// @custom:event-category informational/config
-    event BackstopAbsorbEnabledSet(bool enabled);
     /// @notice #2685 — the minimum delay before an offer's backstop
     ///         eligibility may fire changed (0 = the protocol default).
     /// @custom:event-category informational/config
     event MinBackstopDelaySet(uint64 delaySeconds);
+    /// @notice #3849 — the backstop's daily lending limit changed: the share,
+    ///         in basis points, of its lending capital in each asset that it
+    ///         may lend in one UTC day.
+    /// @custom:event-category informational/config
+    event BackstopDailyLimitBpsSet(uint16 limitBps);
 
     error BackstopTemplateNotSet();
     error BackstopAlreadyInitialized();
     error BackstopNotProvisioned();
     error BackstopAlreadyProvisioned();
-    error TreasuryNotDiamond();
     error TreasuryInsufficient();
     error BackstopIntentInactive();
     error NotBackstopLoan();
     error ZeroAmount();
-    error NotOfferCreator();
     error OfferNotBorrowerType();
     error InvalidBackstopDeadline();
     error OfferNotBackstopEligible();
@@ -159,10 +133,13 @@ contract BackstopFacet is
     error UpgradeFailed();
     error VPFINotConfigured();
     error VpfiLendingUnsupported();
-    error BackstopAbsorbCollateralInsufficient();
     /// @dev #638 — `setBackstopMinSecondaryOracleCoverage` given a value above
     ///      the three available secondaries.
     error BackstopOracleCoverageOutOfRange(uint8 minCoverage);
+    /// @dev #3849 — `setBackstopDailyLimitBps` given a share outside
+    ///      [`LibBackstopDailyLimit.MIN_BPS`, `MAX_BPS`] (0 included: there is
+    ///      no "no limit" value).
+    error BackstopDailyLimitOutOfRange(uint16 limitBps);
 
     // ─── Provisioning + impl (VAULT_ADMIN / timelock) ───────────────────────
 
@@ -266,85 +243,82 @@ contract BackstopFacet is
 
     // ─── Treasury seed / withdraw (VAULT_ADMIN / timelock) ──────────────────
 
-    /// @notice Seed treasury capital into a backstop origination intent.
+    /// @notice Seed treasury capital into the backstop vault's lending balance
+    ///         in `lend` (#3811): one balance per asset, which every active
+    ///         backstop slot on `lend` lends from, each bounded by its own
+    ///         largest exposure.
     /// @dev Dedicated treasury-seed primitive (the design's §3): debit
     ///      `treasuryBalances` → transfer the Diamond-held ERC20 into the backstop
-    ///      vault's per-user vault → record the tracked deposit → lien it as intent
-    ///      capital. NOT `fundLenderIntent` (which wallet-pulls from msg.sender).
-    ///      Requires Diamond-as-treasury + an active intent for the pair.
+    ///      vault's per-user vault → record the tracked deposit → lien it as the
+    ///      vault's lending balance. NOT `LendingBalanceFacet.addLendingBalance`
+    ///      (which pulls from the caller's own vault and wallet). Requires
+    ///      Diamond-as-treasury and at least one active backstop slot on `lend`,
+    ///      so seeded money always has a slot to lend through.
     function seedBackstopOrigination(
         address lend,
-        address coll,
         uint256 amount
     ) external nonReentrant onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
         if (amount == 0) revert ZeroAmount();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
-        if (!s.lenderIntent[vault][lend][coll][LibVaipakam.PROTOCOL_INTENT_SLOT].active) {
-            revert BackstopIntentInactive();
-        }
+        LibTreasury.requireDiamond();
+        if (s.assetSlotKeys[vault][lend].length == 0) revert BackstopIntentInactive();
         // The backstop lends treasury-held capital, and lending the protocol's
         // own VPFI through it is a separate treasury decision: #2860 opened VPFI
         // to user lender intents only. Refuse VPFI here so this seed never
         // stages protocol VPFI as backstop capital.
         if (lend == s.vpfiToken) revert VpfiLendingUnsupported();
-        // Honor asset pauses, like `fundLenderIntent` does on the normal on-ramp —
-        // an asset-pause incident must not let this seed stage new fillable
-        // exposure for the paused pair (it would fill the instant the asset
-        // unpauses, never passing a live healthy-market check).
+        // Honor the asset pause, like the balance's own add does on the normal
+        // on-ramp — an asset-pause incident must not let this seed stage new
+        // fillable money (it would fill the instant the asset unpauses, never
+        // passing a live healthy-market check). A collateral asset's pause is
+        // a matter for each slot's fill.
         LibFacet.requireAssetNotPaused(lend);
-        LibFacet.requireAssetNotPaused(coll);
         uint256 bal = s.treasuryBalances[lend];
         if (bal < amount) revert TreasuryInsufficient();
         s.treasuryBalances[lend] = bal - amount;
         address proxy = VaultFactoryFacet(address(this)).getOrCreateUserVault(
             vault
         );
-        // #2440 — the tracked balance, the intent lien and the event record
-        // what the backstop vault received (the treasury gave up `amount`).
+        // #2440 — the tracked balance, the lien and the event record what the
+        // backstop vault received (the treasury gave up `amount`).
         amount = LibDelivery.pushMeasured(lend, proxy, amount);
         LibVaipakam.recordVaultDeposit(vault, lend, amount);
-        LibEncumbrance.lienIntentCapital(vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT, amount);
-        // #625 WI-2a — the backstop seeds intent capital DIRECTLY (not via
-        // `fundLenderIntent`), so sync the discovery registry here too — else the
-        // backstop's funded intent would never appear in the keeper feed.
-        LibVaipakam.syncIntentRegistry(vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT);
-        // #3714 — the slot's reserved capital moved, so its Available share does.
+        // #3811 — into the vault's one lending balance in `lend` (the writer
+        // keeps the keeper feed), then the ledger's share of Available.
+        LibEncumbrance.lienLendingBalance(vault, lend, amount);
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                MarketLedgerFacet.syncSlot.selector, vault, lend, coll, LibVaipakam.PROTOCOL_INTENT_SLOT
-            ),
+            abi.encodeWithSelector(MarketLedgerFacet.syncBalance.selector, vault, lend),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
-        emit BackstopSeeded(lend, coll, amount);
+        emit BackstopSeeded(lend, amount);
     }
 
-    /// @notice Return idle (un-lent) backstop capital to treasury.
+    /// @notice Return idle (un-lent) backstop capital from the vault's lending
+    ///         balance in `lend` to treasury.
     /// @dev NOT `nonReentrant`: calls the vault, which re-enters the Diamond's
-    ///      own `nonReentrant` `withdrawLenderIntentCapital` — the shared Diamond
-    ///      lock would collide. That inner function is the real guard (mirrors
-    ///      `createAggregatorAdapter`). The `treasuryBalances` credit happens
-    ///      after the vault call returns (lock released), with no external call
-    ///      in between.
+    ///      own `nonReentrant` `LendingBalanceFacet.withdrawLendingBalance` — the
+    ///      shared Diamond lock would collide. That inner function is the real
+    ///      guard (mirrors `createAggregatorAdapter`). The `treasuryBalances`
+    ///      credit happens after the vault call returns (lock released), with no
+    ///      external call in between.
     function withdrawBackstopToTreasury(
         address lend,
-        address coll,
         uint256 amount
     ) external onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
         if (amount == 0) revert ZeroAmount();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         uint256 returned = BackstopVaultImplementation(vault)
-            .withdrawIdleToDiamond(lend, coll, amount);
+            .withdrawIdleToDiamond(lend, amount);
         // Diamond-side record. #2440 — `returned` is what reached the Diamond
         // (the vault measures its forward), so the treasury is credited with
         // tokens it actually holds.
         if (returned > 0) s.treasuryBalances[lend] += returned;
-        emit BackstopWithdrawnToTreasury(lend, coll, returned);
+        emit BackstopWithdrawnToTreasury(lend, returned);
     }
 
     // ─── Borrower opt-in (offer creator) ────────────────────────────────────
@@ -389,7 +363,7 @@ contract BackstopFacet is
         LibVaipakam._assertNotSanctioned(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
-        LibAuth.requireOfferCreator(o);
+        LibAuth.requireOfferHolder(o);
         if (o.offerType != LibVaipakam.OfferType.Borrower) {
             revert OfferNotBorrowerType();
         }
@@ -421,6 +395,15 @@ contract BackstopFacet is
         if (!s.lenderIntent[bv][o.lendingAsset][o.collateralAsset][LibVaipakam.PROTOCOL_INTENT_SLOT].active) {
             revert BackstopIntentInactive();
         }
+        // #3849 — the backstop fills whole offers only and lends at most its
+        // daily limit in the asset per UTC day, so an offer larger than the
+        // whole limit could not be filled today: refuse it here and say why.
+        // The limit moves with the backstop's capital, so the fill checks
+        // again (`MarketLedgerFacet.onSlotFilled`).
+        uint256 dayLimit = LibBackstopDailyLimit.limitOf(s, o.lendingAsset);
+        if (o.amountMax > dayLimit) {
+            revert LibBackstopDailyLimit.BackstopOfferAboveDailyLimit(o.lendingAsset, o.amountMax, dayLimit);
+        }
         // Future deadline past the mandatory floor, strictly before expiry
         // (so a fill has a real window before the offer dies; expiresAt must
         // be set). And intent-fillable (matchIntent rejects otherwise).
@@ -446,6 +429,11 @@ contract BackstopFacet is
     ///      own `nonReentrant` `matchIntent` (the real guard) — the shared lock
     ///      would otherwise collide. This wrapper writes no facet state; a
     ///      re-entry would itself hit `matchIntent`'s held lock and revert.
+    ///      #3849 — the fill counts against the backstop's daily limit in the
+    ///      lending asset, checked where every loan the backstop's capital
+    ///      opens is recorded (`MarketLedgerFacet.onSlotFilled`), which raises
+    ///      `LibBackstopDailyLimit.BackstopDailyLimitExceeded`. The caller
+    ///      chooses which eligible offer uses the day's room.
     function backstopFill(uint256 offerId)
         external
         whenNotPaused
@@ -537,7 +525,7 @@ contract BackstopFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         if (s.loans[loanId].lender != vault) revert NotBackstopLoan();
         (
             address principalAsset,
@@ -575,7 +563,7 @@ contract BackstopFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         amount = BackstopVaultImplementation(vault).sweepToken(
             token,
             address(this)
@@ -617,7 +605,7 @@ contract BackstopFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.backstopVault;
         if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
+        LibTreasury.requireDiamond();
         address vpfi = s.vpfiToken;
         if (vpfi == address(0)) revert VPFINotConfigured();
         amount = BackstopVaultImplementation(vault)
@@ -642,17 +630,6 @@ contract BackstopFacet is
     {
         LibVaipakam.storageSlot().protocolCfg.backstopFillEnabled = enabled;
         emit BackstopFillEnabledSet(enabled);
-    }
-
-    /// @notice Role B (liquidator-of-last-resort) kill-switch — independent of
-    ///         Role A's `backstopFillEnabled` so the riskier absorb path can be
-    ///         staged/paused on its own. Subordinate to the master pause.
-    function setBackstopAbsorbEnabled(bool enabled)
-        external
-        onlyRole(LibAccessControl.VAULT_ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.backstopAbsorbEnabled = enabled;
-        emit BackstopAbsorbEnabledSet(enabled);
     }
 
     function setMinBackstopDelay(uint64 delaySeconds)
@@ -683,6 +660,62 @@ contract BackstopFacet is
         emit BackstopMinSecondaryOracleCoverageSet(minCoverage);
     }
 
+    /// @notice #3849 — set the backstop's daily lending limit: the share, in
+    ///         basis points, of its lending capital in each asset (its lending
+    ///         balance in the asset plus the principal out
+    ///         on its open loans) that it may lend in one UTC day.
+    /// @dev    VAULT_ADMIN, which the handover gives to the governance
+    ///         timelock, so a change waits out the governance delay. The fast
+    ///         stop is the fill switch ({setBackstopFillEnabled}) and the
+    ///         Diamond pause. Bounded [500, 5000]; 0 is refused, and a
+    ///         Diamond that never set it reads the default (2000).
+    function setBackstopDailyLimitBps(uint16 limitBps)
+        external
+        onlyRole(LibAccessControl.VAULT_ADMIN_ROLE)
+    {
+        if (limitBps < LibBackstopDailyLimit.MIN_BPS || limitBps > LibBackstopDailyLimit.MAX_BPS) {
+            revert BackstopDailyLimitOutOfRange(limitBps);
+        }
+        LibVaipakam.storageSlot().backstopDailyLimitBps = limitBps;
+        emit BackstopDailyLimitBpsSet(limitBps);
+    }
+
+    /// @notice #3849 — the backstop's daily lending limit in `lendingAsset`
+    ///         today, as facts. Nothing here promises a fill: a fill also
+    ///         needs an eligible offer, the pair's capital and exposure room
+    ///         and every gate of {backstopFill}, and the day's room is first
+    ///         come, first served.
+    /// @return limit     The most the backstop may lend in the asset today:
+    ///                   `capital * limitBps / 10000`, rounded down.
+    /// @return usedToday What it has lent in the asset since the day began.
+    /// @return roomLeft  `limit - usedToday`, or 0 when the limit has fallen
+    ///                   below what was used (a withdrawal or a repayment
+    ///                   lowered the capital during the day).
+    /// @return dayEnd    When the day ends and the total resets (UTC seconds).
+    /// @return capital   The backstop's lending capital in the asset: its
+    ///                   lending balance in it plus principal out.
+    /// @return limitBps  The share in force (the default when none was set).
+    function getBackstopDailyLimit(address lendingAsset)
+        external
+        view
+        returns (
+            uint256 limit,
+            uint256 usedToday,
+            uint256 roomLeft,
+            uint64 dayEnd,
+            uint256 capital,
+            uint16 limitBps
+        )
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        limit = LibBackstopDailyLimit.limitOf(s, lendingAsset);
+        usedToday = LibBackstopDailyLimit.usedToday(s, lendingAsset);
+        roomLeft = limit > usedToday ? limit - usedToday : 0;
+        (, dayEnd) = LibBackstopDailyLimit.today();
+        capital = LibBackstopDailyLimit.capitalOf(s, lendingAsset);
+        limitBps = LibBackstopDailyLimit.bps(s);
+    }
+
     /// @notice #638 — the current backstop min-secondary-oracle-coverage knob.
     function getBackstopMinSecondaryOracleCoverage()
         external
@@ -693,177 +726,9 @@ contract BackstopFacet is
             LibVaipakam.storageSlot().backstopMinSecondaryOracleCoverage;
     }
 
-    // ─── Role B — absorb governance (VAULT_ADMIN / timelock) ────────────────
-
-    /// @notice Set the per-(principal, collateral) absorb cap that bounds the
-    ///         `backstopAbsorbExposure` counter (distinct from Role A's
-    ///         origination `maxExposure`). 0 ⇒ absorb disabled for the pair.
-    /// @dev Asymmetric governance (§6): a RAISE should be timelocked +
-    ///      guardian-revocable, a LOWER instant — enforced by the calling
-    ///      governance batch, like the Role-A caps. The setter itself is
-    ///      VAULT_ADMIN. Lowering below the live exposure is allowed: it just
-    ///      blocks new absorbs until exposure is released back under the cap.
-    function setBackstopAbsorbCap(
-        address principal,
-        address collateral,
-        uint256 cap
-    ) external onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
-        LibVaipakam.storageSlot().backstopAbsorbCap[principal][collateral] = cap;
-        emit BackstopAbsorbCapSet(principal, collateral, cap);
-    }
-
-    /// @notice Seed treasury capital into the per-pair FREE absorb-cash bucket
-    ///         (Role B). Same §3 treasury-seed primitive as
-    ///         {seedBackstopOrigination} but the capital is NOT liened — Role B
-    ///         spends free cash to BUY collateral, it does not originate loans, so
-    ///         there is no intent to lien against. Tracked in `backstopAbsorbCash`.
-    /// @dev VAULT_ADMIN. Requires Diamond-as-treasury; rejects VPFI-denominated
-    ///      cash (consistent with the origination seed + the absorb pays cash in
-    ///      the principal asset); honors asset pauses on both legs.
-    function seedBackstopAbsorb(
-        address principal,
-        address collateral,
-        uint256 amount
-    ) external nonReentrant onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
-        if (amount == 0) revert ZeroAmount();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address vault = s.backstopVault;
-        if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
-        if (principal == s.vpfiToken) revert VpfiLendingUnsupported();
-        LibFacet.requireAssetNotPaused(principal);
-        LibFacet.requireAssetNotPaused(collateral);
-        uint256 bal = s.treasuryBalances[principal];
-        if (bal < amount) revert TreasuryInsufficient();
-        s.treasuryBalances[principal] = bal - amount;
-        address proxy = VaultFactoryFacet(address(this)).getOrCreateUserVault(
-            vault
-        );
-        // #2440 — the tracked balance, the absorb bucket and the event record
-        // what the backstop vault received (the treasury gave up `amount`).
-        amount = LibDelivery.pushMeasured(principal, proxy, amount);
-        // Record the tracked deposit but DO NOT lien — this is free absorb cash,
-        // not intent capital.
-        LibVaipakam.recordVaultDeposit(vault, principal, amount);
-        s.backstopAbsorbCash[principal][collateral] += amount;
-        emit BackstopAbsorbSeeded(principal, collateral, amount);
-    }
-
-    /// @notice Return UNUSED absorb cash from the bucket back to treasury (Role B).
-    /// @dev VAULT_ADMIN. The counterpart to {seedBackstopAbsorb}: debits
-    ///      `backstopAbsorbCash` and withdraws the free (un-spent) principal from
-    ///      the backstop vault to the Diamond, re-crediting `treasuryBalances` —
-    ///      so over-seeded / paused / retired-pair cash is recoverable by
-    ///      governance, not stuck until an upgrade. Requires Diamond-as-treasury.
-    ///      `nonReentrant`: the withdrawal is a vault move, which runs only
-    ///      inside a guarded action (#3432).
-    function withdrawBackstopAbsorbToTreasury(
-        address principal,
-        address collateral,
-        uint256 amount
-    ) external nonReentrant onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
-        if (amount == 0) revert ZeroAmount();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address vault = s.backstopVault;
-        if (vault == address(0)) revert BackstopNotProvisioned();
-        _requireDiamondTreasury();
-        uint256 bucket = s.backstopAbsorbCash[principal][collateral];
-        if (amount > bucket) revert TreasuryInsufficient();
-        s.backstopAbsorbCash[principal][collateral] = bucket - amount;
-        // Pull the free cash from the vault back to the Diamond (treasury custody).
-        // #2440 — the treasury is credited with what reached the Diamond: the
-        // bucket gave up `amount`, and a token's own charge on the move is the
-        // treasury's, never drawn from the Diamond's other holdings.
-        // #3205 part 2 — the treasury class (the Diamond is the treasury here).
-        (uint256 received, address treasury) =
-            LibVaultOutflow.toTreasury(vault, principal, amount, 0, OutflowReason.BACKSTOP);
-        LibFacet.recordTreasuryAccrual(principal, received, treasury);
-        emit BackstopAbsorbWithdrawn(principal, collateral, received);
-    }
-
-    /// @notice Sweep WAREHOUSED absorb collateral out of the backstop vault to
-    ///         the treasury (for an off-protocol sale the treasury runs, or a
-    ///         write-off). Does NOT touch the `backstopAbsorbExposure` counter —
-    ///         per §5.1 moving unsold collateral is not a realized-cash return.
-    /// @dev VAULT_ADMIN. Withdraws from the backstop vault's tracked balance.
-    ///      #3205 part 2 (decided default 2026-11-08) — the destination is the
-    ///      treasury the vault code names (#3569), never an address the caller
-    ///      picks: a VAULT_ADMIN key can move warehoused collateral only to
-    ///      that treasury, which moves only with new vault code.
-    ///      `nonReentrant`: the sweep is a vault move, which runs only inside a
-    ///      guarded action (#3432).
-    function sweepBackstopAbsorbCollateral(
-        address collateral,
-        uint256 amount
-    ) external nonReentrant onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
-        if (amount == 0) revert ZeroAmount();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address vault = s.backstopVault;
-        if (vault == address(0)) revert BackstopNotProvisioned();
-        // Bound the sweep to WAREHOUSED absorb collateral for this token — the
-        // backstop vault also holds seeded absorb CASH, which (when one pair's
-        // collateral token equals another pair's principal) shares the same vault
-        // balance. Without this bound a sweep could withdraw that cash without
-        // debiting `backstopAbsorbCash`, overstating the bucket.
-        uint256 warehoused = s.backstopWarehousedCollateral[collateral];
-        if (amount > warehoused) revert BackstopAbsorbCollateralInsufficient();
-        s.backstopWarehousedCollateral[collateral] = warehoused - amount;
-        // #2440 — what the treasury received; the accrual books that (it
-        // credits `treasuryBalances` only in Diamond-as-treasury mode).
-        (uint256 received, address treasury) =
-            LibVaultOutflow.toTreasury(vault, collateral, amount, 0, OutflowReason.BACKSTOP);
-        LibFacet.recordTreasuryAccrual(collateral, received, treasury);
-        emit BackstopAbsorbCollateralSwept(collateral, treasury, amount);
-    }
-
-    /// @notice Release `realizedPrincipal` of absorb exposure for a pair — the
-    ///         §5.1 realized-cash-sale / governance-write-off entry point. Call
-    ///         AFTER the warehoused collateral was sold back to cash (the proceeds
-    ///         funded to treasury separately) or written off; this decrements the
-    ///         outstanding `backstopAbsorbExposure` counter so the freed headroom
-    ///         can be re-used. Decrementing on a plain collateral move (without
-    ///         realized cash) is exactly what §5.1 forbids — the counter must
-    ///         track still-unsold risk.
-    /// @dev VAULT_ADMIN / timelock (a governance attestation of realized cash or
-    ///      an explicit write-off). Clamped to the live exposure.
-    function releaseBackstopAbsorbExposure(
-        address principal,
-        address collateral,
-        uint256 realizedPrincipal
-    ) external onlyRole(LibAccessControl.VAULT_ADMIN_ROLE) {
-        if (realizedPrincipal == 0) revert ZeroAmount();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 outstanding = s.backstopAbsorbExposure[principal][collateral];
-        uint256 released = realizedPrincipal > outstanding
-            ? outstanding
-            : realizedPrincipal;
-        s.backstopAbsorbExposure[principal][collateral] = outstanding - released;
-        emit BackstopAbsorbExposureReleased(principal, collateral, released);
-    }
-
     // ─── Views ──────────────────────────────────────────────────────────────
 
     function getBackstopVault() external view returns (address) {
         return LibVaipakam.getBackstopVault();
-    }
-
-    /// @notice Role B per-pair accounting: free absorb cash, outstanding absorb
-    ///         exposure, and the governance cap.
-    function getBackstopAbsorbInfo(address principal, address collateral)
-        external
-        view
-        returns (uint256 cash, uint256 exposure, uint256 cap)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        cash = s.backstopAbsorbCash[principal][collateral];
-        exposure = s.backstopAbsorbExposure[principal][collateral];
-        cap = s.backstopAbsorbCap[principal][collateral];
-    }
-
-    /// @dev The Diamond-as-treasury operations act on treasury funds the
-    ///      Diamond holds, so they need the current vault code to name the
-    ///      Diamond as the treasury (#3569).
-    function _requireDiamondTreasury() private view {
-        if (!LibTreasury.isDiamond()) revert TreasuryNotDiamond();
     }
 }

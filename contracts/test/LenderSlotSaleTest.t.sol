@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Vm} from "forge-std/Vm.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
 import {InstantTakeoverFacet} from "../src/facets/InstantTakeoverFacet.sol";
@@ -48,7 +49,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
         vm.prank(lender2);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender2);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
         if (buys) _buys(lender2, true);
         _age();
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
@@ -74,7 +75,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
     }
 
     function _preview(address caller) internal view returns (bool ok, bytes memory refusal, uint256 price) {
-        return InstantTakeoverFacet(address(diamond)).previewSellToSlot(loanId, caller, lender2, 0);
+        return LenderCashOutFacet(address(diamond)).previewSellToSlot(loanId, caller, lender2, 0);
     }
 
     /// @dev The holder's AtPrice instruction at `priceBps`, open at once,

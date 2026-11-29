@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {RewardHorizonSweepFacet} from "../src/facets/RewardHorizonSweepFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
@@ -44,6 +45,9 @@ import {RewardEpochViewFacet} from "../src/facets/RewardEpochViewFacet.sol";
 contract GovernorDualAccumulatorTest is SetupTest {
     /// @dev Mirror of the library signal, for `vm.expectEmit`.
     event RewardEntryExpiryBegun(uint256 indexed entryId, address indexed user);
+    /// @dev Mirrors of the library's terminal signals (#1789).
+    event RewardEntryExpired(uint256 indexed entryId, address indexed user, uint256 total, uint256 recycled);
+    event RewardEntryRetiredEmpty(uint256 indexed entryId);
 
     MockRewardMessenger internal messenger;
     VPFIToken internal vpfi;
@@ -252,7 +256,9 @@ contract GovernorDualAccumulatorTest is SetupTest {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: uint128(0),
-                loanSideRewardCapOpen: uint128(cap)
+                loanSideRewardCapOpen: uint128(cap),
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
 
@@ -434,7 +440,9 @@ contract GovernorDualAccumulatorTest is SetupTest {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: uint128(cap)
+                loanSideRewardCapOpen: uint128(cap),
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }
@@ -527,7 +535,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
 
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-            LibVaipakam.RewardDelivery.Wallet
+            LibVaipakam.RewardDelivery.Vault
         );
 
         // Lender-side day-5 pool = floor/2 + recycled/2 (per side).
@@ -799,13 +807,13 @@ contract GovernorDualAccumulatorTest is SetupTest {
         _seedEntry(alice, 43, 5, 6);
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-            LibVaipakam.RewardDelivery.Wallet
+            LibVaipakam.RewardDelivery.Vault
         );
         assertApproxEqAbs(
             paid, recycled5 / 2, 1e6,
             "recycled term pays alone - the steady state"
         );
-        assertEq(vpfi.balanceOf(alice), paid, "tokens delivered");
+        assertEq(_vaultFree(alice, address(vpfi)), paid, "tokens delivered");
     }
 
     // ─── 4. Mixed pre/post-cutover window ────────────────────────────────────
@@ -833,7 +841,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
         _seedEntry(alice, 44, 4, 6); // days 4 + 5
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-            LibVaipakam.RewardDelivery.Wallet
+            LibVaipakam.RewardDelivery.Vault
         );
 
         // Day 4 (pre-arming): schedule-only, no recycled. Day 5: both halves.
@@ -2016,13 +2024,13 @@ contract GovernorDualAccumulatorTest is SetupTest {
         assertFalse(_mut().entryExecutableNowRaw(id), "one wei short of the draw: non-executable");
         vm.prank(alice);
         vm.expectRevert(IVaipakamErrors.NoInteractionRewardsToClaim.selector);
-        RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
+        RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Vault);
 
         _mut().setRecycleBucketRaw(bucketRecycled);
         assertTrue(_mut().entryExecutableNowRaw(id), "exactly the draw: executable");
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-            LibVaipakam.RewardDelivery.Wallet
+            LibVaipakam.RewardDelivery.Vault
         );
         assertGt(paid, bucketRecycled, "exactly the draw: the claim pays the day, fresh and recycled");
         assertEq(_cfg().getRecycleBucket(), 0, "and draws the bucket exactly empty");
@@ -2054,7 +2062,9 @@ contract GovernorDualAccumulatorTest is SetupTest {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: uint128(floor5 / 8)
+                loanSideRewardCapOpen: uint128(floor5 / 8),
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
         uint256[] memory ids = new uint256[](1);
@@ -2404,7 +2414,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
         vm.prank(alice);
         try
             RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-                LibVaipakam.RewardDelivery.Wallet
+                LibVaipakam.RewardDelivery.Vault
             )
         returns (uint256, uint256, uint256) {} catch {}
 
@@ -2428,7 +2438,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
         vm.prank(alice);
         try
             RewardClaimFacet(address(diamond)).claimInteractionRewardsTo(
-                LibVaipakam.RewardDelivery.Wallet
+                LibVaipakam.RewardDelivery.Vault
             )
         returns (uint256, uint256, uint256) {} catch {}
 
@@ -2751,11 +2761,11 @@ contract GovernorDualAccumulatorTest is SetupTest {
         // comparison says the tokens actually went to the CLAIMANT rather
         // than somewhere else. A consumption moves tokens; a release does not.
         uint256 custodyBefore = vpfi.balanceOf(address(diamond));
-        uint256 aliceBefore = vpfi.balanceOf(alice);
+        uint256 aliceBefore = _vaultFree(alice, address(vpfi));
 
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond))
-            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
+            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Vault);
 
         // Codex #1907 r7 — anchor `paid` ITSELF. I declined this last round on
         // the grounds that the fresh leg has its own coverage, and that reason
@@ -2770,7 +2780,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
             paid, expectPayout, 1e6, "the claim paid this claimant's whole share"
         );
         assertEq(
-            vpfi.balanceOf(alice) - aliceBefore,
+            _vaultFree(alice, address(vpfi)) - aliceBefore,
             paid,
             "the claimant received what the claim reported paying"
         );
@@ -2836,11 +2846,11 @@ contract GovernorDualAccumulatorTest is SetupTest {
         // unanchored second RELEASE — an assertion that exists three lines
         // away from where its twin belongs.
         uint256 custodyMid = vpfi.balanceOf(address(diamond));
-        uint256 bobBefore = vpfi.balanceOf(bob);
+        uint256 bobBefore = _vaultFree(bob, address(vpfi));
 
         vm.prank(bob);
         (uint256 paid2, , ) = RewardClaimFacet(address(diamond))
-            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
+            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Vault);
 
         assertApproxEqAbs(
             paid2,
@@ -2849,7 +2859,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
             "and the second claim paid the second claimant's whole share"
         );
         assertEq(
-            vpfi.balanceOf(bob) - bobBefore,
+            _vaultFree(bob, address(vpfi)) - bobBefore,
             paid2,
             "the second claimant received what their claim reported paying"
         );
@@ -3277,7 +3287,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
 
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond))
-            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
+            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Vault);
 
         uint256 consumed = bucketBefore - _cfg().getRecycleBucket();
         assertApproxEqAbs(
@@ -3375,11 +3385,11 @@ contract GovernorDualAccumulatorTest is SetupTest {
 
         MirrorLedger memory b = _snapMirror(today);
 
-        uint256 aliceBefore = vpfi.balanceOf(alice);
+        uint256 aliceBefore = _vaultFree(alice, address(vpfi));
 
         vm.prank(alice);
         (uint256 paid, , ) = RewardClaimFacet(address(diamond))
-            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Wallet);
+            .claimInteractionRewardsTo(LibVaipakam.RewardDelivery.Vault);
 
         MirrorLedger memory a = _snapMirror(today);
 
@@ -3436,7 +3446,7 @@ contract GovernorDualAccumulatorTest is SetupTest {
             "the payout is the PAYABLE entry's share only, not the forfeited one"
         );
         assertEq(
-            vpfi.balanceOf(alice) - aliceBefore,
+            _vaultFree(alice, address(vpfi)) - aliceBefore,
             paid,
             "and the claimant received exactly that"
         );
@@ -3589,5 +3599,141 @@ contract GovernorDualAccumulatorTest is SetupTest {
             )
         );
         _agg().setGovernorCommitArmedFromDay(today + 3);
+    }
+
+    // ─── #1789: an entry whose expiry began always ends visibly ─────────
+
+    /// @dev Count the `RewardEntryExpired` rows for `id` in recorded logs and
+    ///      return the last one's totals.
+    function _expiredRows(Vm.Log[] memory logs, uint256 id)
+        internal
+        pure
+        returns (uint256 n, uint256 total, uint256 recycled)
+    {
+        bytes32 sig = keccak256("RewardEntryExpired(uint256,address,uint256,uint256)");
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == sig && uint256(logs[i].topics[1]) == id) {
+                ++n;
+                (total, recycled) = abi.decode(logs[i].data, (uint256, uint256));
+            }
+        }
+    }
+
+    /// @dev Forfeit after removal: the first expiry chunk crosses the removal
+    ///      point and credits the legacy leg; the loan then forfeits and the
+    ///      forfeit sweep finishes the entry. The forfeit's terminal now also
+    ///      emits the expiry's terminal row, once, carrying what the expiry
+    ///      chunks had actually moved.
+    function test1789_ForfeitAfterRemoval_EmitsTerminalExpired() public {
+        _canonicalLedgerRaw();
+        _cfg().setRewardClaimHorizonDays(180);
+        _armAndFinalize(5, 700 ether);
+        uint256 id = _seedEntry(alice, 92, 4, 6);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = id;
+        _mut().setInteractionPoolPaidOut(0);
+        _sweeper().sweepExpiredInteractionRewards(ids);
+        _accrueExec(ids, 180 days + 90 days - 7 days);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+        uint256 first = _sweeper().sweepExpiredInteractionRewards(ids);
+        assertGt(first, 0, "LIVE: the first expiry chunk credited");
+        assertTrue(_mut().getRewardEntryExpiryBegunRaw(id), "LIVE: removal began");
+        assertFalse(_mut().getRewardEntryProcessedRaw(id), "LIVE: a tail is still owed");
+
+        _mut().setRewardEntryForfeitedRaw(id);
+        _mut().setLoanActiveLenderEntryId(92, id);
+        vm.recordLogs();
+        for (uint256 k; k < 8 && !_mut().getRewardEntryProcessedRaw(id); ++k) {
+            _facet().sweepForfeitedInteractionRewards(92);
+        }
+        assertTrue(_mut().getRewardEntryProcessedRaw(id), "the forfeit terminalized the entry");
+        (uint256 n, uint256 total,) = _expiredRows(vm.getRecordedLogs(), id);
+        assertEq(n, 1, "exactly one terminal expiry row");
+        assertEq(total, first, "carrying what the expiry chunks moved, not the forfeited tail");
+    }
+
+    /// @dev Expiry, empty remaining window: a removed entry whose cursor
+    ///      already sits at its end has nothing left to settle. The sweep
+    ///      retires it with the terminal expiry row instead of leaving it
+    ///      unprocessed forever.
+    function test1789_RemovedEntryWithEmptyRemainder_Terminalizes() public {
+        _canonicalLedgerRaw();
+        _cfg().setRewardClaimHorizonDays(180);
+        _armAndFinalize(5, 700 ether);
+        uint256 id = _seedEntry(alice, 94, 4, 6);
+        _mut().setRewardEntryExpiryBegunRaw(id, true);
+        _mut().setRewardEntryClaimNextDayRaw(id, 6);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = id;
+        vm.recordLogs();
+        _sweeper().sweepExpiredInteractionRewards(ids);
+        assertTrue(_mut().getRewardEntryProcessedRaw(id), "retired");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (uint256 n,,) = _expiredRows(logs, id);
+        assertEq(n, 1, "with its terminal expiry row");
+        assertEq(_retiredRows(logs, id), 1, "through the one empty-window retirement");
+        _sweeper().sweepExpiredInteractionRewards(ids); // idempotent
+    }
+
+    function _retiredRows(Vm.Log[] memory logs, uint256 id) internal pure returns (uint256 n) {
+        bytes32 sig = keccak256("RewardEntryRetiredEmpty(uint256)");
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == sig && uint256(logs[i].topics[1]) == id) ++n;
+        }
+    }
+
+    /// @dev Expiry sweep, empty window, NOT removed: the pricing core answers
+    ///      "empty", so the sweep retires the entry with
+    ///      {RewardEntryRetiredEmpty} and no expiry row (no removal began).
+    function test1789_SweepRetiresEmptyWindow() public {
+        _canonicalLedgerRaw();
+        _cfg().setRewardClaimHorizonDays(180);
+        _armAndFinalize(5, 700 ether);
+        uint256 id = _seedEntry(alice, 95, 4, 6);
+        _mut().setRewardEntryClaimNextDayRaw(id, 6);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = id;
+        vm.recordLogs();
+        _sweeper().sweepExpiredInteractionRewards(ids);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertTrue(_mut().getRewardEntryProcessedRaw(id), "retired");
+        assertEq(_retiredRows(logs, id), 1, "RewardEntryRetiredEmpty");
+        (uint256 n,,) = _expiredRows(logs, id);
+        assertEq(n, 0, "no expiry row: removal never began");
+    }
+
+    /// @dev Expiry sweep, window not yet priceable (its days are not final):
+    ///      "not priced" alone never retires. The entry is left untouched.
+    function test1789_SweepLeavesUnpriceableEntryUntouched() public {
+        _canonicalLedgerRaw();
+        _cfg().setRewardClaimHorizonDays(180);
+        _armAndFinalize(5, 700 ether);
+        uint256 id = _seedEntry(alice, 97, 4, 40); // days through 39 are not final
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = id;
+        vm.recordLogs();
+        _sweeper().sweepExpiredInteractionRewards(ids);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertFalse(_mut().getRewardEntryProcessedRaw(id), "left unprocessed");
+        assertFalse(_mut().getRewardEntryExpiryBegunRaw(id), "no removal begun");
+        assertEq(_retiredRows(logs, id), 0, "not retired");
+        (uint256 n,,) = _expiredRows(logs, id);
+        assertEq(n, 0, "no expiry row");
+    }
+
+    /// @dev Forfeit, armed branch, empty window: a forfeited armed entry
+    ///      whose cursor sits at its end is retired, not rescanned forever.
+    function test1789_ForfeitArmedEmptyWindow_Retires() public {
+        _canonicalLedgerRaw();
+        _armAndFinalize(5, 700 ether);
+        uint256 id = _seedEntry(alice, 96, 5, 6);
+        _mut().setRewardEntryClaimNextDayRaw(id, 6);
+        _mut().setRewardEntryForfeitedRaw(id);
+        _mut().setLoanActiveLenderEntryId(96, id);
+        vm.expectEmit(true, false, false, false);
+        emit RewardEntryRetiredEmpty(id);
+        (uint256 swept, ) = _facet().sweepForfeitedInteractionRewards(96);
+        assertEq(swept, 0, "nothing moves");
+        assertTrue(_mut().getRewardEntryProcessedRaw(id), "the entry is retired");
     }
 }

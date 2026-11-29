@@ -120,8 +120,8 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
             cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay, fillAmount
         );
 
-        // #393 v1-d — the fill is drawn from the slot's capital lien (a fill can
-        // never lend more than the lender has funded) and materialized as a
+        // #3811 — the fill is drawn from the owner's lending balance in the
+        // asset (a fill can never lend more than is set aside) and materialized as a
         // single-fill lender slice (creator = lender) at the slot's floor rate.
         uint256 sliceOfferId = LibIntentFill.drawAndMaterialize(
             lender, lendingAsset, collateralAsset, slot, fillAmount, reqColl,

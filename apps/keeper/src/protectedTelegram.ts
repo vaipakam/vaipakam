@@ -74,7 +74,11 @@ export const ALERT_PAGE = 50;
 export const ALERT_NEXT_ITEM = 'alert-next';
 /** An event older than this when first read is not alerted. */
 export const ALERT_MAX_AGE_SEC = 60 * 60;
-export const ALERT_EVENTS = ['VaultLocked', 'PayoutQueued', 'ReplacementProposed'] as const;
+/** Every delayed change the alerts carry. A queued gather (#3871 family:
+ *  `BorrowingFacet.gather` on a protected account) names no account; its
+ *  vault is the borrowing's owner, read at the head. */
+export const ALERT_EVENTS = ['VaultLocked', 'PayoutQueued', 'ReplacementProposed', 'BorrowingGatherQueued'] as const;
+const GATHER_EVENT = 'BorrowingGatherQueued';
 /** The refusal of a keeper the owner has not granted the lock bit. */
 export const NOT_GRANTED = 'KeeperAccessRequired';
 
@@ -374,16 +378,30 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
   // Whom each account's alerts go to: its manager at the head, read once per
   // account this step (see `managerOf`).
   const managers = new Map<Address, Address>();
+  // A borrowing's owner, read once per borrowing this step.
+  const owners = new Map<bigint, Address | null>();
   try {
     for (const row of page.rows) {
-      const account = lower(row.args.account);
       let finished = true;
       let wentOut = false;
-      if (account === null) {
+      // The vault the row is about. A queued gather names none: its vault is
+      // the borrowing's owner, read at the head once the row is known fresh.
+      let account: Address | null = row.kind === GATHER_EVENT ? null : lower(row.args.account);
+      const fresh = d.nowSec() - row.blockAt <= ALERT_MAX_AGE_SEC;
+      if (row.kind === GATHER_EVENT && fresh) {
+        // eslint-disable-next-line no-await-in-loop
+        const owner = await borrowingOwner(d, owners, uint(row.args.borrowingId));
+        if (owner === 'unread') {
+          d.sender.noteUnread('alert', `the owner of borrowing ${String(row.args.borrowingId)} (a queued gather)`);
+          break;
+        }
+        account = owner;
+      }
+      if (account === null && (row.kind !== GATHER_EVENT || fresh)) {
         // A row it cannot read alerts nobody, and keeps its place.
-      } else if (d.nowSec() - row.blockAt > ALERT_MAX_AGE_SEC) {
+      } else if (!fresh) {
         report.stale += 1;
-      } else {
+      } else if (account !== null) {
         // eslint-disable-next-line no-await-in-loop
         const manager = await managerOf(d, managers, account);
         if (manager === null) {
@@ -486,6 +504,28 @@ async function managerOf(d: TelegramStepDeps, seen: Map<Address, Address>, accou
   return manager;
 }
 
+/**
+ * The owner of a borrowing, the vault a queued gather into it is about. Read
+ * at the head, once per borrowing a step; `unread` when the read failed (the
+ * alert then waits), null for a borrowing with no owner (nobody to tell).
+ */
+async function borrowingOwner(d: TelegramStepDeps, seen: Map<bigint, Address | null>, id: bigint | null): Promise<Address | null | 'unread'> {
+  if (id === null) return null;
+  if (seen.has(id)) return seen.get(id)!;
+  let owner: Address | null;
+  try {
+    const v = await d.r.one<{ owner: string }>('getBorrowing', [id]);
+    owner = lower(v?.owner);
+    if (owner === ZERO) owner = null;
+  } catch (err) {
+    if (err instanceof PastRunDeadline) throw err;
+    return 'unread';
+  }
+  seen.set(id, owner);
+  return owner;
+}
+const ZERO = '0x0000000000000000000000000000000000000000';
+
 /** The alert as data, `wait` when a read it needs is not available yet, or
  *  `skip` for an event it cannot put into words. It names the vault
  *  (`account`); `manager` is who receives it. */
@@ -499,6 +539,15 @@ async function composeAlert(
   switch (kind) {
     case 'VaultLocked':
       return { kind: 'locked', by: lower(args.by) };
+    case GATHER_EVENT: {
+      const loanId = uint(args.loanId);
+      const borrowingId = uint(args.borrowingId);
+      const by = lower(args.setBy);
+      const effectiveAt = uint(args.effectiveAt);
+      if (loanId === null || borrowingId === null || by === null || effectiveAt === null) return 'skip';
+      if (loanId > BigInt(Number.MAX_SAFE_INTEGER) || borrowingId > BigInt(Number.MAX_SAFE_INTEGER) || effectiveAt < 1n || effectiveAt > 2n ** 40n) return 'skip';
+      return { kind: 'gather', loanId: Number(loanId), borrowingId: Number(borrowingId), by, effectiveAt: Number(effectiveAt) };
+    }
     case 'ReplacementProposed': {
       const nominee = lower(args.nominee);
       const by = lower(args.by);

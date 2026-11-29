@@ -14,6 +14,7 @@ import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -30,6 +31,7 @@ import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {SwapAttemptFacet} from "../src/facets/SwapAttemptFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -38,11 +40,15 @@ import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
+import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
+import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
+import {PayoutRuleCrossing} from "./lib/PayoutRuleCrossing.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {RefinanceRecordRollout} from "./lib/RefinanceRecordRollout.sol";
@@ -126,6 +132,9 @@ contract RedeployFacets is Script {
     /// @notice #3685 - the target Diamond predates the collateral pledged
     ///         total; see {_requireCollateralConcentration}.
     error PredatesCollateralConcentration(address diamond);
+    /// @notice #3864 - the target Diamond predates the network closing
+    ///         switch; see {_requireNetworkClosingHost}.
+    error PredatesNetworkClosing(address diamond);
     /// @notice #1558 - the target Diamond predates the refinance payoff
     ///         permit; see {_requireRefinancePayoffPermit}.
     error PredatesRefinancePayoffPermit(address diamond);
@@ -143,12 +152,11 @@ contract RedeployFacets is Script {
     error PredatesValidUntilEntries(address diamond);
 
     function run() external {
-        uint256 deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
         // Read from deployments/<chain>/addresses.json with chain-prefixed
         // env fallback. Replaces the previous unprefixed `DIAMOND_ADDRESS`
         // env which was inconsistent with sibling scripts and risked
         // broadcasting against the wrong Diamond if env state was stale.
-        runWith(Deployments.readDiamond(), deployerKey);
+        _redeployWith(Deployments.readDiamond(), Signers.role("DEPLOYER"));
     }
 
     /**
@@ -166,6 +174,13 @@ contract RedeployFacets is Script {
      *         than a copy of it.
      */
     function runWith(address diamond, uint256 deployerKey) public {
+        _redeployWith(diamond, Signers.fromKey("DEPLOYER", deployerKey));
+    }
+
+    /// @dev The body of {run} and {runWith}: every broadcast goes through
+    ///      `Signers` (#3891), so a rehearsal signs as the impersonated
+    ///      deployer address and a real run with the key.
+    function _redeployWith(address diamond, Signer memory deployer) internal {
         console.log("Diamond:", diamond);
         // #2092 item 1 — refuse code that drops a storage-layout fact this
         // chain records, before anything is broadcast (needs `--ffi`); the
@@ -188,6 +203,8 @@ contract RedeployFacets is Script {
         _requireSlice3Diamond(diamond);
         _requireVaultBeaconDiamond(diamond);
         _requirePositionNFTDiamond(diamond);
+        // #3744 - and one from before the payout and offer-holder rule.
+        PayoutRuleCrossing.requireRouted(diamond);
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         // #3272 part 2 - and one from before the price guard.
@@ -219,6 +236,9 @@ contract RedeployFacets is Script {
         // #3685 - and one from before the collateral pledged total; see
         // {_requireCollateralConcentration}.
         _requireCollateralConcentration(diamond);
+        // #3864 - and one from before the network closing switch; see
+        // {_requireNetworkClosingHost}.
+        _requireNetworkClosingHost(diamond);
         // #1209 / #1808 - and one from before the interest ledger; see
         // {_requireInterestLedger}.
         _requireInterestLedger(diamond);
@@ -231,7 +251,7 @@ contract RedeployFacets is Script {
         _requireTreasuryFeeFloor(diamond);
         _requireVaultOutflowPolicy(diamond);
 
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployer);
 
         RiskFacet riskFacet = RiskFacet(ArtifactDeploy.deploy(type(RiskFacet).name));
         // #658 — the split liquidation path (triggerLiquidationSplit) got the
@@ -315,7 +335,9 @@ contract RedeployFacets is Script {
         VaultFactoryFacet vaultFactoryFacet = VaultFactoryFacet(ArtifactDeploy.deploy(type(VaultFactoryFacet).name));
         // #1649 — #1503 gave both `EarlyWithdrawalFacet` sale entry points
         // (`sellLoanViaBuyOffer`, `createLoanSaleOffer`) a cross-facet call to
-        // `RiskPreviewFacet.saleAdmission`. That selector is NEW, so refreshing
+        // `saleAdmission` (on `SaleAdmissionFacet` since #3843, which
+        // `_saleExitVerdictCuts` carries; RiskPreviewFacet is still cut here
+        // for the match core's `initRiskBounds`). That selector is NEW, so refreshing
         // EarlyWithdrawalFacet alone would install sale code that calls an
         // unrouted selector — every sale reverting `FunctionDoesNotExist`
         // through the fallback, with the new bytecode live. Deploy the
@@ -415,10 +437,13 @@ contract RedeployFacets is Script {
         // selector changed: the new one is partitioned with the Add set above
         // (an Add on a pre-#2696 Diamond, a Replace after), and the old one is
         // Removed wherever it is still routed (empty on a fresh or migrated
-        // Diamond, so the step is idempotent).
-        bytes4[] memory retiredRiskSetter = new bytes4[](1);
-        retiredRiskSetter[0] = FacetSelectors.retiredUpdateRiskParamsSelector();
-        (, bytes4[] memory riskToRemove) = _partitionByRouting(diamond, retiredRiskSetter);
+        // Diamond, so the step is idempotent). K1 retired the external
+        // `completeOffset` recovery entry the same way: removed wherever it
+        // is still routed, so it never stays on the old offset bytecode.
+        bytes4[] memory retiredSelectors = new bytes4[](2);
+        retiredSelectors[0] = FacetSelectors.retiredUpdateRiskParamsSelector();
+        retiredSelectors[1] = FacetSelectors.retiredCompleteOffsetSelector();
+        (, bytes4[] memory retiredToRemove) = _partitionByRouting(diamond, retiredSelectors);
         // #658 — same Add/Replace-by-routing split for the ConsolidationFacet
         // selector set: on a current-version diamond the two #594 standalone
         // entries are already routed (Replace) and the three #658 entries are
@@ -525,7 +550,8 @@ contract RedeployFacets is Script {
         (bytes4[] memory rpToAdd, bytes4[] memory rpToReplace) =
             _partitionByRouting(diamond, FacetSelectors.riskPreview());
         // #2459 r4 — `previewIntent` gained the route's outer initiator, so its
-        // selector CHANGED: the new one is in `riskPreview()` above, and the old
+        // selector CHANGED: the new one is in `intentPreview()` (on
+        // IntentPreviewFacet since #3843, `_intentPreviewCuts`), and the old
         // one is Removed wherever it is still routed (empty on a fresh or
         // migrated Diamond, so the step is idempotent).
         bytes4[] memory retiredPreview = new bytes4[](1);
@@ -581,11 +607,21 @@ contract RedeployFacets is Script {
             _forcedSaleEntryCuts(diamond, address(defaultedFacet));
         // #1841 - both lender-exit entries gate on SaleExitVerdictFacet by
         // self-call, so the host rides the same cut as the two entries above.
-        IDiamondCut.FacetCut[] memory verdictCuts = _saleExitVerdictCuts(diamond);
+        // #3843 - the standing-intent preview's host rides with it: it inlines
+        // the match core this refresh carries and was split off
+        // RiskPreviewFacet (cut above). Joined into one list so `runWith`
+        // gains no local.
+        IDiamondCut.FacetCut[] memory verdictCuts =
+            _concatCuts(
+                _concatCuts(_saleExitVerdictCuts(diamond), _intentPreviewCuts(diamond)),
+                // #3902 - the listed sale's settlement left EarlyWithdrawalFacet;
+                // its two routed selectors move to the new host by Replace.
+                _earlyWithdrawalSettleCuts(diamond)
+            );
 
         uint256 nExtra = sellCuts.length + verdictCuts.length +
             (hfToAdd.length > 0 ? 1 : 0) + (hfToReplace.length > 0 ? 1 : 0) +
-            (riskToRemove.length > 0 ? 1 : 0) +
+            (retiredToRemove.length > 0 ? 1 : 0) +
             (consToAdd.length > 0 ? 1 : 0) + (consToReplace.length > 0 ? 1 : 0) +
             (ewToAdd.length > 0 ? 1 : 0) +
             (ewdToAdd.length > 0 ? 1 : 0) +
@@ -655,8 +691,8 @@ contract RedeployFacets is Script {
         for (uint256 i = 0; i < verdictCuts.length; i++) {
             cuts[idx++] = verdictCuts[i];
         }
-        if (riskToRemove.length > 0) {
-            cuts[idx++] = _remove(riskToRemove);
+        if (retiredToRemove.length > 0) {
+            cuts[idx++] = _remove(retiredToRemove);
         }
         if (hfToReplace.length > 0) {
             cuts[idx++] = _replace(address(riskFacet), hfToReplace);
@@ -863,7 +899,7 @@ contract RedeployFacets is Script {
         console.log("  RiskPreview selectors added: ", rpToAdd.length);
         console.log("  RiskPreview selectors repl.: ", rpToReplace.length);
         console.log("  Retired previewIntent removed:", rpToRemove.length);
-        console.log("  Retired 4-arg updateRiskParams removed:", riskToRemove.length);
+        console.log("  Retired updateRiskParams/completeOffset removed:", retiredToRemove.length);
         console.log("  RepayPeriodic selectors repl.:", rpsToReplace.length);
         console.log("  EncumbranceMutate repl.:      ", encToReplace.length);
         console.log("  EncumbranceMutate added:      ", encToAdd.length);
@@ -881,7 +917,7 @@ contract RedeployFacets is Script {
         console.log("  ForcedSale selectors added:      ", fsToAdd.length);
         console.log("  ForcedSale selectors repl.:      ", fsToReplace.length);
         console.log("  Sell-amount entry cuts (#2796):  ", sellCuts.length);
-        console.log("  Sale-exit verdict cuts (#1841):  ", verdictCuts.length);
+        console.log("  Read-host cuts (#1841, #3843):   ", verdictCuts.length);
     }
 
     /// @dev #1566 S2b - the fallback-custody boundary. From S2b the fallback
@@ -1127,6 +1163,26 @@ contract RedeployFacets is Script {
             IDiamondLoupe(diamond).facetAddress(VPFIDiscountAccumulatorFacet.syncTierRecord.selector)
                 == address(0)
         ) revert PredatesTierRecordSeam(diamond);
+    }
+
+    /// @dev #3864 (Codex #3842) - refuse a Diamond from before the network
+    ///      closing switch. Every opening step (loan creation, the offer
+    ///      book's entry, the position migrations inlined from LibLoan, the
+    ///      Auto-lend slot writes, the in-place extension) now self-calls
+    ///      `LegalFacet.requireMayOpen`, and the previews ask
+    ///      `LegalFacet.openingBlocker`. This curated set refreshes some of
+    ///      those callers but not LegalFacet, so on an older Diamond every
+    ///      refreshed opening step would revert `FunctionDoesNotExist`.
+    ///      Crossing the boundary is a fresh deploy or
+    ///      `RefreshAllFacetsInPlace`, never this refresh. The markers are
+    ///      the routing of both selectors. Called before the broadcast
+    ///      starts, so a refused run sends nothing.
+    function _requireNetworkClosingHost(address diamond) internal view {
+        IDiamondLoupe loupe = IDiamondLoupe(diamond);
+        if (
+            loupe.facetAddress(LegalFacet.requireMayOpen.selector) == address(0)
+                || loupe.facetAddress(LegalFacet.openingBlocker.selector) == address(0)
+        ) revert PredatesNetworkClosing(diamond);
     }
 
     /// @dev #3685 - refuse a Diamond from before the collateral pledged
@@ -1426,11 +1482,15 @@ contract RedeployFacets is Script {
     ///      Deploys the host and partitions its selectors by live routing (Add
     ///      on a pre-#1841 Diamond, Replace on a current one). Kept out of
     ///      `runWith` so its locals do not join that frame.
-    /// @dev The cuts of two read hosts this refresh carries beside the
+    /// @dev The cuts of three read hosts this refresh carries beside the
     ///      facets that read them: SaleExitVerdictFacet (#1841, both sale
-    ///      entries self-call it) and ForcedSalePreviewFacet (#3205 part 2, the
-    ///      forced-sale previews, sized by the same `LibForcedSalePlan` rule
-    ///      ForcedSaleFacet sells by, so the two are refreshed together).
+    ///      entries self-call it), SaleAdmissionFacet (#3843, split off
+    ///      RiskPreviewFacet: the verdict's `LibSaleSolvency` self-calls its
+    ///      `saleAdmission`, #1649) and ForcedSalePreviewFacet (#3205 part 2,
+    ///      the forced-sale previews, sized by the same `LibForcedSalePlan`
+    ///      rule ForcedSaleFacet sells by, so the two are refreshed together).
+    ///      On a Diamond cut before #3843 the three sale reads are routed to
+    ///      RiskPreviewFacet, so they partition to Replace, which moves them.
     function _saleExitVerdictCuts(address diamond)
         internal
         returns (IDiamondCut.FacetCut[] memory out)
@@ -1439,19 +1499,81 @@ contract RedeployFacets is Script {
         console.log("SaleExitVerdictFacet: ", host);
         address preview = ArtifactDeploy.deploy(type(ForcedSalePreviewFacet).name);
         console.log("ForcedSalePreviewFacet:", preview);
+        address admission = ArtifactDeploy.deploy(type(SaleAdmissionFacet).name);
+        console.log("SaleAdmissionFacet:   ", admission);
         (bytes4[] memory toAdd, bytes4[] memory toReplace) =
             _partitionByRouting(diamond, FacetSelectors.saleExitVerdict());
         (bytes4[] memory pvAdd, bytes4[] memory pvReplace) =
             _partitionByRouting(diamond, FacetSelectors.forcedSalePreview());
+        (bytes4[] memory saAdd, bytes4[] memory saReplace) =
+            _partitionByRouting(diamond, FacetSelectors.saleAdmission());
         out = new IDiamondCut.FacetCut[](
             (toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0) + (pvAdd.length > 0 ? 1 : 0)
-                + (pvReplace.length > 0 ? 1 : 0)
+                + (pvReplace.length > 0 ? 1 : 0) + (saAdd.length > 0 ? 1 : 0) + (saReplace.length > 0 ? 1 : 0)
         );
         uint256 i;
         if (toReplace.length > 0) out[i++] = _replace(host, toReplace);
         if (toAdd.length > 0) out[i++] = _add(host, toAdd);
         if (pvReplace.length > 0) out[i++] = _replace(preview, pvReplace);
         if (pvAdd.length > 0) out[i++] = _add(preview, pvAdd);
+        if (saReplace.length > 0) out[i++] = _replace(admission, saReplace);
+        if (saAdd.length > 0) out[i++] = _add(admission, saAdd);
+    }
+
+    /// @dev #3843 - the standing-intent fill preview's host. `previewIntent`
+    ///      inlines the shared match core (`LibOfferMatch`), so it is refreshed
+    ///      with the match hosts and with RiskPreviewFacet, whose
+    ///      `initRiskBounds` that core self-calls. On a Diamond cut before
+    ///      #3843 the selector is routed to RiskPreviewFacet, so it partitions
+    ///      to Replace, which moves it here; `riskPreview()` no longer carries
+    ///      it, so without this cut it would stay on the old RiskPreviewFacet
+    ///      bytecode. Kept out of `runWith` so its locals do not join that frame.
+    function _intentPreviewCuts(address diamond)
+        internal
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        address host = ArtifactDeploy.deploy(type(IntentPreviewFacet).name);
+        console.log("IntentPreviewFacet:   ", host);
+        (bytes4[] memory toAdd, bytes4[] memory toReplace) =
+            _partitionByRouting(diamond, FacetSelectors.intentPreview());
+        out = new IDiamondCut.FacetCut[]((toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0));
+        uint256 i;
+        if (toReplace.length > 0) out[i++] = _replace(host, toReplace);
+        if (toAdd.length > 0) out[i++] = _add(host, toAdd);
+    }
+
+    /// @dev #3902 - the listed sale's settlement host, split off
+    ///      EarlyWithdrawalFacet. On a Diamond from before the split both
+    ///      selectors are routed to the old EarlyWithdrawalFacet, so they
+    ///      partition to a Replace that moves them here; neither may be left
+    ///      behind, or `acceptOffer`'s auto-link would complete a sale on the
+    ///      pre-split bytecode beside a refreshed listing.
+    function _earlyWithdrawalSettleCuts(address diamond)
+        internal
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        address host = ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name);
+        console.log("EarlyWithdrawalSettle:", host);
+        // #3790 K2 — the accept's completion is the facet's only entry; the
+        // external `completeLoanSale` is removed through {_retiredSelectors}.
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
+        (bytes4[] memory toAdd, bytes4[] memory toReplace) = _partitionByRouting(diamond, sels);
+        out = new IDiamondCut.FacetCut[]((toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0));
+        uint256 i;
+        if (toReplace.length > 0) out[i++] = _replace(host, toReplace);
+        if (toAdd.length > 0) out[i++] = _add(host, toAdd);
+    }
+
+    /// @dev `a` followed by `b`, in order.
+    function _concatCuts(IDiamondCut.FacetCut[] memory a, IDiamondCut.FacetCut[] memory b)
+        internal
+        pure
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        out = new IDiamondCut.FacetCut[](a.length + b.length);
+        for (uint256 i = 0; i < a.length; i++) out[i] = a[i];
+        for (uint256 i = 0; i < b.length; i++) out[a.length + i] = b[i];
     }
 
     function _loanSelectors() internal pure returns (bytes4[] memory s) {
@@ -1474,24 +1596,20 @@ contract RedeployFacets is Script {
     ///      `address(this)`-gated `completeOffsetInternal` the accept path
     ///      reaches, so no offset selector stays on the pre-split bytecode.
     function _precloseOffsetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         s[0] = PrecloseOffsetFacet.offsetWithNewOffer.selector;
-        s[1] = PrecloseOffsetFacet.completeOffset.selector;
-        s[2] = PrecloseOffsetFacet.completeOffsetInternal.selector;
+        s[1] = PrecloseOffsetFacet.completeOffsetInternal.selector;
     }
 
     function _earlyWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](1);
+        // #3412 — the one quote- and deadline-bound listing entry. This script
+        // refuses a Diamond from before #3412 ({_requireValidUntilEntries}),
+        // so it is routed.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        // `completeLoanSaleInternal`, the address(this)-gated completion the
-        // accept drives, is the only completion since #3790 K2 removed the
-        // external recovery entry (retired through {_retiredSelectors}). A
-        // Replace cut must carry the facet's WHOLE routed surface (#778/#779).
-        s[1] = EarlyWithdrawalFacet.completeLoanSaleInternal.selector;
-        // #3412 — `createLoanSaleOffer` (s[0]) is the one quote- and
-        // deadline-bound listing entry. This script refuses a Diamond from
-        // before #3412 ({_requireValidUntilEntries}), so every selector here
-        // is routed.
+        // #3902 — `completeLoanSaleInternal` (#951 / #1123: the completion
+        // OfferAcceptFacet drives) left this facet for
+        // EarlyWithdrawalSettleFacet; {_earlyWithdrawalSettleCuts} moves it.
     }
 
     /// @dev #1780 — the direct lender-exit route's whole routed surface.

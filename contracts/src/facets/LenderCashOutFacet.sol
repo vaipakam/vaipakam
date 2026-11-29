@@ -566,4 +566,58 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         out = new bytes(ret.length - 4);
         for (uint256 i; i < out.length; ++i) out[i] = ret[i + 4];
     }
+
+    // ─── The slot routes' previews ────────────────────────────────────────
+    // Each runs its route's own admission on InstantTakeoverFacet (the revert
+    // form, through the Diamond) and returns its verdict, so a preview and the
+    // route cannot disagree. Moved here from InstantTakeoverFacet (#3760,
+    // EIP-170 room), beside the door's own preview; selectors unchanged.
+
+    /// @notice #3761 — whether {takeoverInstant} would accept handing
+    ///         `loanId` to `incoming`'s slot `slot` if `caller` sent it now,
+    ///         and what the outgoing holder would receive.
+    /// @dev    Runs the same admission the takeover runs
+    ///         ({InstantTakeoverFacet.requireTakeoverAdmissible}),
+    ///         so the two cannot disagree. A refusal is returned as the custom
+    ///         error the takeover would raise. What it does not cover: the
+    ///         transaction deadline and the pause.
+    /// @return accepted      Whether the takeover would be accepted.
+    /// @return refusal       The ABI-encoded error it would revert with, or
+    ///                       empty when accepted.
+    /// @return principalPaid The principal outstanding the incoming slot pays
+    ///                       into the outgoing holder's vault. A token that
+    ///                       charges on transfer delivers less; the takeover
+    ///                       measures what arrives. The holder's earned
+    ///                       interest is not in it: it stays a seller claim on
+    ///                       the loan, paid as the borrower pays interest.
+    function previewTakeover(uint256 loanId, address caller, address incoming, uint8 slot)
+        external
+        view
+        returns (bool accepted, bytes memory refusal, uint256 principalPaid)
+    {
+        try InstantTakeoverFacet(address(this)).requireTakeoverAdmissible(loanId, caller, incoming, slot) returns (uint256 principal) {
+            return (true, "", principal);
+        } catch (bytes memory reason) {
+            return (false, reason, 0);
+        }
+    }
+
+    /// @notice Whether {sellToSlot} would accept selling `loanId` to
+    ///         `incoming`'s slot `slot` if `caller` sent it now, and the
+    ///         price. Runs the sale's own admission. What it does not cover:
+    ///         the deadline, the pause and the seller's least. Under the
+    ///         holder's instruction the price is the holder's own. A token
+    ///         that charges on transfer delivers
+    ///         less than the price; the sale measures what arrives.
+    function previewSellToSlot(uint256 loanId, address caller, address incoming, uint8 slot)
+        external
+        view
+        returns (bool accepted, bytes memory refusal, uint256 price)
+    {
+        try InstantTakeoverFacet(address(this)).requireSellToSlotAdmissible(loanId, caller, incoming, slot) returns (uint256 p) {
+            return (true, "", p);
+        } catch (bytes memory reason) {
+            return (false, reason, 0);
+        }
+    }
 }

@@ -72,6 +72,7 @@ import {
   readDiscountedLiquidation,
 } from './discountedLiquidation';
 import { estimateTxFeeWei } from './txFee';
+import { noteSwitch } from './decisionRecord';
 import {
   BPS,
   MAX_PARTIAL_FRACTION_BPS,
@@ -854,42 +855,57 @@ export async function maybeAutonomousLiquidate(
  * forever, leaving the pass permanently dark. Which is the same failure this
  * module's logging exists to expose, one layer down.
  */
-export type PassArmingFlag =
-  | 'REWARD_REMIT_ENABLED'
-  | 'REWARD_REMIT_ACK_ENABLED'
-  | 'REWARD_COMMIT_ENABLED'
-  | 'REWARD_SANCTIONS_KEEPER_ENABLED'
-  | 'REWARD_HORIZON_HEARTBEAT_ENABLED'
-  | 'REWARD_DAY_CLOSE_ENABLED'
-  | 'GRACE_DEFAULT_ENABLED'
-  | 'PERIODIC_SETTLE_ENABLED'
-  | 'HELD_RECOMMIT_ENABLED'
-  | 'REWARD_CLOSE_OUT_ENABLED'
-  | 'REWARD_ZEROED_DAY_ENABLED'
-  | 'REWARD_DELIVERY_CONFLICT_ENABLED'
-  | 'REWARD_RETURN_TRANSPORT_ENABLED'
-  | 'REWARD_REMAINDER_RETURN_ENABLED'
-  | 'REWARD_ENTRY_SETTLE_ENABLED'
-  | 'PROTOCOL_UPKEEP_ENABLED'
-  | 'PREPAY_AUTO_LIST_ENABLED'
-  | 'PROTECTED_ACCOUNT_ENABLED'
-  | 'PROTECTED_LOCK_ENABLED'
-  | 'PROTECTED_ALERTS_ENABLED'
-  | 'STANDIN_REFRESH_ENABLED'
-  | 'POSITION_UPKEEP_ENABLED'
-  | 'BACKSTOP_FILL_ENABLED'
-  | 'REWARD_STAGING_UPKEEP_ENABLED'
-  | 'REWARD_STAGING_UNWIND_ENABLED'
-  | 'EXPIRED_TEARDOWN_ENABLED'
-  | 'VAULT_BEACON_UPKEEP_ENABLED'
-  | 'KEEPER_FEE_BALANCE_ALERT_ENABLED'
-  | 'PRICE_CHECKPOINT_ENABLED'
-  | 'ASSET_RANKINGS_ENABLED'
-  | 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED'
-  | 'TIER_PUSH_RETRY_ENABLED'
-  | 'TIER_EXCLUSION_REFRESH_ENABLED'
-  | 'REWARD_INDEX_COMPACT_ENABLED'
-  | 'SANCTIONS_FLAG_REFRESH_ENABLED';
+export const PASS_ARMING_FLAGS = [
+  'REWARD_REMIT_ENABLED',
+  'REWARD_REMIT_ACK_ENABLED',
+  'REWARD_COMMIT_ENABLED',
+  'REWARD_SANCTIONS_KEEPER_ENABLED',
+  'REWARD_HORIZON_HEARTBEAT_ENABLED',
+  'REWARD_DAY_CLOSE_ENABLED',
+  'GRACE_DEFAULT_ENABLED',
+  'PERIODIC_SETTLE_ENABLED',
+  'HELD_RECOMMIT_ENABLED',
+  'REWARD_CLOSE_OUT_ENABLED',
+  'REWARD_ZEROED_DAY_ENABLED',
+  'REWARD_DELIVERY_CONFLICT_ENABLED',
+  'REWARD_RETURN_TRANSPORT_ENABLED',
+  'REWARD_REMAINDER_RETURN_ENABLED',
+  'REWARD_ENTRY_SETTLE_ENABLED',
+  'PROTOCOL_UPKEEP_ENABLED',
+  'PREPAY_AUTO_LIST_ENABLED',
+  'PROTECTED_ACCOUNT_ENABLED',
+  'PROTECTED_LOCK_ENABLED',
+  'PROTECTED_ALERTS_ENABLED',
+  'STANDIN_REFRESH_ENABLED',
+  'POSITION_UPKEEP_ENABLED',
+  'BACKSTOP_FILL_ENABLED',
+  'REWARD_STAGING_UPKEEP_ENABLED',
+  'REWARD_STAGING_UNWIND_ENABLED',
+  'EXPIRED_TEARDOWN_ENABLED',
+  'VAULT_BEACON_UPKEEP_ENABLED',
+  'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'PRICE_CHECKPOINT_ENABLED',
+  'RATE_REFERENCE_UPDATE_ENABLED',
+  'EXIT_RUNNER_ENABLED',
+  'FALLBACK_END_ENABLED',
+  'FALLBACK_FINISH_ENABLED',
+  'TERMS_ALERT_ENABLED',
+  'ASSET_RANKINGS_ENABLED',
+  'MARKET_DATA_COINGECKO_ENABLED',
+  'MARKET_DATA_COINPAPRIKA_ENABLED',
+  'MARKET_DATA_DEFILLAMA_ENABLED',
+  'LIQUIDITY_TIER_ENABLED',
+  'PREPAY_SALE_SANCTIONS_SYNC_ENABLED',
+  'TIER_PUSH_RETRY_ENABLED',
+  'TIER_EXCLUSION_REFRESH_ENABLED',
+  'REWARD_INDEX_COMPACT_ENABLED',
+  'SANCTIONS_FLAG_REFRESH_ENABLED',
+] as const;
+
+/** One of {@link PASS_ARMING_FLAGS}. The list is a runtime value so a reader
+ *  outside the type system (the deploy rehearsal's arming list, #3894) can
+ *  refuse a flag no pass reads, instead of arming nothing under a typo. */
+export type PassArmingFlag = (typeof PASS_ARMING_FLAGS)[number];
 
 /**
  * Describe a rejected flag value WITHOUT echoing it.
@@ -912,7 +928,7 @@ export type PassArmingFlag =
  * accepts `True`, the pass flags do not. Reporting "wrong case" for a value
  * the caller would have accepted would send an operator chasing a non-fault.
  */
-function describeFlagValue(
+export function describeFlagValue(
   raw: string | undefined,
   caseInsensitive: boolean,
 ): string {
@@ -1089,9 +1105,11 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
+    noteSwitch(false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
+  noteSwitch(true);
   return true;
 }
 

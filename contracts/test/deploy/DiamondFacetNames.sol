@@ -155,11 +155,23 @@ abstract contract DiamondFacetNames {
     ///      reads, split off LenderIntentFacet the same way).
     ///      133 → 136 with `IntegratorFacet` (#3682), `StandingOfferCheckFacet`
     ///      (#3720) and `ReferralFacet` (#3722).
-    ///      136 → 139 with `LenderCashOutFacet`, `LenderAdvanceFacet` and
-    ///      `LenderSideFacet` (#3760).
-    ///      139 → 140 with `RateLinkFacet` (#3635 A, #3713).
-    ///      140 → 141 with `PositionWorthFacet` (#3667 part D).
-    function cutFacetNames() internal pure returns (string[141] memory) {
+    ///      136 → 137 with `RateLinkFacet` (#3635 A, #3713).
+    ///      137 → 139 with `SaleAdmissionFacet` (the sale reads, split off
+    ///      RiskPreviewFacet) and `BackstopAbsorbFacet` (backstop Role B
+    ///      governance, split off BackstopFacet), #3843, both for EIP-170.
+    ///      139 → 140 with `IntentPreviewFacet` (the standing-intent fill
+    ///      preview, split off RiskPreviewFacet in #3843 for EIP-170).
+    ///      140 → 141 with `ExitInstructionFacet` (#3752).
+    ///      141 → 142 with `LendingBalanceFacet` (#3811, a lender's one
+    ///      lending balance per lending asset).
+    ///      142 → 143 with `BorrowingFacet` (Borrowing A).
+    ///      143 → 145 with `StandingInstructionPlanFacet` and
+    ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
+    ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
+    ///      `RewardStagingViewFacet` (EIP-170).
+    ///      147 → 151 with `LenderCashOutFacet`, `LenderAdvanceFacet` and
+    ///      `LenderSideFacet` (#3760) and `PositionWorthFacet` (#3667 part D).
+    function cutFacetNames() internal pure returns (string[151] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -358,6 +370,18 @@ abstract contract DiamondFacetNames {
             "StandingOfferCheckFacet",
             // The referral share: binding, settings, quote, payment (#3722).
             "ReferralFacet",
+            // Sell and repay before liquidation (#3752).
+            "ExitInstructionFacet",
+            // A lender's one lending balance per lending asset (#3811).
+            "LendingBalanceFacet",
+            // A borrower's loans on one pair as one record (Borrowing A).
+            "BorrowingFacet",
+            // The walks' sizing and the exit settings (Borrowing A splits).
+            "StandingInstructionPlanFacet",
+            "ExitInstructionSettingsFacet",
+            // #3902 — split off near-full facets (EIP-170).
+            "EarlyWithdrawalSettleFacet",
+            "RewardStagingViewFacet",
             "LenderCashOutFacet",
             "LenderAdvanceFacet",
             "LenderSideFacet",
@@ -471,7 +495,13 @@ abstract contract DiamondFacetNames {
             // to keep the Full-tariff bytecode off the large OfferAcceptFacet.
             "FeeEntitlementFacet",
             // #3635 A / #3713 — the rate link and the warning band.
-            "RateLinkFacet"
+            "RateLinkFacet",
+            // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
+            "SaleAdmissionFacet",
+            // #3843 — backstop Role B governance, split off BackstopFacet.
+            "BackstopAbsorbFacet",
+            // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
+            "IntentPreviewFacet"
         ];
     }
 }
