@@ -770,7 +770,9 @@ export function stateTierRule(env: Env): string {
     `[keeper] liq-confidence rule: a step up needs its depth confirmed by the sale routes and the ` +
     `chain's own measurement for ${r.stepSec}s (${r.topStepSec}s to the top tier), counting no gap ` +
     `over ${r.intervalSec}s between runs; a step down is at once; runs start at a random point in ` +
-    `the first ${jitterSec(env)}s of each minute; outside sources only hold the top tier back: ` +
+    `the first ${jitterSec(env)}s of each minute; no on-chain governance lowering exists yet; ` +
+    `outside sources only hold the top tier back (a clear answer against holds it one step below; ` +
+    `a failed request holds nothing): ` +
     describePostures(sourcePostures(env, OUTSIDE_TIER_SOURCES));
   console.log(line);
   return line;
