@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-246 statements and 14 models owe 7179 obligations:
-46 abuse, 1 deploy, 5031 dimension-pair, 209 extra, 222 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
+246 statements and 14 models owe 7181 obligations:
+46 abuse, 1 deploy, 5031 dimension-pair, 209 extra, 224 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
 
 ## Statements
 
@@ -567,9 +567,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-302 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
 | `VLT-302 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
 | `VLT-302 extra` | with an approval given to the vault and no permit, a permit below the amount, a permit past its deadline, a permit used once already, a permit signed for another purpose, a wallet that holds less than the amount, and a contract owner's send inside its own step (not refused) |
-| `VLT-303 functional` | refused, and nothing changed; parties not split |
+| `VLT-303 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
+| `VLT-303 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
 | `VLT-303 extra` | for a token and for a multi-unit NFT |
-| `VLT-304 functional` | refused, and nothing changed; parties not split |
+| `VLT-304 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
+| `VLT-304 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
 | `VLT-304 extra` | with each kind stated for each other kind, a kind the platform does not know, and an asset that answers as no kind |
 | `VLT-305 unit` |  |
 | `VLT-305 functional` |  |

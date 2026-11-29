@@ -395,6 +395,25 @@ export function modelDomain(m, statements) {
   return [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
 }
 
+/**
+ * The statement ids a text cites, a range "VLT-302 to VLT-306" expanded to
+ * every id in it (same domain, ascending; anything else is the two ids alone).
+ * Parameter ids are not statements and are left out.
+ */
+export function citedIds(text) {
+  const t = String(text ?? '');
+  const out = [];
+  const put = (id) => !out.includes(id) && out.push(id);
+  const ranges = [...t.matchAll(/\b([A-Z]{3})-(\d{3}) to ([A-Z]{3})-(\d{3})\b/g)];
+  for (const r of ranges) {
+    const [a, b] = [Number(r[2]), Number(r[4])];
+    if (r[1] !== r[3] || b < a) continue;
+    for (let n = a; n <= b; n++) put(`${r[1]}-${String(n).padStart(3, '0')}`);
+  }
+  for (const m of t.matchAll(ID_RE)) if (m[1] !== 'PRM') put(m[0]);
+  return out;
+}
+
 /** The glossary's parties, qualifiers and conditions across the folder's files. */
 export function glossaryOf(parsed) {
   const g = { parties: [], qualifiers: [], conditions: [] };

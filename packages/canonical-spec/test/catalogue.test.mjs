@@ -546,3 +546,13 @@ test('a model in a file of its own belongs to the domain its guards come from', 
   assert.ok(!c.has('UNKNOWN'));
   assert.ok(c.get('VLT').models.some((x) => x.model.name.includes('apart')));
 });
+
+test('a model citing a range owes each statement in it its own state-keyed obligations', async () => {
+  const { citedIds } = await import('../src/parse.mjs');
+  assert.deepEqual(citedIds('VLT-302 to VLT-304, and PRM-001; PLT-040'), ['VLT-302', 'VLT-303', 'VLT-304', 'PLT-040']);
+  assert.deepEqual(citedIds('VLT-306 to VLT-302'), ['VLT-306', 'VLT-302'], 'a backward range is its two ids');
+  const spec = `${SPEC.replace('| Bind | A second binding, VLT-002 |', '| Bind | A second binding, VLT-002 to VLT-008 |')}\n${STMT('VLT-008', 'refusal', '- **Refused as:** a third binding.\n')}`;
+  assert.notEqual(spec, `${SPEC}\n${STMT('VLT-008', 'refusal', '- **Refused as:** a third binding.\n')}`, 'the fixture cites a range');
+  const os = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', spec)]).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-008').map(obligationId);
+  assert.deepEqual(os, ['VLT-008 functional lien.none.bind']);
+});

@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readRefusedFor } from './parse.mjs';
+import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readRefusedFor } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -53,7 +53,8 @@ export function slug(text) {
     .replace(/ /g, '-');
 }
 
-const ids = (text) => [...String(text).matchAll(ID_RE)].map((m) => m[0]);
+// Every statement a text cites, a range expanded to each id in it.
+const ids = (text) => citedIds(text);
 const threats = (text) => [...String(text).matchAll(THREAT_ID_RE)].map((m) => m[0]);
 
 /** The extra text of a **Tests owed** part, and whether it names the defaults. */
@@ -284,7 +285,8 @@ export function rowKeys(rows) {
   };
   const base = (r) => `${slug(r.From)}.${slug(r.Step)}`;
   const withWho = (r) => `${base(r)}.${slug(r.Who ?? '')}`;
-  const withGuard = (r) => `${withWho(r)}.${ids(r['Guarded by'] ?? '').join('+').toLowerCase()}`;
+  // The guards as written (a range by its two ends), so a key stays short.
+  const withGuard = (r) => `${withWho(r)}.${[...String(r['Guarded by'] ?? '').matchAll(ID_RE)].map((m) => m[0]).join('+').toLowerCase()}`;
   const nBase = by(base);
   const nWho = by(withWho);
   const keys = new Map();
