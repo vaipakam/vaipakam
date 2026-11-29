@@ -81,8 +81,8 @@ These changes were made after the approval above, and are entered with this fold
 owner's confirmation. Each was read for conflict before it was entered.
 
 - PLT-090, on 2026-11-29: time in which the sequencer's state cannot be read counts as an
-  outage, for at most a cap in one episode, after which deadlines run again. Approved by the owner at
-  15:34 UTC, with PRC-135.
+  outage, for at most a cap in one episode, after which deadlines run again. Approved by the
+  owner at 15:34 UTC, with PRC-135.
 - PLT-125, on 2026-11-29: the steps of an asset's confidence tier it cites are now PRC-546,
   PRC-547 and PRC-543, since the tier is decided on the chain (the owner's approval of 14:02
   UTC). Form only: the list still names the steps that take from an asset. The glossary's
