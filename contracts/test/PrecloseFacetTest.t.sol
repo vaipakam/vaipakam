@@ -1881,7 +1881,8 @@ contract PrecloseFacetTest is Test {
     }
 
     /// @dev K1 test 2 — a keeper the borrower fully approved (the master
-    ///      switch, the start-a-preclose action and the per-loan switch) is
+    ///      switch, every action a borrower may still grant and the per-loan
+    ///      switch) is
     ///      refused by the direct close, the handover and the offset alike, as
     ///      any non-holder is; the same caller then pays the loan off through
     ///      the ordinary repayment, which takes any payer.
@@ -1889,7 +1890,7 @@ contract PrecloseFacetTest is Test {
         address keeper = makeAddr("k1-keeper");
         vm.startPrank(borrower);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_PRECLOSE);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_ALL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(activeLoanId, keeper, true);
         vm.stopPrank();
 

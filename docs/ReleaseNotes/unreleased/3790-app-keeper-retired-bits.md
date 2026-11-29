@@ -16,8 +16,8 @@ still holds one of the four retired permissions is told so, and saving
 its permissions clears them. Other permissions this page does not show
 are still kept as they were.
 
-The four bits remain grantable on-chain because they are still inside the
-contract's set of allowed actions. Whether to take them out of that set is
-a contract question, left to the contracts work.
+The contracts now take the four bits out of their set of allowed actions
+as well (see the keeper-bits note in this release), so a grant that names
+one of them is refused on-chain too.
 
 Advances #3790.

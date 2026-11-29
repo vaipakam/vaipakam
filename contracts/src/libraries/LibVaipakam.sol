@@ -11315,7 +11315,7 @@ library LibVaipakam {
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
     // drive for a given NFT holder. Bits are OR'd together; up to 16 actions
-    // (7 defined today; bit 4 retired by #3042, bits 8–15 spare). The constants are `uint16` to match
+    // (4 defined today: bits 5–8; bits 0–4 retired, bits 9–15 spare). The constants are `uint16` to match
     // the `approvedKeeperActions[user][keeper]` storage type. The container was
     // widened from `uint8` in #1221 (E-4/E-10 prereq): the original 8 bits
     // filled the byte, so adding a 9th action would otherwise force a storage +
@@ -11324,10 +11324,13 @@ library LibVaipakam {
     // `KEEPER_ACTION_ALL`, and add the executor's `requireKeeperFor` check. No
     // storage migration (mapping values are one-per-slot, right-aligned, so a
     // value written as `uint8` reads back identically as `uint16`).
-    uint16 internal constant KEEPER_ACTION_COMPLETE_LOAN_SALE = 1 << 0; // 0x01
-    uint16 internal constant KEEPER_ACTION_COMPLETE_OFFSET = 1 << 1; // 0x02 — grants nothing since K1 (the external completeOffset is gone)
-    uint16 internal constant KEEPER_ACTION_INIT_EARLY_WITHDRAW = 1 << 2; // 0x04
-    uint16 internal constant KEEPER_ACTION_INIT_PRECLOSE = 1 << 3; // 0x08 — grants nothing since K1 (early close is the holder's own)
+    // Bits 0–3 (0x01 COMPLETE_LOAN_SALE, 0x02 COMPLETE_OFFSET,
+    // 0x04 INIT_EARLY_WITHDRAW, 0x08 INIT_PRECLOSE) are retired. K1 made the
+    // early close (direct close, obligation handover, offset) the borrower
+    // position holder's own and removed the external `completeOffset`; K2
+    // (#3790) made the listing the lender position holder's own and removed the
+    // external `completeLoanSale`, so none of the four has a reader left. They
+    // are outside `KEEPER_ACTION_ALL`, so granting any of them reverts.
     // Bit 4 (0x10) was `KEEPER_ACTION_REFINANCE`, the delegation a keeper
     // needed to complete a refinance after the fact. #3042 retired that
     // completion: every refinance now completes inside the accept of its
@@ -11364,7 +11367,9 @@ library LibVaipakam {
     ///      widened this from 0x1F to 0x3F at the same time the
     ///      `extendLoanInPlace` executor landed; #393 v1-c widened it 0x3F →
     ///      0x7F with SIGNED_FILL; #393 v1-d.2 widened it 0x7F → 0xFF with
-    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF. The
+    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF; #3088
+    ///      added LOCK_VAULT (0x1EF); K1 / K2 (#3790) retired bits 0–3,
+    ///      leaving 0x1E0. The
     ///      container is now uint16 (#1221); a bit 8–15 action, when defined,
     ///      is OR'd in here.
     /// @dev Protected account mode — the one delegation that may LOCK the
@@ -11374,7 +11379,7 @@ library LibVaipakam {
     ///      no entry accepts this bit for an unlock or for any payout.
     ///      Principal-keyed, checked via `requireKeeperForPrincipal`.
     uint16 internal constant KEEPER_ACTION_LOCK_VAULT = 1 << 8; // 0x100
-    uint16 internal constant KEEPER_ACTION_ALL = 0x1EF;
+    uint16 internal constant KEEPER_ACTION_ALL = 0x1E0;
 
     /**
      * @notice Retrieves the Vaipakam storage slot.
