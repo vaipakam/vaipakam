@@ -146,6 +146,27 @@ contract StandingInstructionTest is SetupTest {
         );
     }
 
+    /// @dev A flagged holder may set only the top-up (nothing leaves the
+    ///      vault); an interest payment or a repayment at the due date is
+    ///      refused. Clearing stays open.
+    function test_flaggedHolder_mayOnlySetTheTopUp() public {
+        MockSanctionsList list = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        list.setFlagged(borrower, true);
+
+        vm.expectPartialRevert(LibVaipakam.SanctionedAddress.selector);
+        _set(0, 0, true, false, 0);
+        vm.expectPartialRevert(LibVaipakam.SanctionedAddress.selector);
+        _set(0, 0, false, true, 0);
+        vm.expectPartialRevert(LibVaipakam.SanctionedAddress.selector);
+        _set(1.3e18, 1.5e18, true, false, 0);
+
+        _set(1.3e18, 1.5e18, false, false, 0);
+        vm.prank(borrower);
+        _si().clearStandingInstructions(B);
+    }
+
     function _view() internal view returns (StandingInstructionPlanFacet.ReserveView memory) {
         return _plan().getBorrowingReserve(B, borrower);
     }
