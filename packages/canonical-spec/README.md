@@ -63,7 +63,8 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   | always possible | From, By, Except under |
 
   **For the mistake** is optional and names the mistakes the statement
-  answers. **Refused for** is optional on a refusal alone: the complete list of
+  answers. **Refused for** belongs to a refusal alone, and once the glossary
+  lists the parties every refusal must carry it: the complete list of
   the parties it is refused for, by glossary party name, separated by
   semicolons (a qualified party, such as a flagged owner, is its own party).
   Conditions such as a pause are dimensions of the model, not parties.

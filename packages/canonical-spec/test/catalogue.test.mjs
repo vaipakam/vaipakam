@@ -424,7 +424,7 @@ test('other callers: the longest name is read first, and a side\'s lender or bor
 test('with the glossary party list: "guardian" names its record, and a signer that waits is a nominee', async () => {
   const { checkSpec } = await import('../src/check.mjs');
   const withText = (t) => [parseFile('docs/CanonicalSpec/vault.md', SPEC.replace('a second binding.', `a second binding. ${t}`)), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)];
-  const party = (t) => checkSpec(withText(t)).filter((f) => f.rule === 'party').map((f) => f.message);
+  const party = (t) => checkSpec(withText(t)).filter((f) => f.rule === 'party' && !/needs a \*\*Refused for:\*\* line/.test(f.message)).map((f) => f.message);
   assert.deepEqual(party("The guard's guardian and the register's guardian may pause."), []);
   assert.match(party('The guardian may pause.')[0], /"guardian" names no record/);
   assert.deepEqual(party("The guard's guardian may pause; the guardian may lift it."), [], 'once named, the bare word follows');
@@ -451,6 +451,17 @@ test('"Refused for: anyone." is a refusal that does not turn on who asks: no par
   const party = (f) => checkSpec(withFor(f)).filter((x) => x.rule === 'party').map((x) => x.message);
   assert.deepEqual(party('anyone.'), []);
   assert.match(party('anyone; stranger.')[0], /sole entry/);
+});
+
+test('once the glossary lists parties, a refusal without "Refused for:" is refused; without a glossary it is not', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const missing = (p) => checkSpec(p).filter((x) => x.rule === 'party' && /needs a \*\*Refused for:\*\* line/.test(x.message));
+  const vault = parseFile('docs/CanonicalSpec/vault.md', SPEC);
+  assert.equal(missing([vault, parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)]).length, 1);
+  assert.match(missing([vault, parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)])[0].message, /^VLT-002:/);
+  assert.equal(missing([vault]).length, 0);
+  const listed = parseFile('docs/CanonicalSpec/vault.md', SPEC.replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** anyone.\n'));
+  assert.equal(missing([listed, parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)]).length, 0);
 });
 
 test('with "Role on": other callers are the parties whose role is on the same thing, and a stranger', () => {
@@ -529,7 +540,7 @@ The owner can withdraw.
   const os = [...catalogue(files(always)).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-050');
   assert.deepEqual(os.filter((o) => o.kind !== 'walk').map((o) => `${o.kind} ${o.key}`), ['path running', 'path paused', 'functional running', 'functional paused']);
   assert.ok(os.filter((o) => o.kind !== 'walk').every((o) => /states not split/.test(o.note)));
-  const party = (t) => checkSpec(files(t)).filter((f) => f.rule === 'party').map((f) => f.message);
+  const party = (t) => checkSpec(files(t)).filter((f) => f.rule === 'party' && !/needs a \*\*Refused for:\*\* line/.test(f.message)).map((f) => f.message);
   assert.deepEqual(party(always), []);
   assert.match(party(always.replace('running; paused', 'running; anything'))[0], /"anything" is not a condition/);
   // A bracket names the step that holds through the condition; the key is the condition alone.
