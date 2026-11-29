@@ -112,7 +112,7 @@ Key carve-outs and boundaries it establishes:
 ### 4.5 Real-yield value accrual (fee switch / revenue share) — **ADAPT, lean buyback-and-burn**
 **Claim (verified 3-0):** veTokenomics / real-yield in ETH (the leading NFT-lending protocol's vote-lock model) is the most directly comparable NFT-finance value-accrual template — usable for governance and revenue-sharing, but the lock-for-rewards mechanic must be framed as fee-share-for-active-participation, not lock-for-passive-yield.
 
-**Evidence.** The closest major NFT-lending comparable uses a Curve-style vote-lock design: users lock the governance token → receive a non-transferable vote-lock position (max 4-year lock), granting **both** governance rights (voting on which NFTs are accepted as collateral) **and** a revenue share paid in **ETH** (100% of ETH income collected from NFT-backed loans = 30% of borrowing interest, plus shares of other revenue). This is "real yield" (sharing actual protocol revenue in ETH) rather than inflationary token emissions.
+**Evidence.** The closest major NFT-lending comparable uses a vote-lock design: users lock the governance token → receive a non-transferable vote-lock position (max 4-year lock), granting **both** governance rights (voting on which NFTs are accepted as collateral) **and** a revenue share paid in **ETH** (100% of ETH income collected from NFT-backed loans = 30% of borrowing interest, plus shares of other revenue). This is "real yield" (sharing actual protocol revenue in ETH) rather than inflationary token emissions.
 
 **Recommendation.** ADAPT selectively.
 - **Defensible elements to borrow:** (a) share **real protocol revenue** (interest/fees Vaipakam actually earns), not minted VPFI; (b) use the token for **genuine governance** over collateral/risk parameters.
@@ -252,17 +252,10 @@ Verified during the research sweep:
 - Progressive decentralization / sufficient decentralization:
   - https://a16zcrypto.com/posts/article/progressive-decentralization-crypto-product-management/
   - https://variant.fund/articles/sufficient-decentralization/
-- NFT-finance comparable (vote-lock / real-yield):
-  - https://docs.benddao.xyz/portal/faq/tokenomics
-  - https://medium.com/@mint-ventures/benddao-the-crisis-and-opportunities-of-the-nft-lending-avant-garde-30f6ff734ae2
-- veTokenomics overviews:
-  - https://www.coingecko.com/learn/vetokens-and-vetokenomics
-  - https://docs.velodrome.finance/tokenomics
-  - https://outlierventures.io/article/vegood-vebad-and-veugly/
-- Buyback / fee-switch context:
-  - https://www.dlnews.com/articles/defi/uniswap-dao-to-activate-fee-switch-and-burn-100m-uni-tokens/
-  - https://cryptodaily.co.uk/2026/05/aave-buybacks-protocol-revenue-defi-tokens
-  - https://cryptodaily.co.uk/2026/05/defi-revenue-tokens-fees-burns-buybacks-over-tvl
+- NFT-finance comparable (vote-lock / real-yield), vote-lock token overviews
+  and buyback / fee-switch context: the public documentation and press
+  coverage of the venues compared. They are not named in this folder; the
+  private research copy carries the list.
 
 **Research stats:** 5 search angles · 22 sources fetched · 104 claims extracted · 25 verified · 19 confirmed · 6 refuted.
 
@@ -358,14 +351,14 @@ loop-closure design §3 (see that table for per-protocol sources):
 
 | Pattern | Production examples | Vaipakam position |
 | --- | --- | --- |
-| Fee-linked reward caps (rewards ≤ scale of the user's own fees) | dYdX v4 (≤90% of own net fees per fill; killed v3 wash-farming) | **Mirrored**: the loan-side reward cap sized from that loan's notional tariff; the governor's absorption-coupled epoch budget |
-| Revenue → reserve that refills future incentives (no burn) | Aave "Buy and Distribute" ecosystem reserve | **Mirrored minus the market operation**: the recycle bucket refills the reward runway; receipts arrive as fees, no buyback needed (#687-C stays dormant) |
-| Forfeiture extends the runway | GMX (unvested esGMX forfeits return to pool) | **Mirrored**: forfeited/expired rewards → recycle bucket (governor absorption class; RL-3 sweep) |
-| Reward re-enters the system at claim | Jupiter ASR (auto-staked at claim) | **Mirrored**: RL-1 claim-to-vault delivery (shipped #1302) — delivery venue only, no lockup |
-| Sweep unclaimed rewards back to the pool | dYdX retroactive epoch sweep | **Mirrored**: RL-3 365-day post-claimability horizon (ratified) |
-| Emissions sunset into fee-funded rewards | Synthetix (SIP-2043) | **Mirrored by construction**: floor decays to zero, budget becomes `(1−m)×Ā` |
-| Cash-equivalent revenue share to passive lockers | Curve/Convex veCRV, Trader Joe sJOE | **Avoided** — the dividend shape #687-B excised; no vote-directable emissions (Curve-Wars capture surface) |
-| Buyback / burn as the legal-comfort tool | Hyperliquid (~97% fees auto-buy), Uniswap UNIfication burn | **Avoided** — burn was their legal-comfort tool because their alternative was a dividend; Vaipakam's alternative is a **usage rebate** (stronger shape), so no-burn costs nothing legally *while rewards stay usage-shaped* |
+| Fee-linked reward caps (rewards ≤ scale of the user's own fees) | perpetuals venue A (≤90% of own net fees per fill; killed v3 wash-farming) | **Mirrored**: the loan-side reward cap sized from that loan's notional tariff; the governor's absorption-coupled epoch budget |
+| Revenue → reserve that refills future incentives (no burn) | pooled lender A "Buy and Distribute" ecosystem reserve | **Mirrored minus the market operation**: the recycle bucket refills the reward runway; receipts arrive as fees, no buyback needed (#687-C stays dormant) |
+| Forfeiture extends the runway | perpetuals venue B (unvested reward tokens forfeit return to pool) | **Mirrored**: forfeited/expired rewards → recycle bucket (governor absorption class; RL-3 sweep) |
+| Reward re-enters the system at claim | An aggregator's staking rewards (auto-staked at claim) | **Mirrored**: RL-1 claim-to-vault delivery (shipped #1302) — delivery venue only, no lockup |
+| Sweep unclaimed rewards back to the pool | perpetuals venue A retroactive epoch sweep | **Mirrored**: RL-3 365-day post-claimability horizon (ratified) |
+| Emissions sunset into fee-funded rewards | A derivatives platform | **Mirrored by construction**: floor decays to zero, budget becomes `(1−m)×Ā` |
+| Cash-equivalent revenue share to passive lockers | A vote-lock swap venue | **Avoided** — the dividend shape #687-B excised; no vote-directable emissions (vote-buying capture surface) |
+| Buyback / burn as the legal-comfort tool | perpetuals venue C (~97% fees auto-buy), Swap venue A (2025) | **Avoided** — burn was their legal-comfort tool because their alternative was a dividend; Vaipakam's alternative is a **usage rebate** (stronger shape), so no-burn costs nothing legally *while rewards stay usage-shaped* |
 
 ### A.4 Copy rules — release-gate checklist for every user-facing recycling/rewards surface
 
@@ -409,21 +402,6 @@ the retail-copy rules in `CLAUDE.md`.
   https://www.sec.gov/newsroom/speeches-statements/crenshaw-statement-protocol-staking-052925
 - SEC Corp Fin, *Statement on Certain Liquid Staking Activities*
   (2025-08-05): https://www.sec.gov/newsroom/speeches-statements/corpfin-certain-liquid-staking-activities-080525
-- Production-protocol benchmark sources (per-protocol; the loop-closure
-  design §3 carries the full comparison narrative). Doc-site paths move,
-  so entries name the canonical home + the document to pull:
-  - dYdX v4 fee-linked trading-reward cap: https://docs.dydx.exchange —
-    "Trading Rewards" (rewards ≤ a fraction of the user's own net fees).
-  - GMX esGMX forfeiture / Multiplier Points: https://docs.gmx.io —
-    "Rewards" / "Tokenomics".
-  - Aave "Buy and Distribute" ecosystem-reserve refill:
-    https://governance.aave.com — the 2025 "Aavenomics update" proposal
-    thread (also summarized in the §10 buyback/fee-switch links).
-  - Jupiter Active Staking Rewards (auto-stake at claim):
-    https://docs.jup.ag — "Active Staking Rewards (ASR)".
-  - Synthetix emissions sunset: https://sips.synthetix.io — SIP-2043
-    ("End SNX inflation").
-  - Uniswap UNIfication burn-over-distribute choice: see the §10 DLNews
-    fee-switch link.
-  - Curve/Convex veCRV fee share (the avoided dividend shape):
-    https://resources.curve.finance — "veCRV" / fee distribution.
+- Production benchmark sources: the public documentation of each venue the
+  loop-closure design §3 compares against. The venues are not named in this
+  folder; the private research copy carries the list.
