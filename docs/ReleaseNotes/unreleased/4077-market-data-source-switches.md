@@ -10,12 +10,11 @@ One rule decides how a source is read:
 
 The key never appears in a log line, an error or a stored row. CoinGecko and CoinPaprika take it in a request header. DeFiLlama's paid API takes it in the URL, so the keeper never prints that URL and removes the key from any failure text.
 
-A source that is off or refused reads as a failed fetch already did:
+A source that is off or refused is read by no pass:
 - The rankings write nothing for it, so its stored rows age out and the app stops showing them.
-- The confidence tier treats its check as failed, so no asset is raised to the top tier, and an asset already there drops back one tier on its next run.
-- That pass now says once per run which source it could not read and why.
+- The confidence tier does not ask it. Under the confidence-tier rule approved the same day (its own note), outside data only ever holds a tier back, so a source not read holds nothing back.
 
-The confidence tier rule itself is unchanged. The asset rankings pass keeps its own arming flag, `ASSET_RANKINGS_ENABLED`, in front of the source switches.
+The asset rankings pass keeps its own arming flag, `ASSET_RANKINGS_ENABLED`, in front of the source switches.
 
 Advances #4077. The badge's move to the platform's own liquidity tier and the app's handling of rankings as an optional extra line belong to the app's part of the card.
 

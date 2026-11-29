@@ -358,6 +358,10 @@ interface BaseEnv {
   /** 'true' switches DeFiLlama on: the confidence tier's collateral-listing
    *  read. Key: {@link Env.DEFILLAMA_API_KEY}. */
   MARKET_DATA_DEFILLAMA_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's `setKeeperTier` sends (in
+   *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
+   *  either way. */
+  LIQUIDITY_TIER_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -450,26 +454,28 @@ interface BaseEnv {
   /** Highest gas limit × fee per gas: the most one send's fee can cost. */
   GAS_MAX_TX_FEE_WEI?: string;
 
-  // Depth-tiered-LTV liquidity-confidence relay knobs
-  // (`liquidityConfidence.ts`, §4.4 step 5). Both default
-  // conservatively when unset; demotion is always immediate.
-  /** consecutive eligible-to-promote ticks required before a step up (default 5) */
-  LIQ_CONFIDENCE_MIN_CHECKS?: string;
-  /** wall-clock days that eligible streak must also span (default 3) */
-  LIQ_CONFIDENCE_MIN_WINDOW_DAYS?: string;
-  // Tier-3 "battle-tested elsewhere" advisory in
-  // `liquidityConfidence.ts::battleTestedElsewhere`: signal ① required, plus
-  // one of ② / ③ (#2746). All thresholds in plain USD; all optional with
-  // sensible defaults.
-  /** Signal ① — min USD TVL of an Aave v3 / Compound v3 pool that enables the
+  // The confidence-tier rule's times (`liquidityConfidence.ts`, approved
+  // 2026-11-29). Each is bounded so the approved figure is the weakest a
+  // deployment can set; a value out of bounds reads as the default.
+  /** Hours of confirmed depth before a step below the top tier (24..720,
+   *  default 24). */
+  LIQ_CONFIDENCE_STEP_HOURS?: string;
+  /** Days of confirmed depth before the step to the top tier (7..90,
+   *  default 7). */
+  LIQ_CONFIDENCE_TOP_STEP_DAYS?: string;
+  /** The longest gap, in minutes, between runs with evidence whose time still
+   *  counts (1..60, default 15). */
+  LIQ_CONFIDENCE_INTERVAL_MINUTES?: string;
+  /** How many seconds into its minute a run may start, at random (5..40,
+   *  default 20). */
+  LIQ_CONFIDENCE_JITTER_SECONDS?: string;
+  // The outside checks' thresholds (`outsideTierSources.ts`), plain USD.
+  /** DeFiLlama — min USD TVL of an Aave v3 / Compound v3 pool that enables the
    *  asset as collateral. Default $10M. */
   LIQ_TIER3_MIN_TVL_USD?: string;
-  /** Disable signal ① entirely (`1` / `true`). It is the required signal, so
-   *  with it disabled no asset is promoted to Tier 3. Default off. */
-  LIQ_TIER3_DISABLE_DEFI_LISTING?: string;
-  /** Signal ② — min USD circulating market cap (CoinGecko). Default $1B. */
+  /** CoinGecko — min USD circulating market cap. Default $1B. */
   LIQ_TIER3_MIN_MCAP_USD?: string;
-  /** Signal ③ — min USD 24h trading volume (CoinGecko). Default $50M/day. */
+  /** CoinGecko — min USD 24h trading volume. Default $50M/day. */
   LIQ_TIER3_MIN_VOL_USD?: string;
 
   /** Liquidator-hardening — minimum bps improvement (split-sum vs
@@ -683,6 +689,7 @@ export const PLAIN_VAR_KEYS = [
   'MARKET_DATA_COINGECKO_ENABLED',
   'MARKET_DATA_COINPAPRIKA_ENABLED',
   'MARKET_DATA_DEFILLAMA_ENABLED',
+  'LIQUIDITY_TIER_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -695,10 +702,11 @@ export const PLAIN_VAR_KEYS = [
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
   'GAS_MAX_TX_FEE_WEI',
-  'LIQ_CONFIDENCE_MIN_CHECKS',
-  'LIQ_CONFIDENCE_MIN_WINDOW_DAYS',
+  'LIQ_CONFIDENCE_STEP_HOURS',
+  'LIQ_CONFIDENCE_TOP_STEP_DAYS',
+  'LIQ_CONFIDENCE_INTERVAL_MINUTES',
+  'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
-  'LIQ_TIER3_DISABLE_DEFI_LISTING',
   'LIQ_TIER3_MIN_MCAP_USD',
   'LIQ_TIER3_MIN_VOL_USD',
   'SPLIT_MIN_IMPROVEMENT_BPS',
@@ -906,6 +914,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
     MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
+    LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -918,10 +927,11 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GAS_MAX_FEE_PER_GAS_WEI: raw.GAS_MAX_FEE_PER_GAS_WEI,
     GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: raw.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
     GAS_MAX_TX_FEE_WEI: raw.GAS_MAX_TX_FEE_WEI,
-    LIQ_CONFIDENCE_MIN_CHECKS: raw.LIQ_CONFIDENCE_MIN_CHECKS,
-    LIQ_CONFIDENCE_MIN_WINDOW_DAYS: raw.LIQ_CONFIDENCE_MIN_WINDOW_DAYS,
+    LIQ_CONFIDENCE_STEP_HOURS: raw.LIQ_CONFIDENCE_STEP_HOURS,
+    LIQ_CONFIDENCE_TOP_STEP_DAYS: raw.LIQ_CONFIDENCE_TOP_STEP_DAYS,
+    LIQ_CONFIDENCE_INTERVAL_MINUTES: raw.LIQ_CONFIDENCE_INTERVAL_MINUTES,
+    LIQ_CONFIDENCE_JITTER_SECONDS: raw.LIQ_CONFIDENCE_JITTER_SECONDS,
     LIQ_TIER3_MIN_TVL_USD: raw.LIQ_TIER3_MIN_TVL_USD,
-    LIQ_TIER3_DISABLE_DEFI_LISTING: raw.LIQ_TIER3_DISABLE_DEFI_LISTING,
     LIQ_TIER3_MIN_MCAP_USD: raw.LIQ_TIER3_MIN_MCAP_USD,
     LIQ_TIER3_MIN_VOL_USD: raw.LIQ_TIER3_MIN_VOL_USD,
     SPLIT_MIN_IMPROVEMENT_BPS: raw.SPLIT_MIN_IMPROVEMENT_BPS,
