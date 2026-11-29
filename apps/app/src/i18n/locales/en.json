@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} matching offers are hidden because an independent security check flagged one of their tokens as dangerous.",
       "matchesUnscreenedTail": "More matching offers exist beyond the ones checked here. They are not recommended without a security check. The Offer Book lists them all and marks those the security check warns about.",
       "matchesOfferBookLink": "Open the Offer Book",
-      "reputationListedTop": "Market listing found: {{name}}{{symbolSuffix}}, ranked #{{rank}} by market size. Check that this matches the token you meant.",
-      "reputationListedDeep": "Market listing found: {{name}}{{symbolSuffix}} — outside the top 200 by market size. Smaller tokens move harder and disappear faster; double-check the project.",
-      "reputationUnlisted": "No market listing found for this address — the wider market doesn’t know this token. That alone doesn’t make it bad, but verify the contract address with the project before dealing in it."
+      "tierIlliquid": "Liquidity tier 0: the platform measures no market deep enough for this token, so it counts as illiquid. As collateral it is valued at nothing, and on a default it passes to the lender as it is.",
+      "tierLine": "Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.",
+      "tierHeld": "Its pools measure tier {{measured}}, but the platform’s liquidity check has confirmed tier {{confirmed}} so far, so the lower tier applies.",
+      "tierUnread": "We couldn’t read this token’s liquidity tier just now.",
+      "rankLine": "Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}."
     },
     "signing": {
       "intro_zero": "You'll confirm {{count}} times in your wallet, in this order:",
