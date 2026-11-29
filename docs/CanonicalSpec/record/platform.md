@@ -47,7 +47,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-071 | K | TA "3.2 What is never checked" | a84484a4df342ca5 |
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
 | PLT-080 | K | `docs/DesignsAndPlans/PriceGuardDesign.md`. PR "A Distrusted Price Refuses The Close-Out; It Never Gives The Lender Everything" (owner decision 2026-10-22) | 1bad4ed4dc829725 |
-| PLT-090 | K | PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. | 72d5af3313daf273 |
+| PLT-090 | K | PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. | 7163ecee4b59425e |
 | PLT-091 | K | Same paragraph: the due date, the interest and a periodic deadline are not moved; only the latest outage is known. | 9aa7d79488a94490 |
 | PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | 25bc07ffdec6a7dc |
 | PLT-101 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 69a275ed34d08d81 |
@@ -81,7 +81,7 @@ These changes were made after the approval above, and are entered with this fold
 owner's confirmation. Each was read for conflict before it was entered.
 
 - PLT-090, on 2026-11-29: time in which the sequencer's state cannot be read counts as an
-  outage, and one such episode moves an end of grace by at most a cap. Approved by the owner at
+  outage, for at most a cap in one episode, after which deadlines run again. Approved by the owner at
   15:34 UTC, with PRC-135.
 - PLT-125, on 2026-11-29: the steps of an asset's confidence tier it cites are now PRC-546,
   PRC-547 and PRC-543, since the tier is decided on the chain (the owner's approval of 14:02

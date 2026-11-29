@@ -407,8 +407,9 @@ An end of grace that falls inside moves to the window's end.
 Until then the borrower may repay from their own funds.
 No late fee is charged for time inside the latest outage and its recovery window.
 A step that sells an asset waits for the window to end (PLT-080).
-Time in which the state cannot be read counts as an outage (PRC-135). One such episode moves an
-end of grace by at most the cap [PRM-106], so a check that stays broken freezes no default.
+Time in which the state cannot be read counts as an outage (PRC-135), for at most the cap
+[PRM-106] in one episode. Past the cap that episode protects no loan: deadlines run again and a
+loan may become defaultable, while prices stay distrusted until the state is read.
 
 - **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, and an
   unreadable state one second shorter and longer than the cap.

@@ -96,7 +96,7 @@ The ids are permanent.
 | PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
 | PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546 |
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
-| PRM-106 | The most one episode of unreadable sequencer state moves an end of grace | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
+| PRM-106 | The longest one episode of unreadable sequencer state counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.
