@@ -2315,6 +2315,66 @@ const copySource = {
       'An offset needs a replacement term that ends before this loan’s due date — it’s no longer available this close to (or past) the due date.',
   },
 
+  // #4068 — a refinance opens a new loan; the standing settings live on the
+  // borrowing the old loan counted in, and act on the new loan only once its
+  // holder adds it there.
+  refinanceCarry: {
+    title: 'Settings from your earlier loan',
+    lead: tmpl(
+      'This loan replaced loan #{{oldId}}. That loan’s standing settings belong to borrowing #{{id}}, and they do not act on this loan until you add it there. Nothing is copied or signed again: the borrowing’s own settings act on every loan in it.',
+      ['oldId', 'id'],
+    ),
+    listHead: 'Adding this loan switches on:',
+    exit: 'its exit instruction, which sells collateral to repay before liquidation',
+    exitChange: tmpl('A change to the exit instruction is also waiting, from {{when}}.', ['when']),
+    topUp: tmpl(
+      'collateral top-ups from the reserve when the health factor falls below {{trigger}}, back up to {{target}}',
+      ['trigger', 'target'],
+    ),
+    payInterest: 'interest paid from the reserve each period',
+    repayAtDue: tmpl('repayment from the reserve {{lead}} before the loan falls due', ['lead']),
+    repayOnDue: 'repayment from the reserve when the loan falls due',
+    extend: tmpl('automatic extension at a rate from {{min}} to {{max}}', ['min', 'max']),
+    extendBy: tmpl(
+      'automatic extension at a rate from {{min}} to {{max}}, to a new due date no later than {{date}}',
+      ['min', 'max', 'date'],
+    ),
+    reserves: 'The borrowing’s reserves pay for these runs. Adding the loan moves no funds.',
+    gap: 'Until it is added, this loan has no standing settings: no collateral top-up, no exit instruction and no due-date plan.',
+    leaves: tmpl(
+      'This loan counts in borrowing #{{id}} now. Adding it here takes it out of that one, whose reserves stay where they are.',
+      ['id'],
+    ),
+    willWait: tmpl(
+      'Your account is protected and this borrowing carries an exit instruction, so the change waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.',
+      ['delay'],
+    ),
+    locked: 'Your protected vault is locked, so this can’t be set now. Once it is unlocked, set it again here.',
+    protectionUnread: 'We couldn’t read your protection settings, so we can’t say yet whether this change would wait a delay.',
+    setAgain: 'Set these again on this loan',
+    setting: 'Setting…',
+    joinedNow: 'Done. The borrowing’s settings now act on this loan.',
+    waiting: tmpl(
+      'Adding this loan to borrowing #{{id}} is waiting your protection delay. You can complete it from {{when}}.',
+      ['id', 'when'],
+    ),
+    complete: 'Complete the change',
+    completing: 'Completing…',
+    notDue: 'Not due yet',
+    moved: 'This loan’s borrower position moved after the change was scheduled, so it can’t complete. Cancel it and set it again.',
+    cancel: 'Cancel the change',
+    cancelling: 'Cancelling…',
+    cancelledNow: 'Cancelled. This loan has no standing settings.',
+    pairDiffers: tmpl(
+      'This loan replaced loan #{{oldId}}, but it is on a different pair from borrowing #{{id}}, so those settings can’t act on it. Set what this loan needs on this loan.',
+      ['oldId', 'id'],
+    ),
+    notOwner: tmpl(
+      'Loan #{{oldId}}’s settings belong to borrowing #{{id}}, which another account owns, so they can’t be set again from this wallet.',
+      ['oldId', 'id'],
+    ),
+    unknown: 'We couldn’t check whether this loan replaced an earlier one with standing settings. Try again later.',
+  },
   refinance: {
     // #126 slice 3 — a loan in its fallback period is not settled, and no
     // request can be posted on it.
