@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Script, console} from "forge-std/Script.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
+import {Signers, Signer} from "./lib/Signers.sol";
 import {TestnetChains} from "../src/compliance/TestnetChains.sol";
 import {IRateReference} from "../src/interfaces/IRateReference.sol";
 import {RateReference} from "../src/oracle/reference/RateReference.sol";
@@ -97,10 +98,10 @@ contract ConfigureRateReference is Script {
 
     function run() external {
         if (!TestnetChains.isTestnet(block.chainid)) revert NotATestnet(block.chainid);
-        uint256 adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
-        address admin = vm.addr(adminKey);
+        Signer memory signer = Signers.role("ADMIN");
+        address admin = signer.addr;
         RateReference rr = RateReference(Deployments.readRateReference());
-        require(rr.owner() == admin, "ConfigureRateReference: ADMIN_PRIVATE_KEY does not own the rate reference");
+        require(rr.owner() == admin, "ConfigureRateReference: the ADMIN signer does not own the rate reference");
         // The sources are recorded under the rig's `.testnetMocks` object,
         // which `DeployTestnetMocks` writes; without it there is nothing to
         // configure either.
@@ -116,7 +117,7 @@ contract ConfigureRateReference is Script {
             recorded[i] = Deployments.readTestnetMockOptional(_sourceKey(i));
         }
 
-        vm.startBroadcast(adminKey);
+        Signers.start(signer);
         address[SOURCE_COUNT] memory sources = configure(rr, admin, assets, recorded);
         vm.stopBroadcast();
 
