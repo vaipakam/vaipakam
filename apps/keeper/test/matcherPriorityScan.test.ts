@@ -5,7 +5,7 @@
  * a Diamond without the getter.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
+import { INTENT_ERR_TAKEOVER_OFFER, intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
 import { encodeEventTopics, encodeAbiParameters } from 'viem';
 
 const SOLVER = '0x00000000000000000000000000000000000000aa';
@@ -130,6 +130,10 @@ describe('intentRefusalScope — one rule for how far a refusal reaches', () => 
   it('a capacity refusal is its own scope, never pass-terminal; the kill switches still are', () => {
     expect(intentRefusalScope(CAPACITY)).toBe('capacity');
     for (const e of [1, 3, 4]) expect(intentRefusalScope(e)).toBe('pass');
+  });
+  it('a takeover-offer refusal is the borrower offer\'s alone: the intent goes on to its next borrower', () => {
+    expect(INTENT_ERR_TAKEOVER_OFFER).toBe(30);
+    expect(intentRefusalScope(INTENT_ERR_TAKEOVER_OFFER)).toBe('borrower');
   });
 });
 

@@ -1072,6 +1072,18 @@
     "CollectionCallGasShort": {
       "actor": "user",
       "message": "The transaction did not carry enough gas for the step that updates the item's collection. Nothing was changed. Send it again with a higher gas limit."
+    },
+    "InvalidTakeoverOffer": {
+      "actor": "user",
+      "message": "A request to take over a loan must name a loan that is still open, and be a plain borrow request (not a refinance or sale request). Nothing was posted. Check the loan and post the request again."
+    },
+    "TakeoverOfferNotFillable": {
+      "actor": "user",
+      "message": "This request is reserved for taking over a named loan, so it cannot be accepted or matched into a new loan. Nothing was sent."
+    },
+    "TakeoverOfferNotForLoan": {
+      "actor": "user",
+      "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
     }
   }
 }
