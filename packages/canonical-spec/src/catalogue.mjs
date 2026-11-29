@@ -223,10 +223,11 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
           // and a path. Its starting states are prose ("From") until they name
           // a model's states, so the keys stop at the condition and stay open
           // ("states not split"); with no list, nothing is split.
-          const held = readHoldsThrough(s.parts?.['Holds through'], glossary, slug).keys;
+          const { keys: held, steps } = readHoldsThrough(s.parts?.['Holds through'], glossary, slug);
+          const by = (c) => (steps[c] ? ` by ${steps[c]}` : '');
           if (held.length) {
-            for (const c of held) owe('path', c, `from every state it names, through ${c}, to the outcome it promises; ${NOT_SPLIT_STATES}`);
-            for (const c of held) owe('functional', c, `from each of those states, through ${c}; ${NOT_SPLIT_STATES}`);
+            for (const c of held) owe('path', c, `from every state it names, through ${c}${by(c)}, to the outcome it promises; ${NOT_SPLIT_STATES}`);
+            for (const c of held) owe('functional', c, `from each of those states, through ${c}${by(c)}; ${NOT_SPLIT_STATES}`);
           } else {
             owe('path', '', `from every state it names to the outcome it promises; ${NOT_SPLIT_ALWAYS}`);
             owe('functional', '', `from each of those states under every condition it holds through; ${NOT_SPLIT_ALWAYS}`);

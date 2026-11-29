@@ -438,8 +438,9 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
 
 /**
  * An always possible statement's **Holds through:** read against the
- * glossary's conditions: condition short names separated by semicolons.
- * Returns { keys, errors }; before the glossary lists conditions, each entry's
+ * glossary's conditions: condition short names separated by semicolons, each
+ * with an optional bracket naming the step that holds through it.
+ * Returns { keys, steps (condition → that step), errors }; before the glossary lists conditions, each entry's
  * slug, unchecked.
  */
 export function readHoldsThrough(text, glossary, slugger = (e) => e.toLowerCase().replace(/\s+/g, '-')) {
@@ -448,12 +449,19 @@ export function readHoldsThrough(text, glossary, slugger = (e) => e.toLowerCase(
   const errors = [];
   if (text != null && !entries.length) errors.push('names no condition');
   const known = new Set((glossary.conditions ?? []).map((c) => c.short));
-  for (const e of entries) {
+  const steps = {};
+  for (const raw of entries) {
+    // "paused (a repayment)": the bracket names the step that holds through it;
+    // the key is the condition alone.
+    const [, e, step] = raw.match(/^(.*?)\s*(?:\(([^()]*)\))?$/);
     const k = known.size ? e.toLowerCase() : slugger(e);
     if (known.size && !known.has(k)) errors.push(`"${e}" is not a condition in the glossary`);
-    else if (!keys.includes(k)) keys.push(k);
+    else if (!keys.includes(k)) {
+      keys.push(k);
+      if (step) steps[k] = step.trim();
+    }
   }
-  return { keys, errors };
+  return { keys, steps, errors };
 }
 
 /**

@@ -87,7 +87,8 @@ The withdrawal is refused, and nothing moves.   ← the body, at most 8 lines
   other entries beside it add parties. A qualifier's "Used with" column lists the parties it
   may qualify ("any party" for all). **Holds through** is optional on an always possible: the
   glossary conditions (a "Short name | Condition | Means" table) the statement holds through,
-  separated by semicolons, each owing a `functional` and a `path` keyed by the condition; its
+  separated by semicolons (a bracket after one, "paused (a repayment)", names the step that
+  holds through it), each owing a `functional` and a `path` keyed by the condition; its
   starting states are prose, so they are marked "states not split" and stay open until "From"
   names a model's states.
 - **What the text may not contain.** No figures (name a `PRM-NNN`), no dates,

@@ -532,6 +532,11 @@ The owner can withdraw.
   const party = (t) => checkSpec(files(t)).filter((f) => f.rule === 'party').map((f) => f.message);
   assert.deepEqual(party(always), []);
   assert.match(party(always.replace('running; paused', 'running; anything'))[0], /"anything" is not a condition/);
+  // A bracket names the step that holds through the condition; the key is the condition alone.
+  const bracket = [...catalogue(files(always.replace('running; paused', 'running; paused (a repayment)'))).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-050' && o.kind === 'functional');
+  assert.deepEqual(bracket.map((o) => o.key), ['running', 'paused']);
+  assert.match(bracket[1].note, /through paused by a repayment/);
+  assert.deepEqual(party(always.replace('running; paused', 'running; paused (a repayment)')), []);
 });
 
 test('a model in a file of its own belongs to the domain its guards come from', () => {
