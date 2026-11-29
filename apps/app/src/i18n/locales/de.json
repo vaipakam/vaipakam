@@ -3899,6 +3899,20 @@
       "queueFullNote": "Dieses Konto hat 16 wartende Auszahlungen und Übertragungen, das Maximum. Bis eine ausgezahlt oder abgebrochen ist, kann keine neue Abhebung eingereiht werden.",
       "nftNotHeld": "Diese Wallet hält diesen Token nicht (oder nicht in dieser Menge), daher gibt es nichts einzuzahlen."
     },
+    "protectOffer": {
+      "title": "Dieses Konto schützen?",
+      "lead": "Dies ist Ihre erste Einzahlung. Der Schutz ist Ihre Entscheidung: Sie können ihn jetzt, später oder nie einschalten.",
+      "off": "So wie es jetzt ist, kann das Eingezahlte sofort an Ihre Wallet abgehoben oder verwendet werden.",
+      "on": "Mit eingeschaltetem Schutz wäre das Eingezahlte Ihr geschütztes Guthaben: Eine Abhebung an eine Wallet wartet Ihre Schutzverzögerung ab. Ihr verfügbares Guthaben wäre null.",
+      "ready": "Ihr verfügbares Guthaben ist das, was Ihre eigenen Schritte auf der Plattform sofort ausgeben dürfen. Sie füllen es direkt aus Ihrer Wallet sofort auf oder aus dem geschützten Guthaben nach der Verzögerung. Es zahlt nie an eine Wallet.",
+      "recovery": "Der Schutz braucht eine Wiederherstellungsadresse, die Sie mit der eigenen Signatur dieser Adresse festlegen.",
+      "setUp": "Jetzt einrichten",
+      "later": "Später erinnern",
+      "laterNote": "Nichts wurde geändert. Sie werden einmal erinnert, wenn dieser Vault 1.000 {{unit}} erreicht.",
+      "reminder": "Dieser Vault ist mindestens 1.000 {{unit}} wert und der Schutz ist aus. Diese Erinnerung erscheint nur einmal; der Schutz bleibt Ihre Entscheidung.",
+      "hide": "Ausblenden",
+      "unitNoSymbol": "in der Referenzwährung des Protokolls"
+    },
     "protection": {
       "title": "Vault-Schutz",
       "lede": "Lass jede Auszahlung aus deinem Vault an deine Wallet warten, damit ein gestohlener Wallet-Schlüssel nicht gleich gestohlenes Geld bedeutet.",

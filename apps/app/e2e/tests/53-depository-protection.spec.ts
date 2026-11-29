@@ -7,7 +7,8 @@
  *  from the chain, not from a banner:
  *
  *    1. a deposit through the card raises the account's free holding by
- *       exactly the typed amount;
+ *       exactly the typed amount; the deposit that creates the vault
+ *       carries the protection offer (#4064) and the next one does not;
  *    1b. protection cannot be turned on before a recovery address is set
  *       (#3246 part 2); the owner names one, a SECOND wallet signs the
  *       proof from the link the page makes, and the owner sends the
@@ -83,8 +84,24 @@ test('deposit, set a recovery address, protect, queue, cancel, list a pending ad
   await page.goto('/vault', { waitUntil: 'domcontentloaded' });
   await page.getByLabel(/contract address/i).fill(TLIQ);
   await page.getByLabel(/^amount$/i).fill('10');
+  // #4064 — the deposit that creates the vault carries the protection offer
+  // (protection is off here). A retried run already has a vault, and then
+  // the offer must not show.
+  const firstDeposit = /^0x0{40}$/i.test(await vaultOf(me));
+  const offer = page.getByTestId('protect-offer');
+  if (firstDeposit) {
+    await expect(offer).toBeVisible({ timeout: 60_000 });
+    await expect(offer).toContainText(/recovery address, which you set with that address’s own signature/i);
+    await expect(offer.getByRole('link', { name: /set up now/i })).toHaveAttribute('href', '/vault/protection');
+    await offer.getByRole('button', { name: /remind me later/i }).click();
+    await expect(page.getByTestId('protect-offer-later')).toContainText(/reminded once, if this vault reaches 1,000/i);
+  } else {
+    await expect(offer).toHaveCount(0);
+  }
   await page.getByRole('button', { name: /^deposit$/i }).click();
   await expect(page.getByText(/deposited\. it can take a moment/i)).toBeVisible({ timeout: 120_000 });
+  // Once the vault exists the offer is gone.
+  await expect(offer).toHaveCount(0, { timeout: 60_000 });
   await expect.poll(() => freeOf(me), { timeout: 60_000 }).toBe(freeBefore + parseUnits('10', 18));
   await expect(page.getByText(/yours to withdraw now/i)).toBeVisible({ timeout: 60_000 });
   // The contract lists the deposited asset, so the vault page finds it
