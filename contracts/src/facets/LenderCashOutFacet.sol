@@ -43,9 +43,9 @@ import {LibSaleInstruction} from "../libraries/LibSaleInstruction.sol";
  *         preview and the fill are one computation: the amounts it reports
  *         are what {sellNow} would move in the same block.
  *
- *         Until the lender side can be divided (#3674), a position is sold
- *         whole: the sources are tried in order until one takes all of it,
- *         and the rest are not tried.
+ *         A position sells whole (PLT-011 / PLT-012; the part sale, #3674,
+ *         was withdrawn 2026-11-29): the sources are tried in order until
+ *         one takes all of it, and the rest are not tried.
  */
 contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice The kinds of buyer "Sell now" draws on.
@@ -108,8 +108,8 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param sourceKinds     The source kinds the holder may name here: a
     ///                        standing buy offer, a buying slot, and a
     ///                        takeover slot where the instant market runs.
-    /// @param maxSellPrincipal The largest part that may be sold: the whole
-    ///                        outstanding principal until the part sale exists.
+    /// @param maxSellPrincipal What a sale sells: always the whole
+    ///                        outstanding principal (a position sells whole).
     /// @param advanceCeiling  The largest advance the rules allow before any
     ///                        slot is chosen: 85% of the outstanding principal.
     ///                        A slot's own share and rate lower it; read
@@ -153,8 +153,8 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     error SellNowSourceCount(uint256 count);
     /// @notice The fills reached less than the seller's stated least.
     error SellNowBelowLeast(uint256 received, uint256 least);
-    /// @notice A part of a position cannot be sold until the part sale exists.
-    error PartSaleNotAvailable(uint256 asked, uint256 principal);
+    /// @notice A position sells whole: a sale of part of it is refused.
+    error PositionSellsWhole(uint256 asked, uint256 principal);
     /// @notice Only the holder may sell through the door (#3790 K2).
     error SourceNeedsHolder(SourceKind kind);
     /// @dev The preview's simulated fill: carries what the fill moved.
@@ -181,13 +181,14 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /**
      * @notice The three choices for lender position `tokenId` and `caller`.
-     * @param  tokenId The lender position token (never the loan alone: one
-     *                 wallet may hold several positions of one loan, #3674).
+     * @param  tokenId The lender position token (never the loan alone:
+     *                 the token names the position).
      * @param  caller  Who would act. Only the holder may; any other caller
      *                 reads every sale route refused.
      * @param  amount  Cash wanted: 0 for "all of it" (sell) or "as much as
-     *                 the rules allow" (advance). A part sale is refused by
-     *                 name until it exists.
+     *                 the rules allow" (advance). Any other figure than
+     *                 the whole principal refuses both sale choices
+     *                 ({PositionSellsWhole}); a position sells whole.
      */
     function cashOptions(uint256 tokenId, address caller, uint256 amount)
         external
@@ -205,9 +206,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         // The door is the holder's own (#3790 K2): the verdict refuses any
         // other caller on both sale routes. A takeover the holder wants run
         // without it is a per-loan instruction anyone may execute
-        // ({setTakeoverInstruction}), not a caller this door admits.
+        // ({setSaleInstruction}), not a caller this door admits.
         if (amount != 0 && amount != loan.principal) {
-            bytes memory part = abi.encodeWithSelector(PartSaleNotAvailable.selector, amount, loan.principal);
+            bytes memory part = abi.encodeWithSelector(PositionSellsWhole.selector, amount, loan.principal);
             direct = _append(direct, part);
             listing = _append(listing, part);
         }

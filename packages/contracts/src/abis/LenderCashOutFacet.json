@@ -896,22 +896,6 @@
   },
   {
     "type": "error",
-    "name": "PartSaleNotAvailable",
-    "inputs": [
-      {
-        "name": "asked",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "principal",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
   },
@@ -923,6 +907,22 @@
         "name": "account",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionSellsWhole",
+    "inputs": [
+      {
+        "name": "asked",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "principal",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },

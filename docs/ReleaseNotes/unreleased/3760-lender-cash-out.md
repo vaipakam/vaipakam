@@ -38,4 +38,4 @@ Three new facets: `LenderCashOutFacet`, `LenderAdvanceFacet` and
 `LenderSideFacet`. They reach a chain by fresh deploy. Design:
 `docs/DesignsAndPlans/LenderCashOutDesign.md`. Advances #3760.
 
-> Caveat: a part sale (#3674), the sale to an Auto-lend slot at a price (#3667 Part B) and renewal with another lender (#3763) are not built; "Sell now" sells whole, skips a buying-slot source by name, and only the extension lock applies.
+> A position sells whole: the part sale (#3674) was withdrawn on 2026-11-29, and "Sell now" refuses any other amount by name. The sale to an Auto-lend slot at a price arrives with #3667 Part B in the same batch. Renewal with another lender (#3763) is not built, so only the extension lock applies.
