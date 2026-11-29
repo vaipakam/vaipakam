@@ -727,6 +727,9 @@ export function fetchActivity(
   chainId: number,
   opts: {
     actor?: string;
+    /** #4068 — only the rows filed under this loan (`activity_events.loan_id`,
+     *  `@vaipakam/lib/activityRefs`). */
+    loanId?: number;
     /** Event kinds, read as one stream in feed order. With `actor`, exact
      *  for a kind the shared actor rule (`@vaipakam/lib/activityActor`)
      *  files under that wallet. */
@@ -741,6 +744,7 @@ export function fetchActivity(
 ): Promise<ActivityPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.actor) params.set('actor', opts.actor.toLowerCase());
+  if (opts.loanId !== undefined) params.set('loanId', String(opts.loanId));
   if (opts.kinds?.length) params.set('kind', opts.kinds.join(','));
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.before) params.set('before', opts.before);
