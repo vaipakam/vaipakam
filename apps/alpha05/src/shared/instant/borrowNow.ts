@@ -160,14 +160,14 @@ export interface SourceEstimate {
   acrossBps: bigint;
 }
 
-export function estimateFills(ordered: readonly Candidate[], amount: bigint): SourceEstimate | null {
+export function estimateFills(ordered: readonly Candidate[], amount: bigint, maxFills: number = Number.POSITIVE_INFINITY): SourceEstimate | null {
   let left = amount;
   let lenders = 0;
   let low: bigint | null = null;
   let high = 0n;
   let weighted = 0n;
   for (const c of ordered) {
-    if (left === 0n) break;
+    if (left === 0n || lenders >= maxFills) break;
     const take = c.room < left ? c.room : left;
     if (take === 0n) continue;
     left -= take;
@@ -189,12 +189,12 @@ export interface SourceChoice {
   other: { order: SourceOrder; estimate: SourceEstimate | null };
 }
 
-export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint): SourceChoice {
+export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint, maxFills?: number): SourceChoice {
   const otherOrder: SourceOrder = order.kind === 'best-rate' ? { kind: 'fewest-lenders', spreadBps: otherSpreadBps } : BEST_RATE;
   return {
     order,
-    chosen: estimateFills(orderSources(cands, order), amount),
-    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder), amount) },
+    chosen: estimateFills(orderSources(cands, order), amount, maxFills),
+    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder), amount, maxFills) },
   };
 }
 
@@ -459,8 +459,13 @@ export interface BorrowNowReview {
   approvalSteps: number;
   /** The wallet and network the review was read under (`reviewIdentity`). */
   identity: string;
-  /** The chosen list's estimate beside the other order's (§12). */
+  /** The chosen list's estimate beside the other order's (§12), each
+   *  stopped at {@link maxFills} lenders. */
   choice: SourceChoice;
+  /** The most lenders one borrow fills from in one transaction, as the
+   *  network's instant market sets it now (`getInstantMarketConfig`, #4067).
+   *  Read, never assumed: governance may move it inside its bounds. */
+  maxFills: number;
   /** The risk-access step a fill on the pair would refuse without, if any. */
   risk: RiskNeed | null;
   /** The loan initiation fee's term rule, or null when it could not be read
