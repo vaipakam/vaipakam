@@ -10,6 +10,9 @@ import {LaunchList} from "./lib/LaunchList.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
 import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
+import {LaunchPriceSources} from "./lib/LaunchPriceSources.sol";
+import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 
 /**
  * @title LaunchCheck
@@ -35,12 +38,14 @@ import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
  *        LAUNCH_CHECK_PAUSES=read|unknown
  *        LAUNCH_CHECK_PAUSED=<asset address>   (one per paused asset)
  *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
+ *        LAUNCH_CHECK_PRICE_SOURCES=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
  *      The paused assets are listed for the workflow to compare with the
  *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
  *      script cannot read (forge reads only `deployments/`, `script/` and
  *      `out/`); the verdict line here covers the rows, the topology and
- *      the network's wind-down state (#3858),
+ *      the network's wind-down state (#3858), the price guard's secondary
+ *      sources (#3937, see {_priceSources}),
  *      and the workflow adds the pause comparison to it.
  *      The row lines carry the row id and two states only. What was read is
  *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
@@ -48,6 +53,14 @@ import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
  *      never a pass: an unreadable row or a topology that could not be read
  *      makes the verdict `unknown`.
  */
+/// @dev The price guard reads {LaunchCheck._priceSources} makes.
+interface IPriceGuardSources {
+    function config(PriceGuardState.Kind kind, bytes32 subject) external view returns (bytes32);
+    function secondarySource(PriceGuardState.Source source) external view returns (address);
+    function secondaryState(PriceGuardState.Source source) external view returns (PriceGuardState.SecondaryState);
+    function secondaryReadings(address asset) external view returns (PriceGuardState.SecondaryReading[3] memory);
+}
+
 contract LaunchCheck is HandoverGate {
     /// @notice The per-chain verdict the workflow alerts on.
     enum Verdict {
@@ -67,14 +80,18 @@ contract LaunchCheck is HandoverGate {
         (bool rowsDiffer, bool rowsUnknown) = _rows(LaunchList.load(), json, diamond, production);
         string memory topology = _topology(path);
         (string memory network, string memory networkStatus) = _network(json, diamond, topology);
+        (string memory sources, string memory sourcesStatus) = _priceSources(json, diamond);
 
         Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
+                || _eq(sourcesStatus, "differs")
             ? Verdict.Differences
             : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
+                || _eq(sourcesStatus, "unknown")
                 ? Verdict.Unknown
                 : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
         console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
+        console.log(string.concat("LAUNCH_CHECK_PRICE_SOURCES=", sources, "|", sourcesStatus));
         _pauses(json, diamond);
         console.log(
             string.concat(
@@ -236,6 +253,181 @@ contract LaunchCheck is HandoverGate {
         }
         return f.length;
     }
+
+    /// @dev The price guard's secondary sources (#3937, threat PRC-T05): every
+    ///      asset the guard's feed registry prices, read through
+    ///      `PriceGuard.secondaryReadings` (#4003) and judged by
+    ///      {LaunchPriceSources.judge}. The public line carries counts only;
+    ///      which asset and which source differ is printed only with
+    ///      `LAUNCH_CHECK_DETAIL=true`, because a source that does not take
+    ///      part is a weaker cross-check and the workflow's log is public.
+    ///      Unknown when the guard, its registry or the registry's history
+    ///      cannot be read, or when an asset's readings revert; never a pass.
+    function _priceSources(string memory json, address diamond)
+        internal
+        returns (string memory line, string memory status)
+    {
+        try this.priceSourceFindings(json, diamond) returns (uint256 assets, uint256 differing, uint256 unread) {
+            line = string.concat(
+                vm.toString(assets), " assets read, ", vm.toString(differing), " with a source that does not take part"
+            );
+            if (unread != 0) line = string.concat(line, ", ", vm.toString(unread), " unreadable");
+            status = differing != 0 ? "differs" : unread != 0 ? "unknown" : "ok";
+        } catch {
+            if (_detail()) console.log("launch check: the price guard's sources could not be read");
+            return ("not read", "unknown");
+        }
+    }
+
+    /// @notice Counts for {_priceSources}: the assets read, those with at
+    ///         least one source that does not take part, and those whose
+    ///         readings reverted.
+    /// @dev External only so `_priceSources` can catch a failed read as
+    ///      unknown. The asset set is every base the registry's `FeedSet`
+    ///      history names with a live feed, from the registry's construction
+    ///      (its `OwnershipTransferred` from the zero address): a history
+    ///      that does not reach the construction is refused, because an
+    ///      asset configured before the scanned range would be missed and
+    ///      read as a pass. `LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK` moves the
+    ///      start earlier for a registry reused from an older deploy.
+    function priceSourceFindings(string memory json, address diamond)
+        external
+        returns (uint256 assets, uint256 differing, uint256 unread)
+    {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        IPriceGuardSources guard = IPriceGuardSources(_registryPointer(diamond, RegistryKeys.PRICE_GUARD));
+        require(address(guard).code.length != 0, "LaunchCheck: the price guard has no code");
+        address registry =
+            address(uint160(uint256(guard.config(PriceGuardState.Kind.FeedRegistry, bytes32(0)))));
+        require(registry.code.length != 0, "LaunchCheck: the guard names no feed registry");
+
+        bool[3] memory isSet;
+        PriceGuardState.SecondaryState[3] memory state;
+        for (uint256 i; i < 3; ++i) {
+            isSet[i] = guard.secondarySource(PriceGuardState.Source(i)) != address(0);
+            state[i] = guard.secondaryState(PriceGuardState.Source(i));
+        }
+
+        address[] memory bases = _pricedBases(json, registry);
+        for (uint256 a; a < bases.length; ++a) {
+            if (bases[a].code.length == 0) continue; // a denominator, not a token
+            ++assets;
+            try guard.secondaryReadings(bases[a]) returns (PriceGuardState.SecondaryReading[3] memory r) {
+                bool any;
+                for (uint256 i; i < 3; ++i) {
+                    LaunchPriceSources.Finding f = LaunchPriceSources.judge(isSet[i], state[i], r[i]);
+                    if (f == LaunchPriceSources.Finding.None) continue;
+                    any = true;
+                    if (_detail()) {
+                        console.log(
+                            string.concat(
+                                "price sources: ",
+                                vm.toString(bases[a]),
+                                " source ",
+                                vm.toString(i),
+                                " ",
+                                LaunchPriceSources.describe(f)
+                            )
+                        );
+                    }
+                }
+                if (any) ++differing;
+            } catch {
+                ++unread;
+                if (_detail()) console.log(string.concat("price sources: ", vm.toString(bases[a]), " readings revert"));
+            }
+        }
+    }
+
+    /// @dev Every base the registry's `FeedSet` history leaves with a live
+    ///      feed under some quote, in first-seen order.
+    function _pricedBases(string memory json, address registry) internal returns (address[] memory out) {
+        uint256 fromBlock = vm.envOr("LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK", vm.parseJsonUint(json, ".deployBlock"));
+        uint256 head = _rpcBlockNumber();
+        uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
+        require(chunk > 0 && fromBlock <= head, "LaunchCheck: no block range to read");
+        bytes32[] memory topics = new bytes32[](1);
+        bool constructed;
+        address[] memory pairBase = new address[](0);
+        address[] memory pairQuote = new address[](0);
+        bool[] memory pairLive = new bool[](0);
+        for (uint256 b = fromBlock; b <= head; b += chunk) {
+            uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
+            topics[0] = OWNERSHIP_TRANSFERRED;
+            Vm.EthGetLogs[] memory own = vm.eth_getLogs(b, to, registry, topics);
+            for (uint256 i; i < own.length; ++i) {
+                if (own[i].topics.length == 3 && own[i].topics[1] == bytes32(0)) constructed = true;
+            }
+            topics[0] = FEED_SET;
+            Vm.EthGetLogs[] memory got = vm.eth_getLogs(b, to, registry, topics);
+            for (uint256 i; i < got.length; ++i) {
+                require(got[i].topics.length == 4, "LaunchCheck: malformed FeedSet");
+                address base = address(uint160(uint256(got[i].topics[1])));
+                address quote = address(uint160(uint256(got[i].topics[2])));
+                // data: kind, previousFeed, feed, pair (offset), category
+                (, , address feed) = abi.decode(got[i].data, (uint256, address, address));
+                (pairBase, pairQuote, pairLive) = _setPair(pairBase, pairQuote, pairLive, base, quote, feed != address(0));
+            }
+        }
+        require(constructed, "LaunchCheck: the feed registry's history does not reach its construction");
+        address[] memory buf = new address[](pairBase.length);
+        uint256 n;
+        for (uint256 i; i < pairBase.length; ++i) {
+            if (!pairLive[i]) continue;
+            bool seen;
+            for (uint256 j; j < n; ++j) {
+                if (buf[j] == pairBase[i]) seen = true;
+            }
+            if (!seen) buf[n++] = pairBase[i];
+        }
+        out = new address[](n);
+        for (uint256 i; i < n; ++i) {
+            out[i] = buf[i];
+        }
+    }
+
+    /// @dev Records the latest state of one (base, quote) pair.
+    function _setPair(
+        address[] memory bases,
+        address[] memory quotes,
+        bool[] memory live,
+        address base,
+        address quote,
+        bool isLive
+    ) internal pure returns (address[] memory, address[] memory, bool[] memory) {
+        for (uint256 i; i < bases.length; ++i) {
+            if (bases[i] == base && quotes[i] == quote) {
+                live[i] = isLive;
+                return (bases, quotes, live);
+            }
+        }
+        address[] memory nb = new address[](bases.length + 1);
+        address[] memory nq = new address[](bases.length + 1);
+        bool[] memory nl = new bool[](bases.length + 1);
+        for (uint256 i; i < bases.length; ++i) {
+            nb[i] = bases[i];
+            nq[i] = quotes[i];
+            nl[i] = live[i];
+        }
+        nb[bases.length] = base;
+        nq[bases.length] = quote;
+        nl[bases.length] = isLive;
+        return (nb, nq, nl);
+    }
+
+    /// @dev The protocol registry's pointer for `key`, through the Diamond.
+    function _registryPointer(address diamond, bytes32 key) internal view returns (address) {
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("getProtocolRegistry()"));
+        require(ok && ret.length == 32, "LaunchCheck: the protocol registry is unreadable");
+        address registry = abi.decode(ret, (address));
+        require(registry.code.length != 0, "LaunchCheck: the protocol registry has no code");
+        (ok, ret) = registry.staticcall(abi.encodeWithSignature("pointer(bytes32)", key));
+        require(ok && ret.length == 32, "LaunchCheck: the registry pointer is unreadable");
+        return abi.decode(ret, (address));
+    }
+
+    bytes32 internal constant FEED_SET =
+        keccak256("FeedSet(address,address,uint8,address,address,string,uint8,uint256)");
 
     /// @dev The assets the Diamond pauses now: every asset an
     ///      `AssetPauseEnabled` event has named since the deploy block whose
