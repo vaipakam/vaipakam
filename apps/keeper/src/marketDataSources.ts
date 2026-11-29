@@ -16,7 +16,9 @@
  * {@link sourcePosture} is the one rule, applied the same way at start-up
  * (`host/main.ts` states it once) and on every run:
  *   - switch not on (`'true'` or `'1'`, like every pass flag): OFF. The source
- *     is not read; each pass treats it as a failed read and says so;
+ *     is not read and each pass says so: the rankings write nothing for it,
+ *     and the confidence tier does not ask it (outside data only ever holds
+ *     a tier back, so a source not asked holds nothing back);
  *   - switch on with its key: read through the source's paid API;
  *   - switch on, no key, and the keeper serves no mainnet: the public keyless
  *     API, so testnets keep today's behaviour;

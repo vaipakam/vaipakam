@@ -76,6 +76,15 @@ Implementation snapshot (branch `feat/market-rate-widget-and-tiered-ltv`):
   show the asset enabled as collateral (DeFiLlama `/lendBorrow` LTV above
   zero on an Aave v3 / Compound v3 pool; Morpho Blue no longer counts), and
   ② or ③ must back it; with ① disabled nothing reaches Tier 3.
+  **Superseded again (owner decision 2026-11-29, approved confidence-tier
+  rule):** the platform's own sale routes decide every tier, confirmed by
+  the chain's own measurement, for 24 hours per step (7 days for the top),
+  with no time counted across a gap over one run interval; outside data
+  (each source behind its own switch, #4077) only holds the top tier back
+  on a clear answer against the asset. The min-checks / window knobs and
+  `LIQ_TIER3_DISABLE_DEFI_LISTING` are retired; sends sit behind
+  `LIQUIDITY_TIER_ENABLED`; the evidence moved to the keeper-private
+  `keeper_tier_evidence` table. See `apps/keeper/src/tierEvidence.ts`.
   Cron-wired (`runLiquidityConfidence` in `apps/keeper/src/index.ts`),
   tsc clean; not deployed.
 - **Piece B follow-up (c) — `LibOfferMatch.previewMatch` AND
