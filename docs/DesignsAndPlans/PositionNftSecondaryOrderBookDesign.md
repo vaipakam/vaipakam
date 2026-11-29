@@ -62,7 +62,7 @@ plus a bid side:
   **settlement re-runs the full incoming-buyer gates against the bid
   owner** (Codex round-7): progressive risk-access tier, per-pair
   illiquid consents, and every check a direct sale accept applies to an
-  incoming buyer — pre-escrowed funds must not let an under-tiered
+  incoming buyer — funds set aside in advance must not let an under-tiered
   wallet acquire a position it could not accept directly.
   Collection-level or criteria bids (e.g. "any USDC position
   ≥8% APR, ≤90d left") are v2.
@@ -80,8 +80,8 @@ of a native book over OpenSea.
 
 ## Custody & validity
 
-No escrow of the NFT: listings are live-loan-bound signatures (existing
-sale-vehicle model), staleness-flagged per E-8. Bids escrow funds in the
+The NFT is not set aside: listings are live-loan-bound signatures (existing
+sale-vehicle model), staleness-flagged per E-8. Bids set funds aside in the
 vault lock class. Sanctions gates: both sides Tier-1 screened at
 settlement (value transfer).
 
@@ -100,7 +100,7 @@ zero in v1 (liquidity begets fee revenue later; don't tax the bootstrap).
 
 ## Tests / acceptance
 
-Bid escrow lifecycle; accept-bid == accept-listing settlement parity;
+Bid set-aside lifecycle; accept-bid == accept-listing settlement parity;
 YTM display math; stale listing/bid handling; Claim Center correctness for
 a twice-traded position (buyer of a buyer).
 

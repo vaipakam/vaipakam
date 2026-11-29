@@ -110,9 +110,9 @@ Key carve-outs and boundaries it establishes:
 ---
 
 ### 4.5 Real-yield value accrual (fee switch / revenue share) — **ADAPT, lean buyback-and-burn**
-**Claim (verified 3-0):** veTokenomics / real-yield in ETH (the leading NFT-lending protocol's vote-escrow model) is the most directly comparable NFT-finance value-accrual template — usable for governance and revenue-sharing, but the lock-for-rewards mechanic must be framed as fee-share-for-active-participation, not lock-for-passive-yield.
+**Claim (verified 3-0):** veTokenomics / real-yield in ETH (the leading NFT-lending protocol's vote-lock model) is the most directly comparable NFT-finance value-accrual template — usable for governance and revenue-sharing, but the lock-for-rewards mechanic must be framed as fee-share-for-active-participation, not lock-for-passive-yield.
 
-**Evidence.** The closest major NFT-lending comparable uses a Curve-style vote-escrow design: users lock the governance token → receive a non-transferable vote-escrow position (max 4-year lock), granting **both** governance rights (voting on which NFTs are accepted as collateral) **and** a revenue share paid in **ETH** (100% of ETH income collected from NFT-backed loans = 30% of borrowing interest, plus shares of other revenue). This is "real yield" (sharing actual protocol revenue in ETH) rather than inflationary token emissions.
+**Evidence.** The closest major NFT-lending comparable uses a Curve-style vote-lock design: users lock the governance token → receive a non-transferable vote-lock position (max 4-year lock), granting **both** governance rights (voting on which NFTs are accepted as collateral) **and** a revenue share paid in **ETH** (100% of ETH income collected from NFT-backed loans = 30% of borrowing interest, plus shares of other revenue). This is "real yield" (sharing actual protocol revenue in ETH) rather than inflationary token emissions.
 
 **Recommendation.** ADAPT selectively.
 - **Defensible elements to borrow:** (a) share **real protocol revenue** (interest/fees Vaipakam actually earns), not minted VPFI; (b) use the token for **genuine governance** over collateral/risk parameters.
@@ -192,7 +192,7 @@ Also pending from #687: reconcile the freed **1%** (sale) + **24%** (staking) su
 The platform launches under **admin control** (parameters, treasury, and operations all held by the operator; governance and decentralization come later). This section is the **decided** tokenomics for that phase, optimized to **minimize mandatory legal/compliance overhead** — i.e. structured to *reduce* the obligations that would require a registration, license, or ongoing counsel engagement. This is the design **goal, not a self-certified clearance**: residual US/EU/UK exposure depends on the §9.3/§9.4 analyses (and optional geofencing), which remain mandatory while distribution is open to those users.
 
 ### 9.1 Governing principle
-Admin control is the **"efforts of others"** prong of Howey at its strongest. Therefore, during this phase the design **minimizes the profit-expectation surface** the token presents — it cannot be reduced to literal zero while a transferable ERC20 with a published Phase-2 roadmap exists (§9.3), so the goal is to carry **as little profit expectation as possible**, with the target identity a **consumptive "digital tool,"** not an investment. Every value-accrual mechanism (buyback-and-burn, fee-switch/real-yield, vote-escrow, governance) is **deferred to Phase 2**, gated on actual decentralization. Adding any of them while the admin holds the keys *increases* exposure; doing less with the token is the cheaper and safer path.
+Admin control is the **"efforts of others"** prong of Howey at its strongest. Therefore, during this phase the design **minimizes the profit-expectation surface** the token presents — it cannot be reduced to literal zero while a transferable ERC20 with a published Phase-2 roadmap exists (§9.3), so the goal is to carry **as little profit expectation as possible**, with the target identity a **consumptive "digital tool,"** not an investment. Every value-accrual mechanism (buyback-and-burn, fee-switch/real-yield, vote-lock, governance) is **deferred to Phase 2**, gated on actual decentralization. Adding any of them while the admin holds the keys *increases* exposure; doing less with the token is the cheaper and safer path.
 
 ### 9.2 Decided levers
 
@@ -252,7 +252,7 @@ Verified during the research sweep:
 - Progressive decentralization / sufficient decentralization:
   - https://a16zcrypto.com/posts/article/progressive-decentralization-crypto-product-management/
   - https://variant.fund/articles/sufficient-decentralization/
-- NFT-finance comparable (vote-escrow / real-yield):
+- NFT-finance comparable (vote-lock / real-yield):
   - https://docs.benddao.xyz/portal/faq/tokenomics
   - https://medium.com/@mint-ventures/benddao-the-crisis-and-opportunities-of-the-nft-lending-avant-garde-30f6ff734ae2
 - veTokenomics overviews:

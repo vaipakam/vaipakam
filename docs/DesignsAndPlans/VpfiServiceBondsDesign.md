@@ -372,7 +372,7 @@ withdrawal. So, before bonds ship, **either**:
   unresponsive operator holds the whole rotation hostage.
 
   Therefore the **token-snapshot/migration path must cover every residual
-  bond**, or rotation needs an explicit **forced escrow migration that preserves
+  bond**, or rotation needs an explicit **forced set-aside migration that preserves
   the beneficiary**. Voluntary enumeration cannot be the only route.
 
   **Partitions key on a MONOTONIC ROTATION EPOCH, never the token address
@@ -396,28 +396,28 @@ withdrawal. So, before bonds ship, **either**:
   governance from ever selecting A again under the prohibition,
   recreating the rotation-hostage condition the mandatory migration
   path exists to eliminate. The `ServiceCapacityDeposit` record and
-  every escrow and debt partition carry the rotation epoch alongside
+  every set-aside and debt partition carry the rotation epoch alongside
   `token`.
 
   **Rotation carries the DEBT with the balance — the per-token liability
   queue, its watermarks, and the debt-first settlement obligation migrate
   atomically with the principal.** A deferred liability adjudicated
   against old-token tranches otherwise watches its backing leave: the
-  snapshot/escrow migration moves the reserved principal into beneficiary
-  escrow while the debt stays in a ledger that no longer controls it, and
+  snapshot/set-aside migration moves the reserved principal into beneficiary
+  set-aside while the debt stays in a ledger that no longer controls it, and
   the eventual release must either forgive an adjudicated offence or
-  strand the escrowed withdrawal. The escrowed balance remains encumbered
+  strand the set-aside withdrawal. The set-aside balance remains encumbered
   by its migrated liabilities, settled debt-first at release exactly as
   the un-migrated rule prescribes.
 
-  **And the escrow holds the ORIGINAL asset — it does not move the principal
+  **And the set-aside holds the ORIGINAL asset — it does not move the principal
   "into the new token".** An earlier revision said the latter, which quietly
   assumes a conversion nobody funds: the old token may be compromised or
   worthless and the replacement differently denominated, so funding the swap
   from Diamond custody consumes assets backing other users, and an external
   swap needs an amount, pricing, slippage and failure policy this design has no
   business inventing. The operator's claim stays denominated in what they
-  deposited — **token-snapshotted escrow, original asset, beneficiary
+  deposited — **token-snapshotted set-aside, original asset, beneficiary
   preserved**. If governance ever wants a funded conversion, that is a
   separately specified, separately funded operation that migrates balances and
   reservations atomically — never an implicit property of rotation.
@@ -440,7 +440,7 @@ withdrawal. So, before bonds ship, **either**:
   broken asset.
 
   So: **the token-snapshotted branch becomes MANDATORY whenever any frozen
-  balance exists** — a sanctions-preserving escrow that keeps the frozen
+  balance exists** — a sanctions-preserving set-aside that keeps the frozen
   principal **in the ORIGINAL asset**, frozen and claimable only on delisting.
   This alternative said "into the new token" for one round longer than the
   forced-migration rule above it, and it is wrong here for the same reason plus
@@ -451,7 +451,7 @@ withdrawal. So, before bonds ship, **either**:
   funded operation. Either way the rotation must not be gated on an operation
   the sanctions gate forbids.
 
-**The snapshot/escrow migration is MANDATORY — as an O(1) TOKEN-EPOCH
+**The snapshot/set-aside migration is MANDATORY — as an O(1) TOKEN-EPOCH
 transition with LAZY per-record materialization, never a per-deposit
 sweep gating rotation.** Deposits are keyed by non-enumerable
 `(operator, role, epoch)` records with no minimum size, so any rule
@@ -459,7 +459,7 @@ requiring every residual deposit processed before rotation hands an
 attacker the rotation hostage back: dust a thousand one-unit deposits
 across addresses and governance must touch them all before replacing a
 compromised token. The migration is therefore ONE write — the token
-epoch as a whole flips to ARCHIVED (escrow semantics attach at the
+epoch as a whole flips to ARCHIVED (set-aside semantics attach at the
 epoch level), **emitting an EPOCH-LEVEL archival event in that same
 flip** (epoch id, old and new token, archival destination — the
 existing rotation event carries only token addresses, and a dormant,
@@ -604,7 +604,7 @@ OffenceRecorded(operator, role, kind, refId)   // role, not just operator
 // debit the deposit while it sits parked, and paying "exactly" the
 // stored figure is then insolvent or permanently reverting. Release pays
 // min(persisted request, what the deposit still holds net of debits and
-// reservations) — the park queues a withdrawal, it does not escrow one.
+// reservations) — the park queues a withdrawal, it does not set one aside.
 // Its release transition is delisting: an authoritative clean read
 // re-screens and pays that capped figure through the normal withdrawal
 // path.
@@ -960,7 +960,7 @@ decodes is the same gap one step later.
   viable candidate, so binding the machinery to a tier that may never ship would
   leave the one that might entirely unprotected.
 - Slashed VPFI → treasury **recycle bucket** through the **per-token or
-  escrow settlement path — uniformly, for current and archived tokens
+  set-aside settlement path — uniformly, for current and archived tokens
   alike; the live single-token `LibVpfiRecycle.credit` is never the
   transport for a slash** (the acceptance criteria say the same:
   rotation CARRIES old-token reservations, so any delayed resolution
@@ -1003,10 +1003,10 @@ decodes is the same gap one step later.
   monitoring pass would settle before the quorum could quarantine, after
   which invalidation cannot recover the spent credit; so a liability is
   neither settleable inside the guardian window nor indefinitely
-  encumbered); the debit stays escrowed until `settleAfter` passes,
+  encumbered); the debit stays set aside until `settleAfter` passes,
   settlement is permissionless afterwards — and the two incident levers
-  act DIFFERENTLY on the escrow: a QUARANTINE landing before settlement
-  only PAUSES it (the liability is preserved and the escrow held until
+  act DIFFERENTLY on the set-aside: a QUARANTINE landing before settlement
+  only PAUSES it (the liability is preserved and the set-aside held until
   restoration or invalidation — a voiding quarantine would let a
   compromised or mistaken fast key grant irreversible amnesty), while a
   governance INVALIDATION extinguishes any still-unsettled liability
@@ -1042,7 +1042,7 @@ decodes is the same gap one step later.
   "reporter" (bounty-shaped payouts reintroduce the promotional-
   distribution pattern #694 flags — slashing benefits the program, not an
   informant).
-- Escrow separation: bonds are a fourth tracked balance class alongside
+- Set-aside separation: bonds are a fourth tracked balance class alongside
   user LIF custody, unclaimed budgets, and the recycle bucket; the
   Diamond-balance invariant extends to cover it (the #892/L13 commingling
   discipline).
@@ -1387,7 +1387,7 @@ inside the operator-controlled call cannot be made durable and is not
 shippable.**
 The EVM rolls the earlier write back with the reverting settlement, and
 the settlement CAN revert — a failed recycle backing check, an
-old-token escrow path that cannot complete — so a proof "consumed" this
+old-token set-aside path that cannot complete — so a proof "consumed" this
 way through the whole evidence horizon never committed at all, and the
 reservation releases despite valid evidence. The proof-to-debit path is
 therefore TWO transitions: a **non-reverting committed adjudication**
@@ -1740,13 +1740,13 @@ principal would exceed the bound (counting the CURRENT live partition
 wherever it will retain residual — gating on the existing count alone
 lets exactly-at-bound rotate into bound-plus-one and overrun any
 structure sized to it), with the mandatory forced-migration duty as the drain that
-makes the bound reachable — **and MIGRATED-ESCROW epochs are excluded
+makes the bound reachable — **and MIGRATED-SET-ASIDE epochs are excluded
 from that bound**: a lost-key or sanctions-frozen balance preserved in
-original-asset escrow cannot be drained by anyone (the frozen claim
+original-asset set-aside cannot be drained by anyone (the frozen claim
 persists until delisting), so counting it against the rotation bound
 rebuilds the hostage — enough undrainable epochs and governance can
 never replace a compromised token again, with migration unable to help
-because it MOVES these claims rather than ending them. Escrowed
+because it MOVES these claims rather than ending them. Set-aside
 partitions move to a non-blocking, epoch-addressable ARCHIVAL ledger:
 fully accounted, claimable on their own terminals, invisible to the
 rotation gate. Repeated rotate-and-leave-residue cycles otherwise grow the
@@ -2352,7 +2352,7 @@ note is retained — but read the retention narrowly:
   curve's arithmetic, the limiter's envelope, the fresh-storage and zero/dark
   semantics of every divisor, **what a dark role must still preserve**
   (withdrawals callable and the free tier working, so disabling the feature
-  strands no escrowed VPFI and keeps the permissionless baseline), the initial
+  strands no set-aside VPFI and keeps the permissionless baseline), the initial
   capacity for an unseen `(role, address)`, and the cost units per role — all
   six items of the checklist under "What implementation must settle" later in
   this section, whose
@@ -2536,7 +2536,7 @@ checklist rather than as a design:
    whether a role is dark until all of them are set. `bondAt4x` and the
    refill parameter both divide.
 4. What "dark" preserves: withdrawals must stay callable and the free tier
-   must keep working, or disabling the feature strands escrowed VPFI and
+   must keep working, or disabling the feature strands set-aside VPFI and
    breaks the permissionless baseline.
 5. Initial capacity for an unseen `(role, address)`, chosen so a bond cannot
    be recycled through fresh addresses to mint repeated full-capacity bursts
@@ -3183,7 +3183,7 @@ that everything else is throughput and these are custody:**
   checks the balance of the new `s.vpfiToken` against one scalar bucket, so it
   reverts for want of new-token backing or credits unrelated new tokens as
   recycled. The criterion therefore exercises whichever mechanism §Mechanics
-  selects — per-token recycle accounting or escrow settlement — with its own
+  selects — per-token recycle accounting or set-aside settlement — with its own
   accounting event, and asserts the confiscated OLD asset is what moves.
 - **SANCTIONS, on every value-moving bond selector.** VPFI deposits and
   withdrawals are Tier-1 BLOCK in the repository's sanctions matrix, and the
@@ -3406,14 +3406,14 @@ liability without joining that netting lets a release-first
 implementation return the reserved units at delisting and leave nothing
 to recycle. The adjudicated liability persists in the withdrawal
 accounting (netted from every payable figure) — and the delisting
-release **retains the liability's EXACT amount in escrow and pays the
+release **retains the liability's EXACT amount in set-aside and pays the
 net remainder immediately**, never holding clean principal hostage to
 the settlement's health: settlement is allowed to fail and retry, so
 release-after-settlement turns a broken recycle or old-token path into
 a full-balance freeze of an operator the oracle has delisted, when
 retaining the encumbered 10 of a 100-unit deposit fully secures the
 liability and the 90 owes nobody anything. Settle-then-release becomes
-retain-and-release-net; the escrowed amount settles whenever the path
+retain-and-release-net; the set-aside amount settles whenever the path
 heals. The debit is never escaped and the freeze is never violated;
 the two rules meet at a parked adjudication.
 
@@ -3551,12 +3551,12 @@ the two rules meet at a parked adjudication.
   refundable bond deposited into the Diamond becomes available for transfer
   to reward claimants until payouts spend only the holder. Bonds cannot ship
   before those slices are live — **and, defence in depth, bond principal is
-  DEPOSITED INTO ITS OWN ESCROWED ATTRIBUTION from day one** (the fourth
+  DEPOSITED INTO ITS OWN SET-ASIDE ATTRIBUTION from day one** (the fourth
   tracked balance class this design already declares), never into the
   undifferentiated shared balance, so a partial or in-flight #1566 rollout
   still cannot reach it.
 
-  An earlier revision listed only the escrow accounting invariant here, as
+  An earlier revision listed only the set-aside accounting invariant here, as
   though extending the enumerated Diamond-balance check were the remedy. It
   is not, and `TokenomicsTechSpec` records why: per-custody subtraction was
   REJECTED, because related reward clocks can advance while payouts are
@@ -3565,12 +3565,12 @@ the two rules meet at a parked adjudication.
   design note says the same thing from the other side — "new custody classes
   should wait for this".
 
-  The escrow accounting invariant still applies once that lands: bonds are a
+  The set-aside accounting invariant still applies once that lands: bonds are a
   fourth tracked balance class alongside user LIF custody, unclaimed budgets
   and the recycle bucket, and the Diamond-balance invariant must cover it
   (#892 / L13). It is necessary and it was never sufficient.
 - **ANY PREDICATE-ENABLED TIER (was "(B) / attested tier only" — same rescope as the criterion above: the first slash predicate may arrive by enrolment on A or C)** — Slash → recycle **through the per-token or
-  escrow settlement path**, never the live single-token
+  set-aside settlement path**, never the live single-token
   `LibVpfiRecycle.credit`: rotation CARRIES old-token reservations, so a
   post-rotation resolution would otherwise check and credit the **replacement**
   token rather than the confiscated old asset — reverting, or corrupting recycle
@@ -3578,7 +3578,7 @@ the two rules meet at a parked adjudication.
   transport changes — which means the criterion must **not** name
   `LibVpfiRecycle.credit` at all for this path, and an earlier revision still
   did while forbidding it one sentence above. The API exercised is the selected
-  **per-token credit or escrow settlement**, whose event carries
+  **per-token credit or set-aside settlement**, whose event carries
   `RecycleSource.ServiceBondSlash` and not a new generic source. (An earlier
   revision then went on to mandate the live `credit(...)` call in the very next
   sentence — describing the change and then naming the forbidden API. The
@@ -3611,7 +3611,7 @@ the two rules meet at a parked adjudication.
   permissionless baseline the whole design is built to preserve, and it is
   the case a capacity bug silently breaks.
 - Dark mode preserves withdrawals and the free tier: disabling the feature
-  must not strand escrowed VPFI or block unbonded operation.
+  must not strand set-aside VPFI or block unbonded operation.
 
 **Limiter shape** — deferred with the mechanism, per §3's checklist, but its
 acceptance criteria are:

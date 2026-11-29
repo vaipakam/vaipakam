@@ -1,5 +1,13 @@
 # Selling part of a lender position — design
 
+> **Withdrawn (owner decision, 2026-11-29). Not built, and not to be built from this
+> file.** It places several holders on one loan's lender side and keeps their money
+> in one holder's vault under a reservation. Two rules approved later say otherwise:
+> a loan has one lender and one borrower at a time (PLT-011), and funds that belong
+> to two vaults are never held in one balance (PLT-012). A position is sold whole;
+> a lender who needs part of the money uses the advance of `LenderCashOutDesign.md`.
+> Card #3674 is closed. The text below is kept as the record of what was considered.
+
 **Status:** owner approved, 2026-11-15. Card #3674. Build after `LenderPayoutsThroughClaimDesign.md` (#3629) and Part B of `SecondaryDebtMarketDesign.md` (#3667), which it extends.
 **Related:** `SecondaryDebtMarketDesign.md` (price language, holder epoch, `positionWorth`), `InstantMarketDesign.md` (takeover at face value), `LenderPayoutsThroughClaimDesign.md` (every lender payout is held for the position and claimed), #3670 (a sale forfeits no reward).
 **Scouted 2026-11-15** (code, designs, spec) before writing; what was found is in section 2.

@@ -567,7 +567,7 @@ between them, is how one transfer gets booked twice.
 > the owner ratified the layered reading that satisfies both, per #1571's
 > standing architecturally-clean instruction. The mirror→Base return CHANNEL
 > is cut once and shared: whatever shape constraint 3 below resolves to (a
-> mirror-side sender/escrow contract, or authenticated channel selection in
+> mirror-side sender/set-aside contract, or authenticated channel selection in
 > the messenger), both modes ride it. Each mode is its own wire PROTOCOL on
 > that channel: its own payload kind, its own decoder and Base-side handler,
 > its own rollout-compatibility ladder, versioned independently (§2h 12a).
@@ -691,15 +691,15 @@ challenged and stand.
    for `VPFI_BUYBACK_CHANNEL` — so any Diamond-originated send carries the
    buyback channel and routes to `BuybackRemittanceReceiver`, and registering
    the Diamond on a repatriation channel reverts `HandlerAlreadyBound`. Either
-   a separate mirror-side sender/escrow contract owns the outbound leg (with its
+   a separate mirror-side sender/set-aside contract owns the outbound leg (with its
    own custody and authorization flow), or the messenger gains explicit
    authenticated channel selection. This is a **transport-layer** decision and
    it gates both modes.
 
    > **RESOLVED by the C2 transport slice (#1568 part 2): the dedicated
-   > sender/escrow.** The shared `vpfi-return` channel is handled by
+   > sender/set-aside.** The shared `vpfi-return` channel is handled by
    > `VpfiReturnSender` on each mirror (Diamond-only send surfaces; a pure
-   > transport escrow whose tokens pass through within one transaction, so
+   > transport set-aside whose tokens pass through within one transaction, so
    > a failed send strands nothing) and by the kind-dispatching
    > `VpfiReturnReceiver` on Base. The authenticated-channel-selection
    > alternative was NOT taken — every lifecycle marker stays in Diamond

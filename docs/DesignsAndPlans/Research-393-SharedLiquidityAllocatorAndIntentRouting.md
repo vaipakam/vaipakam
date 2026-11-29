@@ -86,7 +86,7 @@ the user-favorable end.
 ### 3.4 Signed off-chain offer books for P2P (NFT/asset) lending
 The closest precedent to us: lender/borrower **signs loan terms off-chain (EIP-712)**, the
 counterparty accepts **on-chain**, origination atomically pulls the lender's ERC20 and
-escrows collateral in one tx. Cancellation = **on-chain nonce / order-hash invalidation**
+sets collateral aside in one tx. Cancellation = **on-chain nonce / order-hash invalidation**
 (gas, secure) with a free off-chain delete as UX sugar. Solvency is **pull-at-accept**:
 `transferFrom` against a standing allowance, and the whole origination **reverts if the
 lender is under-funded** — so a borrower can never accept an insolvent offer. One venue adds
