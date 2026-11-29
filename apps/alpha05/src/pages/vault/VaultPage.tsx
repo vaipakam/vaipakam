@@ -473,7 +473,9 @@ function BalanceLines({
 }
 
 /** #4064: the one later protection reminder, read from the holdings already
- *  shown (keyed on their block, so it follows each re-read). */
+ *  shown (keyed on their block, so it follows each re-read). The reminder
+ *  stays mounted while a re-read loads, with its facts unknown, so a
+ *  reminder already showing is not taken away by the refresh. */
 function ProtectionReminderSlot({
   chain,
   own,
@@ -491,6 +493,5 @@ function ProtectionReminderSlot({
   const facts = useOwnRead(['vault', 'protectReminder', diamond, block.toString(), complete], (c) =>
     readReminderFacts(c, diamond, own.account, rows, complete),
   );
-  if (!facts.data) return null;
-  return <ProtectionReminder chain={chain} own={own} protectionOn={facts.data.protectionOn} value={facts.data.value} />;
+  return <ProtectionReminder chain={chain} own={own} protectionOn={facts.data?.protectionOn ?? null} value={facts.data?.value ?? null} />;
 }

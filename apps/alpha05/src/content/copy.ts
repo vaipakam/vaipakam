@@ -4725,7 +4725,7 @@ export const copy = {
     tierReading: B('Reading the platform’s liquidity tier…'),
     tierFailed: A('The platform’s liquidity tier for {{asset}} could not be read ({{reason}}), so it has no badge here. That is not the same as tier 0.'),
     tierNone: B('No liquidity tier'),
-    tierNoneLine: A('{{asset}} has no liquidity tier: a simulated sale of {{size}} moved its price by more than {{slippage}}, or it has no price. The platform values it at nothing for a loan.'),
+    tierNoneLine: A('{{asset}} has no liquidity tier: a simulated sale of {{size}} or less moved its price by more than {{slippage}}, or it has no price. The platform values it at nothing for a loan.'),
     tierBadge: B('Liquidity tier {{tier}} of {{max}}'),
     tierLine: B('A simulated sale of {{size}} moves its price by at most {{slippage}}.'),
     confidenceSame: B('The keeper’s check confirms tier {{confidence}}, so a new loan uses tier {{effective}}.'),

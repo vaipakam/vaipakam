@@ -3,7 +3,7 @@
  * that lists ranked tokens by name or symbol with their full address
  * (RB-ASSET-TRUST). The rule is `trust.ts`; this file only reads and says.
  */
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { erc20Abi } from 'viem';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
@@ -16,6 +16,7 @@ import { worldKey } from '../reads/identityKey';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { assetName, type TokenMetaMap } from '../reads/tokens';
 import { Notice } from '../ui/Notice';
+import { useNow } from '../ui/useNow';
 import { IssuerPowersLine } from './IssuerPowersLine';
 import { freshRankings, MAX_LIQUIDITY_TIER, readLiquidityTrust, shownSources, tierSize } from './liquidityTrust';
 import { readNumeraireSymbol } from '../reads/numeraire';
@@ -100,7 +101,9 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
   const read = useChainRead(['liquidityTrust', diamond, asset.toLowerCase()], (c) => readLiquidityTrust(c, diamond, asset));
   const unit = useChainRead(['numeraireSymbol', diamond], (c) => readNumeraireSymbol(c, diamond));
   if (read.state === 'reading') return <p className="tier-b">{text('trust.tierReading')}</p>;
-  const t = read.state === 'ready' ? read.data : null;
+  // A refresh that failed after an earlier answer keeps that answer cached;
+  // the badge is then not shown as current, but stated as unread.
+  const t = read.state === 'ready' && read.error === null ? read.data : null;
   if (t === null)
     return (
       <Notice tone="warn" tier="A">
@@ -150,8 +153,9 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
 function RankExtra({ asset, chain, meta, name }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null; name: string }) {
   const { text, format } = useCopy();
   const { rankings } = useAssetRankings(chain);
-  // Freshness is judged against the time the line was opened.
-  const [now] = useState(() => Math.floor(Date.now() / 1000));
+  // Freshness is judged against a clock that moves on while the line stays
+  // open, so a list that passes the age limit drops out without a reload.
+  const now = Math.floor(useNow(60_000) / 1000);
   const priced = useChainRead(['priced', chain.diamondAddress, asset.toLowerCase()], (c) => readPriced(c, chain.diamondAddress, asset));
   // The token's own name, cleaned by the shared rule before it is compared
   // (a deployer-written string; '' when nothing usable is left).

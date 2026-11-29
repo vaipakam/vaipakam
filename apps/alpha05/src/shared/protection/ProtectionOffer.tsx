@@ -77,8 +77,11 @@ export function FirstDepositProtectionOffer({ chain, amount }: { chain: Supporte
 
 /**
  * The one later reminder. `value` is the vault's value for the rule (null
- * when unknown). It records that it has shown the first time it renders, so
- * it never shows in a later visit; within this visit it stays until hidden.
+ * when unknown, including while the holdings are re-read). It records that
+ * it has shown the first time the rule fires, so it never shows in a later
+ * visit. Within this visit it stays until hidden, or until protection reads
+ * as on: once it has fired, a re-read that is still loading does not take it
+ * away, so the parent keeps this mounted across the holdings' refreshes.
  */
 export function ProtectionReminder({ chain, own, protectionOn, value }: { chain: SupportedChain; own: OwnStateClient; protectionOn: boolean | null; value: bigint | null }) {
   const { text, format } = useCopy();
@@ -87,11 +90,14 @@ export function ProtectionReminder({ chain, own, protectionOn, value }: { chain:
   // Read once per wallet and network, so marking it shown does not hide it
   // in the same visit.
   const [shownBefore] = useState(() => reminderShown(browserStorage(), own.chainId, own.account));
-  const show = protectionOn !== null && showProtectionReminder({ protectionOn, reminderAlreadyShown: shownBefore, vaultValueNumeraire: value });
+  const fires = protectionOn !== null && showProtectionReminder({ protectionOn, reminderAlreadyShown: shownBefore, vaultValueNumeraire: value });
+  // Whether it has fired in this visit, kept from render to render.
+  const [fired, setFired] = useState(false);
+  if (fires && !fired) setFired(true);
   useEffect(() => {
-    if (show) markReminderShown(browserStorage(), own.chainId, own.account, Date.now());
-  }, [show, own.chainId, own.account]);
-  if (!show || hidden) return null;
+    if (fires) markReminderShown(browserStorage(), own.chainId, own.account, Date.now());
+  }, [fires, own.chainId, own.account]);
+  if (hidden || !(fires || (fired && protectionOn !== true))) return null;
   return (
     <div data-testid="protect-reminder">
       <Notice tone="info" tier="A">

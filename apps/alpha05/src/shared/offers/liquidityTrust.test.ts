@@ -16,10 +16,12 @@ describe('liquidityTrustFrom', () => {
     expect(liquidityTrustFrom(3, 1, bundle).effective).toBe(1);
     expect(liquidityTrustFrom(3, 0, bundle).effective).toBe(1);
   });
-  it('reads tier 0 as not liquid whatever the confidence, sized at the floor', () => {
+  it('reads tier 0 as not liquid whatever the confidence, bounded by the tier 1 size', () => {
+    // Tier 0 is the floor probe OR the tier 1 probe failing; the protocol
+    // does not say which, so the size is the upper bound of the two.
     const t = liquidityTrustFrom(0, 3, bundle);
     expect(t.effective).toBe(0);
-    expect(tierSize(t)).toBe(5_000n);
+    expect(tierSize(t)).toBe(10_000n);
   });
   it('refuses a tier outside the protocol range', () => {
     expect(() => liquidityTrustFrom(4, 1, bundle)).toThrow(/outside 0 to 3/);

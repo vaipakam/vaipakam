@@ -83,10 +83,14 @@ export function liquidityTrustFrom(tier: number, confidence: number, bundle: rea
   };
 }
 
-/** The sale size a tier stands for: the floor for tier 0 (the size it could
- *  not absorb), else that tier's own size. */
+/** The sale size a tier stands for. A tier from 1 up is that tier's own
+ *  size, which every probe up to it cleared. Tier 0 is the tier 1 size as an
+ *  upper bound: the asset failed the floor probe or the tier 1 probe, and the
+ *  protocol does not say which, so all that is known is that some sale of at
+ *  most this size moved the price past the slippage bound (or there is no
+ *  price). */
 export function tierSize(t: LiquidityTrust): bigint {
-  return t.tier === 0 ? t.floorSize : t.tierSizes[t.tier - 1]!;
+  return t.tier === 0 ? t.tierSizes[0] : t.tierSizes[t.tier - 1]!;
 }
 
 /** Whether a source's stored list may be shown at `nowSeconds`: it exists

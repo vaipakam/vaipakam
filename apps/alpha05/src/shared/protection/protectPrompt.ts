@@ -25,7 +25,7 @@ import {
 } from '@vaipakam/lib/protectionPrompt';
 import type { PublicClient } from 'viem';
 import { readNumeraireEquivalent, type NumeraireEquivalent } from '../reads/numeraireValue';
-import type { HoldingRow } from '../vault/holdings';
+import { holdingFigures, type HoldingRow } from '../vault/holdings';
 import { readProtection } from './payout';
 
 export { offerProtectionAtDeposit, showProtectionReminder, PROTECTION_REMINDER_THRESHOLD_NUMERAIRE };
@@ -98,28 +98,30 @@ export interface ReminderFacts {
 
 /**
  * Reads the reminder's facts for the holdings the Vault page already read:
- * each counted ERC-20's numeraire value (collateral leg) and the account's
- * protected mode. A holding whose value read fails counts as unknown, never
- * as zero.
+ * each ERC-20's counted holding valued in the numeraire (collateral leg),
+ * and the account's protected mode. The counted holding is the shared
+ * `holdingFigures` figure, the lower of what the vault holds and what the
+ * protocol tracks, so a vault short of its tracked amount is never valued
+ * above what it holds. A holding whose balance or value could not be read
+ * counts as unknown, never as zero.
  */
 export async function readReminderFacts(
   c: PublicClient,
   diamond: Hex,
   account: Hex,
-  rows: readonly Pick<HoldingRow, 'standard' | 'asset' | 'tracked'>[],
+  rows: readonly HoldingRow[],
   listComplete: boolean,
 ): Promise<ReminderFacts> {
   const erc20 = rows.filter((r) => r.standard === 'erc20');
   const [protection, values] = await Promise.all([
     readProtection(c, diamond, account).catch(() => null),
     Promise.all(
-      erc20.map((r): Promise<HoldingValue> =>
-        r.tracked === null
-          ? Promise.resolve(null)
-          : r.tracked === 0n
-            ? Promise.resolve({ kind: 'value', value: 0n })
-            : readNumeraireEquivalent(c, diamond, r.asset, r.tracked, 'collateral').catch(() => null),
-      ),
+      erc20.map((r): Promise<HoldingValue> => {
+        const counted = holdingFigures(r).counted;
+        if (counted === null) return Promise.resolve(null);
+        if (counted === 0n) return Promise.resolve({ kind: 'value', value: 0n });
+        return readNumeraireEquivalent(c, diamond, r.asset, counted, 'collateral').catch(() => null);
+      }),
     ),
   ]);
   return { protectionOn: protection === null ? null : protection.enabled, value: vaultValueForReminder(values, listComplete) };
