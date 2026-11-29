@@ -320,18 +320,21 @@ const copySource = {
     matchesUnscreenedTail:
       'More matching offers exist beyond the ones checked here. They are not recommended without a security check. The Offer Book lists them all and marks those the security check warns about.',
     matchesOfferBookLink: 'Open the Offer Book',
-    // CoinGecko reputation soft-signal (#1036 fallback layer) — only
-    // on networks with market data; never a block, never a gate.
-    reputationListedTop: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}}, ranked #{{rank}} by market size. Check that this matches the token you meant.`,
-      ['name', 'symbolSuffix', 'rank'],
+    // #4077 — the platform's own liquidity tier for a pasted token, then an
+    // optional outside rank, named by its source. Facts only: a missing
+    // rank is never a warning.
+    tierIlliquid:
+      'Liquidity tier 0 of 3: the platform’s own on-chain measure finds too little depth in this token’s pools to reach tier 1. Higher is deeper.',
+    tierLine: tmpl(
+      'Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.',
+      ['tier'],
     ),
-    reputationListedDeep: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}} — outside the top 200 by market size. Smaller tokens move harder and disappear faster; double-check the project.`,
-      ['name', 'symbolSuffix'],
+    tierHeld: tmpl(
+      'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
+      ['measured', 'confirmed'],
     ),
-    reputationUnlisted:
-      'No market listing found for this address — the wider market doesn’t know this token. That alone doesn’t make it bad, but verify the contract address with the project before dealing in it.',
+    tierUnread: 'We couldn’t read this token’s liquidity tier just now.',
+    rankLine: tmpl('Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}.', ['rank', 'source', 'date']),
   },
   signing: {
     intro: tmpl(

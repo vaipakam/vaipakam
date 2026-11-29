@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} offres correspondantes sont masquées parce qu’un contrôle de sécurité indépendant a signalé l’un de leurs tokens comme dangereux.",
       "matchesUnscreenedTail": "D’autres offres correspondantes existent au-delà de celles vérifiées ici. Elles ne sont pas recommandées sans vérification de sécurité. Le carnet d’offres les liste toutes et signale celles sur lesquelles la vérification de sécurité émet une alerte.",
       "matchesOfferBookLink": "Ouvrir le carnet d’offres",
-      "reputationListedTop": "Cotation de marché trouvée : {{name}}{{symbolSuffix}}, classé n°{{rank}} par taille de marché. Vérifiez que cela correspond au token voulu.",
-      "reputationListedDeep": "Cotation de marché trouvée : {{name}}{{symbolSuffix}} — hors du top 200 par taille de marché. Les petits tokens bougent plus difficilement et disparaissent plus vite ; revérifiez le projet.",
-      "reputationUnlisted": "Aucune cotation de marché trouvée pour cette adresse — le marché au sens large ne connaît pas ce token. Cela ne le rend pas mauvais en soi, mais vérifiez l'adresse du contrat auprès du projet avant de l'utiliser."
+      "tierIlliquid": "Niveau de liquidité 0 sur 3 : la mesure on-chain propre à la plateforme trouve trop peu de profondeur dans les pools de ce jeton pour atteindre le niveau 1. Plus haut signifie plus profond.",
+      "tierLine": "Niveau de liquidité {{tier}} sur 3 : la mesure propre de la plateforme, sur la chaîne, de la quantité de ce jeton que ses pools peuvent absorber. Plus haut signifie plus profond.",
+      "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
+      "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
+      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
     },
     "signing": {
       "intro_zero": "Vous confirmerez {{count}} fois dans votre wallet, dans cet ordre :",

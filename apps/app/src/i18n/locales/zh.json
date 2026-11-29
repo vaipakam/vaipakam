@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} 个匹配报价被隐藏，因为独立安全检查将其中一个 token 标记为危险。",
       "matchesUnscreenedTail": "除此处已检查的报价外，还有更多匹配的报价。未经安全检查的报价不予推荐。报价簿会列出全部报价，并标记安全检查发出警告的报价。",
       "matchesOfferBookLink": "打开报价簿",
-      "reputationListedTop": "找到市场 listing: {{name}}{{symbolSuffix}}，按市值排名 #{{rank}}。请确认它与你想要的 token 一致。",
-      "reputationListedDeep": "找到市场 listing: {{name}}{{symbolSuffix}} — 不在市值前 200。较小 token 更难流通，也更容易消失；请再次检查项目。",
-      "reputationUnlisted": "未找到此地址的市场 listing — 更广泛的市场不了解此 token。这本身不代表它有问题，但交易前请与项目方核对合约地址。"
+      "tierIlliquid": "流动性等级 0（共 3 级）：平台自身的链上测量发现，该代币资金池的深度不足以达到 1 级。等级越高，深度越深。",
+      "tierLine": "流动性等级 {{tier}}（共 3 级）：平台自己在链上测量的、其资金池可吸收多少该代币的指标。等级越高，市场越深。",
+      "tierHeld": "其资金池测得为 {{measured}} 级，但平台对该代币的置信上限为 {{confirmed}} 级，因此适用较低的等级。",
+      "tierUnread": "暂时无法读取该代币的流动性等级。",
+      "rankLine": "在 {{source}} {{date}} 的列表中按市场规模排名第 {{rank}}。数据来自 {{source}}。"
     },
     "signing": {
       "intro_zero": "你将在钱包中确认 {{count}} 次，按此顺序:",

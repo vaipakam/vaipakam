@@ -234,9 +234,11 @@
       "matchesHidden_other": "independent security check가 tokens 중 하나를 dangerous로 flag해 {{count}} matching offers가 hidden되었습니다.",
       "matchesUnscreenedTail": "여기서 확인한 것 외에도 조건에 맞는 오퍼가 더 있습니다. 보안 검사 없이 추천하지는 않습니다. 오퍼 북은 모든 오퍼를 보여 주며 보안 검사가 경고한 오퍼를 표시합니다.",
       "matchesOfferBookLink": "오퍼 북 열기",
-      "reputationListedTop": "market listing 발견: {{name}}{{symbolSuffix}}, market size rank #{{rank}}. 의도한 token과 맞는지 확인하세요.",
-      "reputationListedDeep": "market listing 발견: {{name}}{{symbolSuffix}} — market size top 200 밖입니다. 작은 tokens는 이동이 어렵고 더 빨리 사라질 수 있으니 project를 다시 확인하세요.",
-      "reputationUnlisted": "이 주소에 대한 시장 등록 정보를 찾을 수 없습니다 — 넓은 시장에서는 이 토큰을 알지 못합니다. 그것만으로 나쁜 토큰이라는 뜻은 아니지만, 거래하기 전에 프로젝트 측과 컨트랙트 주소를 확인하세요."
+      "tierIlliquid": "유동성 등급 0/3: 플랫폼 자체의 온체인 측정에서 이 토큰 풀의 깊이가 1등급에 미치지 못합니다. 높을수록 깊습니다.",
+      "tierLine": "유동성 등급 {{tier}}/3: 풀이 이 토큰을 얼마나 흡수할 수 있는지에 대한 플랫폼 자체의 온체인 측정값입니다. 높을수록 깊습니다.",
+      "tierHeld": "풀 측정치는 {{measured}}등급이지만 이 토큰에 대한 플랫폼의 신뢰 상한이 {{confirmed}}등급이므로 더 낮은 등급이 적용됩니다.",
+      "tierUnread": "지금은 이 토큰의 유동성 등급을 읽을 수 없습니다.",
+      "rankLine": "{{date}} 기준 {{source}} 목록에서 시장 규모 {{rank}}위. 데이터 출처: {{source}}."
     },
     "signing": {
       "intro_zero": "wallet에서 {{count}}번 confirm합니다, 이 순서로:",

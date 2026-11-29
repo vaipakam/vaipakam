@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} ofertas coincidentes están ocultas porque una revisión de seguridad independiente marcó uno de sus tokens como peligroso.",
       "matchesUnscreenedTail": "Hay más ofertas coincidentes además de las revisadas aquí. No se recomiendan sin una revisión de seguridad. El Libro de ofertas las muestra todas y marca las que la revisión de seguridad señala.",
       "matchesOfferBookLink": "Abrir el Libro de ofertas",
-      "reputationListedTop": "Listado de mercado encontrado: {{name}}{{symbolSuffix}}, puesto #{{rank}} por tamaño de mercado. Verifica que coincida con el token que querías.",
-      "reputationListedDeep": "Listado de mercado encontrado: {{name}}{{symbolSuffix}} — fuera del top 200 por tamaño de mercado. Los tokens más pequeños se mueven con más dificultad y desaparecen más rápido; revisa el proyecto.",
-      "reputationUnlisted": "No se encontró listado de mercado para esta dirección — el mercado más amplio no conoce este token. Eso por sí solo no lo hace malo, pero verifica la dirección del contrato con el proyecto antes de operar con él."
+      "tierIlliquid": "Nivel de liquidez 0 de 3: la propia medición en cadena de la plataforma encuentra en los pools de este token muy poca profundidad para llegar al nivel 1. Más alto es más profundo.",
+      "tierLine": "Nivel de liquidez {{tier}} de 3: la medida propia de la plataforma, en cadena, de cuánto de este token pueden absorber sus pools. Más alto es más profundo.",
+      "tierHeld": "Sus pools miden el nivel {{measured}}, pero el límite de confianza de la plataforma para este token es el nivel {{confirmed}}, así que se aplica el nivel más bajo.",
+      "tierUnread": "No pudimos leer el nivel de liquidez de este token ahora mismo.",
+      "rankLine": "Puesto n.º {{rank}} por tamaño de mercado en la lista de {{source}} del {{date}}. Datos de {{source}}."
     },
     "signing": {
       "intro_zero": "Confirmarás {{count}} veces en tu wallet, en este orden:",
