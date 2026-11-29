@@ -578,7 +578,7 @@ reading.
 
 The steps that take from a named asset are its pause (PLT-050) and these of the price rules:
 the mute of a rate source, the confirmed fall and the stop of its price (PRC-154, PRC-152,
-PRC-214), the steps of its confidence tier (PRC-521, PRC-528, PRC-543), the count of what is
+PRC-214), the steps of its confidence tier (PRC-546, PRC-547, PRC-543), the count of what is
 pledged in it (PRC-636, PRC-637), and a rate binding, which closes the token as an asset lent
 (PRC-155, PRC-156).
 Each only takes away, or records what a stated reading or count found.

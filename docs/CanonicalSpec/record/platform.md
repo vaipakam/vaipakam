@@ -60,7 +60,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-122 | K | The owner's standing rule that a liquidation makes the lender whole first (owner decision 2026-10-20 for the sale routes). PK "8. The guards", item 3: "a lender is made whole first and every close-out stays open" | 1d4c5df852c66ea4 |
 | PLT-123 | C | PR, the liquid and illiquid asset rules: an asset with no price is valued at nothing, is handed over whole on a default, and needs both parties' consent. The owner's standing rule that the contracts do not curate assets. Changed: where this statement said that the one step acting on a named asset is its pause, it cites PLT-124. The wording is entered for the owner's confirmation with this folder, under his approval of the price rules on 2026-11-22 (13:30, 15:05 and 16:24 UTC). | 443f90f117e905df |
 | PLT-124 | N | New. Raised by threat PLT-T17 and by the conflict read of PLT-123: the owner's principle that no asset is gated, as a never. Entered for his confirmation with this folder, under his adoption of the principles on 2026-11-22. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | cc54629c3fabbc85 |
-| PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | d9cef1452788a1f5 |
+| PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3fc8608fedc791d2 |
 | PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3980fb74cf351fce |
 
 42 statements. Kept: 30. Changed: 3. New: 9.
@@ -80,6 +80,10 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 These changes were made after the approval above, and are entered with this folder for the
 owner's confirmation. Each was read for conflict before it was entered.
 
+- PLT-125, on 2026-11-29: the steps of an asset's confidence tier it cites are now PRC-546,
+  PRC-547 and PRC-543, since the tier is decided on the chain (the owner's approval of 14:02
+  UTC). Form only: the list still names the steps that take from an asset. The glossary's
+  keeper cites PRC-528, where the keeper is now named.
 - PLT-123 is reworded, and PLT-124, PLT-125 and PLT-126 are new. PLT-123 said that the one
   step which acts on a named asset is its pause. The owner has since approved the steps of the
   price rules that name an asset. PLT-124 states, as a never, that no step names an asset to
