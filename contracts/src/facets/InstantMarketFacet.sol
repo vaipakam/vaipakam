@@ -68,19 +68,20 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     /// @notice Measured cost of one instant borrow apart from its fills, on
     ///         the borrower's first borrow (the request checks, the collateral
     ///         split, the result arrays and the borrower's vault, made in that
-    ///         call). Measured 2026-11-20 under the CI forge pin: 11.05M for a
-    ///         first borrow of 2 fills, 25.22M for 5, every source a slot at
-    ///         the top of the closing-day range. Held by
+    ///         call). Re-measured 2026-11-29 on the batch: 11.68M for a first
+    ///         borrow of 2 fills, 26.73M for 5 (about 1.65M apart from the
+    ///         fills), every source a slot at the top of the closing-day
+    ///         range. (Measured 2026-11-20 at 11.05M and 25.22M.) Held by
     ///         `LendingBalanceGasTest`'s borrow-at-the-bound tests, which fail
     ///         if a change makes a borrow at the bound dearer than these
     ///         constants allow.
-    uint256 internal constant BORROW_BASE_GAS = 1_600_000;
+    uint256 internal constant BORROW_BASE_GAS = 1_700_000;
     /// @notice Measured cost of one fill from an Auto-lend slot at the top of
     ///         the lender's closing-day range (two offers materialised, the
-    ///         loan, four position tokens, the liens, the ledger), about 4.73M
-    ///         measured. A fill from a lender offer costs less. Held by the
+    ///         loan, four position tokens, the liens, the ledger), about 5.02M
+    ///         measured 2026-11-29 (4.73M on 2026-11-20). A fill from a lender offer costs less. Held by the
     ///         same gas tests.
-    uint256 internal constant FILL_GAS = 4_800_000;
+    uint256 internal constant FILL_GAS = 5_100_000;
 
     /// @notice A borrower's instant-borrow request.
     /// @param lendingAsset      The asset borrowed.
@@ -622,7 +623,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
     /// @dev The most fills whose borrow fits within {TX_GAS_SHARE_BPS} of the
     ///      network's per-transaction limit. At the measured costs this is 2
-    ///      under EIP-7825 and 5 at 32M.
+    ///      under EIP-7825 and 4 at 32M.
     function _fillLimit() private view returns (uint256) {
         uint256 budget = _networkTxGasLimit() * TX_GAS_SHARE_BPS / 10_000;
         return (budget - BORROW_BASE_GAS) / FILL_GAS;

@@ -218,5 +218,5 @@ contract LendingBalanceGasTest is InstantMarketBase {
     uint256 internal constant STEP_CEILING = 1_140_000;
     uint256 internal constant VIEW_CEILING = 1_040_000;
     /// @dev The fill bound on 32M networks at the measured costs.
-    uint256 internal constant LIMIT_32M = 5;
+    uint256 internal constant LIMIT_32M = 4;
 }
