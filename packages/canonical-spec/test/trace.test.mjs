@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parseFile } from '../src/parse.mjs';
 import { diffRanges, reachedStatements, readResults, readVerdicts, tracePages } from '../src/trace.mjs';
 import { findSolc } from '../src/tags.mjs';
-import { SCRIPT_TEST, specIndex } from '../bin/tags.mjs';
+import { specIndex, trackedFiles } from '../bin/tags.mjs';
 import { writePages } from '../bin/trace.mjs';
 import { main as prCheck, selection } from '../bin/pr-check.mjs';
 
@@ -171,7 +171,13 @@ test('the trace output holds one run\'s pages: a public run removes a private ru
   assert.ok(existsSync(join(foreign, 'keep.txt')));
 });
 
-test('script tests are found by every suffix the runners discover', () => {
-  for (const f of ['a.test.ts', 'b.spec.tsx', 'packages/protocol-e2e/scenarios/crossChain.scenario.ts', 'apps/app/e2e/live/x.live.ts']) assert.ok(SCRIPT_TEST.test(f), f);
-  assert.ok(!SCRIPT_TEST.test('src/scenario.ts'));
+test('script tests are found by what they hold, whatever runner names them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spec-scripts-'));
+  execFileSync('git', ['init', '-q', dir]);
+  for (const [f, t] of [['apps/keeper/e2e/rehearsal/offchain.rehearsal.ts', "it('[VLT-001 unit] x', () => {});"], ['packages/protocol-e2e/scenarios/a.scenario.ts', "test('[VLT-001 unit] y', () => {});"], ['apps/app/src/plain.ts', 'export const x = 1;']]) {
+    mkdirSync(join(dir, f, '..'), { recursive: true });
+    writeFileSync(join(dir, f), t);
+  }
+  execFileSync('git', ['-C', dir, 'add', '-A']);
+  assert.deepEqual(trackedFiles(dir).scripts.sort(), ['apps/keeper/e2e/rehearsal/offchain.rehearsal.ts', 'packages/protocol-e2e/scenarios/a.scenario.ts']);
 });

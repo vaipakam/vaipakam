@@ -8,13 +8,13 @@
  *
  * It reads the tracked Solidity under contracts/src and contracts/test (from
  * a parse-only syntax tree, so it needs solc 0.8.29: $SOLC or forge's
- * own copy), and every tracked test file elsewhere (*.test.* and *.spec.*).
+ * own copy), and every tracked script that holds a tag's opening, whatever its runner calls it.
  *
  * Exit 0 when every tag names an obligation of the catalogue (or, in code, a
  * statement), 1 when one does not, 2 on a usage error.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordEntries } from '../src/parse.mjs';
@@ -23,17 +23,28 @@ import { checkTags, gapReport, isSolidityTest, readScripts, readSolidity, resolv
 import { readFolder } from './catalogue.mjs';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
-// The suffixes the workspace's runners discover: *.test / *.spec (vitest,
-// playwright), *.scenario (the protocol and app scenario suites), *.live (the
-// live drivers).
-export const SCRIPT_TEST = /\.(test|spec|scenario|live)\.[cm]?[jt]sx?$/;
+// A script test is found by what it holds, not by its name: the workspace's
+// runners discover *.test, *.spec, *.scenario, *.live, *.rehearsal and more,
+// each from its own config, so a list of suffixes would always be one short.
+// Every tracked script that holds the opening of a tag is read, and the reader
+// takes a tag only where it opens a test's title and refuses it anywhere else.
+export const SCRIPT = /\.[cm]?[jt]sx?$/;
+const TAG_OPENING = /\[(?:[A-Z]{3}-\d{3}|model:)/;
 
 /** The tracked files the tags may sit in. */
 export function trackedFiles(root = REPO) {
   const all = execFileSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0').filter(Boolean);
   const solidity = all.filter((f) => /^contracts\/(src|test)\/.*\.sol$/.test(f));
-  // The tool's own tests hold sample tags as data, not as tags.
-  const scripts = all.filter((f) => SCRIPT_TEST.test(f) && !f.startsWith('contracts/lib/') && !f.startsWith('packages/canonical-spec/') && !f.includes('node_modules/'));
+  // The tool's own sources and tests hold sample tags as data, not as tags.
+  const scripts = all.filter(
+    (f) =>
+      SCRIPT.test(f) &&
+      !f.startsWith('contracts/lib/') &&
+      !f.startsWith('packages/canonical-spec/') &&
+      !f.includes('node_modules/') &&
+      existsSync(join(root, f)) &&
+      TAG_OPENING.test(readFileSync(join(root, f), 'utf8')),
+  );
   return { solidity, scripts };
 }
 

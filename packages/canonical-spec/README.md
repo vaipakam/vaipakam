@@ -266,7 +266,7 @@ node packages/canonical-spec/bin/tags.mjs --json tags.json        # and every ta
 The Solidity tags are read from the compiler's syntax tree, by solc 0.8.29 stopped after parsing
 (no imports resolved, no build). It is `$SOLC`, or forge's own copy. Only tracked files under
 `contracts/src` and `contracts/test` that mention the tag are parsed. The other tests are the
-tracked `*.test.*` and `*.spec.*` files, read from their text: an `it` or `test` call with only a test's
+tracked script (JS or TS) that holds a tag's opening, whatever its runner calls it, read from its text: an `it` or `test` call with only a test's
 own modifiers (`.only`, `.skip`, `.each(table)`, `.skipIf(cond)` and the like), skipping comments, strings
 and regular expressions. A suite (`describe`) or a step is not a test, and a tag on one is refused.
 
