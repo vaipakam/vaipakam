@@ -7,6 +7,9 @@ import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.so
 import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {LibVaultCommitmentTypes as T} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPermit2} from "../src/libraries/LibPermit2.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
@@ -81,7 +84,23 @@ contract OneTxDriver is Test {
         vm.prank(owner);
         VaultCommitments(vault).authorize(h);
         vm.prank(diamond);
-        return VaultCommitments(vault).spend(kind, terms, 0, "");
+        return VaultCommitments(vault).openCommitted(kind, terms, 0, 0, 0, "");
+    }
+
+    function authorizeThenOpen(
+        address vault,
+        address owner,
+        address diamond,
+        uint8 kind,
+        bytes calldata terms,
+        uint8 class_,
+        uint256 ref
+    ) external returns (bytes32) {
+        bytes32 h = T.structHash(kind, terms);
+        vm.prank(owner);
+        VaultCommitments(vault).authorize(h);
+        vm.prank(diamond);
+        return VaultCommitments(vault).openCommitted(kind, terms, class_, ref, 0, "");
     }
 
     function authorizeOnly(address vault, address owner, bytes32 h) external {
@@ -152,7 +171,7 @@ contract VaultCommitmentsTest is SetupTest {
 
     function _spend(bytes memory terms, uint8 proof, bytes memory sig) internal returns (bytes32) {
         vm.prank(address(diamond));
-        return vc.spend(T.KIND_SET_ASIDE, terms, proof, sig);
+        return vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, proof, sig);
     }
 
     // ─── the code refuses outside a vault ──────────────────────────────
@@ -248,7 +267,7 @@ contract VaultCommitmentsTest is SetupTest {
         bytes memory sig = _rsv(OWNER_KEY, address(vault), h);
         vm.prank(acct);
         vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotDiamond.selector, acct));
-        vc.spend(T.KIND_SET_ASIDE, terms, 1, sig);
+        vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, 1, sig);
     }
 
     function test_malformedTerms_refused() public {
@@ -262,7 +281,7 @@ contract VaultCommitmentsTest is SetupTest {
     function test_unknownKind_refused() public {
         vm.prank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(T.CommitmentKindUnknown.selector, uint8(0)));
-        vc.spend(0, _terms(9, address(token), 0, 1), 1, "");
+        vc.openCommitted(0, _terms(9, address(token), 0, 1), 0, 0, 1, "");
     }
 
     function test_revoke_thenSpend_refused() public {
@@ -283,7 +302,7 @@ contract VaultCommitmentsTest is SetupTest {
         bytes memory terms = _terms(11, address(token), 0, 1e18);
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         vm.prank(address(diamond));
-        VaultCommitments(address(wv)).spend(T.KIND_SET_ASIDE, terms, 1, _sig(0xD00D, address(wv), h));
+        VaultCommitments(address(wv)).openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, 1, _sig(0xD00D, address(wv), h));
         assertTrue(VaultCommitments(address(wv)).isUsed(h));
     }
 
@@ -295,7 +314,7 @@ contract VaultCommitmentsTest is SetupTest {
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         vm.prank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, uint8(1)));
-        VaultCommitments(address(wv)).spend(T.KIND_SET_ASIDE, terms, 1, _sig(0xD00D, address(wv), h));
+        VaultCommitments(address(wv)).openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, 1, _sig(0xD00D, address(wv), h));
         assertEq(w.writes(), 0, "the static call held");
     }
 
@@ -386,15 +405,113 @@ contract VaultCommitmentsTest is SetupTest {
 
     function test_ownerTookTokenBack_refused() public {
         nft.mint(acct, 47);
-        bytes memory terms = _terms(17, address(nft), 47, 1);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
+        LibVaipakam.CreateOfferParams memory p;
+        bytes memory terms = abi.encode(uint256(17), block.timestamp + 1 days, address(nft), uint256(47), uint256(1), p);
+        bytes32 h = T.structHash(T.KIND_OFFER_POST, terms);
         vm.prank(acct);
         nft.safeTransferFrom(acct, address(vault), 47, abi.encode(h));
         // The token leaves the record (a withdrawal books the figure down).
         vm.prank(address(diamond));
         vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(nft), 47, 1, false)));
-        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNftNotFree.selector, h, uint256(0), uint256(1)));
-        _spend(terms, 2, "");
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotFree.selector, h, uint256(0), uint256(1)));
+        vc.openCommitted(T.KIND_OFFER_POST, terms, LT.OFFER_PRINCIPAL, 5, T.PROOF_NFT, "");
+    }
+
+    // ─── 2c: the lien opens from the commitment's own terms ─────────────
+
+    function _offerTerms(uint256 nonce, uint256 amount) internal view returns (bytes memory) {
+        LibVaipakam.CreateOfferParams memory p;
+        p.lendingAsset = address(token);
+        p.amount = amount;
+        return abi.encode(nonce, block.timestamp + 1 days, address(token), uint256(0), amount, p);
+    }
+
+    function _fund(uint256 amount) internal {
+        token.mint(address(vault), amount);
+        vm.prank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(token), 0, amount, true)));
+    }
+
+    function test_openCommitted_opensTheLienFromTheHeader() public {
+        _fund(5e18);
+        bytes memory terms = _offerTerms(30, 4e18);
+        bytes32 h = T.structHash(T.KIND_OFFER_POST, terms);
+        vm.prank(address(diamond));
+        vc.openCommitted(T.KIND_OFFER_POST, terms, LT.OFFER_PRINCIPAL, 9, T.PROOF_SIG, _rsv(OWNER_KEY, address(vault), h));
+        LT.Lien memory r = abi.decode(
+            vault.ledger(abi.encodeCall(VaultLedger.lienOf, (LT.OFFER_PRINCIPAL, uint256(9)))), (LT.Lien)
+        );
+        assertEq(r.asset, address(token));
+        assertEq(r.amount, 4e18, "the header's amount, nothing the Diamond passed beside it");
+        assertEq(r.commitment, h, "the row names the commitment it opened under");
+        (, uint256 liened,) = _figures(address(token), 0);
+        assertEq(liened, 4e18);
+    }
+
+    function test_openCommitted_byOwnersCall_inOneTransaction() public {
+        _fund(2e18);
+        bytes memory terms = _offerTerms(31, 2e18);
+        driver.authorizeThenOpen(address(vault), acct, address(diamond), T.KIND_OFFER_POST, terms, LT.OFFER_PRINCIPAL, 4);
+        LT.Lien memory r = abi.decode(
+            vault.ledger(abi.encodeCall(VaultLedger.lienOf, (LT.OFFER_PRINCIPAL, uint256(4)))), (LT.Lien)
+        );
+        assertEq(r.amount, 2e18);
+    }
+
+    function test_openCommitted_refusesAClassTheKindDoesNotOpen() public {
+        bytes memory terms = _terms(32, address(token), 0, 1);
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultCommitments.CommitmentClassRefused.selector, T.KIND_SET_ASIDE, LT.COLLATERAL)
+        );
+        vc.openCommitted(T.KIND_SET_ASIDE, terms, LT.COLLATERAL, 1, T.PROOF_SIG, "");
+        bytes memory offer = _offerTerms(33, 1);
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultCommitments.CommitmentClassRefused.selector, T.KIND_OFFER_POST, LT.COLLATERAL)
+        );
+        vc.openCommitted(T.KIND_OFFER_POST, offer, LT.COLLATERAL, 1, T.PROOF_SIG, "");
+    }
+
+    function test_openCommitted_refusesMoreThanIsFree() public {
+        _fund(1e18);
+        bytes memory terms = _offerTerms(34, 3e18);
+        bytes32 h = T.structHash(T.KIND_OFFER_POST, terms);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotFree.selector, h, uint256(1e18), uint256(3e18)));
+        vc.openCommitted(T.KIND_OFFER_POST, terms, LT.OFFER_PRINCIPAL, 2, T.PROOF_SIG, _rsv(OWNER_KEY, address(vault), h));
+    }
+
+    function test_openCommitted_isNeverATopUp() public {
+        _fund(3e18);
+        bytes memory a = _offerTerms(35, 1e18);
+        bytes memory b = _offerTerms(36, 1e18);
+        vm.startPrank(address(diamond));
+        vc.openCommitted(
+            T.KIND_OFFER_POST, a, LT.OFFER_PRINCIPAL, 6, T.PROOF_SIG,
+            _rsv(OWNER_KEY, address(vault), T.structHash(T.KIND_OFFER_POST, a))
+        );
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, LT.key(LT.OFFER_PRINCIPAL, 6)));
+        vc.openCommitted(
+            T.KIND_OFFER_POST, b, LT.OFFER_PRINCIPAL, 6, T.PROOF_SIG,
+            _rsv(OWNER_KEY, address(vault), T.structHash(T.KIND_OFFER_POST, b))
+        );
+        vm.stopPrank();
+    }
+
+    function test_permitProof_ofNothing_provesNothing() public {
+        bytes memory terms = _terms(37, address(token), 0, 0);
+        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, T.PROOF_PERMIT));
+        vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, T.PROOF_PERMIT, hex"01");
+    }
+
+    function test_offerPostType_coversEveryOfferField() public pure {
+        LibVaipakam.CreateOfferParams memory p;
+        assertEq(abi.encode(p).length, T.OFFER_FIELDS * 32, "one word per CreateOfferParams field");
+        assertEq(T.OFFER_POST_TYPEHASH, keccak256(bytes(T.OFFER_POST_TYPE)));
     }
 
     function test_owner1155Batch_namingCommitment_refused() public {
@@ -429,11 +546,19 @@ contract VaultCommitmentsTest is SetupTest {
         bytes memory terms = _terms(18, address(token), 0, 3e18);
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         vm.prank(address(diamond));
-        vc.pullCommitted(T.KIND_SET_ASIDE, terms, 0, block.timestamp + 1, hex"01");
+        vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, T.PROOF_PERMIT, hex"01");
         assertEq(token.balanceOf(address(vault)), 3e18, "pulled into the vault, never the Diamond");
         assertEq(MockPermit2(LibPermit2.PERMIT2).lastWitness(), h);
         assertEq(MockPermit2(LibPermit2.PERMIT2).lastWitnessTypeString(), T.SET_ASIDE_WITNESS);
+        assertEq(
+            T.SET_ASIDE_WITNESS,
+            "SetAside witness)SetAside(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,"
+            "uint256 setAsideAmount)TokenPermissions(address token,uint256 amount)"
+        );
         assertEq(MockPermit2(LibPermit2.PERMIT2).lastOwner(), acct);
+        (, uint256 pNonce, uint256 pDeadline) = MockPermit2(LibPermit2.PERMIT2).lastPermit();
+        assertEq(pNonce, 18, "the permit nonce is the commitment's");
+        assertEq(pDeadline, block.timestamp + 1 days, "the permit deadline is the commitment's");
         (uint256 tracked,,) = _figures(address(token), 0);
         assertEq(tracked, 3e18, "the vault booked its own pull");
         assertTrue(vc.isUsed(h));

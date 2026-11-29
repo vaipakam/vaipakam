@@ -8,6 +8,8 @@ import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/Signa
 import {LibVaultCommitmentsStorage as C} from "./LibVaultCommitmentsStorage.sol";
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {LibVaultCommitmentTypes as T} from "./LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
+import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
 import {ISignatureTransfer, LibPermit2} from "../libraries/LibPermit2.sol";
 
 /// @dev The vault reads this code runs on, through the vault's own entries.
@@ -43,11 +45,6 @@ interface ICommitmentsVaultSelf {
  *         changing these rules is new vault code through the beacon's delay.
  */
 contract VaultCommitments {
-    /// @notice The proof a commitment is used with.
-    uint8 internal constant PROOF_CALL = 0;
-    uint8 internal constant PROOF_SIG = 1;
-    uint8 internal constant PROOF_NFT = 2;
-
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 internal constant NAME_HASH = keccak256("Vaipakam Vault");
@@ -82,13 +79,15 @@ contract VaultCommitments {
     /// @notice No proof of the commitment: no authorize call, a signature
     ///         that is not the owner's, or no NFT send naming it.
     error CommitmentNotProven(bytes32 commitment, uint8 proof);
-    /// @notice A proof kind other than call, signature or NFT send.
+    /// @notice A proof kind other than call, signature, NFT send or Permit2.
     error CommitmentProofUnknown(uint8 proof);
+    /// @notice A lien class the commitment's kind may not open.
+    error CommitmentClassRefused(uint8 kind, uint8 class_);
     /// @notice The NFT send that names the commitment does not cover what the
     ///         commitment sets aside.
     error CommitmentNftMismatch(bytes32 commitment, address asset, uint256 tokenId, uint256 amount);
-    /// @notice The NFT the commitment names is no longer free in the vault.
-    error CommitmentNftNotFree(bytes32 commitment, uint256 free, uint256 amount);
+    /// @notice What the commitment sets aside is not free in the vault.
+    error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
     /// @notice A Permit2 pull delivered other than the committed amount.
     error CommitmentPullShort(address asset, uint256 expected, uint256 received);
     /// @notice An NFT from a sender this vault does not accept (the same
@@ -138,86 +137,49 @@ contract VaultCommitments {
     // ─── The Diamond's use of a commitment ──────────────────────────────
 
     /**
-     * @notice Use a commitment of `kind` with `terms` (its ABI encoding) that
-     *         the owner proved with `proof`, once. Only the vault's Diamond.
-     * @param  sig The owner's signature, for `PROOF_SIG` only.
+     * @notice Use a commitment of `kind` with `terms` (its ABI encoding), which
+     *         the owner proved with `proof`, once; and open the lien of
+     *         `class_` for `ref` that it sets aside (`LibVaultLienTypes.NONE`:
+     *         record the commitment, open no lien). Only the vault's Diamond.
+     *
+     *         The vault rebuilds the commitment's hash from `terms` and takes
+     *         the lien's asset, id and amount from the same terms' header, in
+     *         this one call: the Diamond passes no figure beside the terms,
+     *         only the lien's class (which the kind must allow) and its
+     *         reference. What the lien holds must be free in the vault.
+     *
+     *         With `PROOF_PERMIT` the vault first pulls the header's amount
+     *         of its asset from the owner's wallet through Permit2, with
+     *         itself as the spender, the commitment as the witness and the
+     *         header's nonce and deadline as the permit's, and books the
+     *         arrival in its own record.
+     * @param  sig The owner's signature, for a signature or Permit2 proof.
      * @return commitment The commitment's EIP-712 struct hash.
      */
-    function spend(uint8 kind, bytes calldata terms, uint8 proof, bytes calldata sig)
-        external
-        delegated
-        returns (bytes32 commitment)
-    {
-        _onlyDiamond();
-        C.Layout storage c = C.layout();
-        (bytes32 h, address asset, uint256 tokenId, uint256 amount) = _open(c, kind, terms);
-        commitment = h;
-        if (proof == PROOF_CALL) {
-            bytes32 slot = _authorizedSlot(h);
-            uint256 held;
-            assembly {
-                held := tload(slot)
-                tstore(slot, 0)
-            }
-            if (held == 0) revert CommitmentNotProven(h, proof);
-        } else if (proof == PROOF_SIG) {
-            bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
-            // An ERC-1271 owner is asked by static call, so it cannot re-enter.
-            if (!SignatureChecker.isValidSignatureNow(_owner(), digest, sig)) revert CommitmentNotProven(h, proof);
-        } else if (proof == PROOF_NFT) {
-            C.NftSend memory s = c.nftSend[h];
-            if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
-            if (s.asset != asset || s.tokenId != tokenId || amount == 0 || amount > s.amount) {
-                revert CommitmentNftMismatch(h, s.asset, s.tokenId, s.amount);
-            }
-            // The owner may have taken the token back since the send.
-            uint256 free = L.freeOf(L.layout(), asset, tokenId);
-            if (free < amount) revert CommitmentNftNotFree(h, free, amount);
-            delete c.nftSend[h];
-        } else {
-            revert CommitmentProofUnknown(proof);
-        }
-        c.used[h] = true;
-        emit CommitmentUsed(h, kind, proof);
-    }
-
-    /**
-     * @notice Pull the ERC-20 amount a commitment of `kind` sets aside from the
-     *         owner's wallet into this vault, through Permit2 with this vault
-     *         as the spender and the commitment as the witness, and use the
-     *         commitment. Only the vault's Diamond. The arrival is booked into
-     *         this vault's own record here: it is the vault's own pull.
-     * @return commitment The commitment's EIP-712 struct hash.
-     */
-    function pullCommitted(
+    function openCommitted(
         uint8 kind,
         bytes calldata terms,
-        uint256 permitNonce,
-        uint256 permitDeadline,
+        uint8 class_,
+        uint256 ref,
+        uint8 proof,
         bytes calldata sig
     ) external delegated returns (bytes32 commitment) {
         _onlyDiamond();
+        if (!T.allowsClass(kind, class_)) revert CommitmentClassRefused(kind, class_);
         C.Layout storage c = C.layout();
-        (bytes32 h, address asset,, uint256 amount) = _open(c, kind, terms);
+        (bytes32 h, address asset, uint256 tokenId, uint256 amount) = _open(c, kind, terms);
         commitment = h;
-        uint256 before = IERC20(asset).balanceOf(address(this));
-        ISignatureTransfer(LibPermit2.PERMIT2).permitWitnessTransferFrom(
-            ISignatureTransfer.PermitTransferFrom({
-                permitted: ISignatureTransfer.TokenPermissions({token: asset, amount: amount}),
-                nonce: permitNonce,
-                deadline: permitDeadline
-            }),
-            ISignatureTransfer.SignatureTransferDetails({to: address(this), requestedAmount: amount}),
-            _owner(),
-            h,
-            T.witnessOf(kind),
-            sig
-        );
-        uint256 received = IERC20(asset).balanceOf(address(this)) - before;
-        if (received != amount) revert CommitmentPullShort(asset, amount, received);
-        L.raiseTracked(L.layout(), asset, 0, amount);
+        // Used before any outside call: a re-entry cannot use it twice.
         c.used[h] = true;
-        emit CommitmentUsed(h, kind, 3);
+        if (proof == T.PROOF_PERMIT) _pull(kind, terms, h, asset, tokenId, amount, sig);
+        else _prove(c, h, asset, tokenId, amount, proof, sig);
+        emit CommitmentUsed(h, kind, proof);
+        if (class_ != LT.NONE) {
+            L.Layout storage l = L.layout();
+            uint256 free = L.freeOf(l, asset, tokenId);
+            if (free < amount) revert CommitmentNotFree(h, free, amount);
+            R.open(l, class_, ref, asset, tokenId, amount, h);
+        }
     }
 
     // ─── Reads ──────────────────────────────────────────────────────────
@@ -301,6 +263,72 @@ contract VaultCommitments {
         uint256 deadline;
         (, deadline, asset, tokenId, amount) = T.header(terms);
         if (block.timestamp > deadline) revert CommitmentExpired(h, deadline);
+    }
+
+    /// @dev The owner's proof of `h` by its call, signature or NFT send.
+    function _prove(
+        C.Layout storage c,
+        bytes32 h,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        uint8 proof,
+        bytes calldata sig
+    ) private {
+        if (proof == T.PROOF_CALL) {
+            bytes32 slot = _authorizedSlot(h);
+            uint256 held;
+            assembly {
+                held := tload(slot)
+                tstore(slot, 0)
+            }
+            if (held == 0) revert CommitmentNotProven(h, proof);
+        } else if (proof == T.PROOF_SIG) {
+            bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(), h));
+            // An ERC-1271 owner is asked by static call, so it cannot re-enter.
+            if (!SignatureChecker.isValidSignatureNow(_owner(), digest, sig)) revert CommitmentNotProven(h, proof);
+        } else if (proof == T.PROOF_NFT) {
+            C.NftSend memory s = c.nftSend[h];
+            if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
+            if (s.asset != asset || s.tokenId != tokenId || amount == 0 || amount > s.amount) {
+                revert CommitmentNftMismatch(h, s.asset, s.tokenId, s.amount);
+            }
+            delete c.nftSend[h];
+        } else {
+            revert CommitmentProofUnknown(proof);
+        }
+    }
+
+    /// @dev The vault's own Permit2 witness pull of the header's amount: a
+    ///      pull that succeeds proves the owner signed `h`.
+    function _pull(
+        uint8 kind,
+        bytes calldata terms,
+        bytes32 h,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bytes calldata sig
+    ) private {
+        // Only an ERC-20 is pulled, and a pull of nothing proves nothing.
+        if (tokenId != 0 || amount == 0) revert CommitmentNotProven(h, T.PROOF_PERMIT);
+        (uint256 nonce, uint256 deadline,,,) = T.header(terms);
+        uint256 before = IERC20(asset).balanceOf(address(this));
+        ISignatureTransfer(LibPermit2.PERMIT2).permitWitnessTransferFrom(
+            ISignatureTransfer.PermitTransferFrom({
+                permitted: ISignatureTransfer.TokenPermissions({token: asset, amount: amount}),
+                nonce: nonce,
+                deadline: deadline
+            }),
+            ISignatureTransfer.SignatureTransferDetails({to: address(this), requestedAmount: amount}),
+            _owner(),
+            h,
+            T.witnessOf(kind),
+            sig
+        );
+        uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+        if (received != amount) revert CommitmentPullShort(asset, amount, received);
+        L.raiseTracked(L.layout(), asset, 0, amount);
     }
 
     function _receive(address operator, address from, uint256 tokenId, uint256 amount, bytes calldata data) private {

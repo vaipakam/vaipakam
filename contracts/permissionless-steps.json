@@ -279,13 +279,9 @@
       "class": "user",
       "why": "arms a price-move guard for the caller's own next offer in this transaction (transient, keyed by the caller); no step waits on it"
     },
-    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
-      "why": "the offer creator's own offer"
-    },
-    "OfferCreateFacet.createOfferWithPermit(struct:LibVaipakam.CreateOfferParams,struct:ISignatureTransfer.PermitTransferFrom,bytes,uint64)": {
-      "class": "user",
-      "why": "the offer creator's own offer"
+      "why": "the offer creator's own offer, under its own commitment"
     },
     "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64)": {
       "class": "user",

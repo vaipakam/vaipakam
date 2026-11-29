@@ -23,6 +23,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  SignedOfferMatcherTest
@@ -168,7 +169,7 @@ contract SignedOfferMatcherTest is SetupTest {
     {
         uint256 coll = amount * 2; // #998 S15 floor: 2.0x (was 1.5x)
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -223,7 +224,7 @@ contract SignedOfferMatcherTest is SetupTest {
         // the match's collateral-required check still passes.)
         uint256 coll = (amount * 18) / 10; // 1.8x (was 1.5x pre-#998-S15)
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1090,7 +1091,7 @@ contract SignedOfferMatcherTest is SetupTest {
         // 2.0x signed floor, so the loan must lock the borrower's higher figure.
         address lowLender = _newCounterparty("lowlender");
         vm.prank(lowLender);
-        uint256 cp = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 cp = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

@@ -12,6 +12,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title DiamondBornPausedTest
@@ -112,7 +113,7 @@ contract DiamondBornPausedTest is Test {
 
         LibVaipakam.CreateOfferParams memory params;
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     // ─── helpers ────────────────────────────────────────────────────────────

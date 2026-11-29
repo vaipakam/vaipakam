@@ -38,6 +38,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {defaultQuote, periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ForcedSalePeriodicTest
 /// @notice #2795 — the periodic-interest auto-liquidation sells through the
@@ -79,7 +80,7 @@ contract ForcedSalePeriodicTest is SetupTest {
 
     function _createMonthlyLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -489,7 +490,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     function _incomingBorrowerOffer() internal returns (address incoming, uint256 offerId) {
         incoming = _provisionFundedActor("incoming-borrower", mockCollateralERC20, 10_000 ether);
         vm.prank(incoming);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             LOAN,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),

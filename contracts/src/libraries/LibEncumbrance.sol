@@ -981,11 +981,15 @@ library LibEncumbrance {
     ///         Only ERC20 Lender offers reach this path — call sites
     ///         (in `OfferCreateFacet._pullCreatorAssetsClassic`)
     ///         already gate on `offerType == Lender && assetType == ERC20`.
+    ///         With `rowOpened` the creator's vault already opened the lien's
+    ///         row under the creator's commitment (#3379 B3 part 2c), so only
+    ///         the Diamond's own record is written here.
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
         address lendingAsset,
-        uint256 amount
+        uint256 amount,
+        bool rowOpened
     ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
@@ -1001,7 +1005,7 @@ library LibEncumbrance {
             assetType: LibVaipakam.AssetType.ERC20,
             released: false
         });
-        _row(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lendingAsset, 0, amount, true);
+        if (!rowOpened) _row(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lendingAsset, 0, amount, true);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` — used

@@ -1501,6 +1501,54 @@ the key and the ceiling rule).
   beside the rows. The vault's refusals make any drift between them loud. They
   retire when the receipts (part 3) let the Diamond read the vault instead.
 
+#### Part 2c-1: an offer is posted under its creator's commitment (2026-11-29)
+
+- **One trailing argument.** `createOffer` takes a `VaultProof` (the proof
+  kind, the commitment's nonce and deadline, and the signature where the
+  proof is one). The rest of the commitment is the entry's own arguments:
+  the Diamond encodes them as an `OfferPost` and hands the terms to the
+  creator's vault, which rebuilds the hash, checks the proof and opens the
+  offer's lien from the header of the same terms, in one call
+  (`VaultCommitments.openCommitted`). The Diamond passes no amount beside
+  the terms, only the lien's class (which the kind must allow) and its
+  reference. What the lien holds must be free in the vault, and an opening
+  is never a top-up of an existing row.
+- **The `OfferPost` type.** The header names what the post sets aside, and
+  the offer's 31 fields follow in the order of `CreateOfferParams`, enums as
+  `uint8`. The header's fields are named `setAsideAsset`, `setAsideTokenId`
+  and `setAsideAmount`, because the offer has its own `tokenId` and
+  `amount`. What a post sets aside is one rule,
+  `LibOfferCreate.creatorStake`, which the lien step also reads, so the
+  lien the vault opens and the one the Diamond records cannot differ: an
+  ERC-20 lender offer's principal (`amountMax`, else `amount`); an ERC-20
+  borrower offer's ERC-20 collateral (`collateralAmountMax`, else
+  `collateralAmount`), and nothing for a carry-over refinance request; an
+  NFT lent or pledged, with one for an ERC-721; a rental's prepay with the
+  rental buffer in force. Only the first two open the offer's lien today.
+- **The Permit2 post is a proof kind, not an entry.** `createOfferWithPermit`
+  is retired. With a Permit2 proof, the creator's vault pulls the stake
+  itself, with the vault as spender, the commitment as the witness, and the
+  header's nonce and deadline as the permit's, so a permit for another token
+  or amount cannot be made. It is refused for an NFT stake. The vault books
+  the arrival; the Diamond refreshes the VPFI tier for a VPFI stake, as
+  every other VPFI arrival does. Any other proof keeps the vault deposit,
+  which part 2d replaces.
+- **The lien rule is one library.** `LibVaultLienRows` is the one rule for
+  changing a row and the liened figure, run by both `VaultLedger` and
+  `VaultCommitments`. A row opened under a commitment records its hash
+  (`LienCommitted`).
+- **Routes still to present a commitment.** The offset offer, the lender
+  sale vehicle, the collection offer's parent and the signed off-book offer
+  still have the Diamond open the row (`lienCreatorStake(..., false)`).
+  They move in the next slices; the last slice removes the Diamond's
+  ability to open a row at all.
+- **Tests.** The tests post through a stand-in for a wallet that sends
+  several calls as one (`test/helpers/TestOfferPoster.sol`); the scripts
+  sign (`script/lib/OfferPostCommit.sol`). Both build the commitment from
+  the offer's fields, never by asking the Diamond for a hash, so a drift in
+  the rule refuses every post. The design's own test is
+  `OfferPostCommitmentTest.test_postDifferingByOneField_refused`.
+
 ## 9. Order of work
 
 1. #3204's build (central vault code; it supplies the code-hash identity

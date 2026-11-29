@@ -19,6 +19,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferPrincipalLockTest
 /// @notice T-407-C (#566) — end-to-end lifecycle coverage for the
@@ -117,7 +118,7 @@ contract OfferPrincipalLockTest is SetupTest {
         returns (uint256)
     {
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderParams(amount, amountMax),
             type(uint64).max
         );

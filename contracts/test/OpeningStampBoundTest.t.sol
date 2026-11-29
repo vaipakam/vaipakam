@@ -16,6 +16,7 @@ import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  OpeningStampBoundTest
@@ -111,7 +112,7 @@ contract OpeningStampBoundTest is SetupTest {
 
     function _post(address who, LibVaipakam.CreateOfferParams memory p) internal returns (uint256 id) {
         vm.prank(who);
-        id = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        id = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), id);
     }
 

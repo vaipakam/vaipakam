@@ -22,6 +22,7 @@ import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title SequencerOutageLoanClockTest
 /// @notice #3410 (owner decision 2026-11-09): an L2 sequencer outage moves a
@@ -112,7 +113,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.PeriodicInterestCadence.None, DURATION_DAYS, COLLATERAL), type(uint64).max
         );
         loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
@@ -431,7 +432,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
         mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
         mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.PeriodicInterestCadence.Monthly, 90, 5 * PRINCIPAL), type(uint64).max
         );
         uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);

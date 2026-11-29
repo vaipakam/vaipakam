@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
+import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
 
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
@@ -47,11 +48,6 @@ contract VaultLedger {
     error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
-    /// @notice #3379 B3 part 2 — the lien `key` (class `class_`, `ref`) now
-    ///         holds `amount` of `asset` #`tokenId` in this vault; 0 = released.
-    event LienChanged(
-        bytes32 indexed key, uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount
-    );
     /// @notice The collateral lien `key` records these signed terms.
     event CollateralLienTerms(
         bytes32 indexed key,
@@ -67,17 +63,6 @@ contract VaultLedger {
     ///         to `principalOwed`; `interestBound` is the bound stamped then.
     event LienPrincipalOwed(bytes32 indexed key, uint256 principalOwed, uint256 interestBound);
 
-    /// @notice A lien class this record does not keep.
-    error LienClassUnknown(uint8 class_);
-    /// @notice A change that names another asset or id than the lien holds.
-    error LienMismatch(bytes32 key, address asset, uint256 tokenId);
-    /// @notice A decrease larger than the lien holds.
-    error LienUnderflow(bytes32 key, uint256 requested, uint256 amount);
-    /// @notice A change to a lien this vault does not hold.
-    error LienMissing(bytes32 key);
-    /// @notice A move onto a key that already holds a lien.
-    error LienExists(bytes32 key);
-
     constructor() {
         SELF = address(this);
     }
@@ -85,43 +70,15 @@ contract VaultLedger {
     /**
      * @notice #3379 B3 part 2 — raise or lower the lien of `class_` for
      *         `ref` in this vault, and the `liened` figure with it, in one
-     *         step. The first raise opens the row; a lowering to zero deletes
-     *         it. Only the vault's Diamond.
+     *         step (`LibVaultLienRows.adjust`, the one rule). The first raise
+     *         opens the row; a lowering to zero deletes it. Only the vault's
+     *         Diamond.
      */
     function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
         external
     {
         _write();
-        if (amount == 0) return;
-        if (class_ == LT.NONE || class_ > LT.RESERVE) revert LienClassUnknown(class_);
-        L.Layout storage l = L.layout();
-        bytes32 k = LT.key(class_, ref);
-        LT.Lien storage r = l.liens[k];
-        if (r.class_ == LT.NONE) {
-            if (!up) revert LienMissing(k);
-            r.class_ = class_;
-            r.asset = asset;
-            r.tokenId = tokenId;
-            r.openedAt = uint64(block.timestamp);
-            r.stampedAt = uint64(block.timestamp);
-        } else if (r.asset != asset || r.tokenId != tokenId) {
-            revert LienMismatch(k, asset, tokenId);
-        }
-        uint256 cur = r.amount;
-        uint256 next;
-        if (up) {
-            next = cur + amount;
-            l.liened[asset][tokenId] += amount;
-        } else {
-            if (amount > cur) revert LienUnderflow(k, amount, cur);
-            next = cur - amount;
-            uint256 agg = l.liened[asset][tokenId];
-            if (amount > agg) revert LedgerUnderflow(LIENED, asset, tokenId, amount, agg);
-            l.liened[asset][tokenId] = agg - amount;
-        }
-        if (next == 0) delete l.liens[k];
-        else r.amount = next;
-        emit LienChanged(k, class_, ref, asset, tokenId, next);
+        R.adjust(L.layout(), class_, ref, asset, tokenId, amount, up);
     }
 
     /**
@@ -135,12 +92,12 @@ contract VaultLedger {
         bytes32 from = LT.key(class_, fromRef);
         bytes32 to = LT.key(class_, toRef);
         LT.Lien memory r = l.liens[from];
-        if (r.class_ == LT.NONE) revert LienMissing(from);
-        if (l.liens[to].class_ != LT.NONE) revert LienExists(to);
+        if (r.class_ == LT.NONE) revert R.LienMissing(from);
+        if (l.liens[to].class_ != LT.NONE) revert R.LienExists(to);
         l.liens[to] = r;
         delete l.liens[from];
-        emit LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
-        emit LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
+        emit R.LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
+        emit R.LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
     }
 
     /**
@@ -155,7 +112,7 @@ contract VaultLedger {
         _write();
         bytes32 k = LT.key(LT.COLLATERAL, loanId);
         LT.Lien storage r = L.layout().liens[k];
-        if (r.class_ != LT.COLLATERAL) revert LienMissing(k);
+        if (r.class_ != LT.COLLATERAL) revert R.LienMissing(k);
         r.ownToken = terms.ownToken;
         r.otherToken = terms.otherToken;
         r.commitment = terms.commitment;
@@ -187,7 +144,7 @@ contract VaultLedger {
         _write();
         bytes32 k = LT.key(LT.COLLATERAL, loanId);
         LT.Lien storage r = L.layout().liens[k];
-        if (r.class_ != LT.COLLATERAL) revert LienMissing(k);
+        if (r.class_ != LT.COLLATERAL) revert R.LienMissing(k);
         LT.Lien memory m = r;
         LT.restamp(m, principalOwed, block.timestamp);
         r.interestBound = m.interestBound;

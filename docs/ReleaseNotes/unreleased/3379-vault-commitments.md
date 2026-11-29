@@ -6,10 +6,10 @@ The vault now accepts its owner's own NFT sends. Such a send adds the token to t
 
 The rules live in a new code contract, fixed in the vault code and reached by delegatecall, with its own storage namespace, layout-guard root and size test. The vault's NFT receive hooks moved into it, because the vault code had about 230 bytes of room left.
 
-This is a fresh-deploy change, carried with B3.
-
-Advances #3379. The openings that use these commitments (posting, accepting, the lending mandate, the reserves, the due-date plan, the refinance request) follow in this part, as the outflow policy design describes.
-
 Each vault now also keeps one row for each lien it backs: a lender offer's principal, what an open offer holds, a loan's collateral, the amount set aside to lend in each asset, and each reserve of a borrowing. The total the vault holds under liens moves with these rows in the same step. The vault refuses any change that names a different asset, releases more than the lien holds, or touches a lien it does not hold. So a booking error on the platform's side fails loudly instead of drifting.
 
 A collateral lien's row also has room for the loan terms the borrower signed. From those terms the vault will work out, at any moment, the most the loan can owe: the principal still owed, plus interest at the highest rate the terms allow for the real time elapsed, plus the late-fee cap and the fees. Interest runs until the loan is closed, so this figure is never fixed in advance. The signed terms are recorded when openings present their commitments, and no check reads this figure before the receipts arrive.
+
+Posting an offer now presents the creator's commitment. The creator commits to the offer's own terms, and to what the post sets aside in its vault. The vault checks the proof, and holds the offer's stake from that commitment in the same step. So a post whose terms differ from what the creator committed to, even by one field, is refused by the vault itself. The separate permit route for posting is gone. A permit is now one way of proving the commitment: the creator's vault draws the stake from the wallet itself, for exactly the token and amount committed to. The other opening routes follow in this part.
+
+This is a fresh-deploy change, carried with B3. Advances #3379: accepting, the lending mandate, the reserves, the due-date plan and the refinance request present their commitments in the next slices of this part, as the outflow policy design describes.

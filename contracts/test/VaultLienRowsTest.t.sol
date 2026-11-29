@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {RepayFacetTest} from "./RepayFacetTest.t.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -61,16 +62,16 @@ contract VaultLienRowsTest is RepayFacetTest {
         VaipakamVaultImplementation v = _vaultOf(borrower);
         vm.startPrank(address(diamond));
         vm.expectRevert(
-            abi.encodeWithSelector(VaultLedger.LienMismatch.selector, LT.key(LT.COLLATERAL, 1), mockERC20, uint256(0))
+            abi.encodeWithSelector(LibVaultLienRows.LienMismatch.selector, LT.key(LT.COLLATERAL, 1), mockERC20, uint256(0))
         );
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockERC20, 0, 1, false)));
         vm.expectRevert(
-            abi.encodeWithSelector(VaultLedger.LienUnderflow.selector, LT.key(LT.COLLATERAL, 1), uint256(1501), uint256(1500))
+            abi.encodeWithSelector(LibVaultLienRows.LienUnderflow.selector, LT.key(LT.COLLATERAL, 1), uint256(1501), uint256(1500))
         );
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockCollateralERC20, 0, 1501, false)));
-        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 99, mockCollateralERC20, 0, 1, false)));
-        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LienClassUnknown.selector, uint8(9)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienClassUnknown.selector, uint8(9)));
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (9, 1, mockCollateralERC20, 0, 1, true)));
         vm.stopPrank();
     }

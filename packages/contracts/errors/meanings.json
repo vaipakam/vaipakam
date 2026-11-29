@@ -1729,9 +1729,14 @@
       "actor": "user",
       "message": "The NFT you sent to your vault does not match what this action commits: a different collection, token or amount. Send the right token naming this action and retry. Nothing was changed."
     },
-    "CommitmentNftNotFree": {
+    "CommitmentNotFree": {
       "actor": "user",
-      "message": "The NFT this action commits is no longer free in your vault: it was withdrawn or is already in use. Nothing was changed."
+      "message": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed."
+    },
+    "CommitmentClassRefused": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The platform asked your vault to hold something under a commitment that does not cover it. Your vault refused, and nothing was changed."
     },
     "CommitmentPullShort": {
       "actor": "user",

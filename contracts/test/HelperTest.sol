@@ -641,18 +641,16 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         selectors[1] = OfferCreateFacet.getUserVault.selector;
-        // Phase 8b.1 Permit2 addition.
-        selectors[2] = OfferCreateFacet.createOfferWithPermit.selector;
         // Cross-facet entry consumed by PrecloseOffsetFacet.offsetWithNewOffer
         // (Option 3 offset flow) — address(this)-only gating.
-        selectors[3] = OfferCreateFacet.createOfferInternal.selector;
-        selectors[4] = OfferCreateFacet.createCollectionParent.selector;
+        selectors[2] = OfferCreateFacet.createOfferInternal.selector;
+        selectors[3] = OfferCreateFacet.createCollectionParent.selector;
         // #3844 — the takeover offer and its record.
-        selectors[5] = OfferCreateFacet.createTakeoverOffer.selector;
-        selectors[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        selectors[4] = OfferCreateFacet.createTakeoverOffer.selector;
+        selectors[5] = OfferCreateFacet.getTakeoverOfferLoan.selector;
         return selectors;
     }
 

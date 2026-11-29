@@ -26,6 +26,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title IntegratorShareTest — #3682 / #3719 / #3720
 /// @notice The integrator registry and the integrator's slice of the loan
@@ -119,7 +120,7 @@ contract IntegratorShareTest is SetupTest {
     function _lenderOffer() internal returns (uint256 offerId) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, address(0)), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -523,7 +524,7 @@ contract IntegratorShareTest is SetupTest {
     function test_borrowerOffer_integratorPaidOnAccept() public {
         _register(integ, payout, 0, "Acme");
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -546,7 +547,7 @@ contract IntegratorShareTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true); // the match entry's switch
         uint256 lo = _lenderOffer();
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -564,7 +565,7 @@ contract IntegratorShareTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, integ);
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
         uint256 t0 = _treasuryBal();
         _acceptVia(offerId, address(0));
@@ -599,7 +600,7 @@ contract IntegratorShareTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 lo = _lenderOffer();
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
