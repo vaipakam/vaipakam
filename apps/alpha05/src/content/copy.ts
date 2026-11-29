@@ -4283,7 +4283,7 @@ export const copy = {
     intentNoCheckpoint: B('The pair does not have its last two hourly price checks yet; fills start after two.'),
     intentNotCalm: B('The collateral price is moving fast, so this Auto-lend is paused until it steadies.'),
     intentUnpriced: B('A price for this pair cannot be read now, so this Auto-lend is paused.'),
-    intentBackstopDailyLimit: B('The platform backstop has reached its lending limit in this asset for today, so this fill waits for the next UTC day.'),
+    intentBackstopDailyLimit: B('The backstop reached today’s lending limit in this asset; this fill waits until the next UTC day.'),
     intentTakeover: B('The request is reserved for taking over a named loan, so only that handover can take it.'),
     intentOther: B('Refusal number {{code}}.'),
     riskTier: B('One side’s risk level does not reach this pair’s.'),
