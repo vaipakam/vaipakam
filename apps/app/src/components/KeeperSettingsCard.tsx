@@ -27,6 +27,7 @@ import {
   EXPOSED_ACTIONS_MASK,
   KEEPER_ACTIONS,
   MAX_APPROVED_KEEPERS,
+  RETIRED_ACTIONS_MASK,
   useKeeperConfig,
 } from '../data/keepers';
 import { shortAddress } from '../lib/format';
@@ -207,7 +208,12 @@ export function KeeperSettingsCard() {
                       disabled={busy || !walletReady}
                       onToggle={(bit) => toggleDraft(key, bit, base)}
                     />
-                    {(base & ~EXPOSED_ACTIONS_MASK) !== 0 ? (
+                    {(base & RETIRED_ACTIONS_MASK) !== 0 ? (
+                      <p className="muted" data-testid="keeper-retired-bits">
+                        {copy.keepers.retiredBitsNote}
+                      </p>
+                    ) : null}
+                    {(base & ~EXPOSED_ACTIONS_MASK & ~RETIRED_ACTIONS_MASK) !== 0 ? (
                       <p className="muted">{copy.keepers.extraBitsNote}</p>
                     ) : null}
                     {dirty ? (
@@ -217,10 +223,11 @@ export function KeeperSettingsCard() {
                         disabled={busy || !walletReady}
                         onClick={() =>
                           void run(async () => {
-                            // Preserve any bits outside the exposed
+                            // Preserve any live bits outside the exposed
                             // set — REPLACE semantics must not strip
-                            // permissions this UI doesn't render.
-                            const outside = base & ~EXPOSED_ACTIONS_MASK;
+                            // permissions this UI doesn't render. Retired
+                            // bits grant nothing, so a save drops them.
+                            const outside = base & ~EXPOSED_ACTIONS_MASK & ~RETIRED_ACTIONS_MASK;
                             const next = (bits & EXPOSED_ACTIONS_MASK) | outside;
                             if (next === 0) {
                               await write('revokeKeeper', [entry.keeper]);

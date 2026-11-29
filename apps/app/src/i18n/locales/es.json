@@ -1417,35 +1417,15 @@
     },
     "keepers": {
       "title": "Permisos de keepers",
-      "blurb": "Los keepers son servicios de terceros (o tu propio bot) a los que puedes permitir ejecutar acciones específicas de préstamo POR ti — iniciar un cierre anticipado, extender un préstamo, listar una posición para venta. Todo aquí está apagado hasta que lo actives, y tres interruptores deben coincidir antes de que un keeper pueda actuar: el interruptor maestro, la acción en ese keeper y un interruptor por préstamo en la página de cada préstamo.",
+      "blurb": "Los keepers son servicios de terceros (o tu propio bot) a los que puedes permitir ejecutar acciones específicas de préstamo POR ti. Hoy es una sola acción: extender un préstamo sin reabrirlo. Cerrar un préstamo antes de tiempo y vender una posición no necesitan permiso de keeper: los inicias tú, o mediante tu propia instrucción de venta. Todo aquí está apagado hasta que lo actives, y tres interruptores deben coincidir antes de que un keeper pueda actuar: el interruptor maestro, la acción en ese keeper y un interruptor por préstamo en la página de cada préstamo.",
       "safetyNote": "Un keeper nunca puede recibir tu dinero — los pagos siempre van a quien posee la posición. Puedes revocar cualquier keeper (o apagar el interruptor maestro) en cualquier momento y el protocolo puede pausar todos los keepers a la vez. Si una posición cambia de manos, estos permisos aplican a la configuración del nuevo titular, no a la tuya.",
       "masterLabel": "Permitir que mis keepers aprobados actúen (interruptor maestro — nada se ejecuta mientras esté apagado)",
       "addressPlaceholder": "0x… dirección del keeper",
       "actions": {
-        "initPreclose": {
-          "label": "Iniciar el cierre anticipado de un préstamo por mí",
-          "side": "actúa en préstamos que pediste",
-          "blurb": "Inicia cualquier ruta de cierre anticipado en un préstamo donde eres el prestatario. El pago de salida sigue saliendo de tu billetera bajo tus aprobaciones permanentes."
-        },
-        "completeOffset": {
-          "label": "Finalizar un cierre por compensación por mí",
-          "side": "actúa en préstamos que pediste",
-          "blurb": "Completa un cierre anticipado por compensación una vez que su oferta fue aceptada."
-        },
         "extend": {
           "label": "Extender un préstamo en el lugar por mí",
           "side": "actúa en préstamos que pediste",
           "blurb": "Extiende un préstamo sin reabrirlo — solo cuando AMBOS lados aceptaron límites de extensión."
-        },
-        "initEarlyWithdraw": {
-          "label": "Listar mi posición de préstamo para venta",
-          "side": "actúa en préstamos que financiaste",
-          "blurb": "Inicia una salida temprana del prestamista listando un préstamo que financiaste. Los ingresos siguen pagándose solo a ti."
-        },
-        "completeLoanSale": {
-          "label": "Finalizar una venta de posición por mí",
-          "side": "actúa en préstamos que financiaste",
-          "blurb": "Completa una venta de posición aceptada, moviendo el préstamo a su comprador. El pago sigue dirigiéndose solo a ti."
         }
       },
       "enabledOn": "Acceso de keeper activado. Los keepers ahora pueden actuar donde concediste permisos Y el interruptor propio del préstamo está encendido.",
@@ -1459,6 +1439,7 @@
       "revoke": "Revocar",
       "revoked": "Keeper revocado — ya no puede actuar por ti en ninguna parte.",
       "maskUnreadable": "No pudimos leer los permisos actuales de este keeper, así que la edición está desactivada (guardar ahora podría sobrescribirlos silenciosamente). Reintenta en un momento; revocar sigue funcionando.",
+      "retiredBitsNote": "Este keeper aún tiene permisos antiguos (cierre anticipado, cierre por compensación, listar o completar la venta de una posición) que ya no le permiten hacer nada: esos pasos son solo tuyos. Al guardar se borran.",
       "extraBitsNote": "Este keeper también tiene permisos avanzados que no se muestran aquí — se conservan sin cambios cuando guardas.",
       "atCap": "Alcanzaste el máximo de {{max}} keepers aprobados — revoca uno para añadir otro.",
       "perLoanReminder": "Aprobar un keeper aquí no basta por sí solo: la página de cada préstamo tiene un interruptor por préstamo que también debe estar encendido.",
