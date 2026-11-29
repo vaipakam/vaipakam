@@ -528,6 +528,11 @@ journalctl -u vaipakam-keeper -f
    interval before the next run; while it is unarmed every series goes stale
    three intervals after its last update and every rate link is refused,
    #3337),
+   `SEQUENCER_RECORD_ENABLED` (`sequencerRecord`, every minute: on a
+   network whose price guard has a sequencer feed, calls the guard's
+   `recordSequencerState` when the feed has just become unreadable or reads
+   again, so the loan clock knows how long it could not be read; alerts the
+   ops chat while it is unreadable, #4003),
    `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the

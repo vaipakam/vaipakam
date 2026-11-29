@@ -12,6 +12,7 @@ import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {ProtectedAccountFacet} from "../../src/facets/ProtectedAccountFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "../helpers/LibTestProtection.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
@@ -275,17 +276,30 @@ contract AuthorityHandler is Test {
         rate = uint16(bound(rate, 1, 5000));
         uint64 expiry = uint64(block.timestamp + bound(ahead, 1 days, 400 days));
         vm.prank(m);
-        bool ok;
         if (side == 0) {
             try AutoLifecycleSettingsFacet(diamond).setAutoExtendLenderCaps(loanId, enabled, 0, rate, expiry) {
-                ok = true;
+                extendGhost[loanId][0] = CapGhost(true, m, enabled, rate, expiry);
             } catch {}
         } else {
-            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0) {
-                ok = true;
+            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0)
+                returns (uint256 b) {
+                _recordBorrowingExtendCaps(b, CapGhost(true, m, enabled, rate, expiry));
             } catch {}
         }
-        if (ok) extendGhost[loanId][side] = CapGhost(true, m, enabled, rate, expiry);
+    }
+
+    /// @dev The borrower side's extend caps are the BORROWING's (Borrowing A
+    ///      ruling 2), not the loan's: one write by the owner's manager sets
+    ///      them for every loan that counts in that borrowing (same owner,
+    ///      same pair). So the write is recorded for each such loan, and the
+    ///      post-step check still refuses any change made by a party other
+    ///      than that side's manager.
+    function _recordBorrowingExtendCaps(uint256 b, CapGhost memory g) internal {
+        uint256 n = inner.loanIdsLength();
+        for (uint256 i; i < n; ++i) {
+            uint256 id = inner.loanIdAt(i);
+            if (BorrowingFacet(diamond).borrowingOf(id) == b) extendGhost[id][1] = g;
+        }
     }
 
     /// @notice The borrower side's manager sets the auto-refinance caps.
@@ -397,7 +411,9 @@ contract AuthorityHandler is Test {
 
     /// Invariant 2: a side's caps change only by that side. A change of
     /// the side's manager (a sale, a recovery) ends the record: the new
-    /// manager's caps are its own.
+    /// manager's caps are its own. The borrower side's extend caps belong to
+    /// the borrowing (Borrowing A): a write is recorded for every loan that
+    /// counts in it, and a loan leaving it ends that loan's record.
     function _checkCaps() internal {
         uint256 n = inner.loanIdsLength();
         for (uint256 i; i < n; ++i) {
@@ -406,6 +422,14 @@ contract AuthorityHandler is Test {
             for (uint8 side; side < 2; ++side) {
                 CapGhost memory g = extendGhost[loanId][side];
                 if (!g.set || _managerOfSide(L, side) != g.setter) continue;
+                // The borrower side's caps are the borrowing's. A loan that
+                // stops counting in it (closed, or its position token moved)
+                // reads no borrower caps any more: that ends the record, the
+                // way a change of manager does, and is no other party's write.
+                if (side == 1 && BorrowingFacet(diamond).borrowingOf(loanId) == 0) {
+                    delete extendGhost[loanId][1];
+                    continue;
+                }
                 LibVaipakam.AutoExtendCaps memory c = side == 0
                     ? AutoLifecycleSettingsFacet(diamond).getAutoExtendLenderCaps(loanId)
                     : AutoLifecycleSettingsFacet(diamond).getAutoExtendBorrowerCaps(loanId);

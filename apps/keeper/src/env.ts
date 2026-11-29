@@ -322,6 +322,12 @@ interface BaseEnv {
    *  next run. Permissionless; the reference forms the value from its own
    *  sources, moves no value and the keeper pays only gas. */
   RATE_REFERENCE_UPDATE_ENABLED?: string;
+  /** #4003 — arms the sequencer record pass: every minute, per chain whose
+   *  price guard has a sequencer feed, `recordSequencerState()` on the guard
+   *  when the record would open an unreadable-sequencer episode or close
+   *  one, so the loan clock knows how long the feed could not be read.
+   *  Permissionless; moves no value and pays only gas. */
+  SEQUENCER_RECORD_ENABLED?: string;
   /** #3752 — arms the exit-runner pass: every minute, per chain, for each
    *  active loan whose borrower set an exit instruction, reads
    *  `previewExit` and, when the run is due with no skip, sends
@@ -682,6 +688,7 @@ export const PLAIN_VAR_KEYS = [
   'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
+  'SEQUENCER_RECORD_ENABLED',
   'EXIT_RUNNER_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
@@ -907,6 +914,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
+    SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,

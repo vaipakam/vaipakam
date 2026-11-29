@@ -124,7 +124,7 @@ contract RiskSplitLiquidationFacet is
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();
         // T-086 step 10 — clear any active prepay listing before liquidation.
         LibPrepayCleanup.clearActiveListing(loan, loanId);
-        if (!OracleFacet(address(this)).sequencerHealthy()) {
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
         uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);

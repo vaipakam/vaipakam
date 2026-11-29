@@ -10,6 +10,7 @@ import {
 } from "./DeployDiamondVerificationProbes.sol";
 import {Deployments} from "../../script/lib/Deployments.sol";
 import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
+import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
 import {ARTIFACT_SCRATCH_PREFIX} from "../../script/lib/ArtifactRoot.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
@@ -218,7 +219,8 @@ contract DeployArtifactCompletenessTest is Test {
     ///      the Pauser Safe as its guardian and a PriceGuard that starts
     ///      complete, so it refuses without them. Named as script state, never
     ///      through the env (the process env is shared with parallel tests).
-    ///      The guard checks only that WETH and the ETH/USD feed have code.
+    ///      The guard checks that WETH has code and that the ETH/USD feed
+    ///      answers in a feed's shape (#4003).
     function _namePriceGuardInputs(DeployDiamond script) internal {
         if (TestnetChains.isTestnet(block.chainid)) return;
         PriceGuardDeployment.Inputs memory i;
@@ -226,7 +228,8 @@ contract DeployArtifactCompletenessTest is Test {
         i.weth = address(0xC0FFEE01);
         i.ethUsdFeed = address(0xC0FFEE02);
         vm.etch(i.weth, hex"00");
-        vm.etch(i.ethUsdFeed, hex"00");
+        // The guard checks the feed's answer shape when it is set (#4003).
+        LibTestPriceGuard.etchShapeStub(i.ethUsdFeed);
         script.setPriceGuardInputs(PAUSER_SAFE, i);
         // #3431 — a production chain's vault code fixes Seaport and the 1inch
         // order protocol (each must have code) and resolves its conduit from

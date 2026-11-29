@@ -160,6 +160,10 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         LibSwap.AdapterCall[] calldata adapterCalls,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // The deadline is the first precondition, as it was before #3752
+        // split the body out: a late transaction is refused as late,
+        // whoever sends it.
+        LibTiming.requireDeadline(validUntil);
         // Borrower NFT ownership (not the latched `loan.borrower` field) is
         // the authority root: claim rights travel with the position NFT,
         // so only its current holder may spend the pledged collateral.
@@ -198,6 +202,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         uint64 validUntil
     ) external whenNotPaused returns (uint256 collateralSold, uint256 proceeds, uint256 principalRetired) {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibTiming.requireDeadline(validUntil);
         uint256 routeCap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         if (capBps > routeCap) revert SlippageAboveRouteCap(capBps, routeCap);
         return _swapToRepayPartial(loanId, collateralSwapAmount, adapterCalls, validUntil, holder, true, capBps);
@@ -222,7 +227,6 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         bool instructed,
         uint256 capBps
     ) private returns (uint256, uint256, uint256) {
-        LibTiming.requireDeadline(validUntil);
         // T-090 v1.1 (#389) §5.8 — same custody-conflict rationale
         // as `swapToRepayFull`; block partial-atomic while the
         // intent surface holds the collateral.

@@ -86,6 +86,8 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
+import {MisbehavingRentableNFT721} from "./mocks/MisbehavingRentableNFT721.sol";
+
 contract RepayFacetTest is Test {
     VaipakamDiamond diamond;
     address owner;
@@ -2669,5 +2671,25 @@ contract RepayFacetTest is Test {
         // (Not used directly in the assertion above but keeps the
         // mental model traceable for the next reader.)
         assertTrue(expectedPartialInterest >= 0, "trace anchor");
+    }
+
+    // ── A rented item's collection cannot hold a repayment ─────────────
+
+    function _repayRentalWithCollectionMode(uint8 mode) internal {
+        helperOfferLoan();
+        vm.etch(mockNft721, type(MisbehavingRentableNFT721).runtimeCode);
+        MisbehavingRentableNFT721(mockNft721).setMode(mode);
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(2);
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(2).status), uint8(LibVaipakam.LoanStatus.Repaid));
+    }
+
+    function test_rentalRepay_collectionRevertsOnClear_stillRepays() public {
+        _repayRentalWithCollectionMode(1);
+    }
+
+    function test_rentalRepay_collectionBurnsGasOnClear_stillRepays() public {
+        _repayRentalWithCollectionMode(2);
     }
 }

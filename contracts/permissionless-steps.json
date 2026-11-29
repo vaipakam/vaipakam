@@ -327,6 +327,11 @@
       "flag": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/protocolUpkeep.ts"
     },
+    "OracleFacet.sequencerHealthyRecording()": {
+      "class": "alternative",
+      "of": "PriceGuard.recordSequencerState()",
+      "why": "the sequencer check the default and the liquidations make (#4003); when the feed reads up and an unreadable episode is still open it records the recovery as the guard's own step does, so the episode closes at the first good read a step makes"
+    },
     "PositionNFT.approve(address,uint256)": {
       "class": "user",
       "why": "the holder's own ERC-721 approval; refused while the holder is locked"
@@ -446,6 +451,12 @@
     "PriceGuard.executeChange(enum:PriceGuardState.Kind,bytes32)": {
       "class": "user",
       "why": "governance applies a config change it proposed through the Timelock once the guard's own delay has passed; a change nobody executes leaves the current entry in place"
+    },
+    "PriceGuard.recordSequencerState()": {
+      "class": "keeper",
+      "pass": "sequencerRecord",
+      "flag": "SEQUENCER_RECORD_ENABLED",
+      "evidence": "apps/keeper/src/sequencerRecord.ts"
     },
     "PriceGuard.recordRate(address,bytes32)": {
       "class": "gap",
