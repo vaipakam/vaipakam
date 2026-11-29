@@ -52,8 +52,9 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    lost at once, by the least loss any of the confirming verdicts shows, and the count
    restarts from zero. A clearing verdict before the third ends the pause and the count
    carries on. A real withdrawal of liquidity therefore lowers the tier within a morning.
-5. **Pools with no time-weighted record** can hold a tier already held but never add an hour
-   toward a step up. The top tier is reached only through a pool that keeps one.
+5. **Pools with no time-weighted record** give no reading, as they give no depth to the
+   chain's measurement today. An asset whose only pools keep none earns no step and holds
+   none.
 6. **The 30 days at the top tier**: the proven tier rises to the top only after the top step
    has been held, with no confirmed failure, across 30 days' worth of ended hours whose
    verdict cleared the top size, all inside 60 days. An hour with no reading adds nothing, so
@@ -79,7 +80,7 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    governance set (PRC-543).
 10. **Silence lapses a held step.** An empty hour resets no count, but a held step with no
    reading of any verdict for the confidence age reads as none (PRC-527). Clearing verdicts in
-   three ended hours inside one confidence age restore it with no new wait, while the silence
+   three ended hours in a row restore it with no new wait, while the silence
    is no longer than the time at depth of the first steps; after that every step is lost.
    Silent hours never count toward a step or toward the 30 days.
 

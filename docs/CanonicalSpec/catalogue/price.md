@@ -6,8 +6,8 @@ Every test the PRC statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-227 statements and 7 models owe 3389 obligations:
-82 abuse, 2083 dimension-pair, 222 extra, 192 functional, 54 invariant, 93 pair, 202 process, 216 refused, 28 route, 62 step, 155 unit.
+227 statements and 7 models owe 3565 obligations:
+82 abuse, 2259 dimension-pair, 222 extra, 192 functional, 54 invariant, 93 pair, 202 process, 216 refused, 28 route, 62 step, 155 unit.
 
 ## Statements
 
@@ -702,7 +702,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-527 process one-step-of-an-assets-confidence-tier.confidence-age-passes-with-no-reading` |  |
 | `PRC-527 process one-step-of-an-assets-confidence-tier.clearing-verdicts-restore-the-step` |  |
 | `PRC-527 process one-step-of-an-assets-confidence-tier.time-at-depth-passes-with-no-reading` |  |
-| `PRC-527 extra` | with a tier read one second before and after the confidence age, a restoring tried with one hour fewer than needed and with the hours spread wider than one confidence age, a silence one second shorter and longer than the time at depth, and an hour counted while lapsed |
+| `PRC-527 extra` | with a tier read one second before and after the confidence age, a restoring tried with one hour fewer than needed and with an empty hour among the hours, a silence one second shorter and longer than the time at depth, and an hour counted while lapsed |
 | `PRC-528 unit` |  |
 | `PRC-528 functional` |  |
 | `PRC-528 process` | on at least one path |
@@ -733,7 +733,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-549 unit` |  |
 | `PRC-549 functional` |  |
 | `PRC-549 process` | on at least one path |
-| `PRC-549 extra` | with an asset whose only pools keep no record across the time at depth, a held step kept by such readings, and the top step tried through them |
+| `PRC-549 extra` | with an asset whose only pools keep no record, one with a pool of each kind, and a pool whose record is shorter than the reading window |
 | `PRC-530 unit` |  |
 | `PRC-530 functional` |  |
 | `PRC-530 process` | on at least one path |
@@ -799,7 +799,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-609 unit` |  |
 | `PRC-609 functional` |  |
 | `PRC-609 process` | on at least one path |
-| `PRC-609 extra` | with a loan opened at each tier with no peer reading and every outside source off, and each figure compared with and without them |
+| `PRC-609 extra` | with a loan opened at each tier with no peer reading and every outside source off, a peer reading above the ceiling, and each figure compared with and without an outside source |
 | `PRC-610 unit` |  |
 | `PRC-610 functional` |  |
 | `PRC-610 process` | on at least one path |
@@ -1607,7 +1607,7 @@ Owed to the path runner: 94 obligations.
 
 ## Model: one step of an asset's confidence tier
 
-Owed to the path runner: 1584 obligations.
+Owed to the path runner: 1760 obligations.
 
 | Obligation |
 | --- |
@@ -1700,10 +1700,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.step=first,keepers-hold=lapsed` |
@@ -1736,10 +1739,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -1764,8 +1770,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=keeper,keepers-hold=lapsed` |
@@ -1780,8 +1788,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -1800,12 +1810,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair not-recorded.clearing-verdict-ends.keepers-hold=none,platform=not-yet-launched` |
@@ -1838,10 +1854,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.step=first,keepers-hold=lapsed` |
@@ -1874,10 +1893,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -1902,8 +1924,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=keeper,keepers-hold=lapsed` |
@@ -1918,8 +1942,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -1938,12 +1964,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.clearing-verdict-ends.keepers-hold=none,platform=not-yet-launched` |
@@ -1976,10 +2008,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.step=first,keepers-hold=lapsed` |
@@ -2012,10 +2047,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2040,8 +2078,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2056,8 +2096,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2076,12 +2118,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.call-the-step.keepers-hold=none,platform=not-yet-launched` |
@@ -2114,10 +2162,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.step=first,keepers-hold=lapsed` |
@@ -2150,10 +2201,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2178,8 +2232,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2194,8 +2250,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2214,12 +2272,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.record-a-reading.keepers-hold=none,platform=not-yet-launched` |
@@ -2252,10 +2316,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.step=first,keepers-hold=lapsed` |
@@ -2288,10 +2355,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2316,8 +2386,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2332,8 +2404,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2352,12 +2426,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.confidence-age-passes-with-no-reading.keepers-hold=none,platform=not-yet-launched` |
@@ -2390,10 +2470,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.step=first,keepers-hold=lapsed` |
@@ -2426,10 +2509,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2454,8 +2540,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2470,8 +2558,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2490,12 +2580,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.clearing-verdicts-restore-the-step.keepers-hold=none,platform=not-yet-launched` |
@@ -2528,10 +2624,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.step=first,keepers-hold=lapsed` |
@@ -2564,10 +2663,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2592,8 +2694,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2608,8 +2712,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2628,12 +2734,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.time-at-depth-passes-with-no-reading.keepers-hold=none,platform=not-yet-launched` |
@@ -2666,10 +2778,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.step=first,keepers-hold=lapsed` |
@@ -2702,10 +2817,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2730,8 +2848,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2746,8 +2866,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2766,12 +2888,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.last-failing-verdict-a-loss-needs-ends.keepers-hold=none,platform=not-yet-launched` |
@@ -2804,10 +2932,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.step=first,keepers-hold=lapsed` |
@@ -2840,10 +2971,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -2868,8 +3002,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=keeper,keepers-hold=lapsed` |
@@ -2884,8 +3020,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -2904,12 +3042,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair waiting.lower.keepers-hold=none,platform=not-yet-launched` |
@@ -2942,10 +3086,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.step=first,keepers-hold=lapsed` |
@@ -2978,10 +3125,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -3006,8 +3156,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=keeper,keepers-hold=lapsed` |
@@ -3022,8 +3174,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -3042,12 +3196,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair held.lower.keepers-hold=none,platform=not-yet-launched` |
@@ -3080,10 +3240,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=third,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=second,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=second,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=second,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=third,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=third,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=third,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.step=first,keepers-hold=lapsed` |
@@ -3116,10 +3279,13 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=below,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=equal,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=equal,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=equal,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=below,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=below,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=below,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.measured-tier-beside-it=above,keepers-hold=lapsed` |
@@ -3144,8 +3310,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=stranger,readings-in-the-hour=several-with-the-lowest-first-last` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=stranger,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=stranger,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=stranger,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=keeper,keepers-hold=lapsed` |
@@ -3160,8 +3328,10 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.who-recorded=stranger,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=kept` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=not-kept` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=several-with-the-lowest-first-last,pools-average-record=shorter-than-the-window` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.readings-in-the-hour=one,keepers-hold=lapsed` |
@@ -3180,12 +3350,18 @@ Owed to the path runner: 1584 obligations.
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,keepers-hold=none` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,keepers-hold=in-force` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,keepers-hold=lapsed` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,keepers-hold=none` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,keepers-hold=in-force` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,keepers-hold=lapsed` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=kept,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=not-kept,platform=not-yet-launched` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,platform=running` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,platform=paused` |
+| `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.pools-average-record=shorter-than-the-window,platform=not-yet-launched` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.keepers-hold=none,platform=running` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.keepers-hold=none,platform=paused` |
 | `model:one-step-of-an-assets-confidence-tier dimension-pair lapsed.lower.keepers-hold=none,platform=not-yet-launched` |

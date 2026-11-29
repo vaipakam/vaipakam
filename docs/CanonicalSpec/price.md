@@ -3175,15 +3175,15 @@ anyone (PRC-500). Silence takes credit away, and never adds any.
 
 A held step whose last reading is older than the confidence age [PRM-065] is lapsed, and reads
 as none: a tier nobody has read is not relied on.
-A lapse is not a loss. Clearing verdicts in as many ended hours as a loss needs [PRM-104], all
-inside one confidence age, restore the step with no new wait, while the silence has lasted no
-longer than the time at depth of the first steps [PRM-064].
+A lapse is not a loss. Clearing verdicts in as many ended hours in a row as a loss needs
+[PRM-104], with no empty hour among them, restore the step with no new wait, while the silence
+has lasted no longer than the time at depth of the first steps [PRM-064].
 After that every held step is lost, and the asset starts again from none (PRC-521).
 No hour counts toward a step up or the proving time (PRC-542) while the step below is lapsed.
 
 - **Tests owed:** the defaults for a rule, with a tier read one second before and after the
-  confidence age, a restoring tried with one hour fewer than needed and with the hours spread
-  wider than one confidence age, a silence one second shorter and longer than the time at depth,
+  confidence age, a restoring tried with one hour fewer than needed and with an empty hour among
+  the hours, a silence one second shorter and longer than the time at depth,
   and an hour counted while lapsed.
 
 ### PRC-528 · rule
@@ -3311,14 +3311,15 @@ With every source off, tiers are decided by readings alone.
 ### PRC-549 · rule
 
 **Who:** the platform.
-**When:** a reading goes through a pool that keeps no average record.
+**When:** an asset's pools keep no average record.
 
-A reading through a pool that keeps no average record over the reading window can keep a held
-step from lapsing. It never earns an hour toward a step up or toward the proving time.
-The top step is earned only through pools that keep one.
+A pool that keeps no average record over the reading window gives no reading, as it gives no
+depth (PRC-513).
+An asset whose only pools keep none has no reading, earns no step and holds none. It reads with
+no tier (PRC-526).
 
-- **Tests owed:** the defaults for a rule, with an asset whose only pools keep no record across
-  the time at depth, a held step kept by such readings, and the top step tried through them.
+- **Tests owed:** the defaults for a rule, with an asset whose only pools keep no record, one
+  with a pool of each kind, and a pool whose record is shorter than the reading window.
 
 ### Model: one step of an asset's confidence tier
 
@@ -3367,7 +3368,7 @@ The top step is earned only through pools that keep one.
 | The measured tier beside it | Above, equal, below | PRC-522 |
 | Who recorded | The keeper, a stranger | PRC-528, PRC-544 |
 | The readings in the hour | One; several with the lowest first, last | PRC-545 |
-| The pool's average record | Kept, not kept | PRC-549 |
+| The pool's average record | Kept, not kept, shorter than the window | PRC-549 |
 | The keeper's hold | None, in force, lapsed | PRC-547 |
 | The platform | Running, paused, not yet launched | PRC-529 |
 
@@ -3688,12 +3689,13 @@ repeating a step at the smallest amount.
 **When:** a default cap or a ceiling of a tier is set.
 
 Every default cap, and every ceiling of a tier, is set to be safe with no peer reading and no
-outside source.
-A peer reading (PRC-612) and an outside source (PRC-548) can only lower a figure a loan would
-otherwise get. Neither raises one past the default path.
+outside source. The platform needs neither to open a loan on safe terms.
+A peer reading moves a cap only as PRC-612 says, and never past the tier's ceiling.
+An outside source of a tier (PRC-548) only holds an asset back.
 
 - **Tests owed:** the defaults for a rule, with a loan opened at each tier with no peer reading
-  and every outside source off, and each figure compared with and without them.
+  and every outside source off, a peer reading above the ceiling, and each figure compared with
+  and without an outside source.
 
 ### PRC-610 · rule
 
