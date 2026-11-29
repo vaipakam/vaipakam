@@ -26,6 +26,9 @@ import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {MockProtocolRegistry} from "./mocks/MockProtocolRegistry.sol";
 import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
 
 /**
  * @title  InstantTakeoverTest
@@ -299,9 +302,11 @@ contract InstantTakeoverTest is InstantMarketBase {
         _takeover(lender, loanId, lender2);
     }
 
-    /// @dev A keeper holding the holder's early-withdrawal mandate for the
-    ///      loan starts it; the proceeds still reach the holder's vault.
-    function test_aMandatedKeeperStartsItForTheHolder() public {
+    /// @dev #3790 K2 — anyone may carry out the holder's FaceValue
+    ///      instruction; the holder is paid face value whoever runs it, and
+    ///      the instruction is spent. A keeper holding the old approval and
+    ///      no instruction is refused like any stranger.
+    function test_anyoneRunsTheHoldersFaceValueInstruction() public {
         uint256 loanId = _openAndOffer(500, TERM, true);
         vm.warp(vm.getBlockTimestamp() + 5 days);
         LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
@@ -312,10 +317,48 @@ contract InstantTakeoverTest is InstantMarketBase {
         ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
         vm.prank(lender);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
-        uint256 holderVaultBefore = _vaultBal(lender, mockERC20);
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
         _takeover(keeper, loanId, lender2);
+
+        // An AtPrice instruction does not let anyone run a takeover.
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
+        _takeover(keeper, loanId, lender2);
+
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 0, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        uint256 holderVaultBefore = _vaultBal(lender, mockERC20);
+        _takeover(makeAddr("anyone"), loanId, lender2);
         assertEq(_vaultBal(lender, mockERC20) - holderVaultBefore, PRINCIPAL, "holder paid face value");
         assertEq(_loan(loanId).lender, lender2, "position moved");
+        (LibVaipakam.SaleInstruction memory ins, , ) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
+        assertEq(uint8(ins.kind), 0, "spent");
+    }
+
+    /// @dev #3790 K2 — the FaceValue instruction obeys its earliest time and
+    ///      the holder lock.
+    function test_faceValueInstructionWaitsAndStopsUnderTheLock() public {
+        uint256 loanId = _openAndOffer(500, TERM, true);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        uint64 start = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 0, start, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotYet.selector, loanId, start));
+        _takeover(makeAddr("anyone"), loanId, lender2);
+        vm.warp(start);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionEndedByLock.selector, loanId));
+        _takeover(makeAddr("anyone"), loanId, lender2);
     }
 
     /// @dev #3761 — the preview accepts what the takeover accepts and states
@@ -325,7 +368,7 @@ contract InstantTakeoverTest is InstantMarketBase {
         vm.warp(vm.getBlockTimestamp() + 5 days);
         LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
         (bool accepted, bytes memory refusal, uint256 principalPaid) =
-            InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
+            LenderCashOutFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
         assertTrue(accepted, "accepted");
         assertEq(refusal.length, 0, "no refusal");
         assertEq(principalPaid, PRINCIPAL, "face value");
@@ -338,7 +381,7 @@ contract InstantTakeoverTest is InstantMarketBase {
     function test_previewReturnsTheTakeoversRefusal() public {
         uint256 loanId = _openAndOffer(600, TERM, true);
         (bool accepted, bytes memory refusal, uint256 principalPaid) =
-            InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
+            LenderCashOutFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
         assertFalse(accepted, "refused");
         assertEq(principalPaid, 0, "nothing paid");
         assertEq(
@@ -346,27 +389,25 @@ contract InstantTakeoverTest is InstantMarketBase {
             abi.encodeWithSelector(InstantTakeoverFacet.InstantTakeoverRateBelowSlot.selector, 500, 600),
             "the takeover's own error"
         );
-        (accepted, refusal, ) = InstantTakeoverFacet(address(diamond)).previewTakeover(999, lender, lender2, 0);
+        (accepted, refusal, ) = LenderCashOutFacet(address(diamond)).previewTakeover(999, lender, lender2, 0);
         assertEq(refusal, abi.encodeWithSelector(InstantTakeoverFacet.InstantLoanNotEligible.selector, 999));
     }
 
     /// @dev #3761 — the preview reads the caller it is given: a stranger is
-    ///      refused, a keeper holding the holder's mandate accepted.
+    ///      refused, and accepted once the holder leaves a FaceValue
+    ///      instruction (#3790 K2).
     function test_previewReadsTheCaller() public {
         uint256 loanId = _openAndOffer(500, TERM, true);
         vm.warp(vm.getBlockTimestamp() + 5 days);
         LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
-        (bool accepted, , ) = InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, lender2, lender2, 0);
+        (bool accepted, , ) = LenderCashOutFacet(address(diamond)).previewTakeover(loanId, lender2, lender2, 0);
         assertFalse(accepted, "a stranger is refused");
-        address keeper = makeAddr("preview-keeper");
         vm.prank(lender);
-        ProfileFacet(address(diamond)).setKeeperAccess(true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
-        (accepted, , ) = InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, keeper, lender2, 0);
-        assertTrue(accepted, "the mandated keeper is accepted");
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 0, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        (accepted, , ) = LenderCashOutFacet(address(diamond)).previewTakeover(loanId, makeAddr("anyone"), lender2, 0);
+        assertTrue(accepted, "anyone, under the instruction");
     }
 
     /// @dev #3761 — an incoming slot whose owner's lending balance is
@@ -382,7 +423,7 @@ contract InstantTakeoverTest is InstantMarketBase {
             LibEncumbrance.LendingBalanceInsufficient.selector, lender2, mockERC20, PRINCIPAL, PRINCIPAL / 2
         );
         (bool accepted, bytes memory refusal, uint256 principalPaid) =
-            InstantTakeoverFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
+            LenderCashOutFacet(address(diamond)).previewTakeover(loanId, lender, lender2, 0);
         assertFalse(accepted, "refused");
         assertEq(principalPaid, 0, "nothing paid");
         assertEq(refusal, expected, "the takeover's own error");
@@ -390,10 +431,11 @@ contract InstantTakeoverTest is InstantMarketBase {
         _takeover(lender, loanId, lender2);
     }
 
-    /// @dev Only the position's holder (or its direct-sale keeper) starts it.
+    /// @dev Only the position's holder starts it, unless it left an
+    ///      instruction.
     function test_refusedForAStranger() public {
         uint256 loanId = _openAndOffer(500, TERM, true);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
         _takeover(lender2, loanId, lender2);
     }
 }

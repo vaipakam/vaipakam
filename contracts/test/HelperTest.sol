@@ -144,6 +144,10 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
@@ -1067,7 +1071,7 @@ contract HelperTest {
     /// @dev #3410 — the loan clock's disclosure, split off LoanFacet.
     ///      Mirrors `DeployDiamond._getLoanClockSelectors`.
     function getMarketLedgerFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](12);
         selectors[0] = MarketLedgerFacet.getMarketLedger.selector;
         selectors[1] = MarketLedgerFacet.getPairLedger.selector;
         selectors[2] = MarketLedgerFacet.getSlotLedger.selector;
@@ -1079,6 +1083,7 @@ contract HelperTest {
         selectors[8] = MarketLedgerFacet.syncBalance.selector;
         selectors[9] = MarketLedgerFacet.getLenderLedger.selector;
         selectors[10] = MarketLedgerFacet.getLoanLentRecord.selector;
+        selectors[11] = MarketLedgerFacet.onSlotAdvance.selector; // #3760
     }
 
     /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
@@ -1150,10 +1155,15 @@ contract HelperTest {
 
     /// @dev #3656 §7 — mirrors `DeployDiamond._getInstantTakeoverSelectors`.
     function getInstantTakeoverFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](8);
         selectors[0] = InstantTakeoverFacet.takeoverInstant.selector;
-        selectors[1] = InstantTakeoverFacet.previewTakeover.selector;
-        selectors[2] = InstantTakeoverFacet.requireTakeoverAdmissible.selector;
+        selectors[1] = InstantTakeoverFacet.requireTakeoverAdmissible.selector;
+        selectors[2] = InstantTakeoverFacet.takeoverInstantFor.selector;
+        selectors[3] = InstantTakeoverFacet.takeoverPositionRefusal.selector;
+        selectors[4] = InstantTakeoverFacet.sellToSlot.selector;
+        selectors[5] = InstantTakeoverFacet.sellToSlotFor.selector;
+        selectors[6] = InstantTakeoverFacet.requireSellToSlotAdmissible.selector;
+        selectors[7] = InstantTakeoverFacet.slotSalePositionRefusal.selector;
     }
 
     function getLoanClockFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1224,6 +1234,63 @@ contract HelperTest {
         selectors[5] = ReferralFacet.getReferralSettings.selector;
         selectors[6] = ReferralFacet.getReferralTotals.selector;
         selectors[7] = ReferralFacet.quoteBorrowerFee.selector;
+    }
+
+    /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.
+    function getPositionWorthFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = PositionWorthFacet.positionWorth.selector;
+    }
+
+    /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
+    function getLenderCashOutFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](14);
+        selectors[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
+        selectors[1] = LenderCashOutFacet.cashOptions.selector;
+        selectors[2] = LenderCashOutFacet.sellNow.selector;
+        selectors[3] = LenderCashOutFacet.previewSellNow.selector;
+        selectors[4] = LenderCashOutFacet.sellNowFill.selector;
+        selectors[5] = LenderCashOutFacet.simulateSellNowFill.selector;
+        selectors[6] = LenderCashOutFacet.setBuyingSlot.selector;
+        selectors[7] = LenderCashOutFacet.getBuyingSlot.selector;
+        selectors[8] = LenderCashOutFacet.setSaleInstruction.selector;
+        selectors[9] = LenderCashOutFacet.clearSaleInstruction.selector;
+        selectors[10] = LenderCashOutFacet.getSaleInstruction.selector;
+        selectors[11] = LenderCashOutFacet.requireSaleInstructionLive.selector;
+        // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
+        selectors[12] = LenderCashOutFacet.previewTakeover.selector;
+        selectors[13] = LenderCashOutFacet.previewSellToSlot.selector;
+    }
+
+    /// @dev #3760 — mirrors `DeployDiamond._getLenderAdvanceSelectors`.
+    function getLenderAdvanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](12);
+        selectors[0] = bytes4(keccak256("ADVANCE_MAX_SHARE_BPS()"));
+        selectors[1] = bytes4(keccak256("ADVANCE_DEFAULT_SHARE_BPS()"));
+        selectors[2] = LenderAdvanceFacet.setAdvancesEnabled.selector;
+        selectors[3] = LenderAdvanceFacet.advancesEnabled.selector;
+        selectors[4] = LenderAdvanceFacet.setAdvanceSlot.selector;
+        selectors[5] = LenderAdvanceFacet.getAdvanceSlot.selector;
+        selectors[6] = LenderAdvanceFacet.advanceRefusals.selector;
+        selectors[7] = LenderAdvanceFacet.previewAdvance.selector;
+        selectors[8] = LenderAdvanceFacet.takeAdvance.selector;
+        selectors[9] = LenderAdvanceFacet.requireAdvanceHealth.selector;
+        selectors[10] = LenderAdvanceFacet.requireAdvanceParty.selector;
+        selectors[11] = LenderAdvanceFacet.requireAdvanceSlotLive.selector;
+    }
+
+    /// @dev #3760 — mirrors `DeployDiamond._getLenderSideSelectors`.
+    function getLenderSideFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](9);
+        selectors[0] = LenderSideFacet.bookArrival.selector;
+        selectors[1] = LenderSideFacet.bookFinal.selector;
+        selectors[2] = LenderSideFacet.settleAtTake.selector;
+        selectors[3] = LenderSideFacet.absorbArrival.selector;
+        selectors[4] = LenderSideFacet.payAdvance.selector;
+        selectors[5] = LenderSideFacet.repayAdvance.selector;
+        selectors[6] = LenderSideFacet.getAdvance.selector;
+        selectors[7] = LenderSideFacet.inKindRateNow.selector;
+        selectors[8] = LenderSideFacet.payOutAtTake.selector;
     }
 
     /// @dev #3669 — the refused settlement leg host. Mirrors
@@ -1388,10 +1455,9 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](2);
         selectors[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
         selectors[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
-        selectors[2] = AutoLifecycleFacet.getAutoExtendLendUntil.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface,
@@ -1401,7 +1467,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](14);
         selectors[0] = AutoLifecycleSettingsFacet.setAutoLendConsent.selector;
         selectors[1] = AutoLifecycleSettingsFacet.getAutoLendConsent.selector;
         selectors[2] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
@@ -1415,6 +1481,8 @@ contract HelperTest {
         selectors[10] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
         selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
         selectors[12] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
+        // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
+        selectors[13] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -1718,11 +1786,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = ConsolidationFacet.consolidateCollateralToHolder.selector;
         selectors[1] = ConsolidationFacet.consolidatePrincipalToHolder.selector;
         selectors[2] = ConsolidationFacet.eagerConsolidateToHolder.selector;
         selectors[3] = ConsolidationFacet.eagerConsolidateBothSides.selector;
+        selectors[4] = ConsolidationFacet.consolidateStrictInternal.selector;
     }
 
     function getDefaultedFacetSelectors()
@@ -2036,12 +2105,13 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](4);
         // #1922 / #3412 — the one bound direct-sale entry.
         selectors[0] = EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer.selector;
         // #3761 — its admission as a preview and its revert form.
         selectors[1] = EarlyWithdrawalDirectFacet.previewDirectSale.selector;
         selectors[2] = EarlyWithdrawalDirectFacet.requireDirectSaleAdmissible.selector;
+        selectors[3] = EarlyWithdrawalDirectFacet.sellLoanViaBuyOfferFor.selector; // #3760
         return selectors;
     }
 

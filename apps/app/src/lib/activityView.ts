@@ -180,6 +180,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InstantLoanOpened: { label: 'Loan started by an instant borrow', category: 'loan-open', priority: 60 },
   InstantSlotSet: { label: 'Instant market settings updated', category: 'offer', priority: 40 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
   ReadyTopUpRequested: { label: 'Ready balance top-up requested', category: 'other', priority: 40 },
@@ -239,6 +240,22 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // the companion of `LoanExtended` in the same transaction, so it rides
   // inside that row (below the default of 20) and states where the charge
   // came from.
+  // #3760 — lender cash-out: the advance and "Sell now". The booking from a
+  // loan payment and a skipped buyer ride inside their parent rows.
+  AdvanceTaken: { label: 'Advance taken', category: 'loan-modify', priority: 60 },
+  AdvanceRepaidByHolder: { label: 'Advance repaid', category: 'loan-modify', priority: 50 },
+  AdvancePaidFromPosition: { label: 'Advance repaid from a loan payment', category: 'loan-modify', priority: 15 },
+  AdvancePaidOut: { label: 'Advance paid out', category: 'loan-modify', priority: 40 },
+  AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
+  AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
+  AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
+  AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
+  BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SaleInstructionSet: { label: 'Sale instruction set', category: 'other', priority: 40 },
+  SaleInstructionCleared: { label: 'Sale instruction cleared', category: 'other', priority: 40 },
+  AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },
+  SellNowFilled: { label: 'Position sold', category: 'loan-modify', priority: 75 },
+  SellNowSourceSkipped: { label: 'Buyer skipped', category: 'loan-modify', priority: 15 },
   // #3808 — the reserve is the borrowing's (a group of one owner's loans
   // sharing reserves and standing instructions), and membership moves are
   // recorded as their own rows.

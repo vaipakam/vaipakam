@@ -272,6 +272,10 @@ export interface DeploymentFacets {
   integratorFacet?: HexAddress;
   standingOfferCheckFacet?: HexAddress;
   referralFacet?: HexAddress;
+  lenderCashOutFacet?: HexAddress;
+  lenderAdvanceFacet?: HexAddress;
+  lenderSideFacet?: HexAddress;
+  positionWorthFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */

@@ -3,7 +3,6 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -12,6 +11,7 @@ import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
+import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {EarlyWithdrawalFacet} from "./EarlyWithdrawalFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "./EarlyWithdrawalDirectFacet.sol";
@@ -46,7 +46,6 @@ import {OfferCreateFacet} from "./OfferCreateFacet.sol";
  *           screening and risk access). The verdict takes no offer; whether a
  *           matching offer exists is a book question for the sale tool.
  *         - The listing's own inputs: its window length, rate and consent.
- *         - A keeper caller's service-capacity charge on the listing route.
  *         A clear verdict therefore means "the loan and this caller may sell",
  *         and the chosen offer or listing inputs can still be refused.
  *
@@ -90,7 +89,7 @@ contract SaleExitVerdictFacet {
      *         as this facet classifies (see the contract notes).
      * @param  loanId The loan whose lender position would be sold.
      * @param  caller The address that would submit the sale: the position
-     *                holder, or (listing only) a keeper acting for it. The
+     *                holder; any other caller is refused. The
      *                verdict is caller-relative and must not be reused across a
      *                wallet change.
      * @return direct  Refusals of `sellLoanViaBuyOffer`, in the order the entry
@@ -192,6 +191,14 @@ contract SaleExitVerdictFacet {
             return _trim(r);
         }
 
+        // #3760 — an advance against the position locks it: no sale, listing
+        // or takeover until the advance is repaid and its money has reached
+        // the slot owner. It lifts only by repayment (no known time).
+        if (LibAdvance.locked(s, loanId)) {
+            _add(r, abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, loanId), 0);
+            if (_full(r)) return _trim(r);
+        }
+
         // Protected account mode — a locked or retired holder's position does
         // not leave it by sale; the lock lifts only by its delayed unlock (no
         // known reopening time), and a retired account never reopens.
@@ -221,23 +228,13 @@ contract SaleExitVerdictFacet {
             if (_full(r)) return _trim(r);
         }
 
-        // Who may submit. The direct sale settles to its caller, so only the
-        // holder may, with no exception. The listing admits an authorised
-        // keeper for the holder, and the Diamond's own self-call (the rule
-        // `LibAuth.requireKeeperFor` has always applied to that entry).
+        // Who may submit: the holder, on both routes (#3790 K2). The direct
+        // sale settles to its caller, and a listing is a price decision, so
+        // no one else may start either. A takeover run under the holder's own
+        // instruction is checked with the holder as the caller.
         if (caller != holder) {
-            if (!listing) {
-                _add(r, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector), 0);
-                if (_full(r)) return _trim(r);
-            } else if (
-                caller != address(this) &&
-                !LibAuth.keeperMayActFor(
-                    caller, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW, loanId, holder
-                )
-            ) {
-                _add(r, abi.encodeWithSelector(IVaipakamErrors.KeeperAccessRequired.selector), 0);
-                if (_full(r)) return _trim(r);
-            }
+            _add(r, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector), 0);
+            if (_full(r)) return _trim(r);
         }
 
         // The holder receives the proceeds. The listing screens it fail-open

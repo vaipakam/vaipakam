@@ -18,10 +18,9 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestSplit3902Cut {
     function earlyWithdrawalSettleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
-        s[0] = EarlyWithdrawalSettleFacet.completeLoanSale.selector;
-        // #951 (Codex #959) — cross-facet completion entry.
-        s[1] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
+        s = new bytes4[](1);
+        // The completion the accept drives; the only one since #3790 K2.
+        s[0] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
     }
 
     function rewardStagingViewSelectors() internal pure returns (bytes4[] memory s) {

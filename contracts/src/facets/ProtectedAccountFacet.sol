@@ -324,6 +324,14 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
         return uint8(LibProtectedAccount.positionExitLocal(account));
     }
 
+    /// @notice The lock generation of `account` (#3790 K2, #3900): the
+    ///         PositionNFT holder-lock epoch plus the protected vault's lock
+    ///         count. It rises on every lock of either kind and never falls,
+    ///         so a standing setting stamped with it ends at the next lock.
+    function lockGenerationOf(address account) external view returns (uint256) {
+        return LibProtectedAccount.lockGenerationLocal(account);
+    }
+
     /// @notice The wallet that manages `account`: its vault's owner record.
     function protectionManagerOf(address account) external view returns (address) {
         return LibProtectedAccount.core(account).manager;

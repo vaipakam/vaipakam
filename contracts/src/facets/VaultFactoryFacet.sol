@@ -249,6 +249,9 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         address token,
         uint256 amount
     ) external onlyDiamondInternal {
+        // #3667 part A: no route pulls a position token into a vault (an
+        // ERC-20 `transferFrom` and an ERC-721 one share a selector).
+        LibPositionNFT.requireNotPositionToken(token);
         address proxy = getOrCreateUserVault(user);
         // Direct user → vault transfer using the Diamond's existing
         // allowance from `user`. Token contract sees msg.sender =
@@ -298,6 +301,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         address token,
         uint256 amount
     ) external onlyDiamondInternal {
+        LibPositionNFT.requireNotPositionToken(token); // #3667 part A
         address proxy = getOrCreateUserVault(user);
         // Same shape as `vaultDepositERC20` — see the rationale block
         // there. `payer` consented via `IERC20.approve(diamond,≥amount)`;
@@ -543,6 +547,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         address nftContract,
         uint256 tokenId
     ) external onlyDiamondInternal {
+        LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
         address proxy = getOrCreateUserVault(user);
         IERC721(nftContract).safeTransferFrom(from, proxy, tokenId);
         if (IERC721(nftContract).ownerOf(tokenId) != proxy) revert NftNotDelivered(nftContract, tokenId, proxy);
@@ -568,6 +573,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         uint256 tokenId,
         uint256 amount
     ) external onlyDiamondInternal {
+        LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
         address proxy = getOrCreateUserVault(user);
         uint256 before = IERC1155(nftContract).balanceOf(proxy, tokenId);
         IERC1155(nftContract).safeTransferFrom(from, proxy, tokenId, amount, "");

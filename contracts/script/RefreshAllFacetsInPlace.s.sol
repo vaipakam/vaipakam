@@ -110,6 +110,10 @@ import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -414,7 +418,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // EarlyWithdrawalFacet) and RewardStagingViewFacet (the staging reads,
     // off RewardStagingDomainFacet). Their selectors move hosts by Replace;
     // none is new.
-    uint256 public constant EXPECTED_FACETS = 147;
+    // 147 -> 150: LenderCashOutFacet, LenderAdvanceFacet and LenderSideFacet
+    // (#3760, the lender cash-out). Their selectors are new (Adds).
+    // 150 -> 151: PositionWorthFacet (#3667 part D). Its selector is new.
+    uint256 public constant EXPECTED_FACETS = 151;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1603,6 +1610,16 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "rewardStagingViewFacet",
             ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
             _getRewardStagingViewSelectors()
+        );
+        items[147] = Item(
+            "lenderCashOutFacet", ArtifactDeploy.deploy(type(LenderCashOutFacet).name), _getLenderCashOutSelectors()
+        );
+        items[148] = Item(
+            "lenderAdvanceFacet", ArtifactDeploy.deploy(type(LenderAdvanceFacet).name), _getLenderAdvanceSelectors()
+        );
+        items[149] = Item("lenderSideFacet", ArtifactDeploy.deploy(type(LenderSideFacet).name), _getLenderSideSelectors());
+        items[150] = Item(
+            "positionWorthFacet", ArtifactDeploy.deploy(type(PositionWorthFacet).name), _getPositionWorthSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

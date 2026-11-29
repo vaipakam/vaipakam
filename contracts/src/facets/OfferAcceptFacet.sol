@@ -75,7 +75,7 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
  *
  *      On accept, initiates the loan via cross-facet call to
  *      {LoanFacet.initiateLoan} and auto-completes any linked lender-sale
- *      vehicle ({EarlyWithdrawalSettleFacet.completeLoanSale}) or borrower-offset
+ *      vehicle ({EarlyWithdrawalSettleFacet.completeLoanSaleInternal}) or borrower-offset
  *      offer ({PrecloseOffsetFacet.completeOffset}) atomically.
  */
 contract OfferAcceptFacet is

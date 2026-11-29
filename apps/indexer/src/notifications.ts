@@ -213,6 +213,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanSaleCompleted: 'PR2 — secondary-market sale completed → new/old lender',
   LoanSold: 'PR2 — secondary-market sale → both sides',
   InstantTakenOver: 'PR2 — an instant-market loan taken over at face value → outgoing and incoming lender, the same rows as LoanSaleCompleted (#3656)',
+  LoanSoldToSlot: 'PR2 — a lender position sold to a buying Auto-lend slot at its price → seller and buyer, the same rows as LoanSaleCompleted (#3667 Part B)',
   LoanObligationTransferred: 'PR2 — obligation transfer → both sides',
   LoanExtended: 'PR2 — loan extended → both sides',
   PeriodicInterestAutoLiquidated: 'PR2 — periodic-interest auto-liquidation → borrower',
