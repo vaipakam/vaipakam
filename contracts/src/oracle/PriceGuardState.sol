@@ -60,6 +60,13 @@ abstract contract PriceGuardState is IPriceGuard {
     int256 public constant USD_PEG_1E8 = 1e8;
     /// @notice How long after an L2 sequencer recovers before prices count.
     uint256 public constant SEQUENCER_GRACE_PERIOD = 1 hours;
+    /// @notice How far one unreadable-sequencer episode may move a loan's
+    ///         end of grace (#4003): the episode's window ends no later than
+    ///         its first recorded failure plus this. Bounded; changed only by
+    ///         the guard's delayed change.
+    uint64 public constant SEQUENCER_UNKNOWN_CAP_DEFAULT = 7 days;
+    uint64 public constant SEQUENCER_UNKNOWN_CAP_MIN = 1 days;
+    uint64 public constant SEQUENCER_UNKNOWN_CAP_MAX = 30 days;
     /// @notice A Tellor value is read only once it is this old (#665).
     uint256 public constant TELLOR_DISPUTE_BUFFER = 20 minutes;
 
@@ -191,7 +198,28 @@ abstract contract PriceGuardState is IPriceGuard {
         RateBinding, //             subject = token; value = a binding's hash ({proposeRateBinding}; 0: none)
         RateObservation, //         seconds a fallen rate is observed before it may be confirmed
         RateSourceEnabled, //       subject = token; value 1 unmutes its rate source (muting is instant)
-        PriceFloor //               value = guard epoch << 64 | registry epoch: the current version
+        PriceFloor, //              value = guard epoch << 64 | registry epoch: the current version
+        SequencerUnknownCap //      seconds an unreadable-sequencer episode may move an end of grace
+    }
+
+    /// @notice What a record of the sequencer's state found (#4003).
+    enum SequencerFinding {
+        NoFeed, //       the network reports no sequencer state
+        Up, //           the feed answers up
+        Down, //         the feed answers down, or a start it cannot have
+        Unreadable //    the feed did not answer in the agreed shape at its full bound
+    }
+
+    /// @notice The latest unreadable-sequencer episode (#4003): the feed it
+    ///         was read from, when a failed read of it was first recorded,
+    ///         and when a good read was first recorded after that (0 while
+    ///         the episode is open). It applies only while `feed` is the
+    ///         sequencer feed being read, so the guard owner's delayed change
+    ///         of the feed is what ends a lasting failure.
+    struct SequencerEpisode {
+        address feed;
+        uint64 failedAt;
+        uint64 recoveredAt;
     }
 
     /// @notice The secondary sources the quorum consults.
@@ -376,9 +404,24 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public delay;
     mapping(bytes32 id => Pending) internal _pending;
 
+    /// @notice The latest unreadable-sequencer episode; see {SequencerEpisode}.
+    SequencerEpisode public sequencerEpisode;
+    /// @notice How far one such episode may move an end of grace; see
+    ///         {SEQUENCER_UNKNOWN_CAP_DEFAULT}.
+    uint64 public sequencerUnknownCap;
+
     // ─── Events ──────────────────────────────────────────────────────────
 
     event ConfigSet(Kind indexed kind, bytes32 indexed subject, bytes32 value);
+    /// @notice A record of the sequencer's state found it not up: `finding`
+    ///         says whether the feed was unreadable or answered down, and
+    ///         `since` is when that began as far as is known (the episode's
+    ///         first recorded failure, or the feed's own start of the round).
+    event SequencerFault(address indexed feed, SequencerFinding finding, uint256 since);
+    /// @notice An unreadable-sequencer episode closed: a good read was
+    ///         recorded at `recoveredAt` after failures recorded from
+    ///         `failedAt`.
+    event SequencerReadRecovered(address indexed feed, uint256 failedAt, uint256 recoveredAt);
     /// @notice A price setting changed, so the config epoch rose (#3437).
     event EpochAdvanced(uint64 indexed epoch);
     event ChangeProposed(Kind indexed kind, bytes32 indexed subject, bytes32 value, uint256 executableAt);

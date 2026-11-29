@@ -761,6 +761,10 @@
       "actor": "user",
       "message": "L2 sequencer is currently considered unhealthy (down or in the 1h post-recovery grace window). Try again shortly."
     },
+    "SequencerUnreadable": {
+      "actor": "user",
+      "message": "The network's sequencer status cannot be read, so no price is trusted right now. Repaying and adding collateral stay open; other steps wait until the status reads again."
+    },
     "SourceShapeRefused": {
       "actor": "operator",
       "message": "The price source proposed for this setting answers in a form the platform does not accept, so the change was refused. Check the address and the source type."

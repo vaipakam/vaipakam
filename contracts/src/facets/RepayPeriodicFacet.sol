@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OracleFacet} from "./OracleFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -635,6 +636,10 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         if (adapterCalls.length == 0) {
             revert IVaipakamErrors.PeriodicSettleSwapPathRequired(loanId, shortfall);
         }
+        // #4003 — a sale reads prices; a good sequencer read here also
+        // records the end of an unreadable-sequencer episode. The sale's own
+        // reads still refuse while prices are not vouched for.
+        OracleFacet(address(this)).sequencerHealthyRecording();
         _autoLiquidatePeriodShortfall(loan, loanId, shortfall, boundary, sellAmount, adapterCalls);
     }
 

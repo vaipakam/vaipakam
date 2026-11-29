@@ -414,6 +414,19 @@
   },
   {
     "type": "function",
+    "name": "sequencerHealthyRecording",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "healthy",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "tryGetAssetPrice",
     "inputs": [
       {

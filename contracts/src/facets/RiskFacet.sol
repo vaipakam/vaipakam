@@ -611,7 +611,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // slippage or unfairly punish the borrower. Time-based defaults
         // (DefaultedFacet) also revert while the sequencer is unhealthy
         // (its own sequencer-health gate) rather than transferring collateral.
-        if (!OracleFacet(address(this)).sequencerHealthy()) {
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
 
@@ -839,7 +839,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();
 
         // Sequencer / HF / liquidity gates — identical to {triggerLiquidation}.
-        if (!OracleFacet(address(this)).sequencerHealthy()) {
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
         uint256 hfBefore = RiskFacet(address(this)).calculateHealthFactor(loanId);

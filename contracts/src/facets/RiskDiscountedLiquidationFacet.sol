@@ -281,7 +281,7 @@ contract RiskDiscountedLiquidationFacet is
         // l2 circuit-breaker — same as atomic path. While the
         // sequencer is unhealthy, oracle reads may be stale and the
         // discount-priced seizure could mis-price.
-        if (!OracleFacet(address(this)).sequencerHealthy()) {
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
 

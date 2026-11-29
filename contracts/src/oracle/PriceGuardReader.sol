@@ -179,11 +179,24 @@ contract PriceGuardReader is PriceGuardState {
         address feed = sequencerFeed();
         if (feed == address(0)) return true;
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
-        // A failed read of the state is no information (#4003): no outage is
-        // known, and every price read keeps its own freshness rules.
-        if (!ok) return true;
+        // A failed read of the state vouches for nothing (#4003).
+        if (!ok) return false;
         return r.answer == 0 && r.startedAt != 0 && r.startedAt <= block.timestamp
             && block.timestamp - r.startedAt >= SEQUENCER_GRACE_PERIOD;
+    }
+
+    /// @notice The record is the guard's own write; the reader only reads.
+    function recordSequencerState() external pure returns (uint8) {
+        revert NotThroughGuard();
+    }
+
+    /// @inheritdoc IPriceGuard
+    function sequencerRecoveryPending() external view throughGuard returns (bool) {
+        address feed = sequencerFeed();
+        SequencerEpisode memory e = sequencerEpisode;
+        if (feed == address(0) || e.feed != feed || e.failedAt == 0 || e.recoveredAt != 0) return false;
+        (bool ok,) = _round(feed);
+        return ok;
     }
 
     /// @inheritdoc IPriceGuard
@@ -303,9 +316,56 @@ contract PriceGuardReader is PriceGuardState {
     function _outageWindow(address feed) private view returns (uint256 downAt, uint256 windowEnd) {
         if (feed == address(0)) return (0, 0);
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
-        // A failed read of the state is no information (#4003): no outage is
-        // known, so no deadline moves.
-        if (!ok) return (0, 0);
+        (uint256 eDown, uint256 eEnd) = _episodeWindow(feed, ok);
+        // A failed read of the state is an outage of unknown length (#4003):
+        // only the episode's window is known.
+        if (!ok) return (eDown, eEnd);
+        (downAt, windowEnd) = _feedWindow(feed, r);
+        if (eEnd == 0) return (downAt, windowEnd);
+        // Both are known: one window when they overlap, else the later.
+        if (eDown <= windowEnd && downAt <= eEnd) {
+            return (eDown < downAt ? eDown : downAt, eEnd > windowEnd ? eEnd : windowEnd);
+        }
+        return eEnd > windowEnd ? (eDown, eEnd) : (downAt, windowEnd);
+    }
+
+    /// @dev The unreadable-sequencer episode's window for `feed` (#4003), or
+    ///      `(0, 0)` when none applies. It runs from the first recorded failure
+    ///      (from now while the read fails with no open episode recorded)
+    ///      through the grace after the first recorded good read (now plus
+    ///      the grace while none is recorded), and ends no later than its
+    ///      start plus {sequencerUnknownCap}. `readOk` is whether the feed
+    ///      reads now.
+    function _episodeWindow(address feed, bool readOk) private view returns (uint256 downAt, uint256 windowEnd) {
+        SequencerEpisode memory e = sequencerEpisode;
+        bool applies = e.feed == feed && e.failedAt != 0;
+        bool open = applies && e.recoveredAt == 0;
+        if (!readOk) {
+            downAt = open ? e.failedAt : block.timestamp;
+            windowEnd = block.timestamp + SEQUENCER_GRACE_PERIOD;
+        } else if (applies) {
+            downAt = e.failedAt;
+            windowEnd = (open ? block.timestamp : e.recoveredAt) + SEQUENCER_GRACE_PERIOD;
+        } else {
+            return (0, 0);
+        }
+        uint256 cap = downAt + _unknownCap();
+        if (windowEnd > cap) windowEnd = cap;
+    }
+
+    /// @dev The cap in force: {sequencerUnknownCap}, or the default while
+    ///      none has been set.
+    function _unknownCap() private view returns (uint256) {
+        uint64 c = sequencerUnknownCap;
+        return c == 0 ? SEQUENCER_UNKNOWN_CAP_DEFAULT : c;
+    }
+
+    /// @dev The feed's own latest outage, from a round it answered.
+    function _feedWindow(address feed, LibSafeRead.Round memory r)
+        private
+        view
+        returns (uint256 downAt, uint256 windowEnd)
+    {
         // A missing or future start is a broken feed: read as down from now.
         if (r.startedAt == 0 || r.startedAt > block.timestamp) {
             return (block.timestamp, block.timestamp + SEQUENCER_GRACE_PERIOD);
@@ -494,9 +554,9 @@ contract PriceGuardReader is PriceGuardState {
         address feed = _ca(Kind.SequencerFeed, 0, v);
         if (feed == address(0)) return;
         (bool read, LibSafeRead.Round memory r) = _round(feed);
-        // A failed read of the state is no information, and the read goes on
-        // without it (#4003): the price keeps every rule of its own.
-        if (!read) return;
+        // A network that reports its sequencer's state and cannot be read
+        // vouches for no price (#4003).
+        if (!read) revert SequencerUnreadable();
         // A start time in the future is a broken feed, read as down rather
         // than left to underflow.
         if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) revert SequencerDown();

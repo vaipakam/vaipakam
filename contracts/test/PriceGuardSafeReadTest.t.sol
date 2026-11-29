@@ -25,7 +25,8 @@ import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
  *           3. A stale, zero or incomplete primary is distrusted too.
  *           4. A secondary source that fails is no information: the price
  *              stands, and {secondaryReadings} says the read failed.
- *           5. A sequencer feed that cannot be read is no information.
+ *           5. A sequencer feed that cannot be read is distrusted: no price
+ *              is vouched for, and the outage counts from now.
  *           6. A read that could not be handed its whole bound refuses
  *              {PriceReadOutOfGas} by name.
  *           7. A source set with a reply of another shape is refused when
@@ -172,9 +173,9 @@ contract PriceGuardSafeReadTest is Test {
         assertEq(uint8(r[0]), uint8(PriceGuardState.SecondaryReading.Agree), "tellor agrees");
     }
 
-    // ─── 5. A sequencer feed that cannot be read is no information ───────
+    // ─── 5. A sequencer feed that cannot be read is distrusted ───────────
 
-    function test_AnUnreadableSequencerFeedIsNoInformation() public {
+    function test_AnUnreadableSequencerFeedIsDistrusted() public {
         _feed();
         MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp, 0);
         // Up since well past the grace period.
@@ -184,17 +185,21 @@ contract PriceGuardSafeReadTest is Test {
         MisbehavingPriceSource(_feedAddr).setRound(int256(20e8), block.timestamp);
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
         assertTrue(g.sequencerHealthy());
+        assertEq(_priceOf(), 20e8);
 
         for (uint256 m = 1; m <= uint256(type(MisbehavingPriceSource.Mode).max); ++m) {
             seq.setModes(MisbehavingPriceSource.Mode(m), MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
-            assertEq(_priceOf(), 20e8, "the read goes on");
-            assertTrue(g.sequencerHealthy(), "no outage is known");
+            vm.expectRevert(IPriceGuard.SequencerUnreadable.selector);
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+            assertFalse(g.sequencerHealthy(), "no price is vouched for");
+            // With no failure recorded, the outage counts from now.
             (uint256 downAt, uint256 windowEnd) = g.sequencerOutageWindow();
-            assertEq(downAt, 0);
-            assertEq(windowEnd, 0);
+            assertEq(downAt, block.timestamp);
+            assertEq(windowEnd, block.timestamp + g.SEQUENCER_GRACE_PERIOD());
         }
 
-        // A sequencer that reads down is distrusted, not missing.
+        // A sequencer that reads down is distrusted too.
         seq.setModes(MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
         seq.setRound(1, block.timestamp);
         vm.expectRevert(IPriceGuard.SequencerDown.selector);

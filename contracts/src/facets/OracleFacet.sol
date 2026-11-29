@@ -1461,4 +1461,21 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     function sequencerHealthy() external view returns (bool) {
         return LibPriceGuard.guardForRead().sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}();
     }
+
+    /// @notice {sequencerHealthy}, for a step that acts on the answer (the
+    ///         default and the liquidations, #4003): when the sequencer reads
+    ///         healthy and an unreadable-sequencer episode is still open on
+    ///         the guard, the step also records the recovery, so the episode's
+    ///         window closes at the first good read a step makes. Its own
+    ///         facet's mutating call, so a view caller keeps {sequencerHealthy}.
+    function sequencerHealthyRecording() external returns (bool healthy) {
+        IPriceGuard g = LibPriceGuard.guardForRead();
+        healthy = g.sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}();
+        if (!healthy) return false;
+        g = LibPriceGuard.guardForRead();
+        if (g.sequencerRecoveryPending{gas: LibPriceGuard.GUARD_READ_GAS}()) {
+            LibPriceGuard.requireReadGas(0);
+            g.recordSequencerState{gas: LibPriceGuard.GUARD_READ_GAS}();
+        }
+    }
 }

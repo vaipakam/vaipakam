@@ -94,6 +94,7 @@
     "0x0dfee1fd": {"signature":"EmptyMigration()","name":"EmptyMigration","inputs":[],"source":"platform"},
     "0x0e373cf8": {"signature":"TreasuryTransferFailed()","name":"TreasuryTransferFailed","inputs":[],"source":"platform","actor":"user","message":"Treasury transfer failed — please retry."},
     "0x0e40189e": {"signature":"NoProposal(uint8)","name":"NoProposal","inputs":[{"name":"kind","type":"uint8"}],"source":"platform"},
+    "0x0ed11c9f": {"signature":"SequencerUnreadable()","name":"SequencerUnreadable","inputs":[],"source":"platform","actor":"user","message":"The network's sequencer status cannot be read, so no price is trusted right now. Repaying and adding collateral stay open; other steps wait until the status reads again."},
     "0x0ef439b9": {"signature":"RouterCallFailed(bytes)","name":"RouterCallFailed","inputs":[{"name":"returnData","type":"bytes"}],"source":"reached"},
     "0x0f2e5b6c": {"signature":"Locked()","name":"Locked","inputs":[],"source":"platform"},
     "0x0f5f89c0": {"signature":"RewardRoleChangeBlockedByStagedRecords(uint256)","name":"RewardRoleChangeBlockedByStagedRecords","inputs":[{"name":"encumbered","type":"uint256"}],"source":"platform"},

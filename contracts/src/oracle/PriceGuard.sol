@@ -139,6 +139,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         guardian = guardian_;
         epoch = 1;
         rateObservation = RATE_OBSERVATION_DEFAULT;
+        sequencerUnknownCap = SEQUENCER_UNKNOWN_CAP_DEFAULT;
         emit GuardianSet(address(0), guardian_);
         emit DelaySet(0, delay_);
         emit EpochAdvanced(1);
@@ -225,6 +226,42 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @inheritdoc IPriceGuard
     function sequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd) {
         _forward();
+    }
+
+    /// @inheritdoc IPriceGuard
+    function sequencerRecoveryPending() external view returns (bool) {
+        _forward();
+    }
+
+    /// @inheritdoc IPriceGuard
+    /// @dev The read is the guard's one sequencer read ({_round}), whose
+    ///      gas check refuses a starved caller before anything is read, so a
+    ///      failure is only ever recorded for a feed that refused its full
+    ///      bound. A down answer is reported and recorded nowhere: the feed's
+    ///      own round times carry that outage.
+    function recordSequencerState() external returns (uint8 finding) {
+        address feed = sequencerFeed();
+        if (feed == address(0)) return uint8(SequencerFinding.NoFeed);
+        (bool ok, LibSafeRead.Round memory r) = _round(feed);
+        SequencerEpisode memory e = sequencerEpisode;
+        bool open = e.feed == feed && e.failedAt != 0 && e.recoveredAt == 0;
+        if (!ok) {
+            if (!open) {
+                e = SequencerEpisode({feed: feed, failedAt: uint64(block.timestamp), recoveredAt: 0});
+                sequencerEpisode = e;
+            }
+            emit SequencerFault(feed, SequencerFinding.Unreadable, e.failedAt);
+            return uint8(SequencerFinding.Unreadable);
+        }
+        if (open) {
+            sequencerEpisode.recoveredAt = uint64(block.timestamp);
+            emit SequencerReadRecovered(feed, e.failedAt, block.timestamp);
+        }
+        if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) {
+            emit SequencerFault(feed, SequencerFinding.Down, r.startedAt);
+            return uint8(SequencerFinding.Down);
+        }
+        return uint8(SequencerFinding.Up);
     }
 
     /// @inheritdoc IPriceGuard
@@ -679,6 +716,9 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         if (kind == Kind.RateObservation) {
             return _range(kind, subject, value, RATE_OBSERVATION_MIN, RATE_OBSERVATION_MAX);
         }
+        if (kind == Kind.SequencerUnknownCap) {
+            return _range(kind, subject, value, SEQUENCER_UNKNOWN_CAP_MIN, SEQUENCER_UNKNOWN_CAP_MAX);
+        }
         if (kind == Kind.FeedMaxStaleness) {
             _requireAddress(kind, subject, value, subject, false);
             // 0 removes the override; a set override may only be tighter
@@ -840,6 +880,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             rateMuted[_addr(subject)] = false;
         } else if (kind == Kind.RateObservation) {
             rateObservation = uint64(uint256(value));
+        } else if (kind == Kind.SequencerUnknownCap) {
+            sequencerUnknownCap = uint64(uint256(value));
         } else {
             if (kind == Kind.RateBinding) _bindRate(_addr(subject), value);
             else if (kind == Kind.StableRef && value != bytes32(0)) _noteStableRef(subject);

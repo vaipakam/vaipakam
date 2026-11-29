@@ -39,6 +39,10 @@ interface IPriceGuard {
     );
     error SequencerDown();
     error SequencerGracePeriod();
+    /// @notice The network reports its sequencer's state and the feed could
+    ///         not be read at its full bound (#4003): the guard vouches for
+    ///         no price until it can be read again.
+    error SequencerUnreadable();
     error PadNumeraireRateUnavailable();
     /// @notice A rate-priced token's price is distrusted (#3683): its rate
     ///         source is muted, or its rate fell past the binding's bound and
@@ -75,8 +79,21 @@ interface IPriceGuard {
         returns (uint8 agreeing, uint8 disagreeing);
 
     /// @notice Whether the L2 sequencer is up and past its grace period. True
-    ///         when no sequencer feed is configured (an L1).
+    ///         when no sequencer feed is configured (an L1); false while the
+    ///         feed cannot be read (#4003).
     function sequencerHealthy() external view returns (bool);
+
+    /// @notice Whether a record of the sequencer's state now would close an
+    ///         unreadable-sequencer episode: one is open for the current feed
+    ///         and the feed reads up (#4003).
+    function sequencerRecoveryPending() external view returns (bool);
+
+    /// @notice Record the sequencer's state (#4003). Permissionless. A failed
+    ///         read of the feed at its full bound opens an unreadable episode
+    ///         when none is open; the first good read after closes it. A
+    ///         caller that cannot hand the read its bound is refused
+    ///         {LibSafeRead.PriceReadOutOfGas} and records nothing.
+    function recordSequencerState() external returns (uint8 finding);
 
     /// @notice #3410 — the latest L2 sequencer outage and its recovery
     ///         window, read from the uptime feed, for a caller that moves a
@@ -89,6 +106,14 @@ interface IPriceGuard {
     ///         start cannot be read (no earlier round, a broken feed) it is
     ///         the recovery time, so only the recovery grace counts. Both are
     ///         zero when no feed is configured (an L1).
+    ///         An unreadable-sequencer episode (#4003) counts as an outage
+    ///         from its first recorded failure (from now while a failure is
+    ///         not yet recorded) through the recovery grace after its first
+    ///         recorded good read (now plus the grace until one is recorded),
+    ///         and never past the first failure plus the guard's
+    ///         `sequencerUnknownCap`. When it and the feed's own outage
+    ///         overlap, the window spans both; otherwise the later one is
+    ///         reported.
     function sequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd);
 
     /// @notice One Chainlink answer judged by the guard's freshness rule,
