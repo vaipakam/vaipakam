@@ -891,6 +891,9 @@ export const PASS_ARMING_FLAGS = [
   'FALLBACK_FINISH_ENABLED',
   'TERMS_ALERT_ENABLED',
   'ASSET_RANKINGS_ENABLED',
+  'MARKET_DATA_COINGECKO_ENABLED',
+  'MARKET_DATA_COINPAPRIKA_ENABLED',
+  'MARKET_DATA_DEFILLAMA_ENABLED',
   'PREPAY_SALE_SANCTIONS_SYNC_ENABLED',
   'TIER_PUSH_RETRY_ENABLED',
   'TIER_EXCLUSION_REFRESH_ENABLED',
@@ -924,7 +927,7 @@ export type PassArmingFlag = (typeof PASS_ARMING_FLAGS)[number];
  * accepts `True`, the pass flags do not. Reporting "wrong case" for a value
  * the caller would have accepted would send an operator chasing a non-fault.
  */
-function describeFlagValue(
+export function describeFlagValue(
   raw: string | undefined,
   caseInsensitive: boolean,
 ): string {

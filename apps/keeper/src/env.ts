@@ -343,6 +343,22 @@ interface BaseEnv {
    *  transaction. */
   ASSET_RANKINGS_ENABLED?: string;
 
+  // Market-data sources (#4077). `secret_text` like the flags above. One
+  // switch per outside source, shared by every pass that reads it, because a
+  // plan is bought from one source at a time. On a keeper that serves a
+  // mainnet a source switched on also needs its key; without one it is
+  // refused by name, at start-up and on every run (`marketDataSources.ts`).
+  // A source off is read by no pass: each treats it as a failed read.
+  /** 'true' switches CoinGecko on: the asset rankings and the confidence
+   *  tier's market-size reads. Key: {@link Env.COINGECKO_API_KEY}. */
+  MARKET_DATA_COINGECKO_ENABLED?: string;
+  /** 'true' switches CoinPaprika on: the asset rankings. Key:
+   *  {@link Env.COINPAPRIKA_API_KEY}. */
+  MARKET_DATA_COINPAPRIKA_ENABLED?: string;
+  /** 'true' switches DeFiLlama on: the confidence tier's collateral-listing
+   *  read. Key: {@link Env.DEFILLAMA_API_KEY}. */
+  MARKET_DATA_DEFILLAMA_ENABLED?: string;
+
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
    *  the buyback-intent expiry and the tier LTV cache refresh. Both
@@ -552,6 +568,13 @@ export interface WorkerEnv extends BaseEnv {
   // Aggregator API keys — server-side liquidation quoting.
   ZEROEX_API_KEY?: SecretBinding;
   ONEINCH_API_KEY?: SecretBinding;
+  // #4077 — market-data keys, one per outside source: a paid plan's key,
+  // which is what gives the right to use the source on a mainnet. Not bound
+  // on the Worker, which declines every invocation; the machine sets them in
+  // its env file.
+  COINGECKO_API_KEY?: SecretBinding;
+  COINPAPRIKA_API_KEY?: SecretBinding;
+  DEFILLAMA_API_KEY?: SecretBinding;
   // Autonomous-keeper EOA signing key. The ONLY Worker that holds a
   // signing key (staging plan §2 least-privilege contract).
   KEEPER_PRIVATE_KEY?: SecretBinding;
@@ -588,6 +611,9 @@ export const SECRET_BINDING_KEYS = [
   'PUSH_CHANNEL_PK',
   'ZEROEX_API_KEY',
   'ONEINCH_API_KEY',
+  'COINGECKO_API_KEY',
+  'COINPAPRIKA_API_KEY',
+  'DEFILLAMA_API_KEY',
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
@@ -654,6 +680,9 @@ export const PLAIN_VAR_KEYS = [
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
+  'MARKET_DATA_COINGECKO_ENABLED',
+  'MARKET_DATA_COINPAPRIKA_ENABLED',
+  'MARKET_DATA_DEFILLAMA_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -736,6 +765,10 @@ export interface Env extends BaseEnv {
   PUSH_CHANNEL_PK?: string;
   ZEROEX_API_KEY?: string;
   ONEINCH_API_KEY?: string;
+  /** #4077 — the market-data sources' keys. Never logged or stored. */
+  COINGECKO_API_KEY?: string;
+  COINPAPRIKA_API_KEY?: string;
+  DEFILLAMA_API_KEY?: string;
   KEEPER_PRIVATE_KEY?: string;
   /** #3240 — the one secret whose failed read is NOT collapsed to unset
    *  ({@link readSecretOrFailure}): unset means "every chain sends publicly",
@@ -799,6 +832,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       PUSH_CHANNEL_PK: raw.PUSH_CHANNEL_PK,
       ZEROEX_API_KEY: raw.ZEROEX_API_KEY,
       ONEINCH_API_KEY: raw.ONEINCH_API_KEY,
+      COINGECKO_API_KEY: raw.COINGECKO_API_KEY,
+      COINPAPRIKA_API_KEY: raw.COINPAPRIKA_API_KEY,
+      DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
@@ -867,6 +903,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
+    MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
+    MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
+    MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -906,6 +945,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PUSH_CHANNEL_PK: secrets.PUSH_CHANNEL_PK,
     ZEROEX_API_KEY: secrets.ZEROEX_API_KEY,
     ONEINCH_API_KEY: secrets.ONEINCH_API_KEY,
+    COINGECKO_API_KEY: secrets.COINGECKO_API_KEY,
+    COINPAPRIKA_API_KEY: secrets.COINPAPRIKA_API_KEY,
+    DEFILLAMA_API_KEY: secrets.DEFILLAMA_API_KEY,
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
@@ -919,8 +961,41 @@ export interface ChainConfig {
   diamond: string;
 }
 
+/** The RPC settings {@link chainMeta} reads. */
+type ChainRpcSettings = Pick<
+  Env,
+  | 'RPC_BASE'
+  | 'RPC_ETH'
+  | 'RPC_ARB'
+  | 'RPC_OP'
+  | 'RPC_ZKEVM'
+  | 'RPC_BNB'
+  | 'RPC_BASE_SEPOLIA'
+  | 'RPC_SEPOLIA'
+  | 'RPC_ARB_SEPOLIA'
+  | 'RPC_OP_SEPOLIA'
+  | 'RPC_BNB_TESTNET'
+>;
+
+/**
+ * #4077 — the MAINNETS this keeper has an RPC for, by name. A setting that
+ * must differ on a mainnet keeper (the market-data sources' keys) reads
+ * this rather than a deployment record, so it holds before a Diamond is
+ * recorded and on a host whose secrets are still plain strings. An RPC set
+ * to an empty string counts as unset. A chain counts as a mainnet unless
+ * {@link chainMeta} marks it a testnet, so a chain added there without the
+ * mark is treated as the stricter case.
+ */
+export function mainnetRpcChainNames(env: ChainRpcSettings): string[] {
+  return chainMeta(env)
+    .filter((m) => typeof m.rpc === 'string' && m.rpc.trim() !== '' && m.testnet !== true)
+    .map((m) => m.name);
+}
+
 /** The chains the keeper knows, with the RPC each would use. */
-function chainMeta(env: Env): { id: number; name: string; rpc: string | undefined }[] {
+function chainMeta(
+  env: ChainRpcSettings,
+): { id: number; name: string; rpc: string | undefined; testnet?: true }[] {
   return [
     // Mainnets — included once both the deployment artifact and the
     // matching RPC secret land.
@@ -931,11 +1006,11 @@ function chainMeta(env: Env): { id: number; name: string; rpc: string | undefine
     { id: 1101, name: 'Polygon zkEVM', rpc: env.RPC_ZKEVM },
     { id: 56, name: 'BNB Chain', rpc: env.RPC_BNB },
     // Testnets — pre-mainnet phase indexes these too.
-    { id: 84532, name: 'Base Sepolia', rpc: env.RPC_BASE_SEPOLIA },
-    { id: 11155111, name: 'Sepolia', rpc: env.RPC_SEPOLIA },
-    { id: 421614, name: 'Arbitrum Sepolia', rpc: env.RPC_ARB_SEPOLIA },
-    { id: 11155420, name: 'Optimism Sepolia', rpc: env.RPC_OP_SEPOLIA },
-    { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET },
+    { id: 84532, name: 'Base Sepolia', rpc: env.RPC_BASE_SEPOLIA, testnet: true },
+    { id: 11155111, name: 'Sepolia', rpc: env.RPC_SEPOLIA, testnet: true },
+    { id: 421614, name: 'Arbitrum Sepolia', rpc: env.RPC_ARB_SEPOLIA, testnet: true },
+    { id: 11155420, name: 'Optimism Sepolia', rpc: env.RPC_OP_SEPOLIA, testnet: true },
+    { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET, testnet: true },
   ];
 }
 

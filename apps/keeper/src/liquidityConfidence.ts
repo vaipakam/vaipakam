@@ -76,6 +76,7 @@ import {
   type LiquidityConfidenceRow,
 } from './db';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { describePostures, sourceEndpoint, sourcePostures, type SourceEndpoint } from './marketDataSources';
 
 /** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets` /
  *  `getKeeperTier` / `setKeeperTier`; OracleFacet `getAssetPrice`;
@@ -564,6 +565,13 @@ async function aggregatorConfirmedTier(
  *        nothing reaches Tier 3: market presence cannot stand in for
  *        collateral evidence.
  *
+ *   Each outside source is read only while its shared switch allows it
+ *   (#4077, `marketDataSources.ts`): DeFiLlama for ①, CoinGecko for ②③. A
+ *   source off, or refused on a mainnet keeper for a missing key, reads as a
+ *   failed fetch does: the signal fails, so the tier is held back at 2 and
+ *   never raised. The run says which source is not read, once per run. The
+ *   rule itself is unchanged.
+ *
  *   ② Circulating market cap — CoinGecko `/coins/{platform}/contract/
  *      {address}` (free public endpoint, no auth). Reads
  *      `market_data.market_cap.usd` (curated circulating, not
@@ -685,14 +693,14 @@ export function tier3Verdict(collateralListing: boolean, marketCapOk: boolean, v
   return collateralListing && (marketCapOk || volumeOk);
 }
 
-async function fetchCollateralPoolsCached(): Promise<CollateralPool[]> {
+async function fetchCollateralPoolsCached(llama: SourceEndpoint): Promise<CollateralPool[]> {
   const now = Date.now();
   if (collateralPoolsCache && now - collateralPoolsCache.fetchedAt < ADVISORY_TTL_MS) {
     return collateralPoolsCache.pools;
   }
   const [poolsRes, lbRes] = await Promise.all([
-    fetch('https://yields.llama.fi/pools'),
-    fetch('https://yields.llama.fi/lendBorrow'),
+    fetch(llama.url('/pools'), { headers: llama.headers }),
+    fetch(llama.url('/lendBorrow'), { headers: llama.headers }),
   ]);
   if (!poolsRes.ok) throw new Error(`llama pools ${poolsRes.status}`);
   if (!lbRes.ok) throw new Error(`llama lendBorrow ${lbRes.status}`);
@@ -706,12 +714,18 @@ async function signalCollateralListing(env: Env, chainId: number, asset: Address
   if (disabled) return false;
   const chainName = LLAMA_CHAIN_NAMES[chainId];
   if (!chainName) return false;
+  // #4077 — DeFiLlama off or refused reads as a failed fetch (the run says
+  // why once, {@link stateUnreadSources}).
+  const llama = sourceEndpoint(env, 'defillama');
+  if (!('endpoint' in llama)) return false;
   const minTvl = parsePosIntEnv(env.LIQ_TIER3_MIN_TVL_USD, 10_000_000);
   let pools: CollateralPool[];
   try {
-    pools = await fetchCollateralPoolsCached();
+    pools = await fetchCollateralPoolsCached(llama.endpoint);
   } catch (err) {
-    console.log(`[keeper] tier3 ① DeFiLlama fetch failed: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+    console.log(
+      `[keeper] tier3 ① DeFiLlama fetch failed: ${llama.endpoint.scrub(redactedError(err, { stack: false })).slice(0, 200)}`,
+    );
     return false;
   }
   return collateralListed(pools, chainName, asset, minTvl);
@@ -744,6 +758,7 @@ interface CoinGeckoMarketEntry {
 const coinGeckoCache: Map<string, CoinGeckoMarketEntry | null> = new Map();
 
 async function fetchCoinGeckoMarketCached(
+  coingecko: SourceEndpoint,
   chainId: number,
   asset: Address,
 ): Promise<CoinGeckoMarketEntry | null> {
@@ -754,12 +769,14 @@ async function fetchCoinGeckoMarketCached(
   if (cached !== undefined && Date.now() - (cached?.fetchedAt ?? 0) < ADVISORY_TTL_MS) {
     return cached;
   }
-  const url = `https://api.coingecko.com/api/v3/coins/${platform}/contract/${asset.toLowerCase()}`;
+  const url = coingecko.url(`/coins/${platform}/contract/${asset.toLowerCase()}`);
   let res: Response;
   try {
-    res = await fetch(url);
+    res = await fetch(url, { headers: coingecko.headers });
   } catch (err) {
-    console.log(`[keeper] tier3 ②③ CoinGecko fetch failed: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+    console.log(
+      `[keeper] tier3 ②③ CoinGecko fetch failed: ${coingecko.scrub(redactedError(err, { stack: false })).slice(0, 200)}`,
+    );
     coinGeckoCache.set(key, null);
     return null;
   }
@@ -794,7 +811,8 @@ async function fetchCoinGeckoMarketCached(
   return entry;
 }
 
-async function battleTestedElsewhere(
+/** The Tier-3 advisory for one asset. Exported for its tests. */
+export async function battleTestedElsewhere(
   env: Env,
   chainId: number,
   asset: Address,
@@ -802,8 +820,10 @@ async function battleTestedElsewhere(
   // Signal ① — collateral listing on a curated venue. Required, so the
   // CoinGecko read is skipped when it fails.
   if (!(await signalCollateralListing(env, chainId, asset))) return false;
-  // Signals ②③ — single CoinGecko fetch carries both readings.
-  const cg = await fetchCoinGeckoMarketCached(chainId, asset);
+  // Signals ②③ — single CoinGecko fetch carries both readings. CoinGecko off
+  // or refused (#4077) reads as a failed fetch: both signals fail.
+  const coingecko = sourceEndpoint(env, 'coingecko');
+  const cg = 'endpoint' in coingecko ? await fetchCoinGeckoMarketCached(coingecko.endpoint, chainId, asset) : null;
   const minMcap = parsePosIntEnv(env.LIQ_TIER3_MIN_MCAP_USD, 1_000_000_000); // $1B default
   const minVol = parsePosIntEnv(env.LIQ_TIER3_MIN_VOL_USD, 50_000_000); // $50M default
   return tier3Verdict(true, cg !== null && cg.marketCapUsd >= minMcap, cg !== null && cg.totalVolume24hUsd >= minVol);
@@ -1059,7 +1079,25 @@ async function runRelayForChain(
   }
 }
 
+/**
+ * #4077 — say once per run which outside source the Tier-3 check cannot read
+ * (switched off, or refused on a mainnet keeper for a missing key), so a tier
+ * held at 2 for that reason is stated, not inferred. Returns the line, or
+ * null when both sources are read.
+ */
+export function stateUnreadSources(env: Env): string | null {
+  const postures = sourcePostures(env, ['defillama', 'coingecko']);
+  const unread = postures.filter((p) => p.state !== 'on');
+  if (unread.length === 0) return null;
+  const line =
+    `[keeper] liq-confidence: Tier 3 is held back (no asset is raised to it, and one at it ` +
+    `drops to 2) while a source its check needs is not read: ${describePostures(unread)}`;
+  console.log(line);
+  return line;
+}
+
 export async function runLiquidityConfidence(env: Env, tick: PassTick): Promise<void> {
+  stateUnreadSources(env);
   // Chains side by side, assets from a rotating start (#2572 r5, `runWindow.ts`).
   const run = runIndex(tick, 60_000);
   await Promise.all(
