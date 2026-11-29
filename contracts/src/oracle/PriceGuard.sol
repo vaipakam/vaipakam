@@ -918,8 +918,6 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
     }
 
-    /// @dev Note a newly registered stable-peg symbol. The set never shrinks,
-    ///      so a read at an earlier version can still walk it.
     /// @dev Keep `symbol` among the symbols a peg read walks. At most
     ///      {MAX_STABLE_REFS} are kept, so a read stays bounded. A removed
     ///      symbol stays while any answered version may still read its feed,
