@@ -1,0 +1,118 @@
+/**
+ * #4077 — a token's trust badge from the platform's own measurement, never
+ * from an outside list (owner decision 2026-11-29). The badge reads two
+ * figures the protocol keeps on chain:
+ *
+ * - the liquidity tier (`OracleFacet.getLiquidityTier`, 0 to 3): the largest
+ *   of the configured sale sizes a simulated sell of the token absorbs within
+ *   the configured slippage, or 0 when the token is not liquid at all;
+ * - the confidence tier (`ConfigFacet.getKeeperTier`, 1 to 3): what the
+ *   keeper's off-chain confidence check has confirmed so far, starting at 1.
+ *
+ * A new loan uses the lower of the two (`getEffectiveLiquidityTier`). The
+ * sizes and the slippage are read from `getDepthTierConfigBundle`, so the
+ * badge states the measurement behind its tier rather than a label alone.
+ * Tier 0 means the protocol values the token at nothing for a loan.
+ *
+ * Outside market-size rankings are an optional extra line, shown only where
+ * a source's list is stored and fresh (`rankShown`); without one nothing is
+ * said about rank.
+ */
+import type { Abi, PublicClient } from 'viem';
+import { ConfigFacetABI } from '@vaipakam/contracts/abis';
+import { ORACLE } from './reads';
+import type { AssetRankings, RankingSource, SourceRank, SourceState } from './trust';
+
+type Hex = `0x${string}`;
+
+const CONFIG = ConfigFacetABI as Abi;
+
+/** The highest liquidity tier the protocol measures. */
+export const MAX_LIQUIDITY_TIER = 3;
+
+/** A stored list older than this is not shown: the lists refresh daily, so
+ *  two days allows one missed refresh. */
+export const RANK_FRESH_SECONDS = 2 * 24 * 60 * 60;
+
+/** The sizes are stored as whole numeraire units times 1e6
+ *  (`getDepthTierConfigBundle`'s "PAD × 1e6"). */
+const PAD_SCALE = 1_000_000n;
+
+export interface LiquidityTrust {
+  /** 0..3, the on-chain measurement. */
+  tier: number;
+  /** 1..3, the keeper's confirmation (meaningful only with a tier above 0). */
+  confidence: number;
+  /** What a new loan uses: the lower of the two, 0 when not liquid. */
+  effective: number;
+  /** The slippage bound the probes use, in basis points. */
+  slippageBps: number;
+  /** The probe sizes in whole numeraire units: below tier 1, then tiers 1-3. */
+  floorSize: bigint;
+  tierSizes: readonly [bigint, bigint, bigint];
+}
+
+/** Reads the badge's facts at one block. */
+export async function readLiquidityTrust(c: PublicClient, diamond: Hex, asset: Hex, blockNumber?: bigint): Promise<LiquidityTrust> {
+  const at = blockNumber === undefined ? {} : { blockNumber };
+  const [tier, confidence, bundle] = await Promise.all([
+    c.readContract({ address: diamond, abi: ORACLE as Abi, functionName: 'getLiquidityTier', args: [asset], ...at }) as Promise<number | bigint>,
+    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getKeeperTier', args: [asset], ...at }) as Promise<number | bigint>,
+    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getDepthTierConfigBundle', ...at }) as Promise<readonly unknown[]>,
+  ]);
+  return liquidityTrustFrom(Number(tier), Number(confidence), bundle);
+}
+
+/** Shapes the three answers; refuses a tier outside the protocol's range. */
+export function liquidityTrustFrom(tier: number, confidence: number, bundle: readonly unknown[]): LiquidityTrust {
+  if (!Number.isInteger(tier) || tier < 0 || tier > MAX_LIQUIDITY_TIER) throw new Error(`The protocol answered liquidity tier ${tier}, outside 0 to ${MAX_LIQUIDITY_TIER}.`);
+  if (!Number.isInteger(confidence) || confidence < 0 || confidence > MAX_LIQUIDITY_TIER) throw new Error(`The protocol answered confidence tier ${confidence}, outside 0 to ${MAX_LIQUIDITY_TIER}.`);
+  const n = (i: number) => {
+    const v = bundle[i];
+    if (typeof v !== 'bigint') throw new Error('The protocol’s tier settings could not be read.');
+    return v;
+  };
+  const effective = tier === 0 ? 0 : Math.min(tier, Math.max(confidence, 1));
+  return {
+    tier,
+    confidence,
+    effective,
+    slippageBps: Number(n(1)),
+    floorSize: n(4) / PAD_SCALE,
+    tierSizes: [n(5) / PAD_SCALE, n(6) / PAD_SCALE, n(7) / PAD_SCALE],
+  };
+}
+
+/** The sale size a tier stands for: the floor for tier 0 (the size it could
+ *  not absorb), else that tier's own size. */
+export function tierSize(t: LiquidityTrust): bigint {
+  return t.tier === 0 ? t.floorSize : t.tierSizes[t.tier - 1]!;
+}
+
+/** Whether a source's stored list may be shown at `nowSeconds`: it exists
+ *  and is fresh. A stale or missing list says nothing about rank. */
+export function rankShown(state: SourceState, nowSeconds: number): boolean {
+  return state.listFetchedAt !== null && nowSeconds - state.listFetchedAt <= RANK_FRESH_SECONDS;
+}
+
+/** The sources whose lists may be shown now, in display order. */
+export function shownSources(sources: Record<RankingSource, SourceState>, nowSeconds: number): RankingSource[] {
+  return (Object.keys(sources) as RankingSource[]).filter((s) => rankShown(sources[s], nowSeconds));
+}
+
+/** The rankings with only the shown sources left in, so the warnings that
+ *  compare lists (a possible copy, lists disagreeing) never rest on a stale
+ *  or missing one. */
+export function freshRankings(r: AssetRankings, nowSeconds: number): AssetRankings | null {
+  const shown = new Set(shownSources(r.sources, nowSeconds));
+  if (shown.size === 0) return null;
+  const none: SourceState = { listFetchedAt: null, lastRun: null };
+  const sources = Object.fromEntries((Object.keys(r.sources) as RankingSource[]).map((s) => [s, shown.has(s) ? r.sources[s] : none])) as Record<RankingSource, SourceState>;
+  const byAddress = new Map<string, Partial<Record<RankingSource, SourceRank>>>();
+  for (const [address, ranks] of r.byAddress) {
+    const kept: Partial<Record<RankingSource, SourceRank>> = {};
+    for (const s of Object.keys(ranks) as RankingSource[]) if (shown.has(s)) kept[s] = ranks[s];
+    if (Object.keys(kept).length > 0) byAddress.set(address, kept);
+  }
+  return { chainId: r.chainId, sources, byAddress };
+}
