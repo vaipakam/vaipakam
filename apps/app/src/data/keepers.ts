@@ -6,10 +6,15 @@
  * strictly OPT-IN (defaults off); a keeper can never receive funds —
  * proceeds always route to the position-NFT holder.
  *
- * app v1 exposes the five loan-lifecycle bits only (bit 0x10, the
- * old REFINANCE delegation, was retired in #3042: a refinance completes
- * when a lender accepts the borrower's own request, so there is nothing
- * left for a keeper to finish). The two
+ * app exposes the one loan-lifecycle bit a keeper can still use:
+ * in-place extension (0x20). The other four lifecycle bits grant
+ * nothing any more, because no contract path reads them: early close
+ * (0x08) and the offset completion (0x02) became the holder's own steps
+ * (K1), and the lender listing (0x04) and the sale completion (0x01)
+ * became the holder's own sale instruction (K2; there is no external
+ * completeLoanSale). Bit 0x10, the old REFINANCE delegation, was
+ * retired in #3042. A keeper that still holds a retired bit is told so
+ * (RETIRED_ACTIONS_MASK), and a save drops it. The two
  * capital-deployment bits (SIGNED_FILL 0x40 / AUTO_ROLL 0x80) gate
  * the lender-intent surface app doesn't have, and the reference
  * app deliberately never default-grants them — excluded here
@@ -38,12 +43,14 @@ export interface KeeperActionDef {
  *  module scope would freeze the import-time language (Codex #1309
  *  r3) — calling per render re-reads through the i18n-aware proxy. */
 export const KEEPER_ACTIONS = (): KeeperActionDef[] => [
-  { bit: 0x08, ...copy.keepers.actions.initPreclose },
-  { bit: 0x02, ...copy.keepers.actions.completeOffset },
   { bit: 0x20, ...copy.keepers.actions.extend },
-  { bit: 0x04, ...copy.keepers.actions.initEarlyWithdraw },
-  { bit: 0x01, ...copy.keepers.actions.completeLoanSale },
 ];
+
+/** Bits still grantable on-chain (inside LibVaipakam.KEEPER_ACTION_ALL)
+ *  that no contract path reads any more: COMPLETE_LOAN_SALE 0x01,
+ *  COMPLETE_OFFSET 0x02, INIT_EARLY_WITHDRAW 0x04, INIT_PRECLOSE 0x08.
+ *  A keeper holding one can do nothing with it. */
+export const RETIRED_ACTIONS_MASK = 0x0f;
 
 /** Sum of the bits app exposes (language-independent, so a real
  *  constant is fine). */

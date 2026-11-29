@@ -1417,35 +1417,15 @@
     },
     "keepers": {
       "title": "Keeper-Berechtigungen",
-      "blurb": "Keeper sind Drittanbieter-Dienste (oder Ihr eigener Bot), denen Sie erlauben können, bestimmte Kreditaktionen FÜR Sie auszuführen — ein vorzeitiges Schließen starten, einen Kredit verlängern, eine Position zum Verkauf inserieren. Alles hier ist aus, bis Sie es einschalten, und drei Schalter müssen gemeinsam an sein, bevor ein Keeper handeln darf: der Hauptschalter, die Aktion beim jeweiligen Keeper und ein Schalter pro Kredit auf dessen Seite.",
+      "blurb": "Keeper sind Drittanbieter-Dienste (oder Ihr eigener Bot), denen Sie erlauben können, bestimmte Kreditaktionen FÜR Sie auszuführen. Derzeit ist das eine Aktion: einen Kredit verlängern, ohne ihn neu zu eröffnen. Für das vorzeitige Schließen eines Kredits und den Verkauf einer Position braucht es keine Keeper-Berechtigung: Sie starten beides selbst oder über Ihre eigene Verkaufsanweisung. Alles hier ist aus, bis Sie es einschalten, und drei Schalter müssen gemeinsam an sein, bevor ein Keeper handeln darf: der Hauptschalter, die Aktion beim jeweiligen Keeper und ein Schalter pro Kredit auf dessen Seite.",
       "safetyNote": "Ein Keeper kann nie Ihr Geld erhalten — Auszahlungen gehen immer an den Halter der Position. Sie können jeden Keeper jederzeit widerrufen (oder den Hauptschalter ausschalten), und das Protokoll kann alle Keeper auf einmal pausieren. Wechselt eine Position den Besitzer, gelten diese Berechtigungen nach den Einstellungen des neuen Halters, nicht nach Ihren.",
       "masterLabel": "Meinen freigegebenen Keepern das Handeln erlauben (Hauptschalter — solange er aus ist, läuft nichts)",
       "addressPlaceholder": "0x… keeper Adresse",
       "actions": {
-        "initPreclose": {
-          "label": "Für mich das vorzeitige Schließen eines Kredits starten",
-          "side": "wirkt auf Kredite, bei denen Sie Kreditnehmer sind",
-          "blurb": "Startet jeden Weg zum vorzeitigen Schließen bei einem Kredit, bei dem Sie Kreditnehmer sind. Die Ablösesumme kommt weiterhin aus Ihrer Wallet im Rahmen Ihrer bestehenden Freigaben."
-        },
-        "completeOffset": {
-          "label": "Einen Offset-Abschluss für mich fertigstellen",
-          "side": "wirkt auf Kredite, bei denen Sie Kreditnehmer sind",
-          "blurb": "Schließt ein vorzeitiges Schließen per Verrechnung ab, sobald dessen Angebot angenommen wurde."
-        },
         "extend": {
           "label": "Für mich einen Kredit direkt verlängern",
           "side": "wirkt auf Kredite, bei denen Sie Kreditnehmer sind",
           "blurb": "Verlängert einen Kredit, ohne ihn neu zu eröffnen — nur wenn BEIDE Seiten Verlängerungslimits aktiviert haben."
-        },
-        "initEarlyWithdraw": {
-          "label": "Meine Kreditposition zum Verkauf inserieren",
-          "side": "wirkt auf Kredite, die Sie finanziert haben",
-          "blurb": "Startet einen vorzeitigen Ausstieg als Kreditgeber, indem ein von Ihnen finanzierter Kredit inseriert wird. Der Erlös geht weiterhin nur an Sie."
-        },
-        "completeLoanSale": {
-          "label": "Für mich einen Positionsverkauf abschließen",
-          "side": "wirkt auf Kredite, die Sie finanziert haben",
-          "blurb": "Schließt einen angenommenen Positionsverkauf ab und überträgt den Kredit an seinen Käufer. Die Zahlung fließt weiterhin nur an Sie."
         }
       },
       "enabledOn": "Keeper-Zugriff aktiviert. Keeper können jetzt dort handeln, wo Sie Berechtigungen erteilt haben UND der Schalter des jeweiligen Kredits an ist.",
@@ -1459,6 +1439,7 @@
       "revoke": "Widerrufen",
       "revoked": "Keeper widerrufen — er kann nirgends mehr für Sie handeln.",
       "maskUnreadable": "Wir konnten die aktuellen Berechtigungen dieses Keepers nicht lesen, daher ist das Bearbeiten deaktiviert (ein Speichern könnte sie jetzt unbemerkt überschreiben). Versuchen Sie es gleich noch einmal; der Widerruf funktioniert trotzdem.",
+      "retiredBitsNote": "Dieser Keeper hält noch ältere Berechtigungen (vorzeitiges Schließen, Schließen per Verrechnung, Inserieren oder Abschließen eines Positionsverkaufs), mit denen er nichts mehr tun kann: Diese Schritte gehören jetzt allein Ihnen. Beim Speichern werden sie entfernt.",
       "extraBitsNote": "Dieser Keeper hält außerdem erweiterte Berechtigungen, die hier nicht angezeigt werden — beim Speichern bleiben sie unverändert erhalten.",
       "atCap": "Sie haben das Maximum von {{max}} genehmigten Keepern erreicht — widerrufen Sie einen, um einen weiteren hinzuzufügen.",
       "perLoanReminder": "Einen Keeper hier freizugeben genügt für sich allein nicht: Auf der Seite jedes Kredits gibt es einen eigenen Keeper-Schalter, der ebenfalls an sein muss.",

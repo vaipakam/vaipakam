@@ -3578,7 +3578,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you — start an early close, extend a loan, list a position for sale. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3587,34 +3587,11 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      initPreclose: {
-        label: 'Start closing a loan early for me',
-        side: 'acts on loans you borrowed',
-        blurb:
-          'Begin any early-close path on a loan where you are the borrower. The payoff still comes from your wallet under your standing approvals.',
-      },
-      completeOffset: {
-        label: 'Finish an offset close for me',
-        side: 'acts on loans you borrowed',
-        blurb: 'Complete a preclose-by-offset once its offer has been accepted.',
-      },
       extend: {
         label: 'Extend a loan in place for me',
         side: 'acts on loans you borrowed',
         blurb:
           'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
-      },
-      initEarlyWithdraw: {
-        label: 'List my loan position for sale',
-        side: 'acts on loans you funded',
-        blurb:
-          'Start a lender early exit by listing a loan you funded. The proceeds still pay only you.',
-      },
-      completeLoanSale: {
-        label: 'Finish a position sale for me',
-        side: 'acts on loans you funded',
-        blurb:
-          'Complete an accepted position sale, moving the loan to its buyer. The payment still routes only to you.',
       },
     },
     enabledOn:
@@ -3632,6 +3609,8 @@ const copySource = {
     revoked: 'Keeper revoked — it can no longer act for you anywhere.',
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
+    retiredBitsNote:
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
