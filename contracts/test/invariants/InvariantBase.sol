@@ -56,6 +56,7 @@ import {ForcedSaleFacet} from "../../src/facets/ForcedSaleFacet.sol";
 import {RepayPeriodicFacet} from "../../src/facets/RepayPeriodicFacet.sol";
 import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
 import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "../../src/facets/CollateralLienFacet.sol";
@@ -221,7 +222,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](53);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](54);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -497,6 +498,14 @@ contract InvariantBase is Test {
             facetAddress: ArtifactDeploy.deploy(type(ConfigFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConfigFacetSelectors()
+        });
+        // Borrowing A — the borrowing reads (`borrowingOf`), which the
+        // authority handler uses to record a borrower-side cap write for
+        // every loan that counts in the borrowing.
+        cuts[53] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBorrowingFacetSelectors()
         });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(
