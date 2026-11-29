@@ -2172,7 +2172,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](20);
+        s = new bytes4[](21);
         s[0] = OracleFacet.checkLiquidity.selector;
         // #3272 part 2 — the price selectors forward to the price guard.
         s[1] = OracleFacet.getAssetPrice.selector;
@@ -2213,6 +2213,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[18] = OracleFacet.isLiquidityQuoteUsable.selector;
         // #3359 — the close-out depth tier the forced-sale floor reads.
         s[19] = OracleFacet.getCloseOutLiquidityTier.selector;
+        // #4003 — the sequencer check a mutating step makes: it also records
+        // the recovery of an unreadable-sequencer episode.
+        s[20] = OracleFacet.sequencerHealthyRecording.selector;
     }
 
     function _getOracleAdminSelectors() internal pure returns (bytes4[] memory s) {

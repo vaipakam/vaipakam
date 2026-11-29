@@ -246,7 +246,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         // typically short — the caller can simply retry once it recovers,
         // which is safer than locking the loan into an irreversible full-
         // collateral-transfer fallback based on a transient state.
-        if (!OracleFacet(address(this)).sequencerHealthy()) {
+        if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
 

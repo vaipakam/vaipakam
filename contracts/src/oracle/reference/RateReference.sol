@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IRateReference} from "../../interfaces/IRateReference.sol";
 import {IRateSourceReader} from "../../interfaces/IRateSourceReader.sol";
+import {LibSafeRead} from "../LibSafeRead.sol";
 import {TestnetChains} from "../../compliance/TestnetChains.sol";
 import {RateReferenceReads} from "./RateReferenceReads.sol";
 
@@ -395,7 +396,9 @@ contract RateReference is IRateReference, Ownable2Step {
         return (readings, states, Outcome.Accepted, m);
     }
 
-    /// @dev One source read; a revert or an absurd figure is a failed read.
+    /// @dev One source read, by the price guard's safe read ({LibSafeRead},
+    ///      #4003): a revert, a reply of any other shape or length, or an
+    ///      absurd figure is a failed read, never a revert of the update.
     ///      Each read gets exactly {SOURCE_READ_GAS}, and the update refuses
     ///      to start a read it cannot give that much, so whoever sends an
     ///      update cannot starve a source into reading as failed and hold the
@@ -403,12 +406,18 @@ contract RateReference is IRateReference, Ownable2Step {
     ///      guard's reads keep it).
     function _read(address asset, Source storage src) private view returns (bool ok, uint256 rate1e18) {
         if (gasleft() < SOURCE_READ_GAS * 64 / 63 + READ_OVERHEAD_GAS) revert UpdateOutOfGas();
-        try IRateSourceReader(src.reader).readRate{gas: SOURCE_READ_GAS}(asset, src.market, src.marketAssetId) returns (
-            bool good, uint256 r
-        ) {
-            // A rate above 1000% a year is no market's honest answer.
-            if (good && r <= 10e18) return (true, r);
-        } catch {}
+        // `(bool ok, uint256 rate1e18)`, 64 bytes, the first word 0 or 1.
+        (bool read, bytes memory ret) = LibSafeRead.read(
+            src.reader,
+            abi.encodeCall(IRateSourceReader.readRate, (asset, src.market, src.marketAssetId)),
+            SOURCE_READ_GAS,
+            64
+        );
+        if (!read) return (false, 0);
+        (bool flag, uint256 good) = LibSafeRead.asUint(ret, 0, 1);
+        uint256 r = uint256(LibSafeRead.word(ret, 1));
+        // A rate above 1000% a year is no market's honest answer.
+        if (flag && good == 1 && r <= 10e18) return (true, r);
         return (false, 0);
     }
 

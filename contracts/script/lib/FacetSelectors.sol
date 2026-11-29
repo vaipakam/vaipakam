@@ -48,11 +48,11 @@ import {ForcedSalePreviewFacet} from "../../src/facets/ForcedSalePreviewFacet.so
  *         mechanical follow-up (noted in #778/#779).
  */
 library FacetSelectors {
-    /// @notice Full external selector surface of {OracleFacet} (20).
+    /// @notice Full external selector surface of {OracleFacet} (21).
     /// @dev    #3272 part 2 retired `getSequencerUptimeFeed`: the feed is the
     ///         price guard's `SequencerFeed` entry.
     function oracle() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](20);
+        s = new bytes4[](21);
         s[0] = OracleFacet.checkLiquidity.selector;
         s[1] = OracleFacet.getAssetPrice.selector;
         s[2] = OracleFacet.calculateLTV.selector;
@@ -74,6 +74,9 @@ library FacetSelectors {
         s[18] = OracleFacet.isLiquidityQuoteUsable.selector;
         // #3359 — the close-out depth tier the forced-sale floor reads.
         s[19] = OracleFacet.getCloseOutLiquidityTier.selector;
+        // #4003 — the sequencer check a mutating step makes: it also records
+        // the recovery of an unreadable-sequencer episode.
+        s[20] = OracleFacet.sequencerHealthyRecording.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).
