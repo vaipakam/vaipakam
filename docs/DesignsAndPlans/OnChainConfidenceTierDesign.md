@@ -41,7 +41,9 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    be predicted inside the hour.
 3. **A step up** becomes held when the hours counted reach the time at depth for that step:
    24 hours for the first two steps, 7 days for the top step. Anyone may call the step; the
-   chain checks the count. Steps come one at a time.
+   chain checks the count. Steps come one at a time, and each earns its own time: the count
+   for a step starts in the hour after the step below it became held, and no hour before
+   that counts toward it.
 4. **A failing reading never decides alone.** An hour whose verdict is below the held step
    pauses the clock for that hour. A failure is confirmed only by verdicts below the held
    step in three distinct hours with no clearing verdict among them. Confirmed: the step is
@@ -67,8 +69,10 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    loan and the exposure limit read. A loan keeps the tier, the liquidation line, the cap and
    the health floor it recorded at its opening (PRC-620, PRC-614), so no reading and no hold
    can make an open loan liquidatable.
-9. **The live measurement still caps everything.** At every loan the cap reads the lower of
-   the held tier and the measured tier at that block, as today.
+9. **The tier a new loan reads** is the lowest of four: the tier the chain measures at that
+   block, the tier earned by rules 2 to 4, any hold in force (rule 7) and any lowering by
+   governance. A hold and a lowering leave the earned tier and its count as they are, so the
+   earned tier reads again when the hold lapses or the lowering is lifted.
 
 What changes for trust: a tier can no longer rise on anyone's word. What a keeper can still do
 wrong is hold a tier down, which costs borrowers room and never costs lenders money, and is
@@ -101,7 +105,9 @@ visible and lapses.
 
 ## 6. Tests owed
 
-A step up one hour short and at the hour; a step called on a clearing reading in the hour
+A step up one hour short and at the hour; the second step called straight after the first on
+the same hours (refused: its count starts after the first is held); a loan opened under a hold
+(reads the held-back tier) and after the hold lapses (reads the earned tier); a step called on a clearing reading in the hour
 still running (refused) and a lower reading later in that hour; the 30 days with empty hours
 (they add nothing) and with the clearing hours spread past 60 days; readings in the same hour (one counts); an empty
 hour, several empty hours; a failing reading alone (pause, no loss); two failing readings in
