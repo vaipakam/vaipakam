@@ -39,6 +39,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {IERC4907} from "../src/interfaces/IERC4907.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {MisbehavingRentableNFT721} from "./mocks/MisbehavingRentableNFT721.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {IZeroExProxy} from "../src/interfaces/IZeroExProxy.sol";
@@ -3688,5 +3689,75 @@ contract DefaultedFacetTest is Test {
         assertGe(IERC20(mockERC20).balanceOf(storedVault), owed, "held in the stored lender's vault");
         _assertHeldForVaultlessHolder(loanId, holder);
         _clearAndClaim(loanId, holder, m);
+    }
+
+    // ── A rented item's collection cannot hold a close-out ─────────────
+    //    The vault's own record ends the rental; the copy on the
+    //    collection's user role is capped and best-effort on a clearing,
+    //    and fails closed on an opening.
+
+    function _misbehaveFromNow(uint8 mode) internal {
+        vm.etch(mockNft721, type(MisbehavingRentableNFT721).runtimeCode);
+        MisbehavingRentableNFT721(mockNft721).setMode(mode);
+    }
+
+    function _defaultRental(uint8 mode) internal returns (uint256 loanId) {
+        loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+        _misbehaveFromNow(mode);
+        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        if (mode == 1 || mode == 2) {
+            address lv = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+            vm.expectEmit(true, true, false, false, lv);
+            emit VaipakamVaultImplementation.RenterForwardFailed(mockNft721, 1);
+        }
+        vm.prank(lender);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the default settles"
+        );
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        assertEq(VaipakamVaultImplementation(vault).userOf(mockNft721, 1), address(0), "the vault's record is cleared");
+    }
+
+    function test_rentalDefault_collectionRevertsOnClear_stillSettles() public {
+        _defaultRental(1);
+    }
+
+    function test_rentalDefault_collectionBurnsGasOnClear_stillSettles() public {
+        _defaultRental(2);
+    }
+
+    function test_rentalDefault_probeBurnsGas_stillSettles() public {
+        _defaultRental(3);
+    }
+
+    function test_rentalOpen_collectionRefusesTheUserRole_failsClosed() public {
+        _misbehaveFromNow(1);
+        vm.expectRevert();
+        this.openRentalExternal();
+        assertEq(MisbehavingRentableNFT721(mockNft721).userOf(1), address(0), "no renter recorded");
+    }
+
+    /// @dev External hop so `expectRevert` sees the whole accept.
+    function openRentalExternal() external returns (uint256) {
+        return createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+    }
+
+    function test_rentalForward_starvedCallIsRefusedByName() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+        loanId;
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        vm.prank(address(diamond));
+        vm.expectRevert(VaipakamVaultImplementation.CollectionCallGasShort.selector);
+        VaipakamVaultImplementation(vault).setUser{gas: 120_000}(mockNft721, 1, address(0), 0);
     }
 }
