@@ -8,4 +8,4 @@ The instant borrow review now states the most lenders one borrow fills from in o
 
 Advances #4064 and #4067; the connected app's halves are built separately.
 
-> Caveat: the offer does not mention the signers' fast route into the Ready balance, because that route is not on chain yet and how many signers it needs is still an open design question.
+> Caveat: the offer does not mention the signers' fast route into the Ready balance, because that route is not on chain yet; the offer gains it when the route is built.
