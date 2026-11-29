@@ -241,7 +241,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
   with no row for it, `pair <row>><row>` for each two steps that may follow one another,
   `route <row>>…` for each route from the start state to an end state that repeats no state,
   `dimension <row>.<dimension>=<value>` for every value on every step guarded by a fund
-  movement, and `dimension-pair <a>=<x>,<b>=<y>` for every pair of values of two dimensions.
+  movement, and `dimension-pair <row>.<a>=<x>,<b>=<y>` on each other step for every pair of values of two dimensions.
   A dimension's values are split by semicolons where it has any, else by commas.
   A model with more than 5,000 routes is refused rather than listed in part; split the model.
 - Held statements are left out: their tests carry their tags in the private records.

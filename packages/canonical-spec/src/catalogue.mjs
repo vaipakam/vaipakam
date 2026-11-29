@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, STRANGER, THREAT_ID_RE, glossaryOf, readHoldsThrough, readRefusedFor } from './parse.mjs';
+import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readRefusedFor } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -322,13 +322,14 @@ export function modelObligations(m, fundIds = new Set()) {
   // 5. Every value of every dimension on every step that moves funds.
   const moves = m.steps.filter((r) => ids(r['Guarded by']).some((id) => fundIds.has(id)));
   for (const r of moves) for (const d of m.dimensions) for (const v of dimensionValues(d.Values)) owe('dimension', `${rowKey(r)}.${slug(d.Dimension)}=${slug(v)}`);
-  // 6. On the other steps, every pair of values of two dimensions at least once.
-  if (m.steps.length > moves.length) {
+  // 6. On each other step, every pair of values of two dimensions at least
+  // once: keyed by the step's row, so one step's pairs never stand for another's.
+  for (const r of m.steps.filter((x) => !moves.includes(x))) {
     for (let i = 0; i < m.dimensions.length; i++) {
       for (let j = i + 1; j < m.dimensions.length; j++) {
         const a = m.dimensions[i];
         const b = m.dimensions[j];
-        for (const va of dimensionValues(a.Values)) for (const vb of dimensionValues(b.Values)) owe('dimension-pair', `${slug(a.Dimension)}=${slug(va)},${slug(b.Dimension)}=${slug(vb)}`);
+        for (const va of dimensionValues(a.Values)) for (const vb of dimensionValues(b.Values)) owe('dimension-pair', `${rowKey(r)}.${slug(a.Dimension)}=${slug(va)},${slug(b.Dimension)}=${slug(vb)}`);
       }
     }
   }
@@ -355,10 +356,11 @@ export function catalogue(parsed) {
   };
   const glossary = glossaryOf(parsed);
   for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? [], glossary) });
-  // A model belongs to the domain of the file it is in.
-  const fileCode = new Map(statements.map((s) => [s.file, s.code]));
+  // A model belongs to the domain of the statements beside it, or, in a file
+  // of its own, to the domain most of its guards come from (the check's rule).
   for (const m of models) {
-    const d = into(fileCode.get(m.file) ?? 'UNKNOWN', m.file);
+    const code = modelDomain(m, statements) ?? 'UNKNOWN';
+    const d = into(code, statements.find((s) => s.code === code)?.file ?? m.file);
     d.models.push({ model: m, obligations: modelObligations(m, fundIds) });
   }
   return domains;

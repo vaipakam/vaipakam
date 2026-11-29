@@ -382,6 +382,19 @@ export function partyRows(parsed) {
   return { parties, qualifiers, conditions };
 }
 
+/**
+ * The domain a model belongs to: that of the statements in its file, or, in a
+ * file of its own (§3.5 lets a domain split its files), the domain most of its
+ * guards come from, whatever their order, ties by code.
+ */
+export function modelDomain(m, statements) {
+  const beside = statements.find((s) => s.file === m.file);
+  if (beside) return beside.code;
+  const tally = new Map();
+  for (const r of m.steps) for (const [, code] of String(r['Guarded by'] ?? '').matchAll(ID_RE)) if (code !== 'PRM') tally.set(code, (tally.get(code) ?? 0) + 1);
+  return [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
+}
+
 /** The glossary's parties, qualifiers and conditions across the folder's files. */
 export function glossaryOf(parsed) {
   const g = { parties: [], qualifiers: [], conditions: [] };

@@ -23,6 +23,7 @@ import {
   approvalText,
   glossaryRows,
   glossaryOf,
+  modelDomain,
   readHoldsThrough,
   readRefusedFor,
   parameterRows,
@@ -248,12 +249,7 @@ export function checkSpec(parsed, opts = {}) {
   // A model belongs to the domain of the statements beside it; a model in a
   // file of its own (§3.5 lets a domain split its files) belongs to the domain
   // most of its guards come from, whatever their order, ties by code.
-  const modelCode = (m) => {
-    const tally = new Map();
-    for (const r of m.steps) for (const id of statementIds(r['Guarded by'])) tally.set(id.slice(0, 3), (tally.get(id.slice(0, 3)) ?? 0) + 1);
-    const byGuards = [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
-    return (statements.find((s) => s.file === m.file) ?? {}).code ?? byGuards;
-  };
+  const modelCode = (m) => modelDomain(m, statements);
   const citers = [
     ...statements.map((s) => ({ who: s.id, self: s.id, code: s.code, key: s.id, file: s.file, line: s.line, text: statementText(s) })),
     // A model is named in an owed row's "Cited by" as "Model: <name>".

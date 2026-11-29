@@ -105,8 +105,10 @@ test('[test 8] a model owes every step, every refusal out of state, every pair, 
   // The repayment moves funds (VLT-003 is a fund movement): every value of every dimension on it.
   assert.ok(all.includes('model:lien dimension bound.pay-the-other-side.kind-of-lien=offers'));
   assert.ok(all.includes('model:lien dimension bound.pay-the-other-side.price=none'));
-  // The other steps: every pair of values of two dimensions, at least once.
-  assert.ok(all.includes('model:lien dimension-pair kind-of-lien=loans,price=vouched-for'));
+  // Each other step: every pair of values of two dimensions, at least once, keyed by the step.
+  assert.ok(all.includes('model:lien dimension-pair none.bind.kind-of-lien=loans,price=vouched-for'));
+  assert.ok(all.includes('model:lien dimension-pair bound.release.kind-of-lien=loans,price=vouched-for'));
+  assert.ok(!all.some((o) => /dimension-pair bound\.pay-the-other-side\./.test(o)), 'a fund movement owes every value instead');
 });
 
 test('obligation ids are unique and stable: same specification, same page, byte for byte', () => {
@@ -530,4 +532,12 @@ The owner can withdraw.
   const party = (t) => checkSpec(files(t)).filter((f) => f.rule === 'party').map((f) => f.message);
   assert.deepEqual(party(always), []);
   assert.match(party(always.replace('running; paused', 'running; anything'))[0], /"anything" is not a condition/);
+});
+
+test('a model in a file of its own belongs to the domain its guards come from', () => {
+  const model = MODEL.replace('### Model: a lien', '### Model: a lien apart');
+  const p = [parseFile('docs/CanonicalSpec/vault.md', SPEC.replace(MODEL, '')), parseFile('docs/CanonicalSpec/vault-models.md', model)];
+  const c = catalogue(p);
+  assert.ok(!c.has('UNKNOWN'));
+  assert.ok(c.get('VLT').models.some((x) => x.model.name.includes('apart')));
 });
