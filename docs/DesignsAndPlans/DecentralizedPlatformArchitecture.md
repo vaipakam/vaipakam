@@ -64,8 +64,7 @@ Three independent qualities, deliberately decoupled:
 ### 2.1 Industry-standard, battle-tested
 
 The platform's architecture matches what mature DeFi protocols
-(Uniswap, major DeFi protocols, , , Balancer, dYdX,
-Hyperliquid) actually run in production. Every architectural
+(swap venues, pooled lenders, perpetuals venues) actually run in production. Every architectural
 choice has at least one production reference at peer-protocol
 scale; no novel patterns where a battle-tested one exists.
 
@@ -174,11 +173,8 @@ seen this id before).
 
 **Effort:** 4–6 dev-days for audit + design + Solidity + tests.
 
-**Reference:** a major DeFi protocol's event surface (their `Borrow`,
-`Repay`, `LiquidationCall`, `ReserveUsedAsCollateralEnabled`
-events all carry the post-mutation reserve state). a major DeFi protocol's
-`AccrueInterest` carries the new rate and total borrows — a
-consumer can rebuild market state from event stream alone.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 ### 4.2 Shared `LiveTailProvider` (single AppLayout-level scanner)
 
@@ -216,9 +212,8 @@ that:
 **Effort:** 5–7 dev-days for provider + per-hook migration +
 regression. Each phase is 0.5–1.5 days, releasable independently.
 
-**Reference:** Uniswap V3's `useV3PoolEvents` hook used a
-similar shared-scanner pattern in their interface app. Hyperliquid's
-SDK likewise centralises event subscriptions.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 ### 4.3 IndexedDB cache layer
 
@@ -258,9 +253,8 @@ fully-decoded rows. localStorage is sync-blocking and capped at
 
 **Effort:** 3–5 dev-days. Builds on pillars 4.1 and 4.2.
 
-**Reference:** a major DeFi protocol's frontend uses a similar IndexedDB-backed
-cache via Apollo Client + persistent local state. Sky's SES
-project caches the DSR and savings positions in IndexedDB.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 ### 4.4 Multi-RPC strategy with health-aware failover
 
@@ -281,8 +275,7 @@ failover, no per-call retry on rate-limit.
 - Exponential backoff on a provider after rate-limit;
   short-circuits to the next one.
 - Allows the user to inject their own RPC URL via UI (industry
-  standard — a major DeFi protocol's settings panel, Uniswap's interface
-  preferences, etc.).
+  standard).
 - Prefers the wallet's injected provider (`window.ethereum` via
   EIP-6963) when the user has one and it covers the chain.
 - Falls back to a community-curated list of public RPCs
@@ -302,10 +295,8 @@ failover, no per-call retry on rate-limit.
 **Effort:** 5–7 dev-days. Independent of pillars 4.1–4.3 — can
 ship in parallel.
 
-**Reference:** Uniswap's interface uses a multi-provider pattern
-with at minimum 3 RPCs per chain plus the wallet provider. a major DeFi protocol
-exposes the user-supplied-RPC setting prominently. Hyperliquid
-documents their public RPC URL list publicly.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 **Operator-node twin (Phase 0.5 #10).** The protocol team's
 Oracle Cloud operator instance can run its own chain RPC nodes
@@ -347,9 +338,8 @@ worker error, fall back to direct chain RPC on subgraph error.
 **Effort:** 7–10 dev-days for schema + handlers + deployment +
 frontend integration.
 
-**Reference:** Uniswap, , , Balancer — every
-major DeFi has a subgraph as the canonical "decentralised
-indexer". The Graph + GraphQL is the de facto standard.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 **Operator-node twin (Phase 0.5 #8).** The local Postgres mirror
 indexer on the protocol team's operator node can expose an HTTP
@@ -405,10 +395,8 @@ locally and `wrangler deploy`'d. No IPFS pin, no ENS contenthash.
 **Effort:** 4–6 dev-days for pipeline + reproducible-build
 discipline + first-release ceremony.
 
-**Reference:** Uniswap (`uniswap.eth` resolves to an IPFS CID),
-a major DeFi protocol (`aave.eth`), Sky (`sky.money` via DNSLink + IPFS),
-a major DeFi protocol-style governance UIs. The operational pattern is
-mature and well-documented.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 ### 4.7 WebSocket / SSE event push (optional, additive)
 
@@ -436,9 +424,8 @@ hibernation, server restart), polls until reconnect.
 **Effort:** 4–6 dev-days. Pure additive layer; current
 architecture continues to work as the fallback.
 
-**Reference:** dYdX / Hyperliquid run WebSocket APIs as primary
-event channel. Uniswap V3 interface uses subgraph subscriptions
-(also WebSocket-backed). 0x's RFQ orderbook is WebSocket.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 **Operator-node twin (Phase 0.5 #9 / Phase 8b).** The
 Cloudflare durable-object endpoint is the canonical primary
@@ -555,8 +542,8 @@ verified contracts on every supported explorer.
 **Effort:** 3–5 dev-days for the status page; Forta + Defender
 are operator-side ceremonies (~1 day each).
 
-**Reference:** a major DeFi protocol's `risk.aave.com`, a major DeFi protocol's `compound.finance/markets`,
-a liquid-staking protocol's `dashboard.lido.fi`. Public health pages are table stakes.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 **Operator-node twin (Phase 0.5 #11).** The public status page
 (`status.vaipakam.com`) is hosted on the protocol team's
@@ -590,9 +577,8 @@ Coinbase, WalletConnect, Frame).
 **Effort:** 2–3 weeks for ERC-4337 if we adopt it. Defer until
 post-mainnet stable.
 
-**Reference:** a major DeFi protocol Smart Wallet (Biconomy-backed),
-Hyperliquid's session-key trading, Sky's smart-account
-support.
+**Reference:** this is established practice at the production platforms
+surveyed for this plan (`WebhookOrPollingSurvey.md` §3 states the patterns).
 
 ---
 

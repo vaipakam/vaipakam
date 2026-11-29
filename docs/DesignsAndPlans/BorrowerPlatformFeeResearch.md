@@ -30,11 +30,11 @@ cut takes one of three shapes, and the shape is the important part.
 
 | Venue (class) | Fee FORM | Typical magnitude | Borrower sees… |
 | --- | --- | --- | --- |
-| **Aave / Compound / Spark** (pooled DeFi) | **Reserve factor** = % of *borrow interest* routed to treasury | **10–25% of interest** (per-asset, governance-set) | one borrow APR; the cut is taken out of what suppliers earn, not added to the borrower |
-| **Morpho (Blue)** (DeFi P2P-ish) | Optional market fee = % of interest, curator-set | often **0%**, up to a capped % of interest | one borrow APR |
-| **Maple** (institutional DeFi credit) | Origination + ongoing management fee (% of assets/principal) | bespoke, %-of-principal | baked into deal terms |
-| **Uniswap** (DEX spot) | Swap fee = **bps on notional**, LP-bound; protocol takes a fraction | 0.05 / 0.30 / 1.00% of notional | per-swap fee, not APR |
-| **dYdX / GMX** (perps) | taker/maker **bps on notional** + funding (+ GMX hourly borrow fee) | single-digit bps + funding | per-trade + funding, not an APR markup |
+| **Pooled lenders A, B and C** | **Reserve factor** = % of *borrow interest* routed to treasury | **10–25% of interest** (per-asset, governance-set) | one borrow APR; the cut is taken out of what suppliers earn, not added to the borrower |
+| **An isolated-market lender** (DeFi P2P-ish) | Optional market fee = % of interest, curator-set | often **0%**, up to a capped % of interest | one borrow APR |
+| **An institutional credit platform** | Origination + ongoing management fee (% of assets/principal) | bespoke, %-of-principal | baked into deal terms |
+| **A swap venue** (DEX spot) | Swap fee = **bps on notional**, LP-bound; protocol takes a fraction | 0.05 / 0.30 / 1.00% of notional | per-swap fee, not APR |
+| **Perpetuals venues A and B** | taker/maker **bps on notional** + funding (+ an hourly borrow fee on venue B) | single-digit bps + funding | per-trade + funding, not an APR markup |
 | **LendingClub / Prosper** (retail P2P) | One-time **origination fee** (deducted from disbursement) + servicing | **1–8% of principal**; servicing ~1% of payments | their quoted **APR already amortizes the origination fee** (TILA) |
 | **TradFi banks** | Net-interest-margin **spread baked into the APR** + one-time processing/origination | spread varies; fees one-time | **one TILA APR** that, by law, *includes* finance charges |
 
@@ -198,10 +198,10 @@ model / retail policy). Magnitudes are typical peer ranges.
 
 | Fee type | Peer example & magnitude | Vaipakam today |
 | --- | --- | --- |
-| **Reserve factor** (% of interest → treasury) | Aave/Compound **10–25% of interest** | `TREASURY_FEE_BPS` = **1% of interest** (lender-side), tunable knob. Lots of headroom to raise. |
-| **Origination fee** (one-time % of principal) | P2P **1–8%**, Maple bespoke | `LOAN_INITIATION_FEE_BPS` = **0.1%**, tunable knob. Borrower-side. Default path charges it in the **lending asset**; only when the borrower opts into the VPFI discount path is it paid in VPFI and partly rebated — tier-0 / missing-oracle-or-config / insufficient-vault-VPFI borrowers pay the full fee with no rebate. |
-| **Liquidation handling** (% of proceeds → treasury) | Aave **liquidationProtocolFee** = a cut of the bonus | `LIQUIDATION_HANDLING_FEE_BPS` = **2% of proceeds**, tunable knob |
-| **Liquidation discount / bonus** (borrower-paid liquidator incentive) | Aave/Compound **5–15%** liquidation bonus | **Already implemented and configurable** — tier liquidation discounts in `LibVaipakam` + `RiskFacet.triggerLiquidationDiscounted`, toggled by `ConfigFacet.setDiscountPathEnabled` and set per-tier via `setTierLiqDiscountBps` (the discount the liquidator receives, borne by the defaulting borrower). |
+| **Reserve factor** (% of interest → treasury) | Pooled lenders A and B **10–25% of interest** | `TREASURY_FEE_BPS` = **1% of interest** (lender-side), tunable knob. Lots of headroom to raise. |
+| **Origination fee** (one-time % of principal) | P2P **1–8%**, an institutional credit platform bespoke | `LOAN_INITIATION_FEE_BPS` = **0.1%**, tunable knob. Borrower-side. Default path charges it in the **lending asset**; only when the borrower opts into the VPFI discount path is it paid in VPFI and partly rebated — tier-0 / missing-oracle-or-config / insufficient-vault-VPFI borrowers pay the full fee with no rebate. |
+| **Liquidation handling** (% of proceeds → treasury) | Pooled lender A **liquidationProtocolFee** = a cut of the bonus | `LIQUIDATION_HANDLING_FEE_BPS` = **2% of proceeds**, tunable knob |
+| **Liquidation discount / bonus** (borrower-paid liquidator incentive) | Pooled lenders A and B **5–15%** liquidation bonus | **Already implemented and configurable** — tier liquidation discounts in `LibVaipakam` + `RiskFacet.triggerLiquidationDiscounted`, toggled by `ConfigFacet.setDiscountPathEnabled` and set per-tier via `setTierLiqDiscountBps` (the discount the liquidator receives, borne by the defaulting borrower). |
 | **Late / penalty fee** (overdue) | varies | `LibVaipakam.calculateLateFee` — **hard-coded** 1% + 0.5%/day, capped at 5%. NOT a `ProtocolConfig` knob today; making it tunable would itself be a small change. |
 | **Matcher / keeper reward** | Gelato/CL Automation service fees | `LIF_MATCHER_FEE_BPS` = 1% of LIF to the keeper, tunable knob |
 
@@ -209,12 +209,12 @@ model / retail policy). Magnitudes are typical peer ranges.
 
 | Candidate fee | Peer example & magnitude | Where it would fit in Vaipakam |
 | --- | --- | --- |
-| **Protocol slice of the liquidation discount** | Aave routes part of the liquidation bonus to treasury (`liquidationProtocolFee`) | The borrower-paid liquidation discount already exists (above); what's *not* yet taken is a **treasury slice of that discount**. Could add alongside the 2% handling fee (RiskFacet / DefaultedFacet). |
+| **Protocol slice of the liquidation discount** | Pooled lender A routes part of the liquidation bonus to treasury (`liquidationProtocolFee`) | The borrower-paid liquidation discount already exists (above); what's *not* yet taken is a **treasury slice of that discount**. Could add alongside the 2% handling fee (RiskFacet / DefaultedFacet). |
 | **Early-exit / loan-sale fee** (lender exits before term) | secondary-market / vault **exit fees** | A fee on `EarlyWithdrawalFacet` (lender selling the loan via buy-offer) and/or `PrecloseFacet` obligation transfer |
 | **Refinance / extension fee** | rollover fees | A small fee on `RefinanceFacet` / auto-refinance and term-extension paths |
-| **Auto-lend performance fee** (% of yield earned by automation) | Yearn **20% performance + 2% management**, Maple management fees | A performance cut on keeper-earned auto-lend (#625) interest — the closest analog to a vault performance fee |
+| **Auto-lend performance fee** (% of yield earned by automation) | A yield aggregator **20% performance + 2% management**, an institutional credit platform management fees | A performance cut on keeper-earned auto-lend (#625) interest — the closest analog to a vault performance fee |
 | **NFT-rental origination / platform fee** | OpenSea-style **~2%** marketplace fee | A platform fee on NFT-rental loan originations (the rental product), distinct from the ERC-20 LIF |
-| **Borrower platform spread** (the #785 idea) | Sky/Maker stability fee *is* the borrow APR; bank net-interest-margin | **Option A** above — a single disclosed platform APR |
+| **Borrower platform spread** (the #785 idea) | A stablecoin issuer's stability fee *is* the borrow APR; bank net-interest-margin | **Option A** above — a single disclosed platform APR |
 
 (A cross-chain buy spread was considered but dropped: there is no `VpfiBuyAdapter`
 in the current `contracts/src` tree, so there's no live buy flow to mark up.)
@@ -222,10 +222,10 @@ in the current `contracts/src` tree, so there's no live buy flow to mark up.)
 ### Fees that DON'T fit (model / policy mismatch — not recommended)
 
 - **Swap/trading fee (bps on notional)** and **perp taker/maker + funding/borrow
-  fees** (Uniswap / dYdX / GMX): Vaipakam isn't a spot DEX or a perps venue; its
+  fees** (swap and perpetuals venues): Vaipakam isn't a spot DEX or a perps venue; its
   only swaps are liquidation routes through external aggregators (0x/1inch), whose
   fees are already the aggregator's, not Vaipakam's.
-- **User-facing flash-loan fee** (Aave 0.05%): Vaipakam uses flash loans internally
+- **User-facing flash-loan fee** (pooled lender A 0.05%): Vaipakam uses flash loans internally
   for liquidation but doesn't *offer* user flash loans — nothing to charge unless
   that product is added.
 - **Subscription / membership / gas-token-gating**: rare in DeFi and cuts against
@@ -242,8 +242,8 @@ and each disclosed on the surface it applies to (avoid silent effective-cost dri
 
 ## Sources
 
-- [Aave interest rate model / reserve factor — RareSkills](https://rareskills.io/post/aave-interest-rate-model)
-- [Aave Protocol Parameters dashboard](https://aave.com/docs/resources/parameters)
+- The public parameter pages and rate-model write-ups of the venues compared
+  above (not named in this folder; the private research copy carries the list).
 - Magnitudes for P2P origination fees, DEX notional bps, and TILA all-in-APR
   disclosure are from general domain knowledge (stable, as of the 2026 knowledge
   cutoff); exact per-asset reserve factors fluctuate and should be re-checked on the
