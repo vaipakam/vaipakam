@@ -31,14 +31,28 @@ contract TestOfferPoster {
         returns (uint256 offerId)
     {
         address creator = msg.sender;
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault;
+        try OfferCreateFacet(diamond).getUserVault(creator) returns (address v) {
+            vault = v;
+        } catch {
+            // No vault can be made (a paused Diamond, a refused caller): the
+            // post is refused before any proof is read, so send it unproven
+            // and let the Diamond's own refusal surface.
+            T.VaultProof memory none;
+            vm.prank(creator);
+            return OfferCreateFacet(diamond).createOffer(p, validUntil, none);
+        }
         uint256 n = ++nonce;
         uint256 deadline = block.timestamp + 1 days;
+        // Built before the prank: the stake rule reads the Diamond (a rental's
+        // buffer), and that call would take the prank meant for the vault.
+        bytes32 h = OfferPostCommit.commitment(diamond, p, false, n, deadline);
         vm.prank(creator);
-        VaultCommitments(vault).authorize(OfferPostCommit.commitment(diamond, p, false, n, deadline));
+        VaultCommitments(vault).authorize(h);
         if (p.refinanceTargetLoanId != 0) {
+            h = OfferPostCommit.commitment(diamond, p, true, n, deadline);
             vm.prank(creator);
-            VaultCommitments(vault).authorize(OfferPostCommit.commitment(diamond, p, true, n, deadline));
+            VaultCommitments(vault).authorize(h);
         }
         vm.prank(creator);
         offerId = OfferCreateFacet(diamond).createOffer(
@@ -56,11 +70,21 @@ contract TestOfferPoster {
         uint64 validUntil
     ) external returns (uint256 offerId) {
         address creator = msg.sender;
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault;
+        try OfferCreateFacet(diamond).getUserVault(creator) returns (address v) {
+            vault = v;
+        } catch {
+            // As {createOffer}: no vault, so let the Diamond's refusal surface.
+            T.VaultProof memory none;
+            vm.prank(creator);
+            return OfferCreateFacet(diamond).createTakeoverOffer(loanId, p, validUntil, none);
+        }
         uint256 n = ++nonce;
         uint256 deadline = block.timestamp + 1 days;
+        // Built before the prank, as {createOffer}.
+        bytes32 h = OfferPostCommit.takeoverCommitment(diamond, loanId, p, n, deadline);
         vm.prank(creator);
-        VaultCommitments(vault).authorize(OfferPostCommit.takeoverCommitment(diamond, loanId, p, n, deadline));
+        VaultCommitments(vault).authorize(h);
         vm.prank(creator);
         offerId = OfferCreateFacet(diamond).createTakeoverOffer(
             loanId, p, validUntil, T.VaultProof({proof: T.PROOF_CALL, nonce: n, deadline: deadline, sig: ""})

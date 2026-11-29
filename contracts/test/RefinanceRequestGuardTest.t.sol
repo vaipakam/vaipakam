@@ -381,10 +381,14 @@ contract RefinanceRequestGuardTest is SetupTest {
         AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
             loanId, true, 600, uint64(block.timestamp + 365 days)
         );
+        // The poster pranks the creator itself, so the standing prank pauses.
+        vm.stopPrank();
+        vm.prank(holderB);
         uint256 r2 = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
             type(uint64).max
         );
+        vm.startPrank(holderB);
         assertEq(_recorded(loanId), r2, "a former holder's request is displaced");
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
@@ -467,22 +471,23 @@ contract RefinanceRequestGuardTest is SetupTest {
         AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
             loanId, true, 600, uint64(block.timestamp + 365 days)
         );
+        // The poster pranks the creator itself, so the standing prank pauses.
+        vm.stopPrank();
+        LibVaipakam.CreateOfferParams memory req =
+            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0);
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.RefinanceBlockedByOffset.selector, loanId, offsetOfferId)
         );
-        LibTestOfferPost.poster().createOffer(address(diamond), 
-            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
-            type(uint64).max
-        );
+        vm.prank(borrower);
+        LibTestOfferPost.poster().createOffer(address(diamond), req, type(uint64).max);
+        vm.startPrank(borrower);
         // Once the offset is withdrawn, the request may be posted.
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
         OfferCancelFacet(address(diamond)).cancelOffer(offsetOfferId);
-        uint256 r = LibTestOfferPost.poster().createOffer(address(diamond), 
-            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
-            type(uint64).max
-        );
         vm.stopPrank();
+        vm.prank(borrower);
+        uint256 r = LibTestOfferPost.poster().createOffer(address(diamond), req, type(uint64).max);
         assertEq(_live(loanId), r);
     }
 
