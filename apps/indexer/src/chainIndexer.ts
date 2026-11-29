@@ -6652,10 +6652,10 @@ export async function processLoanLogs(
       // ordinary offer until a re-scan marks it.
       const takeoverOfferId = Number(a.offerId as bigint);
       const marked = await env.DB.prepare(
-        `UPDATE offers SET takeover_loan_id = ?, updated_at = ?
+        `UPDATE offers SET takeover_loan_id = ?, updated_at = ?, ${LAST_EVENT_SET}
           WHERE chain_id = ? AND offer_id = ?`,
       )
-        .bind(Number(a.loanId as bigint), Math.floor(Date.now() / 1000), chainId, takeoverOfferId)
+        .bind(Number(a.loanId as bigint), Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, takeoverOfferId)
         .run();
       if ((marked.meta?.changes ?? 0) === 0) {
         console.error(
