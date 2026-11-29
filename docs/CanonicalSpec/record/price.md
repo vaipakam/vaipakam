@@ -209,7 +209,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. | 9ff50eb3d3490037 |
 | PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
 | PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
-| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | ea63475e2d46c03b |
+| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | 867b4f2e4d548472 |
 | PRC-545 | N | New. The same design, rules 2 and 3: an hour's verdict is its lowest reading, and only ended hours count. Approved by the owner on 2026-11-29, 14:02 UTC. | f11a052224ea6c8f |
 | PRC-546 | N | New. Raised by threat PRC-T44; the security review's read of 2026-11-29. Approved by the owner on 2026-11-29, 14:02 UTC. | 2105d2938d0684ce |
 | PRC-547 | N | New. The same design, rule 7, and the owner's decision of 2026-11-29, 12:34 UTC: the keeper only holds. Approved by the owner on 2026-11-29, 14:02 UTC. | dbfcf897f7a09cd6 |

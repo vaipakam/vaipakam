@@ -3225,16 +3225,17 @@ Silence puts new loans on the most careful figures (PRC-526) until the step is r
 **Who:** anyone.
 **When:** a reading of an asset is recorded.
 
-A reading is the chain's own measurement of an asset's tier (PRC-520), taken around each pool's
-average price and average depth over the reading window [PRM-103], and never around the
-moment's.
+A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out
+reads depth (PRC-514): on each pool's average price and average depth over the reading window
+[PRM-103] alone. The moment's depth takes no part, and the check of a pool's present price
+(PRC-515) is not applied, so nothing done in one block changes a reading.
 A size whose sale would leave the range the measurement can follow is not passed.
 Recording a reading moves no balance and gives the recorder nothing.
 Each reading is published with the asset, the tier read, the pools read and who recorded it.
 
 - **Tests owed:** the defaults for a rule, with depth added in the block of the reading and one
-  block before it, a price moved in that block, a size that leaves the range, a reading by the
-  keeper and by a stranger, and the recorder's balances before and after.
+  block before it, depth removed and a price moved in that block, a size that leaves the range,
+  a reading by the keeper and by a stranger, and the recorder's balances before and after.
 
 ### PRC-545 · rule
 
