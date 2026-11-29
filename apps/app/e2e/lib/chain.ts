@@ -12,8 +12,6 @@ import {
   createWalletClient,
   decodeErrorResult,
   http,
-  hexToBigInt,
-  numberToHex,
   type Account,
   type Transport,
   type Hex,
@@ -23,7 +21,7 @@ import {
   type TransactionReceipt,
 } from 'viem';
 import { extractRevertData } from '@vaipakam/lib/revertData';
-import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import { marginGasAnswer } from './gasMargin';
 import { ANVIL_URL } from './anvil';
 import { failingFrame, type TraceFrame } from './traceFrame';
 import { loadDeployment, loadDiamondAbi } from './artifacts';
@@ -78,6 +76,8 @@ export const pub: PublicClient = createPublicClient({
  * `createOffer` ran out inside `openOfferOnBook` with 1,775,703 of its
  * 1,809,039 estimate used). Applied at the transport so every wallet write
  * a helper or spec makes gets it, not only the ones that remember to pad.
+ * viem fills gas through `eth_fillTransaction` first, so that answer is
+ * margined too (#4087; see `marginGasAnswer`).
  */
 function marginedTransport(url: string): Transport {
   const base = http(url);
@@ -87,9 +87,7 @@ function marginedTransport(url: string): Transport {
       ...t,
       request: (async (args: { method: string; params?: unknown }) => {
         const result = await t.request(args as Parameters<typeof t.request>[0]);
-        return args.method === 'eth_estimateGas'
-          ? numberToHex(gasLimitFromEstimate(hexToBigInt(result as Hex)))
-          : result;
+        return marginGasAnswer(args.method, args.params, result);
       }) as typeof t.request,
     };
   };
