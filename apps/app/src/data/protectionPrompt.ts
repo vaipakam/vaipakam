@@ -144,6 +144,10 @@ export function useVaultReminderValue(rows: readonly Pick<VaultAssetRow, 'token'
     queryKey: ['protectionReminderValue', readChain.chainId, address?.toLowerCase(), key, listComplete],
     enabled: publicClient !== undefined && rows !== undefined && Boolean(address),
     staleTime: 60_000,
+    // Prices move while balances stay put, and a failed read must be retried:
+    // re-value once a minute while the page is open (the app turns off
+    // window-focus refetching, and no balance change re-keys this query).
+    refetchInterval: 60_000,
     queryFn: async () => {
       const values = await Promise.all(
         rows!.map((r) => readRowValue(publicClient!, readChain.diamondAddress, r.token, r.total)),
