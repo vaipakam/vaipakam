@@ -525,11 +525,30 @@ While the sequencer is down, and for the recovery window [PRM-034] after it is b
 the guard vouches for no price.
 Every asset with a primary source then reads as a distrusted price (PRC-012).
 A network that reports no such state is unaffected (PLT-091).
-A failed read of the sequencer's state is no information, and the read goes on without it.
-No outage is then known to a loan's deadlines either, so no end of grace moves (PLT-090).
+A state that cannot be read, on a network meant to report one, is treated as down. Prices read
+as distrusted, and the time counts as an outage for a loan's deadlines (PRC-136, PLT-090).
 
 - **Tests owed:** the defaults for a rule, with a read one second inside and one second after
-  the recovery window, and a failed read of the state.
+  the recovery window, a failed read of the state on a network that reports one and on one that
+  does not, and a price read during the failure.
+
+### PRC-136 · rule
+
+**Who:** anyone.
+**When:** the sequencer's state stops being readable or up, or is readable and up again.
+
+Anyone may record the start of an episode, and the first good read after it. A record is made
+only when the guard's own read at that block shows it, at the full read budget (PRC-040): a read
+starved of its budget fails the step and records nothing. A start is recorded only while no
+episode is open.
+A step that defaults, liquidates or settles periodic interest records the recovery itself when
+its own read is good and an episode is open. The recovery window runs from that record.
+Each record is published with its reason, state unreadable or sequencer down, and gives the
+caller nothing (KOP owed: the keeper pass that records sequencer episodes).
+
+- **Tests owed:** the defaults for a rule, with a start recorded by a stranger, a caller that
+  starves the read, a second start tried while an episode is open, a recovery recorded by each
+  of the three steps and by a stranger, a failure live and not yet recorded, and each reason.
 
 ## 2.7 How an asset is named to a source
 

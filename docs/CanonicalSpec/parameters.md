@@ -24,7 +24,7 @@ The ids are permanent.
 | PRM-031 | The secondary tolerance | 500 | basis points | 100 to 2,000 | The guard's owner | The guard's delay | PRC-120 |
 | PRM-032 | The freshness limit of a secondary source's reading | 1 | hour | 60 seconds to 29 hours | The guard's owner | The guard's delay | PRC-120 |
 | PRM-033 | The dispute buffer | 20 | minutes | Fixed | Nobody. Shortening it would reopen the gap it closes | None | PRC-123 |
-| PRM-034 | The recovery window after a sequencer outage | 1 | hour | Fixed (proposed) | Nobody. A new figure needs a new guard (proposed) | The wait of a replacement | PRC-135 |
+| PRM-034 | The recovery window after a sequencer outage | 1 | hour | Fixed (proposed) | Nobody. A new figure needs a new guard (proposed) | The wait of a replacement | PRC-135, PRC-136 |
 | PRM-035 | The largest rise of an exchange rate in a day | Set with the rate binding | basis points a day | To be stated with the binding's range | The guard's owner, binding by binding | The guard's delay | PRC-151 |
 | PRM-036 | The largest single fall of an exchange rate | Set with the rate binding | basis points | To be stated with the binding's range | The guard's owner, binding by binding | The guard's delay | PRC-152 |
 | PRM-037 | The observation time before a fall is confirmed | 6 | hours | A bounded setting of the guard, range to confirm | The guard's owner | The guard's delay | PRC-152 |
@@ -96,6 +96,7 @@ The ids are permanent.
 | PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
 | PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546 |
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
+| PRM-106 | The most one episode of unreadable sequencer state moves an end of grace | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.
