@@ -1069,6 +1069,19 @@ Every run also prints the network's wind-down state (#3858): `open`,
 closed, or `closed`, where a record the chain contradicts fails by name. The
 steps are in "Winding down a network" in the governance runbook.
 
+Every run also reads the price guard's secondary sources (#3937). For every
+asset the guard's feed registry prices, each source the guard is set to ask
+and still counts must agree with the asset's primary price. A counted source
+whose read fails, that has no reading, or that is not asked because the
+asset has no pair name is a difference, and so is any source that is not
+removed and disagrees. A muted source that cannot read is not one: muting is
+a governance step with its own event. The public line gives counts only;
+the operator's detailed read names the asset and the source. The asset set
+comes from the registry's history, back to the registry's construction; a
+registry reused from an older deploy needs
+`LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK` set to a block before it, or the
+read is unknown.
+
 ### 6. Mainnet readiness checklist
 
 Once the testnet rehearsal is green, declare readiness only after
