@@ -211,7 +211,7 @@ enabling, whichever mechanism carries it.
 **Option D — segregate the funding physically.** All three options above leave
 reward funding in the shared Diamond balance and differ only in how they *reason*
 about it — a bound, a counter, or a subtraction list. The alternative is to stop
-sharing: hold canonical reward funding in a dedicated escrow, and let claims
+sharing: hold canonical reward funding in a dedicated set-aside, and let claims
 spend only from there. Ownership ambiguity is then structural rather than
 accounted, so no list can be incomplete and no counter can drift from reality —
 the failure mode that produced this card twice.
@@ -255,7 +255,7 @@ defect in four places, and F is the repair.
 1. **Treasury / payroll.** `treasuryBalances[vpfi]` is a protocol liability, not
    a user vault, and stays in the shared balance. On a Diamond-as-treasury
    deployment an unreserved payout can still consume money owed to a real
-   payee. F must be paired with an answer for that class — its own escrow, or
+   payee. F must be paired with an answer for that class — its own set-aside, or
    its own earmark.
 2. **Grandfathered balances.** Existing `vpfiHeld`, `rebateAmount` and fallback
    custody are ALREADY in the Diamond, and they are loan-keyed with no
@@ -1942,7 +1942,7 @@ absorption writes (only actual external payouts and transports move
 tokens out) — and a
 mixed fresh/recycled CCIP send combines its two custody sources
 explicitly — the fresh share pulled from the holder into the outbound
-escrow at dispatch, the recycled share from the bucket's PROTECTED
+set-aside at dispatch, the recycled share from the bucket's PROTECTED
 custody — so neither side's tokens can substitute for the other's.
 
 **The funding GATES move with the funding — every check that inspected
@@ -9271,7 +9271,7 @@ What the options need before a choice is possible:
    reserved supply-cap headroom for unclaimed entitlements (the emission schedule
    is not the token's only ceiling), plus an answer for the recycled half, which
    it does not address.
-4. **Option D evaluated at all** — a segregated reward escrow removes the
+4. **Option D evaluated at all** — a segregated reward set-aside removes the
    ownership question instead of accounting for it, and no revision of this note
    before r3 considered it.
 5. **Whichever is chosen, three closures are required, not one:**

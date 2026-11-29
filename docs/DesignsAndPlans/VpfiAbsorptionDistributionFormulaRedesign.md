@@ -1233,7 +1233,7 @@ Live path is **Base-orchestrated**: `RewardRemittanceFacet.remitRewardBudget` on
 | **B (required)** | **Adopt** | Per-loan headroom commitments in report; Base `chainRewardBudgetForDay = min(uncappedSlice, Σ commitments)`. |
 | **B-attribution** | **Required** | Truncated budget attributed pro-rata / deterministic loanId order. |
 | **Remitted timing (rev 15)** | **On delivery/ack** | Advance Base + mirror `loanSideRewardRemitted` only after **confirmed** mirror credit. Forbidden: ++ at Base send if bridge may fail. |
-| **Mirror enforcement** | **Required** | `processUserSideDay` clamps `cEff` by `remittedRemaining`; optional escrow. Not a free shared pot. |
+| **Mirror enforcement** | **Required** | `processUserSideDay` clamps `cEff` by `remittedRemaining`; optional set-aside. Not a free shared pot. |
 | **A** | **Rejected** Phase-1 | Mirror pull of Base pool. |
 | **Forbidden** | — | Aggregate-only headroom; remitted++ on unacked send; shared pot without per-loan caps. |
 
@@ -1897,7 +1897,7 @@ PR plan assumes interaction rewards remain enabled only if: claim-on-close paths
 - **Kill switch off** = failed Full (unless allowFullDowngrade).  
 - **`cfgFeeEntitlementEnabled` default false** until PR-5c / rewards-dark.  
 - **Storage:** `openDays` (+ optional `loanSideRewardCapOpen`) with `cStar`.  
-- **Mirror enforces per-loan remitted** budgets / escrow (not free shared pot).
+- **Mirror enforces per-loan remitted** budgets / set-aside (not free shared pot).
 
 ### Rev 13 changelog (Codex r5 design-doc findings)
 

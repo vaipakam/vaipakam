@@ -25,8 +25,8 @@ DeFi / DEX / lending protocols handle the same problem.
 Method: the existing three-doc stack (governor + cross-chain substrate +
 #1294 absorption/distribution formulas) was re-derived from first principles
 against (i) the code ground truth (every VPFI inflow/outflow site was
-re-verified), (ii) production tokenomics of GMX, dYdX, Aave, Curve/Convex,
-Camelot, Jupiter, Osmosis, Hyperliquid, Raydium, Synthetix, and (iii) the
+re-verified), (ii) production tokenomics of ten large venues (perpetuals, pooled lending, swap
+and derivatives platforms; §3 lists what each teaches), and (iii) the
 2023→2026 US regulatory arc, including two datapoints **not yet recorded in
 this repo** (§4).
 
@@ -54,7 +54,7 @@ per-loan-capped: rewards on a loan are bounded by a **fee-linked ceiling**
 sized from that loan's notional tariff (`½×C*×(1−m_reward)` per side —
 stamped for every reward-eligible loan whether or not any VPFI was actually
 absorbed), so reward extraction is capped by the scale of fees genuinely
-paid on that loan (the dYdX-style fee-linked cap), never by pool size. Nothing is burned: the 230M hard
+paid on that loan (the perpetuals-venue-style fee-linked cap), never by pool size. Nothing is burned: the 230M hard
 cap already provides permanent scarcity (owner decision 2026-07-13), and
 every recycled token extends the reward program's life instead —
 once the 69M drawdown allowance is exhausted, the program continues indefinitely at
@@ -67,21 +67,19 @@ what each teaches:
 
 | Protocol | Mechanism | What Vaipakam's stack already mirrors | What it deliberately avoids |
 | --- | --- | --- | --- |
-| **dYdX v4** | Trading rewards hard-capped at ≤90% of the *user's own net fees* per fill; block budget ≤ that block's fees. Killed the v3 wash-farming economy | #1294's `loanSideRewardCap = ½×C*×(1−m_reward)` is exactly this fee-linked cap, per loan per side; the governor's `(1−m)×Ā` is the epoch-budget analog | — |
-| **Aave (2025 Aavenomics)** | "Buy and Distribute": revenue buys AAVE **into the ecosystem reserve** (not burned) to fund future incentives; 320k AAVE from a closed migration contract redirected into the reserve | Recycle bucket = the reserve pattern, minus any market operation (receipts arrive as fees, no buyback needed) | Buyback stays dormant (#687-C) — Vaipakam gets the "reserve refills rewards" property with zero market touch |
-| **GMX** | esGMX escrowed rewards; unvested forfeits return to the pool; Multiplier Points burn on unstake | Forfeited interaction rewards → bucket (the same "forfeiture extends the runway" loop, §4 of the governor) | The separate non-transferable escrow token (§7 — rejected) |
-| **Jupiter ASR** | Quarterly rewards conditioned on activity, computed on time-weighted stake, **auto-staked at claim** | Time-weighted tier accumulator already exists; **delta RL-1 adopts the auto-stake-at-claim analog (claim-to-vault)** | — |
-| **dYdX retroactive rewards** | Unclaimed rewards **swept back to the community pool** at epoch end | Not adopted yet — **delta RL-3 proposes a (long) claim horizon** as an owner decision | — |
-| **Curve/Convex (veCRV)** | 50% of fees pro-rata to passive lockers in cash-equivalents; gauge voting | — | This is the dividend-shaped end Vaipakam excised (#687-B); gauges also created the Curve-Wars capture surface (Mochi attack) — the fixed formulaic allocation here has no vote-directable emissions |
-| **Trader Joe sJOE** | USDC revenue share to stakers | — | Same dividend shape — avoided |
-| **Hyperliquid** | ~97% of fees auto-buy HYPE; fully automated, no discretion | The loop's full determinism (report→net→consume, no per-epoch committee) matches the "administrative/ministerial" property | Buyback + burn framing |
-| **Uniswap (UNIfication, 2025)** | Chose **burn over distribute** explicitly to reduce regulatory exposure after years of fee-switch paralysis | — | Instructive contrast: burn was *their* legal-comfort tool because their alternative was a dividend to passive holders. Vaipakam's alternative is a **usage rebate**, which has its own (stronger) legal shape — so the owner's no-burn call costs nothing legally *as long as rewards stay usage-shaped* (§4) |
-| **Synthetix** | Ended inflation; fee-funded rewards only | The governor's end-state (`floor→0`, budget `= (1−m)×Ā`) is this exact "emissions sunset into fee-funded rewards," built in from day one instead of retrofitted | — |
+| **Perpetuals venue A** | Trading rewards hard-capped at ≤90% of the *user's own net fees* per fill; block budget ≤ that block's fees. Killed the v3 wash-farming economy | #1294's `loanSideRewardCap = ½×C*×(1−m_reward)` is exactly this fee-linked cap, per loan per side; the governor's `(1−m)×Ā` is the epoch-budget analog | — |
+| **Pooled lender A (2025)** | "Buy and Distribute": revenue buys its token **into the ecosystem reserve** (not burned) to fund future incentives; 320k of its tokens from a closed migration contract redirected into the reserve | Recycle bucket = the reserve pattern, minus any market operation (receipts arrive as fees, no buyback needed) | Buyback stays dormant (#687-C) — Vaipakam gets the "reserve refills rewards" property with zero market touch |
+| **Perpetuals venue B** | locked reward tokens; unvested forfeits return to the pool; Multiplier Points burn on unstake | Forfeited interaction rewards → bucket (the same "forfeiture extends the runway" loop, §4 of the governor) | The separate non-transferable set-aside token (§7 — rejected) |
+| **An aggregator's staking rewards** | Quarterly rewards conditioned on activity, computed on time-weighted stake, **auto-staked at claim** | Time-weighted tier accumulator already exists; **delta RL-1 adopts the auto-stake-at-claim analog (claim-to-vault)** | — |
+| **Perpetuals venue A, retroactive rewards** | Unclaimed rewards **swept back to the community pool** at epoch end | Not adopted yet — **delta RL-3 proposes a (long) claim horizon** as an owner decision | — |
+| **A vote-lock swap venue** | 50% of fees pro-rata to passive lockers in cash-equivalents; gauge voting | — | This is the dividend-shaped end Vaipakam excised (#687-B); gauges also created the vote-buying capture surface — the fixed formulaic allocation here has no vote-directable emissions |
+| **A second swap venue** | USDC revenue share to stakers | — | Same dividend shape — avoided |
+| **Perpetuals venue C** | ~97% of fees auto-buy its token; fully automated, no discretion | The loop's full determinism (report→net→consume, no per-epoch committee) matches the "administrative/ministerial" property | Buyback + burn framing |
+| **Swap venue A (2025)** | Chose **burn over distribute** explicitly to reduce regulatory exposure after years of fee-switch paralysis | — | Instructive contrast: burn was *their* legal-comfort tool because their alternative was a dividend to passive holders. Vaipakam's alternative is a **usage rebate**, which has its own (stronger) legal shape — so the owner's no-burn call costs nothing legally *as long as rewards stay usage-shaped* (§4) |
+| **A derivatives platform** | Ended inflation; fee-funded rewards only | The governor's end-state (`floor→0`, budget `= (1−m)×Ā`) is this exact "emissions sunset into fee-funded rewards," built in from day one instead of retrofitted | — |
 
-Sources: GMX docs (tokenomics/rewards), dYdX docs + Chaos Labs wash-trading
-detection, Aave governance (Aavenomics update; Umbrella), Curve resources
-(veCRV fee distribution), Jupiter ASR, Hyperliquid docs, Raydium docs
-(buyback-to-treasury), Synthetix SIP-2043, Uniswap UNIfication coverage.
+Sources: each venue's public documentation and governance records (the venues
+are not named in this folder; the private research copy carries the list).
 
 ## 4. Legal frame — two datapoints to add to the repo's evidence base
 
@@ -205,7 +203,7 @@ cover a forced rollup failure: vault state unchanged, wallet paid once.
 - It directly attacks G2 as well: Full-tariff attach requires users to
   *have* vault VPFI. Claim-to-vault is the bootstrap that fills vaults
   without any purchase surface.
-- Production precedent: Jupiter ASR auto-stakes rewards at claim —
+- Production precedent: one aggregator's staking rewards are auto-staked at claim —
   the reward re-enters the system instead of hitting the market.
 
 **Legal shape — unchanged.** This changes the *delivery venue* of a rebate,
@@ -384,7 +382,7 @@ absorbing nothing.
 
 - **For:** closes G4 — without a horizon, `fundable[D]` degrades forever
   under dormant commitments, and the accounting tail grows unboundedly.
-  Production precedent: dYdX swept unclaimed epoch rewards back to the
+  Production precedent: perpetuals venue A swept unclaimed epoch rewards back to the
   community pool. Legally inert (rebate programs with redemption windows
   are the norm; a 12-month window on a fee rebate is conservative).
 - **Against:** it takes value from dormant users; the ratified governor
@@ -458,7 +456,7 @@ bounds: weights sum to 10000; keeperBudget ≤ 5000
   margin) — no per-epoch discretion, preserving the
   administrative/ministerial property (§4).
 - Deliberately **not** a gauge: users never vote reward direction
-  (Curve-Wars capture surface avoided by construction).
+  (vote-buying capture surface avoided by construction).
 
 ### RL-5 — Absorption bootstrap hardening (sequencing, not new design) — ADOPT
 
@@ -545,10 +543,10 @@ against a channel that is shipped but inert.
 
 | Idea | Why rejected |
 | --- | --- |
-| **Escrowed non-transferable reward token** (esGMX/xGRAIL pattern) | A second token contract = new audit surface, new mesh accounting (escrow state can't ride the CCT lanes), and non-transferable-with-vesting invites "investment-like maturation" analysis. RL-1 captures ~80% of the benefit (rewards re-enter the sink by default) with ~5% of the surface |
+| **Locked non-transferable reward token** (the locked-reward pattern) | A second token contract = new audit surface, new mesh accounting (set-aside state can't ride the CCT lanes), and non-transferable-with-vesting invites "investment-like maturation" analysis. RL-1 captures ~80% of the benefit (rewards re-enter the sink by default) with ~5% of the surface |
 | **Vesting bonus** ("claim locked for 90d, get +10%") | Pays extra for time-holding — the hold-to-earn shape §5 of `UserValueEnhancementOpportunities.md` explicitly forbids reintroducing |
 | **Demand-balancing split steering** (tilt the 50/50 lender/borrower split of the *recycled* term toward the underserved side) | Genuinely interesting as a market-balancing instrument, but it changes the distribution's character (rewards become operator-steered), adds an economic knob with a gaming surface, and violates the governor's "changes only the pool's size, never its distribution rules" boundary. Revisit only with live-market evidence of persistent one-sided books, as its own design |
-| **Burn (any slice)** | Owner decision 2026-07-13 stands and the benchmark reinforces it: burn is the legal-comfort tool for protocols whose alternative is a dividend (Uniswap). Vaipakam's alternative is a rebate — the safer shape already. The governance escape-hatch note in §5.1 remains the only residual |
+| **Burn (any slice)** | Owner decision 2026-07-13 stands and the benchmark reinforces it: burn is the legal-comfort tool for protocols whose alternative is a dividend (swap venue A). Vaipakam's alternative is a rebate — the safer shape already. The governance escape-hatch note in §5.1 remains the only residual |
 | **Buyback-style balancing** | Re-rejected on the standing #687-A posture (market operations) — unchanged from governor §10 |
 | **EMA / tunable smoothing window** | Ratified as fixed `W = 7`; nothing in the re-derivation justifies reopening (one auditable economic knob beats two interacting ones) |
 

@@ -8,4 +8,6 @@ CI writes two reports on every run and keeps them with the run, never committed.
 
 A pull request that changes a function or error tagged with a statement id, or removes one, must now name that id in its "Statements" section, and CI then runs the contract tests that carry that statement. The tests outside the contracts are listed for that statement rather than run again.
 
+Every refusal must now say whom it is refused for. Once the glossary lists the parties, the folder check refuses a refusal with no "Refused for" line, which names the parties, "anyone but" a few of them, or "anyone" for a refusal that does not depend on who asks. All 52 refusals in the folder already carry one.
+
 Advances #3948. Mapping the existing tests to the statements follows.

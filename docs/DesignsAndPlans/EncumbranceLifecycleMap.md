@@ -172,7 +172,7 @@ the lender's OWN vault (never borrower collateral). The VPFI rebate at
 | `EarlyWithdrawalFacet:215,244,262,596` | lender-principal / `heldForLender` migration on loan sale; live-loan collateral never moves |
 | `EarlyWithdrawalFacet:647,659,672` | sale-vehicle temp-loan collateral return; **latent** — vehicle posts 0 collateral today so dormant; add a defensive `release(tempLoanId)` in teardown (§7 step 9) |
 | `LibNotificationFee:158` | small watcher-fee charge, not collateral |
-| `LibVPFIDiscount:561` | borrower-LIF escrow to diamond (own lifecycle), not collateral |
+| `LibVPFIDiscount:561` | borrower-LIF set-aside to diamond (own lifecycle), not collateral |
 | `LibVPFIDiscount:762` | lender-yield-fee from lender vault, not borrower collateral |
 | `OfferAcceptFacet:417,802,817,838` | offer→loan boundary, BEFORE `initiateLoan` creates the lien; 802/817/838 are lender-principal (T-407-C) |
 | `OfferCancelFacet:237,249,260,298,310,321,342` | offer-stage refunds of the *unfilled* remainder; filled slices are deliberately excluded; 237/249/260 are lender-principal (T-407-C) |
@@ -192,7 +192,7 @@ the lender's OWN vault (never borrower collateral). The VPFI rebate at
 
 ## 5. Offer-principal lock is a SEPARATE ledger (T-407-C, #566)
 
-The 7 lender-principal sites tagged above (offer escrow consumed at
+The 7 lender-principal sites tagged above (offer set-aside consumed at
 accept/match, refunded at cancel/dust-close) belong to the **offer-principal
 lock** — a different sub-ledger keyed by `offerId`, not `loanId`. It is
 out of scope for this map. The borrower-side offer-collateral refunds
@@ -355,5 +355,5 @@ rental offer-create).
 - **Borrow-offer collateral pre-loan (§5):** protect it or not? Spec is
   silent. If yes, a fourth lock surface (borrower-side analogue of the
   T-407-C offer-principal lock). Default: leave unprotected — pre-loan
-  borrow-offer collateral is the creator's own escrow and no spec'd flow
+  borrow-offer collateral is the creator's own set-aside and no spec'd flow
   drains it through a side door.

@@ -4,6 +4,11 @@
 **Related:** `SecondaryDebtMarketDesign.md` (#3667: the sale to Auto-lend, the price language, `positionWorth`, and section 8, which this design replaces), `LenderPositionPartSaleDesign.md` (#3674), `InstantMarketDesign.md` (#3656: takeover at face value), `LenderPayoutsThroughClaimDesign.md` (#3629), `LenderSaleSellerInterestClaimDesign.md`, `PositionSaleStateGuardDesign.md` (#3710), `PayoutDestinationRuleDesign.md`, the functional spec's lender early-withdrawal section.
 **Base:** the code named below was read on the batch branch of #3743 (`claude/project-thread-ijafuu` at `a067c7bae`): the sale-exit verdict (`SaleExitVerdictFacet`), the two sale entries, the takeover (`InstantTakeoverFacet`), the interest ledger and seller claims (`LibInterestLedger`, `SellerClaimFacet`), and the amounts held for a lender position (#3629). The sale to Auto-lend, the part sale and `positionWorth` are approved designs that are not built yet.
 
+> **Note of 2026-11-29: the part sale (#3674) is withdrawn.** Every line below that
+> speaks of a part of a position, of a divided lender side, or of "once #3674
+> exists" does not apply. A position is sold whole, and `sellNow` and `cashOptions`
+> take the whole position. Nothing else in this design changes.
+
 ## 1. Why
 
 A lender who wants money back before a loan ends has, built or approved, six ways:
@@ -14,7 +19,7 @@ A lender who wants money back before a loan ends has, built or approved, six way
 | Listing | Post the loan for sale with an expiry and wait | Built |
 | Takeover | Hand the loan to an Auto-lend slot at face value | Built on the batch branch |
 | Sale to Auto-lend | Sell to a slot at a price at or below face value | Approved (#3667) |
-| Part sale | Any of the above for a part of the loan | Approved (#3674) |
+| Part sale | Any of the above for a part of the loan | Withdrawn 2026-11-29 (#3674) |
 | Outside transfer | Sell or give the token anywhere | Built |
 
 Each has its own name, screen, price figure and refusals. Borrowing against the loan would be a seventh. A lender should not have to learn seven names to answer one question: **how do I get cash from this loan, and what does it cost me?**
