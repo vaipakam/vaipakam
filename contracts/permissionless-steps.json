@@ -977,6 +977,10 @@
       "class": "gated",
       "gate": "runs only the vault's fixed VaultProtection code, whose every write is authorized by its key (a direct call from the key, or the key's EIP-712 / ERC-1271 signature bound to the chain, the vault, a per-purpose nonce and an expiry); its four finalizers are the permissionless steps recorded under VaultProtection"
     },
+    "VaipakamVaultImplementation.ledger(bytes)": {
+      "class": "gated",
+      "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
+    },
     "VaultBeacon.cancelPin(address,bytes)": {
       "class": "gated",
       "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce) verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"

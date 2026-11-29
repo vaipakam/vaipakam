@@ -1199,9 +1199,12 @@ contract LoanFacetTest is Test {
         // borrower (the round-6 self-buy guard rejects `acceptor == borrower`)
         // nor the sale offer's creator (#3744: the offer's holder and the
         // acceptor may not be one party).
+        // #3379 B3 — liens are booked in the owner's vault record, so the
+        // buyer has a vault, as the accept path that reaches here makes one.
+        address saleBuyer = makeAddr("thirdPartySaleBuyer");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(saleBuyer);
         vm.prank(address(diamond));
-        uint256 saleLoanId =
-            LoanFacet(address(diamond)).initiateLoan(saleOfferId, makeAddr("thirdPartySaleBuyer"), false);
+        uint256 saleLoanId = LoanFacet(address(diamond)).initiateLoan(saleOfferId, saleBuyer, false);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(saleLoanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Active));

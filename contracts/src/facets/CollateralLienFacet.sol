@@ -8,7 +8,8 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
  * @title  CollateralLienFacet
  * @author Vaipakam Developer Team
  * @notice The cross-facet entries that change a loan's collateral lien:
- *         release, decrement, increment and re-create. Each lien change also
+ *         release, decrement, increment, re-create and the refinance carry,
+ *         plus the lender-proceeds reservation RefinanceFacet makes. Each lien change also
  *         moves the platform-wide pledged total of the collateral asset
  *         (#3685), which {CollateralConcentrationFacet} reads.
  * @dev    Split off `EncumbranceMutateFacet` in #3685, along the lien /
@@ -55,5 +56,33 @@ contract CollateralLienFacet {
     ///         NFT-rental loans. See {LibEncumbrance.recreateCollateralLien}.
     function recreateCollateralLien(uint256 loanId) external onlyDiamondInternal {
         LibEncumbrance.recreateCollateralLien(loanId, LibVaipakam.storageSlot().loans[loanId]);
+    }
+
+    /// @notice Carry the old loan's collateral lien to the loan a carry-over
+    ///         refinance opened, when the key is unchanged. Returns false,
+    ///         changing nothing, when it differs. See
+    ///         {LibEncumbrance.rekeyCollateralLienOnRefinance}.
+    /// @dev    #3379 B3 — hosted here so RefinanceFacet, at the EIP-170
+    ///         ceiling once lien changes became vault calls, carries a
+    ///         self-call instead of the lien code.
+    function rekeyCollateralLienOnRefinance(uint256 oldLoanId, uint256 newLoanId)
+        external
+        onlyDiamondInternal
+        returns (bool)
+    {
+        return LibEncumbrance.rekeyCollateralLienOnRefinance(
+            oldLoanId, newLoanId, LibVaipakam.storageSlot().loans[newLoanId]
+        );
+    }
+
+    /// @notice Reserve a terminal loan's lender proceeds under a lien until the
+    ///         holder claims. See {LibEncumbrance.encumberLenderProceeds}.
+    /// @dev    #3379 B3 — hosted here for the same reason as
+    ///         {rekeyCollateralLienOnRefinance}.
+    function encumberLenderProceeds(uint256 loanId, address lender, address asset, uint256 amount)
+        external
+        onlyDiamondInternal
+    {
+        LibEncumbrance.encumberLenderProceeds(loanId, lender, asset, amount);
     }
 }

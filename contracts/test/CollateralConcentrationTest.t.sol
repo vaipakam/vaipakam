@@ -31,9 +31,20 @@ contract ConcentrationStoreFacet {
     }
 }
 
+/// @dev Stands in for a borrower's vault: accepts the vault-record booking
+///      every lien change makes (#3379 B3) and keeps nothing. These tests
+///      check the pledged total, not the vault's figures.
+contract LedgerSink {
+    function ledger(bytes calldata) external returns (bytes memory) {
+        return "";
+    }
+}
+
 /// @dev Runs the lien writer against its own storage, so the pledged total
 ///      can be checked against every collateral lien change.
 contract LienHarness {
+    address private immutable SINK = address(new LedgerSink());
+
     function setLoan(
         uint256 loanId,
         address borrower,
@@ -45,6 +56,7 @@ contract LienHarness {
         LibVaipakam.Loan storage l = LibVaipakam.storageSlot().loans[loanId];
         l.id = loanId;
         l.borrower = borrower;
+        LibVaipakam.storageSlot().userVaipakamVaults[borrower] = SINK;
         l.collateralAsset = collateralAsset;
         l.collateralAssetType = collateralType;
         l.assetType = loanType;

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "./LibVaipakam.sol";
+
+/// @dev The vault entry the Diamond uses for a vault's balance record.
+interface IVaultLedgerEntry {
+    function ledger(bytes calldata data) external returns (bytes memory);
+}
+
+/// @dev The same entry (same selector) declared without its return value,
+///      for the write: `adjust` returns nothing, so the Diamond decodes
+///      nothing. Saves the return decoder in every facet that books.
+interface IVaultLedgerWrite {
+    function ledger(bytes calldata data) external;
+}
+
+/// @dev The ledger code's one write, encoded by selector only.
+interface IVaultLedgerCode {
+    function adjust(uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external;
+    function figures(address asset, uint256 tokenId) external view returns (uint256, uint256, uint256);
+}
+
+/**
+ * @title  LibVaultLedger
+ * @author Vaipakam Developer Team
+ * @notice #3379 Stage B3 — the Diamond's one route to a vault's balance record
+ *         (VaultOutflowPolicyDesign §3.7.2 item 1). The record lives in the
+ *         vault; the Diamond keeps no copy. Every booking the Diamond used to
+ *         make in its own tracked-holding and encumbered figures is made here,
+ *         in the vault, and every read of those figures reads the vault.
+ */
+library LibVaultLedger {
+    uint8 internal constant TRACKED = 0;
+    uint8 internal constant LIENED = 1;
+    uint8 internal constant HELD = 2;
+
+    /// @notice A booking for an account that has no vault. Every figure
+    ///         describes tokens in a vault, so this is an upstream bug.
+    error LedgerVaultMissing(address user);
+    /// @notice A vault's record could not be read.
+    error LedgerReadFailed(address user);
+
+    /// @notice Raise or lower one figure of `user`'s vault record.
+    function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
+        if (amount == 0) return;
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) revert LedgerVaultMissing(user);
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.adjust, (figure, asset, tokenId, amount, up))
+        );
+    }
+
+    /// @notice `user`'s vault record for one holding; zeros with no vault.
+    function figures(address user, address asset, uint256 tokenId)
+        internal
+        view
+        returns (uint256, uint256, uint256)
+    {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return (0, 0, 0);
+        // The vault's `ledger` entry delegatecalls the read; a static call
+        // keeps it a read.
+        (bool ok, bytes memory ret) = vault.staticcall(
+            abi.encodeCall(
+                IVaultLedgerEntry.ledger, (abi.encodeCall(IVaultLedgerCode.figures, (asset, tokenId)))
+            )
+        );
+        if (!ok) revert LedgerReadFailed(user);
+        return abi.decode(abi.decode(ret, (bytes)), (uint256, uint256, uint256));
+    }
+
+    /// @notice What the platform put into `user`'s vault of this holding.
+    function tracked(address user, address asset, uint256 tokenId) internal view returns (uint256 t) {
+        (t,,) = figures(user, asset, tokenId);
+    }
+
+    /// @notice What liens hold of this holding in `user`'s vault.
+    function liened(address user, address asset, uint256 tokenId) internal view returns (uint256 e) {
+        (, e,) = figures(user, asset, tokenId);
+    }
+
+    /// @notice What `user`'s vault holds back of this holding for a stated
+    ///         purpose that is not a lien: today the owner's queued payouts
+    ///         under protected account mode (#3379 B3; the Diamond kept this
+    ///         as `pendingPayoutEarmark` before).
+    function held(address user, address asset, uint256 tokenId) internal view returns (uint256 h) {
+        (,, h) = figures(user, asset, tokenId);
+    }
+
+    /// @notice Liened plus held, read in one call: what of this holding is
+    ///         not the owner's to move.
+    function bound(address user, address asset, uint256 tokenId) internal view returns (uint256) {
+        (, uint256 l, uint256 h) = figures(user, asset, tokenId);
+        return l + h;
+    }
+}

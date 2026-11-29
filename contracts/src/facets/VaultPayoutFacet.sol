@@ -10,6 +10,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -296,7 +297,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
 
     /// @notice What `account`'s queued payouts hold back of `asset` / `tokenId`.
     function getPayoutEarmark(address account, address asset, uint256 tokenId) external view returns (uint256) {
-        return LibVaipakam.storageSlot().pendingPayoutEarmark[account][asset][tokenId];
+        return LibVaultLedger.held(account, asset, tokenId);
     }
 
     /**

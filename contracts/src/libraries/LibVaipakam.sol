@@ -9,6 +9,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -4277,9 +4278,9 @@ library LibVaipakam {
         // recovery-induced ban.
         mapping(address => address) vaultBannedSource;
         // ── RETIRED: the ERC-20-only tracked balance (T-051 / T-054) ──
-        // Replaced by `protocolTrackedVaultHolding[user][asset][tokenId]`
-        // (depository vault), which tracks every asset kind under the same
-        // key as `encumbered`. The slot keeps its place under this retired
+        // Replaced by the tracked figure of the owner's vault record
+        // (#3379 B3; `protocolTrackedVaultHolding` before it, itself retired),
+        // which tracks every asset kind under the same key as the liens. The slot keeps its place under this retired
         // name (declared in storage-layout/renames.json) and nothing reads or
         // writes it. The history below describes the rule the new ledger
         // carries on.
@@ -5286,7 +5287,8 @@ library LibVaipakam {
         //
         // See `PerLoanCollateralLien.md` §3.3 + §7.2 (the offer-
         // principal extension uses the same map).
-        mapping(address => mapping(address => mapping(uint256 => uint256))) encumbered;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredEncumbered;
 
         // Per-offer principal lock storage (Lender offers with ERC20
         // lending asset only). Created at
@@ -8564,7 +8566,8 @@ library LibVaipakam {
         ///      an earmarked amount cannot be queued twice, lent or pledged.
         ///      Same key as `encumbered`. Written only by
         ///      `LibProtectedAccount`. Appended — append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) pendingPayoutEarmark;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredPendingPayoutEarmark;
         /// @dev Protected account mode — every pending position-NFT transfer
         ///      row by id. Written only by `LibProtectedAccount`. Appended —
         ///      append-only.
@@ -8611,7 +8614,8 @@ library LibVaipakam {
         ///      read through `LibVaipakam.trackedHolding`. Replaces the
         ///      ERC-20-only `retiredProtocolTrackedVaultBalance`. Appended —
         ///      append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) protocolTrackedVaultHolding;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredProtocolTrackedVaultHolding;
         /// @dev Depository vault — the depository ledger: per owner, asset
         ///      and token id (zero for an ERC-20), what is the owner's to take
         ///      out through `VaultDepositoryFacet.withdrawFromVault`: what the
@@ -13231,7 +13235,8 @@ library LibVaipakam {
         view
         returns (uint256)
     {
-        return storageSlot().protocolTrackedVaultHolding[user][asset][tokenId];
+        // #3379 B3 — the figure lives in the vault's own balance record.
+        return LibVaultLedger.tracked(user, asset, tokenId);
     }
 
     /// @notice Record an ERC-20 the protocol put into `user`'s vault.
@@ -13256,7 +13261,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] += amount;
+        // #3379 B3 — booked in the vault's own balance record, not here.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, true);
         // #1820 — this and {recordVaultWithdraw} are the only writers of the
         // tracked holding the VPFI fee-discount tier reads, so a change to a
         // user's tracked VPFI refreshes their tier record here, on every
@@ -13278,7 +13284,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] -= amount;
+        // #3379 B3 — the vault's record refuses a decrement past the figure.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, false);
         // #1820 — see {recordVaultDeposit}.
         if (amount != 0 && tokenId == 0 && asset == s.vpfiToken && asset != address(0)) {
             LibTierRecord.refresh(user);

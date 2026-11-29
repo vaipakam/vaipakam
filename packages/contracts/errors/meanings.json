@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1359,
+  "maxErrorsWithoutEntry": 1358,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -499,6 +499,40 @@
     "NotNFTRental": {
       "actor": "user",
       "message": "This action only applies to NFT rental loans."
+    },
+    "LedgerVaultMissing": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: it tried to book a vault balance for an account that has no vault. Nothing was changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "LedgerReadFailed": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault's balance record could not be read. Nothing was changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "NotDelegateCall": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault's record code was called directly instead of through the vault. Nothing was changed.",
+      "internal": true
+    },
+    "LedgerNotDiamond": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault's balance record refused a write that did not come from the platform. Nothing was changed.",
+      "internal": true
+    },
+    "LedgerFigureUnknown": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault's balance record was asked for a figure it does not keep. Nothing was changed.",
+      "internal": true
+    },
+    "LedgerUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault's balance record was asked to release more than it holds, so the step refused instead of guessing. Nothing was changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "OutflowExceedsFree": {
+      "actor": "user",
+      "message": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed."
     },
     "NotOfferHolder": {
       "actor": "user",

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaultProtectionStorage} from "../vault/LibVaultProtectionStorage.sol";
+import {LibVaultLedgerStorage} from "../vault/LibVaultLedgerStorage.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -60,6 +61,13 @@ contract StorageLayoutProbeERC721 {
 contract StorageLayoutProbeVaultProtection {
     // slither-disable-next-line unused-state
     LibVaultProtectionStorage.Layout internal probe;
+}
+
+/// @dev #3379 B3 — a vault's own balance record: the tracked, liened and
+///      held figures per asset (ERC-7201), written only by {VaultLedger}.
+contract StorageLayoutProbeVaultLedger {
+    // slither-disable-next-line unused-state
+    LibVaultLedgerStorage.Layout internal probe;
 }
 
 contract StorageLayoutProbeAccessControl {

@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "Falló el retiro del Vault — inténtalo de nuevo.",
     "VaultResolutionFailed": "Falló la resolución del Vault — inténtalo de nuevo.",
     "VaultTransferFailed": "Falló la transferencia del Vault — inténtalo de nuevo.",
+    "OutflowExceedsFree": "Esto pide más de lo que está libre en tu vault. Parte del saldo está retenida para préstamos abiertos, ofertas o pagos en cola. Reduce el importe a lo que está libre e inténtalo de nuevo. No se cambió nada.",
     "TreasuryTransferFailed": "Falló la transferencia de tesorería — inténtalo de nuevo.",
     "NFTRenterUpdateFailed": "Falló la actualización del arrendatario del NFT — inténtalo de nuevo.",
     "LoanInitiationFailed": "Falló la iniciación del préstamo — inténtalo de nuevo.",

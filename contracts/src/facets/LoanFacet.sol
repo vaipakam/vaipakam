@@ -417,7 +417,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // `Amount` / `TokenId` / `Quantity` / `AssetType` are final.
         // The lien is the on-chain proof that "this exact collateral
         // backs this exact loan"; the aggregate
-        // `s.encumbered[user][asset][tokenId]` it ticks under is
+        // (the liened figure of the owner's vault record) it ticks under is
         // what the vault-withdraw guard reads to enforce
         // `freeBalance = balance − Σ liens`. Every loan-lifecycle
         // terminal (`RepayFacet.repayLoan`, `PrecloseFacet.precloseDirect`,

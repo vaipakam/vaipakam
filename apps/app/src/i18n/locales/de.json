@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "Vault-Auszahlung fehlgeschlagen — bitte erneut versuchen.",
     "VaultResolutionFailed": "Vault-Ermittlung fehlgeschlagen — bitte erneut versuchen.",
     "VaultTransferFailed": "Vault-Übertragung fehlgeschlagen — bitte erneut versuchen.",
+    "OutflowExceedsFree": "Dies verlangt mehr, als in Ihrem Vault frei ist. Ein Teil des Guthabens wird für offene Kredite, Angebote oder anstehende Auszahlungen gehalten. Senken Sie den Betrag auf den freien Anteil und versuchen Sie es erneut. Es wurde nichts geändert.",
     "TreasuryTransferFailed": "Treasury-Übertragung fehlgeschlagen — bitte erneut versuchen.",
     "NFTRenterUpdateFailed": "Aktualisierung des NFT-Mieters fehlgeschlagen — bitte erneut versuchen.",
     "LoanInitiationFailed": "Kreditinitialisierung fehlgeschlagen — bitte erneut versuchen.",

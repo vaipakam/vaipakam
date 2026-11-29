@@ -14,6 +14,8 @@ import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
+import {VaultLedger} from "../../src/vault/VaultLedger.sol";
+import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
  * @title FacetSizeLimitTest
@@ -106,6 +108,22 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_VaultProtectionCodeUnderSizeLimit() public view {
         _assertUnderLimit(type(VaultProtection).name);
         _assertUnderLimit(type(VaultRecovery).name);
+    }
+
+    /// @notice #3379 B3 — the vault code and the delegated code contracts it
+    ///         fixes in its constructor. None is a facet, so `cutFacetNames()`
+    ///         never names them. The vault code had about 700 bytes of room
+    ///         when B3 began, which is why the records live in {VaultLedger}
+    ///         and not in the vault itself.
+    function test_VaultCodeAndLedgerUnderSizeLimit() public view {
+        _assertUnderLimit(type(VaipakamVaultImplementation).name);
+        _assertUnderLimit(type(VaultLedger).name);
+        // The vault's creation code carries the ledger's, which it creates.
+        assertLe(
+            type(VaipakamVaultImplementation).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "vault code initcode exceeds the EIP-3860 49,152-byte limit"
+        );
     }
 
     /// @notice #2975 — the LaunchGate and the companion it creates are

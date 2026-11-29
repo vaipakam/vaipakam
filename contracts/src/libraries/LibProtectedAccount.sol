@@ -6,6 +6,7 @@ import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPausable} from "./LibPausable.sol";
 
 /// @dev #3379 B2 — the vault's own protected-mode record, as the Diamond reads it.
@@ -63,7 +64,7 @@ struct ProtectionSigner {
  *
  *         - A protocol payout from the owner's vault to the owner's wallet
  *           is QUEUED, not paid: the asset stays in the vault, held back by
- *           an earmark (`pendingPayoutEarmark`, subtracted by
+ *           an earmark (the vault ledger's held figure, subtracted by
  *           `LibEncumbrance.freeBalance`), and anyone may release it once
  *           its delay has passed. A queued payout to any other address is
  *           only possible to an allowlisted one.
@@ -678,7 +679,7 @@ library LibProtectedAccount {
         });
         s.pendingPayoutIds[account].add(id);
         s.openPayoutIds.add(id);
-        s.pendingPayoutEarmark[account][asset][tokenId] += amount;
+        LibVaultLedger.adjust(account, LibVaultLedger.HELD, asset, tokenId, amount, true);
         emit PayoutQueued(account, id, asset, kind, tokenId, amount, recipient, releaseAt);
     }
     /// @notice Cancel queued payout `id`, releasing its earmark. The asset
@@ -693,7 +694,7 @@ library LibProtectedAccount {
         p.state = ROW_CANCELLED;
         s.pendingPayoutIds[p.user].remove(id);
         s.openPayoutIds.remove(id);
-        s.pendingPayoutEarmark[p.user][p.asset][p.tokenId] -= p.amount;
+        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
         LibDepositoryLedger.credit(p.user, p.asset, p.tokenId, p.amount);
         emit PayoutCancelled(p.user, id, by);
     }
@@ -717,7 +718,7 @@ library LibProtectedAccount {
         p.state = ROW_RELEASED;
         s.pendingPayoutIds[p.user].remove(id);
         s.openPayoutIds.remove(id);
-        s.pendingPayoutEarmark[p.user][p.asset][p.tokenId] -= p.amount;
+        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
         bindRelease(p.user, p.asset, p.tokenId, p.amount, p.recipient);
     }
 

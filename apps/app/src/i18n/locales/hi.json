@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "Vault withdraw विफल हुआ — कृपया retry करें।",
     "VaultResolutionFailed": "Vault resolution विफल हुआ — कृपया retry करें।",
     "VaultTransferFailed": "Vault transfer विफल हुआ — कृपया retry करें।",
+    "OutflowExceedsFree": "यह आपके vault में मुक्त राशि से अधिक माँगता है। balance का एक हिस्सा खुले loans, offers या कतार में लगे भुगतानों के लिए रखा गया है। राशि को मुक्त राशि तक घटाएँ और फिर से प्रयास करें। कुछ भी नहीं बदला गया।",
     "TreasuryTransferFailed": "Treasury transfer विफल हुआ — कृपया retry करें।",
     "NFTRenterUpdateFailed": "NFT renter update विफल हुआ — कृपया फिर कोशिश करें।",
     "LoanInitiationFailed": "Loan initiation विफल हुआ — कृपया फिर कोशिश करें।",
