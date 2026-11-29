@@ -4386,6 +4386,7 @@
     "InsufficientPrepay": "Insufficient prepaid rental balance to cover the accrued fees.",
     "HealthFactorNotLow": "Health factor is not below the liquidation threshold.",
     "VaultTransferFailed": "Vault transfer failed — please retry.",
+    "OutflowExceedsFree": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed.",
     "StalePriceData": "Price data is stale — the oracle has not updated recently.",
     "UnsupportedLoanShape": "This combination of assets or terms isn't supported for this action.",
     "InsufficientCollateral": "New borrower collateral is insufficient (must be ≥ original).",

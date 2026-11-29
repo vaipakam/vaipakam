@@ -67,6 +67,7 @@ export const ALLOWED = [
   { site: 'src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw', count: 1, reason: WITHDRAW },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet._pay', count: 2, reason: QUEUE },
   { site: 'src/facets/LendingBalanceFacet.sol:LendingBalanceFacet.withdrawLendingBalance', count: 1, doors: ['LibVaultOutflow.toOwner'], reason: `${OWN_BALANCE} The lending balance.` },
+  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._requireOwnFree', count: 2, reason: 'A check, not a payout: names the owner classes only to hold an outflow the Diamond already authorized to what the vault\'s own balance record shows as free (B3).' },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet.creditOwnerVault', count: 1, reason: INTO_VAULT },
   { site: 'src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation', count: 1, reason: `${NON_PARTY} The partial liquidator's bonus.` },
   { site: 'src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's bonus.` },
