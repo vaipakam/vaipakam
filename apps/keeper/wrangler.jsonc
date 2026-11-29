@@ -508,6 +508,12 @@
   //     keyed by contract address, written to the shared asset_ranking table
   //     the app's asset trust tiers read. A failed day keeps the last good
   //     list. Off-chain only; sends no transaction. Ships unset.
+  //   - MARKET_DATA_COINGECKO_ENABLED / MARKET_DATA_COINPAPRIKA_ENABLED /
+  //     MARKET_DATA_DEFILLAMA_ENABLED — #4077, one switch per outside
+  //     market-data source, shared by every pass that reads it; on a mainnet
+  //     keeper a source also needs its key (COINGECKO_API_KEY,
+  //     COINPAPRIKA_API_KEY, DEFILLAMA_API_KEY, machine env file only) or it
+  //     is refused. All ship unset.
   //   - REWARD_STAGING_UPKEEP_ENABLED — 'true' arms the #3097 reward staging
   //     upkeep pass, hourly: prepareStagedDay / reserveStagedDay /
   //     resolveStagedDayPage for open staging records, reserveDomainPage /

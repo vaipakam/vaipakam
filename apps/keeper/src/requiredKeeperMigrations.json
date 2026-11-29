@@ -10,5 +10,6 @@
   "0009_keeper_runner_lease.sql",
   "0010_keeper_fallback_alert.sql",
   "0011_terms_alert_sent.sql",
-  "0012_keeper_decision_record.sql"
+  "0012_keeper_decision_record.sql",
+  "0013_keeper_tier_evidence.sql"
 ]
