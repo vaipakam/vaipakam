@@ -35,7 +35,7 @@ cut takes one of three shapes, and the shape is the important part.
 | **An institutional credit platform** | Origination + ongoing management fee (% of assets/principal) | bespoke, %-of-principal | baked into deal terms |
 | **A swap venue** (DEX spot) | Swap fee = **bps on notional**, LP-bound; protocol takes a fraction | 0.05 / 0.30 / 1.00% of notional | per-swap fee, not APR |
 | **Perpetuals venues A and B** | taker/maker **bps on notional** + funding (+ an hourly borrow fee on venue B) | single-digit bps + funding | per-trade + funding, not an APR markup |
-| **LendingClub / Prosper** (retail P2P) | One-time **origination fee** (deducted from disbursement) + servicing | **1–8% of principal**; servicing ~1% of payments | their quoted **APR already amortizes the origination fee** (TILA) |
+| **Retail peer-to-peer lenders** (off-chain) | One-time **origination fee** (deducted from disbursement) + servicing | **1–8% of principal**; servicing ~1% of payments | their quoted **APR already amortizes the origination fee** (TILA) |
 | **TradFi banks** | Net-interest-margin **spread baked into the APR** + one-time processing/origination | spread varies; fees one-time | **one TILA APR** that, by law, *includes* finance charges |
 
 Two regularities fall out:
@@ -213,7 +213,7 @@ model / retail policy). Magnitudes are typical peer ranges.
 | **Early-exit / loan-sale fee** (lender exits before term) | secondary-market / vault **exit fees** | A fee on `EarlyWithdrawalFacet` (lender selling the loan via buy-offer) and/or `PrecloseFacet` obligation transfer |
 | **Refinance / extension fee** | rollover fees | A small fee on `RefinanceFacet` / auto-refinance and term-extension paths |
 | **Auto-lend performance fee** (% of yield earned by automation) | A yield aggregator **20% performance + 2% management**, an institutional credit platform management fees | A performance cut on keeper-earned auto-lend (#625) interest — the closest analog to a vault performance fee |
-| **NFT-rental origination / platform fee** | OpenSea-style **~2%** marketplace fee | A platform fee on NFT-rental loan originations (the rental product), distinct from the ERC-20 LIF |
+| **NFT-rental origination / platform fee** | A marketplace-style **~2%** fee | A platform fee on NFT-rental loan originations (the rental product), distinct from the ERC-20 LIF |
 | **Borrower platform spread** (the #785 idea) | A stablecoin issuer's stability fee *is* the borrow APR; bank net-interest-margin | **Option A** above — a single disclosed platform APR |
 
 (A cross-chain buy spread was considered but dropped: there is no `VpfiBuyAdapter`

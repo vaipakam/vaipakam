@@ -147,7 +147,7 @@ reliable? And do the established NFT lending platforms use such oracles?
   at $0 by the protocol, both parties explicitly consent, and default
   transfers the collateral in kind.
 - **One peer-to-pool NFT lender is the counterexample that used an oracle** — an
-  off-chain aggregator pulling OpenSea/LooksRare floor prices through a filter
+  off-chain aggregator pulling marketplace floor prices through a filter
   algorithm plus a TWAP (~6h) to smooth manipulation, feeding
   oracle-triggered auctions. Its **August 2022 crisis** is the canonical
   failure case: floor prices slumped, oracle-triggered liquidations found no
@@ -165,8 +165,7 @@ reliable? And do the established NFT lending platforms use such oracles?
 Sources:
 [Chainlink NFT floor-price feed addresses (deprecation notice)](https://docs.chain.link/data-feeds/nft-floor-price/addresses),
 that lender's own liquidation FAQ and a public protocol overview of it,
-[CoinDesk — What is NFT lending](https://www.coindesk.com/learn/what-is-nft-lending),
-[Fenbushi — NFT financialization overview](https://fenbushi.vc/2024/01/24/an-overview-of-nft-financialization/),
+two public overviews of NFT lending,
 and press coverage of that lender's liquidation crisis.
 
 ### Revised recommendation (supersedes the earlier "floor-oracle LTV" idea)

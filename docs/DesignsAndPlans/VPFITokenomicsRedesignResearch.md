@@ -252,17 +252,10 @@ Verified during the research sweep:
 - Progressive decentralization / sufficient decentralization:
   - https://a16zcrypto.com/posts/article/progressive-decentralization-crypto-product-management/
   - https://variant.fund/articles/sufficient-decentralization/
-- NFT-finance comparable (vote-lock / real-yield):
-  - https://docs.benddao.xyz/portal/faq/tokenomics
-  - https://medium.com/@mint-ventures/benddao-the-crisis-and-opportunities-of-the-nft-lending-avant-garde-30f6ff734ae2
-- veTokenomics overviews:
-  - https://www.coingecko.com/learn/vetokens-and-vetokenomics
-  - https://docs.velodrome.finance/tokenomics
-  - https://outlierventures.io/article/vegood-vebad-and-veugly/
-- Buyback / fee-switch context:
-  - https://www.dlnews.com/articles/defi/uniswap-dao-to-activate-fee-switch-and-burn-100m-uni-tokens/
-  - https://cryptodaily.co.uk/2026/05/aave-buybacks-protocol-revenue-defi-tokens
-  - https://cryptodaily.co.uk/2026/05/defi-revenue-tokens-fees-burns-buybacks-over-tvl
+- NFT-finance comparable (vote-lock / real-yield), vote-lock token overviews
+  and buyback / fee-switch context: the public documentation and press
+  coverage of the venues compared. They are not named in this folder; the
+  private research copy carries the list.
 
 **Research stats:** 5 search angles · 22 sources fetched · 104 claims extracted · 25 verified · 19 confirmed · 6 refuted.
 
