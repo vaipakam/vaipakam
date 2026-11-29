@@ -1848,6 +1848,16 @@ The unit half, `src/data/rewardExpiry.test.ts`, pins soonest non-zero selection 
 
 **Live-only reason.** No spec asserts the shared note's text on each surface: it renders only after a change the user did not make lands while ticked, which the specs do not stage.
 
+<a id="cov-protection-offer-first-deposit"></a>
+
+## Protection offer at the first deposit and one later reminder (#4064)
+
+**The rule is shared.** When the offer and the reminder show is `@vaipakam/lib/protectionPrompt`, the same rule alpha05 uses, so the two apps cannot drift. The app only feeds it what it reads: the first deposit is the one made while the protection read names no vault for the wallet on the network the card writes to, and protection must be read as off.
+
+**The reminder's value is backed or absent.** The vault's value is the protocol's own numeraire value of each listed ERC-20 (collateral leg), with an illiquid token at nothing. A distrusted price, a failed read or a list the page itself calls incomplete makes the sum a floor: at or above the threshold it still proves the figure, below it no reminder shows. The reminder records itself in browser storage under the `vaipakam.` prefix, so "Delete my data" clears it, and a storage that cannot be read counts as shown, so it never repeats.
+
+**What the copy leaves out.** The three-signer fast route to Ready is not on chain yet, so neither the offer nor the reminder names it.
+
 <a id="cov-depository-vault-and-protected-account"></a>
 
 ## Depository vault and protected account mode (protected-vault app)

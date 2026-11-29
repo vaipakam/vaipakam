@@ -16,9 +16,12 @@ import { formatTokenAmount, shortAddress } from '../lib/format';
 import { LIST_WINDOW_PAGE, WindowedRowList } from '../lib/visibleWindow';
 import { CopyAddress } from '../components/CopyAddress';
 import { DepositoryCard } from '../components/DepositoryCard';
+import { ProtectionReminder } from '../components/ProtectionOffer';
+import { useProtectedAccount } from '../data/protectedAccount';
+import { useVaultReminderValue } from '../data/protectionPrompt';
 
 export function Vault() {
-  const { isConnected, address, readChain } = useActiveChain();
+  const { isConnected, address, readChain, walletChain } = useActiveChain();
   const { setOpen } = useModal();
   // #1247 PAG-001 rider — the scanned-candidate window (the per-token
   // reads fan out inside the vault query). Render-phase reset on the
@@ -31,6 +34,23 @@ export function Vault() {
     setScanWindow(LIST_WINDOW_PAGE);
   }
   const vault = useVaultAssets(scanWindow);
+  // #4064 — the protection read follows the wallet's network and the asset
+  // list the read network, so the reminder shows only while the two are the
+  // same network (otherwise it could not be backed).
+  const sameNetwork = walletChain?.chainId === readChain.chainId;
+  const protection = useProtectedAccount();
+  const protectionRecord =
+    protection.data && !protection.isError && !protection.data.recordFailed ? protection.data.record : undefined;
+  const protectionOn = protectionRecord ? protectionRecord.enabled : null;
+  const listComplete =
+    vault.data !== undefined &&
+    vault.data.unreadable.length === 0 &&
+    vault.data.moreTokens === 0 &&
+    vault.depsCaveats.length === 0;
+  const reminderValue = useVaultReminderValue(
+    sameNetwork && vault.data?.vaultAddress ? vault.data.assets : undefined,
+    listComplete,
+  );
   // UX-023 — empty states point forward: on a seeded testnet the
   // natural first hop is the faucet, otherwise the guided journeys.
   const hasFaucet =
@@ -84,6 +104,17 @@ export function Vault() {
             </p>
           </section>
 
+          {sameNetwork && address && reminderValue.data !== undefined ? (
+            // #4064 — the one later protection reminder; keyed on wallet and
+            // network so a switch reads that pair's own record.
+            <ProtectionReminder
+              key={`${readChain.chainId}|${address.toLowerCase()}`}
+              chainId={readChain.chainId}
+              account={address}
+              protectionOn={protectionOn}
+              value={reminderValue.data}
+            />
+          ) : null}
           {vault.depsCaveats.map((c) => (
             // #2536 — the asset list is built from the wallet's positions;
             // one note per gap in those lists, both when both apply.

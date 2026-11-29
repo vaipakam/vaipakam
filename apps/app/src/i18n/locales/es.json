@@ -3901,6 +3901,20 @@
       "queueFullNote": "Esta cuenta tiene 16 pagos y transferencias en espera, el máximo, así que no se puede poner en cola un nuevo retiro hasta que uno se pague o se cancele.",
       "nftNotHeld": "Esta billetera no tiene ese token (o no esa cantidad), así que no hay nada que depositar."
     },
+    "protectOffer": {
+      "title": "¿Proteger esta cuenta?",
+      "lead": "Este es tu primer depósito. La protección es tu decisión: puedes activarla ahora, más tarde o nunca.",
+      "off": "Tal como está, lo que deposites puede retirarse a tu wallet o usarse de inmediato.",
+      "on": "Con la protección activada, lo que deposites sería tu saldo Protegido: un retiro a una wallet espera tu plazo de protección. Tu saldo Disponible sería cero.",
+      "ready": "Tu saldo Disponible es lo que tus propios pasos en la plataforma pueden gastar de inmediato. Lo aumentas directamente desde tu wallet al instante, o desde el saldo Protegido tras el plazo. Nunca paga a una wallet.",
+      "recovery": "La protección necesita una dirección de recuperación, que configuras con la propia firma de esa dirección.",
+      "setUp": "Configurar ahora",
+      "later": "Recordármelo más tarde",
+      "laterNote": "No cambió nada. Te lo recordaremos una vez, si esta bóveda llega a 1,000 {{unit}}.",
+      "reminder": "Esta bóveda vale al menos 1,000 {{unit}} y la protección está desactivada. Este recordatorio se muestra una sola vez; la protección sigue siendo tu decisión.",
+      "hide": "Ocultar",
+      "unitNoSymbol": "en la moneda de referencia del protocolo"
+    },
     "protection": {
       "title": "Protección de la bóveda",
       "lede": "Haz que cada pago de tu bóveda a tu billetera espere, para que una clave de billetera robada no signifique fondos robados.",

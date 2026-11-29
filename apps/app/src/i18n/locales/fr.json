@@ -3901,6 +3901,20 @@
       "queueFullNote": "Ce compte a 16 paiements et transferts en attente, le maximum : aucun nouveau retrait ne peut être mis en file tant qu’aucun n’est payé ou annulé.",
       "nftNotHeld": "Ce portefeuille ne détient pas ce jeton (ou pas en cette quantité) : il n’y a rien à déposer."
     },
+    "protectOffer": {
+      "title": "Protéger ce compte ?",
+      "lead": "C’est votre premier dépôt. La protection est votre choix : vous pouvez l’activer maintenant, plus tard ou jamais.",
+      "off": "En l’état, ce que vous déposez peut être retiré vers votre portefeuille ou utilisé immédiatement.",
+      "on": "Avec la protection activée, ce que vous déposez serait votre solde Protégé : un retrait vers un portefeuille attend votre délai de protection. Votre solde Disponible serait nul.",
+      "ready": "Votre solde Disponible est ce que vos propres opérations sur la plateforme peuvent dépenser immédiatement. Vous l’alimentez directement depuis votre portefeuille, aussitôt, ou depuis le solde Protégé après le délai. Il ne paie jamais un portefeuille.",
+      "recovery": "La protection nécessite une adresse de récupération, que vous définissez avec la propre signature de cette adresse.",
+      "setUp": "Configurer maintenant",
+      "later": "Me le rappeler plus tard",
+      "laterNote": "Rien n’a changé. Vous recevrez un seul rappel, si ce coffre atteint 1 000 {{unit}}.",
+      "reminder": "Ce coffre vaut au moins 1 000 {{unit}} et la protection est désactivée. Ce rappel ne s’affiche qu’une fois ; la protection reste votre choix.",
+      "hide": "Masquer",
+      "unitNoSymbol": "dans la monnaie de référence du protocole"
+    },
     "protection": {
       "title": "Protection du coffre",
       "lede": "Faites attendre chaque paiement de votre coffre vers votre portefeuille, pour qu’une clé de portefeuille volée ne signifie pas des fonds volés.",

@@ -3069,6 +3069,27 @@ const copySource = {
     nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to deposit.',
   },
 
+  // #4064 — the protection offer on a vault's first deposit, and the one
+  // later reminder on /vault. Facts only: protection is a choice (VLT-460),
+  // it needs a recovery address that signs for itself, and with it on a
+  // withdrawal to a wallet waits the account's delay. The three-signer fast
+  // route to Ready is not on chain yet, so it is not named here.
+  protectOffer: {
+    title: 'Protect this account?',
+    lead: 'This is your first deposit. Protection is your choice: you can switch it on now, later, or never.',
+    off: 'As things are, what you deposit can be withdrawn to your wallet or used at once.',
+    on: 'With protection on, what you deposit would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
+    recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
+    setUp: 'Set up now',
+    later: 'Remind me later',
+    // {{unit}} is the numeraire's symbol, or `unitNoSymbol` when unread.
+    laterNote: tmpl('Nothing changed. You will be reminded once, if this vault reaches 1,000 {{unit}}.', ['unit']),
+    reminder: tmpl('This vault is worth at least 1,000 {{unit}} and protection is off. This reminder shows once; protection stays your choice.', ['unit']),
+    hide: 'Hide',
+    unitNoSymbol: 'in the protocol’s reference currency',
+  },
+
   protection: {
     title: 'Vault protection',
     lede: 'Make every payout from your vault to your wallet wait, so a stolen wallet key does not mean stolen funds.',
