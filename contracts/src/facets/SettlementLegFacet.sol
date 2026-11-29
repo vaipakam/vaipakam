@@ -19,6 +19,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
 /**
  * @title  SettlementLegFacet
@@ -56,12 +57,18 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondPausable {
     /// @notice The gas each attempt to move a leg is given: exactly this,
     ///         well above a vault-to-vault move that also creates the payee's
-    ///         vault. The tier-record refresh a VPFI move triggers (#1820) is
-    ///         not part of it: the attempt defers it (LibTierRecord deferral)
-    ///         and {_attempt} runs it after a successful move, in the
-    ///         settling frame, so a stale record cannot make a deliverable
-    ///         leg park.
-    uint256 internal constant ATTEMPT_GAS = 1_000_000;
+    ///         vault. A treasury leg values its fee for the fee log, a
+    ///         Diamond self-call that must be able to hand the price guard
+    ///         its whole read budget, so the figure is that self-call's
+    ///         headroom ({LibPriceGuard.SELF_READ_GAS}) plus the room the
+    ///         move itself needs; it moves with the guard's figure (#4003)
+    ///         and is headroom, not gas spent. The tier-record refresh a
+    ///         VPFI move triggers (#1820) is not part of it: the attempt
+    ///         defers it (LibTierRecord deferral) and {_attempt} runs it
+    ///         after a successful move, in the settling frame, so a stale
+    ///         record cannot make a deliverable leg park.
+    uint256 internal constant ATTEMPT_GAS =
+        (LibPriceGuard.SELF_READ_GAS * 64) / 63 + LibPriceGuard.CALL_OVERHEAD_GAS + 400_000;
     /// @dev The CALL's own cost that the 63/64 rule applies after.
     uint256 private constant CALL_OVERHEAD_GAS = 20_000;
 

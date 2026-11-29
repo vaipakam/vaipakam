@@ -10,6 +10,7 @@ import {IDIAOracleV2} from "../../src/interfaces/IDIAOracleV2.sol";
 import {IPyth} from "../../src/interfaces/IPyth.sol";
 import {IPriceGuard} from "../../src/interfaces/IPriceGuard.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
+import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 
 /**
  * @title  GasSuiteGuardRig
@@ -87,8 +88,9 @@ contract GasSuiteGuardRig is Test {
         _feed(pivotFeed, 0.004e18, 18);
         vm.mockCall(registry, abi.encodeWithSignature("getFeed(address,address)", assetDirect, usd), abi.encode(directFeed));
         vm.mockCall(registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (assetDirect, usd)), abi.encode(bytes32("LINK")));
-        // The pivot asset has no USD feed: the registry refuses, as Chainlink's does.
-        vm.mockCallRevert(registry, abi.encodeWithSignature("getFeed(address,address)", assetPivot, usd), "Feed not found");
+        // The pivot asset has no USD feed: the chain's registry answers the
+        // zero address (a registry that reverts is a failed read, #4003).
+        vm.mockCall(registry, abi.encodeWithSignature("getFeed(address,address)", assetPivot, usd), abi.encode(address(0)));
         vm.mockCall(registry, abi.encodeWithSignature("getFeed(address,address)", assetPivot, ethDenom), abi.encode(pivotFeed));
         vm.mockCall(registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (assetPivot, ethDenom)), abi.encode(bytes32("UNI")));
         _secondaries();
@@ -238,7 +240,9 @@ contract GasSuiteGuardRig is Test {
 
     function _sentinel(string memory name) internal returns (address a) {
         a = makeAddr(name);
-        vm.etch(a, hex"00");
+        // A well-shaped body: the guard checks a source's answer shape when
+        // it is set (#4003); the rig's mocked answers win over it.
+        LibTestPriceGuard.etchShapeStub(a);
     }
 
     function _change(PriceGuardState.Kind kind, uint256 subject, address value)
