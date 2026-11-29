@@ -298,17 +298,17 @@ contract Handover is Script {
             return;
         }
         if (!list.isRemover(c.governanceSafe)) {
-            vm.broadcast(c.adminKey);
+            Signers.broadcastNext(_adminSigner(c));
             list.setRemover(c.governanceSafe, true);
             console.log("sanctionsList remover -> governance Safe:", c.governanceSafe);
         }
         if (list.isRemover(c.admin)) {
-            vm.broadcast(c.adminKey);
+            Signers.broadcastNext(_adminSigner(c));
             list.setRemover(c.admin, false);
             console.log("sanctionsList: admin remover role removed");
         }
         if (list.isAdder(c.admin)) {
-            vm.broadcast(c.adminKey);
+            Signers.broadcastNext(_adminSigner(c));
             list.setAdder(c.admin, false);
             console.log("sanctionsList: admin adder role removed");
         }
