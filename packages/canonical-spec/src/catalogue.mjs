@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readRefusedFor } from './parse.mjs';
+import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readPartyEntry, readRefusedFor, rowParties } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -87,7 +87,7 @@ function citations(models) {
   };
   for (const m of models) {
     for (const r of m.steps) for (const id of ids(r['Guarded by'])) add(id, { model: m, kind: 'step', row: r });
-    for (const r of m.refusals) for (const id of ids(r['Refused by'])) add(id, { model: m, kind: 'refusal', row: r });
+    for (const r of m.refusals) for (const id of ids(r['Refused by'])) add(id, { model: m, kind: 'refusal', row: r, parties: rowParties(r['Refused by'], id) });
     for (const r of m.dimensions) for (const id of ids(r['Named by'])) add(id, { model: m, kind: 'dimension', row: r });
   }
   return at;
@@ -154,13 +154,21 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   // A refusal owes one test from each state its step runs from (§10.1):
   // the states are the model's own rows for that step, so a step that runs
   // from Open and from Locked owes two refusal tests, not one.
+  // A row may scope the statement's parties to those of its own step
+  // ("PLT-060 for flagged owner; flagged destination"): `scope` then holds
+  // their keys for that step's keys, and the statement's whole list stands
+  // for every other.
+  const scope = new Map();
+  const partyKey = (e) => (glossary.parties.length ? readPartyEntry(e, glossary).key ?? slug(e) : slug(e));
   const refusalKeys = uniq(
     cited
       .filter((c) => c.kind === 'refusal')
       .flatMap((c) => {
         const from = uniq(c.model.steps.filter((r) => r.Step === c.row.Step).map((r) => r.From));
         const at = `${modelKey(c.model)}.`;
-        return from.length ? from.map((f) => `${at}${slug(f)}.${slug(c.row.Step)}`) : [`${at}${slug(c.row.Step)}`];
+        const keys = from.length ? from.map((f) => `${at}${slug(f)}.${slug(c.row.Step)}`) : [`${at}${slug(c.row.Step)}`];
+        if (c.parties) for (const k of keys) scope.set(k, uniq([...(scope.get(k) ?? []), ...c.parties.map(partyKey)]));
+        return keys;
       }),
   );
   // …and, where the statement lists the parties it is refused for, one from
@@ -173,7 +181,10 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   const refused = s.kind === 'refusal' ? readRefusedFor(s.parts?.['Refused for'], glossary, slug) : { anyone: false, keys: [] };
   const anyone = refused.anyone;
   const parties = refused.keys;
-  const perParty = (k) => (parties.length ? parties.map((p) => `${k}.${p}`) : [k]);
+  const perParty = (k) => {
+    const of = scope.get(k) ?? parties;
+    return of.length ? of.map((p) => `${k}.${p}`) : [k];
+  };
   const unsplit = s.kind === 'refusal' && !parties.length && !anyone ? NOT_SPLIT_PARTIES : '';
   const { defaults, extra } = testsOwed(s);
   if (defaults) {
@@ -187,7 +198,13 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
       case 'refusal':
         {
           const note = ['refused, and nothing changed', unsplit].filter(Boolean).join('; ');
-          if (refusalKeys.length) for (const k of refusalKeys.flatMap(perParty)) owe('functional', k, note);
+          if (refusalKeys.length) {
+            for (const k of refusalKeys.flatMap(perParty)) owe('functional', k, note);
+            // A party every citing row scopes out is still owed its own test
+            // (the glossary: each entry owes one), on a step of its own.
+            const met = new Set(refusalKeys.flatMap((k) => scope.get(k) ?? parties));
+            for (const p of parties) if (!met.has(p)) owe('functional', p, note);
+          }
           else if (parties.length) for (const p of parties) owe('functional', p, note);
           else owe('functional', '', note);
         }

@@ -877,7 +877,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-457 unit` |  |
 | `VLT-457 functional` |  |
 | `VLT-457 process` | on at least one path |
-| `VLT-457 extra` | with the move run by a third party an instant before and after it has waited and it lapses, and a second replacement while it waits |
+| `VLT-457 extra` | with the move run by a third party an instant before and after it has waited and it lapses, by a flagged caller, and a second replacement while it waits |
 | `VLT-458 functional signer` | refused, and nothing changed |
 | `VLT-458 functional nominee` | refused, and nothing changed |
 | `VLT-458 functional destination` | refused, and nothing changed |

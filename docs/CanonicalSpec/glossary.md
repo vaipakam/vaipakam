@@ -21,6 +21,11 @@ specification are entered here as the domains that need them are.
   parties it names. A party named after A is only left out: its own "Role on" adds none.
   Other entries may sit beside it. They add parties the list leaves out, in every state or in
   some, such as a pause or a lock.
+- A refusal that many steps cite lists the parties of all of them. A lifecycle's refusal row
+  scopes it to the parties of its own step by naming them after the id, in the same form:
+  "PLT-060 for flagged owner; flagged destination". That step then owes a test for those
+  parties alone. A row that names none owes one for each party of the list.
+  A party that no citing row names still owes one test, on a step of its own.
 
 **"Each other kind of caller" on an authority statement** is every party with a role on the same
 thing ("Role on") as the party its "Held by" names, less that party, and a stranger. When that

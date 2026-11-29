@@ -231,7 +231,7 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-454 | K | VO "Delayed changes and account replacement": "The old wallet holds positions it can no longer use". Mistake VLT-M43. Changed after the approval: the account's position tokens are those held by the wallet whose own vault the account is, so a later replacement never holds fast another wallet's tokens. Raised by the review of this folder. Entered for the owner's confirmation with this folder. | 3b5ca81d38615d6e |
 | VLT-455 | K | VO "Delayed changes and account replacement": "Who may act on a position is its holder's manager", and "managing one's own recovered position earns no keeper reward". It adds a case to VLT-185. | 0cd30abdb5f837d2 |
 | VLT-456 | K | VO "Delayed changes and account replacement": "A replaced account's open offers can only be cancelled". VO "Optional account protection": "A locked or replaced account cannot post it". That a replaced account opens no position is gathered from both. That it takes no deposit is stated nowhere. Changed with section 6: a replaced account adds no destination. Raised by the conflict read and agreed by the security review. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. | 8612039d74cef483 |
-| VLT-457 | K | VO "Delayed changes and account replacement", the position move, the owner's decision of 2026-11-18. Mistake VLT-M44. | ef4fbf7ff24054d0 |
+| VLT-457 | C | VO "Delayed changes and account replacement", the position move, the owner's decision of 2026-11-18. Mistake VLT-M44. Changed: it states that a flagged wallet cannot run the move, which the section's table of outcomes already said. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | e0aa180d1dcba307 |
 | VLT-458 | K | VO "Delayed changes and account replacement", the position move. VO "Recovery address and clawback" for a recovered account. Mistakes VLT-M45 and VLT-M46. Changed with section 7: it cites VLT-630 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | 22ecec699666090d |
 | VLT-459 | K | VO "Delayed changes and account replacement", the position move, its last sentence. | f0fb4465c3c8c670 |
 | VLT-460 | C | PT "1" stated a rule that refused an owner's step above a value until the account had decided on protection. The owner took that rule out of the platform on 2026-11-08: the asking and its record are the app's. The statement keeps what is left for the vault. | e8cb64271842b149 |
@@ -277,7 +277,7 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-644 | K | RC "4.5", "11", items 3 to 5, and "12". The time after an outage counts from the end of its recovery window (PLT-090). Refused while the screen cannot be read: the security review. Mistake VLT-M69. | bd00c9913de19aac |
 | VLT-645 | N | New. RC "3", "4.3" and "4.5" gathered as a never. Raised by threat VLT-T44. Approved by the owner on 2026-11-23, 06:03 UTC. | a65d6d7cff05127f |
 
-246 statements. Kept: 180. Changed: 25. New: 41.
+246 statements. Kept: 179. Changed: 26. New: 41.
 
 ## Approvals
 

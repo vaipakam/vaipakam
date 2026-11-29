@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-42 statements and 0 models owe 219 obligations:
-15 abuse, 27 extra, 89 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
+42 statements and 0 models owe 206 obligations:
+15 abuse, 27 extra, 76 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
 
 ## Statements
 
@@ -86,36 +86,23 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-051 functional` |  |
 | `PLT-051 process` | on at least one path |
 | `PLT-051 extra` | each named step under a paused asset |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-caller` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-owner` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-holder` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-lender` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-borrower` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-seller` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-incoming-lender` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-leaving-holder` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-filler` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-liquidator` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-matcher` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-inviter` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-integrator` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-destination` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-recovery-address` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-caller` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-owner` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-holder` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-lender` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-borrower` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-seller` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-incoming-lender` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-leaving-holder` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-filler` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-liquidator` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-matcher` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-inviter` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-integrator` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-destination` | refused, and nothing changed |
-| `PLT-060 functional queued-payout.queued.release.flagged-recovery-address` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-caller` | refused, and nothing changed |
+| `PLT-060 functional flagged-holder` | refused, and nothing changed |
+| `PLT-060 functional flagged-lender` | refused, and nothing changed |
+| `PLT-060 functional flagged-borrower` | refused, and nothing changed |
+| `PLT-060 functional flagged-seller` | refused, and nothing changed |
+| `PLT-060 functional flagged-incoming-lender` | refused, and nothing changed |
+| `PLT-060 functional flagged-leaving-holder` | refused, and nothing changed |
+| `PLT-060 functional flagged-filler` | refused, and nothing changed |
+| `PLT-060 functional flagged-liquidator` | refused, and nothing changed |
+| `PLT-060 functional flagged-matcher` | refused, and nothing changed |
+| `PLT-060 functional flagged-inviter` | refused, and nothing changed |
+| `PLT-060 functional flagged-integrator` | refused, and nothing changed |
+| `PLT-060 functional flagged-recovery-address` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault` | one path through both lives |
 | `PLT-061 path running` | from every state it names, through running, to the outcome it promises; states not split |

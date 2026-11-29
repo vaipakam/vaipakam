@@ -456,6 +456,19 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
 }
 
 /**
+ * The parties a model's refusal row scopes a cited refusal to, on that step:
+ * "…, PLT-060 for flagged owner; flagged destination". A statement that many
+ * models cite lists the parties of all its steps, and only some of them are
+ * parties to one step. Returns the raw entries, or null where the row names
+ * none and the statement's whole list stands.
+ */
+export function rowParties(cell, id) {
+  const entry = '[a-z][a-z-]*(?: [a-z][a-z-]*)*';
+  const m = new RegExp(`\\b${id} for (${entry}(?:; ${entry})*)`).exec(String(cell ?? ''));
+  return m ? m[1].split(';').map((e) => e.trim()).filter(Boolean) : null;
+}
+
+/**
  * An always possible statement's **Holds through:** read against the
  * glossary's conditions: condition short names separated by semicolons, each
  * with an optional bracket naming the step that holds through it.

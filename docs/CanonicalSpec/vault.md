@@ -3688,13 +3688,15 @@ The move is a loosening change (VLT-410). Only the owner wallet on record asks f
 only once a replacement has completed and its cool-down is over.
 The owner or any signer may cancel it while it waits.
 Once it has waited, anyone may run it, until one further delay later, when it lapses.
+A flagged wallet cannot run it, and a flagged owner wallet on record cannot receive (PLT-060).
 The tokens go to the owner wallet on record at that moment. Nobody names another place.
 It is the account's own owner taking the account's own positions, and asks for no Terms
 (PLT-071). A move that lapsed may be asked for again.
 
 - **For the mistake:** VLT-M44, undo. The owner wallet asks again.
 - **Tests owed:** the defaults for a rule, with the move run by a third party an instant
-  before and after it has waited and it lapses, and a second replacement while it waits.
+  before and after it has waited and it lapses, by a flagged caller, and a second replacement
+  while it waits.
 
 ### VLT-458 · refusal
 
@@ -3769,7 +3771,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | Asking for, or applying, an unlock | Open (VLT-413) | Open | Open | Open | Open (PLT-071) |
 | Asking for, or applying, any other loosening change | PLT-040, VLT-413 | Open | Open | Open | Open (PLT-071) |
 | Completing a replacement | PLT-040, VLT-413 | Open | VLT-452, for the new wallet | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
-| Running a move of position tokens | PLT-040 | Open | PLT-060, for the wallet that receives them and the caller (PLT-066) | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
+| Running a move of position tokens | PLT-040 | Open | PLT-060, for the wallet that receives them and the caller (VLT-457) | Open for a wallet never confirmed flagged (PLT-065) | Open (PLT-071) |
 
 No step of this section moves an asset out of a vault.
 
@@ -3961,9 +3963,9 @@ account counts as protected until the switch-off applies (VLT-403).
 
 | Step | Refused by |
 | --- | --- |
-| Ask a payout | A locked account, VLT-422. A full queue, VLT-530. An address the account may not pay, VLT-031. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 |
+| Ask a payout | A locked account, VLT-422. A full queue, VLT-530. An address the account may not pay, VLT-031. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 for flagged owner; flagged destination |
 | Co-sign | By anyone but a signer, by the recipient itself, or by a flagged signer, VLT-522 |
-| Release | Before its time, or with the account locked, VLT-511. With no co-signature where one is needed, VLT-520. In a pause, before the later of its time and the escape's opening, VLT-511. A flagged owner, recipient or caller, PLT-060 |
+| Release | Before its time, or with the account locked, VLT-511. With no co-signature where one is needed, VLT-520. In a pause, before the later of its time and the escape's opening, VLT-511. A flagged owner, recipient or caller, PLT-060 for flagged owner; flagged destination; flagged caller |
 | Release after a lock, a replacement or the removal of its destination | Nothing refuses it: the release only cancels, VLT-513 |
 | Cancel | By anyone but the owner or a signer, or once released, VLT-512 |
 | End with a lock, a replacement of the owner wallet, the removal of its destination, the clawback or a recovery claim | A change applied in part, VLT-184, VLT-513 |
