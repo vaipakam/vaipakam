@@ -146,6 +146,9 @@ describe('estimateFills and sourceChoice', () => {
     expect(estimateFills(orderSources(cands), 300n)).toEqual({ lenders: 3, covered: 300n, lowBps: 500n, highBps: 540n, acrossBps: 520n });
     expect(estimateFills(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }), 300n)).toEqual({ lenders: 1, covered: 300n, lowBps: 540n, highBps: 540n, acrossBps: 540n });
     expect(estimateFills([], 300n)).toBeNull();
+    // #4067: the estimate stops at the network's fill bound.
+    expect(estimateFills(orderSources(cands), 300n, 2)).toMatchObject({ lenders: 2 });
+    expect(estimateFills(orderSources(cands), 300n, 2)!.covered).toBeLessThan(300n);
   });
   it('states the chosen order beside the other', () => {
     const c = sourceChoice(cands, 300n, BEST_RATE, 50n);

@@ -9,6 +9,8 @@ import type { SupportedChain } from "../../chain/chains";
 import { useCopy } from "../copy/useCopy";
 import { refusalFromError, StatedRefusal } from "../eligibility/refusal";
 import { WhyLink } from "../help/WhyLink";
+import { FirstDepositProtectionOffer } from "../protection/ProtectionOffer";
+import { offerProtectionAtDeposit } from "../protection/protectPrompt";
 import {
   MAX_1155_QUANTITY,
   parseQuantity,
@@ -1099,6 +1101,22 @@ function DepositFlow({
                 {b}
               </Notice>
             ))}
+            {/* #4064: the deposit that creates the vault carries the
+                protection offer, with what protection would mean for it. */}
+            {review.protection !== null &&
+              offerProtectionAtDeposit({
+                isFirstDeposit: review.vault === null,
+                protectionOn: review.protection.enabled,
+              }) && (
+                <FirstDepositProtectionOffer
+                  chain={chain}
+                  amount={
+                    review.draft.standard !== "erc20"
+                      ? null
+                      : exactTokenAmount(review.draft.amount, review.draft.asset, meta, format)
+                  }
+                />
+              )}
             {signOffered(review) ? (
               <fieldset
                 className="choice-group"

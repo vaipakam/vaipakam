@@ -78,6 +78,15 @@ test('a wallet with no vault deposits WETH: the vault is created, exactly the am
   await expect(receipt).toContainText('Taking it out later');
   await expect(receipt).toContainText('To your wallet, at once');
   await expect(receipt).toContainText('Wallet prompts: 2');
+  // #4064: the deposit that creates the vault offers protection, with what
+  // it would mean for this amount; putting it off changes nothing here.
+  const offer = flow.getByTestId('protect-offer');
+  await expect(offer).toContainText('Protect this account?');
+  await expect(offer).toContainText('the 0.02 WETH would be your Protected balance');
+  await expect(offer).toContainText('recovery address');
+  await expect(offer.getByTestId('protect-offer-setup')).toHaveAttribute('href', '/vault#vault-safety');
+  await offer.getByTestId('protect-offer-later-btn').click();
+  await expect(flow.getByTestId('protect-offer-later')).toContainText('You will be reminded once');
   await fitsWidth(page);
 
   const sent = flags.sentTransactions;

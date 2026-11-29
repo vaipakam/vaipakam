@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
-import { useOwnStateClient } from '../../chain/ownRail';
-import { getSupportedChain } from '../../chain/chains';
+import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
+import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { pageHandoff, PAGES, currentAppHref } from '../../routes/pageMap';
 import { usePlatformToken } from '../../shared/consent/holdDiscount';
 import { readPaused } from '../../shared/claims/sellerClaim';
@@ -16,6 +16,8 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { SafetyCard } from '../../shared/protection/SafetyCard';
+import { ProtectionReminder } from '../../shared/protection/ProtectionOffer';
+import { readReminderFacts } from '../../shared/protection/protectPrompt';
 import { EscapeNotice } from '../../shared/vault/EscapeNotice';
 import { UnrecognisedItems } from '../../shared/vault/UnrecognisedItems';
 import type { UnrecognisedItem } from '../../shared/vault/unrecognised';
@@ -300,6 +302,9 @@ export function VaultPage() {
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed
               holdings scan can never hide Lock now or a safety send in flight. */}
+          {data !== null && data.vault !== null && (
+            <ProtectionReminderSlot chain={chain} own={own} rows={data.rows} complete={data.listComplete && data.positionsComplete} block={data.block} />
+          )}
           <SafetyCard own={own} chain={chain} />
           {currentVault !== null && (
             <p className="tier-b" data-testid="vault-next">
@@ -465,4 +470,27 @@ function BalanceLines({
       </ul>
     </section>
   );
+}
+
+/** #4064: the one later protection reminder, read from the holdings already
+ *  shown (keyed on their block, so it follows each re-read). */
+function ProtectionReminderSlot({
+  chain,
+  own,
+  rows,
+  complete,
+  block,
+}: {
+  chain: SupportedChain;
+  own: OwnStateClient;
+  rows: readonly HoldingRow[];
+  complete: boolean;
+  block: bigint;
+}) {
+  const diamond = chain.diamondAddress;
+  const facts = useOwnRead(['vault', 'protectReminder', diamond, block.toString(), complete], (c) =>
+    readReminderFacts(c, diamond, own.account, rows, complete),
+  );
+  if (!facts.data) return null;
+  return <ProtectionReminder chain={chain} own={own} protectionOn={facts.data.protectionOn} value={facts.data.value} />;
 }
