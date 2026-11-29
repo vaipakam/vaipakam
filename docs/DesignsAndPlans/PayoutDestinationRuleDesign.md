@@ -30,7 +30,7 @@ Two words carry the whole model for a user:
 
 ### 2.1 Terms
 
-- **Free balance** is the part of a vault its owner may take out. On chain it is the depository ledger (`LibDepositoryLedger`), bounded by what is not under a lien or an earmark. An offer's escrow, a loan's collateral, Auto-lend capital, a loan reserve and an amount held for a position are **purpose-bound** and are not free.
+- **Free balance** is the part of a vault its owner may take out. On chain it is the depository ledger (`LibDepositoryLedger`), bounded by what is not under a lien or an earmark. An offer's set-aside, a loan's collateral, Auto-lend capital, a loan reserve and an amount held for a position are **purpose-bound** and are not free.
 - **Releasing** an amount means turning purpose-bound balance into free balance. When the entitled user owns the vault the amount already sits in, nothing moves: the lien drops and the free-balance ledger rises. When the entitled user is someone else (a position changed hands), the amount moves to that user's vault and is free there.
 - **Held for a position** means purpose-bound balance that belongs to whoever holds a position NFT when they collect it (`heldForLender`, the lender and borrower claim rows, the borrower surplus row).
 
@@ -93,7 +93,7 @@ Who triggers a step decides whether a Collect is needed.
 
 - **The holder's own action** (cancel, size-down, take out surplus collateral, take back a reserve, a claim) releases at once. The caller is checked to hold the token, so the holder is known at that moment.
 - **Someone else's action on a live loan** (a repayment, a liquidation, a default, a periodic sale) cannot know who will hold the position when the money is wanted, and must not create a vault for a stranger or run a sanctions screen on one. The amount is held for the position and its holder collects it. This is #3629 and is unchanged.
-- **Someone else's action that ends an offer's claim on its escrow** (a match that closes the offer, a fill that leaves unused collateral) releases the leftover to the offer token's holder at that moment. In almost every case that is the creator, whose vault already holds it, so nothing moves. If the offer's token has changed hands, the leftover moves to the new holder's vault. A holder who cannot be paid (flagged, or a vault that cannot be made) must never block the other party's fill: the leftover then stays in the creator's vault, held for the offer's token, and its holder collects it later. #3744 builds this.
+- **Someone else's action that ends an offer's claim on its set-aside** (a match that closes the offer, a fill that leaves unused collateral) releases the leftover to the offer token's holder at that moment. In almost every case that is the creator, whose vault already holds it, so nothing moves. If the offer's token has changed hands, the leftover moves to the new holder's vault. A holder who cannot be paid (flagged, or a vault that cannot be made) must never block the other party's fill: the leftover then stays in the creator's vault, held for the offer's token, and its holder collects it later. #3744 builds this.
 
 A new loan's principal keeps going to the borrower's vault as free balance at the accept. The borrower is a party to that same transaction, as creator or acceptor.
 
@@ -232,7 +232,7 @@ Transient storage does not carry between a test's top-level calls on current for
 
 1. **Pay the wallet for an unprotected account and the vault for a protected one.** This is close to today. Rejected: one action has two outcomes by account type, every wallet-paying step carries its own protection checks, and a step another person triggers pushes tokens at a wallet that may refuse them.
 2. **Keep today's mix and explain it in the app.** Rejected: it is the confusion the owner raised, and copy cannot fix a model with three destinations.
-3. **Drop Collect and credit the holder's vault at every payment.** Rejected: a payer would create a vault for, and screen, a stranger; a position resting in a marketplace's escrow would be paid there; and an uncollected amount should travel with the position (owner rule 2026-11-15).
+3. **Drop Collect and credit the holder's vault at every payment.** Rejected: a payer would create a vault for, and screen, a stranger; a position resting in a marketplace's holding contract would be paid there; and an uncollected amount should travel with the position (owner rule 2026-11-15).
 4. **A "to my wallet" flag on every action.** Rejected: it is one wallet door per action, each needing the protection checks. The batch gives the same single click through the one door.
 5. **Withdraw all free balance at the end of a batch.** Rejected: it sweeps balance the user left on purpose, including VPFI held for a fee tier.
 6. **A standing "forward everything to my wallet" setting.** Rejected for now: it brings back wallet payments triggered by other people's actions, and a setting that redirects money is a target. It can be revisited as an owner-only, delayed setting if users ask.

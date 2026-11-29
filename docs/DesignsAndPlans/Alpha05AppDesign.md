@@ -825,7 +825,7 @@ above. Each resolves here, so a route reviewer needs no private file:
   side decides what posting locks in the poster's vault, and so where the
   balance, the allowance, the approval, the shortfall and the measured
   lock are read: the collateral for a request, the amount lent for an offer
-  (the protocol escrows the offer's largest amount when it is posted). A
+  (the protocol sets aside the offer's largest amount when it is posted). A
   lender's offer states one collateral figure that every borrower must
   lock; it is sent as both ends of the protocol's collateral range, as the
   protocol requires of a lender's offer. The lender's receipt states what
@@ -1417,7 +1417,7 @@ above. Each resolves here, so a route reviewer needs no private file:
   page before it, or the page cap, is said incomplete) and from the wallet's
   own records (every loan it was ever a party to or holds a position in and every offer it ever
   created, each read from its own record, a rental's prepaid fee token included, since an offer's
-  escrow stays in its creator's vault whoever holds its position; and the lent asset of every
+  set-aside stays in its creator's vault whoever holds its position; and the lent asset of every
   standing offer it owns, a cancelled one included, since funding one adds nothing to the deposit
   record), always from a list kept by the wallet that made the record; the page
   says that a plainly transferred asset shows only if one of those names it,

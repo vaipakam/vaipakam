@@ -208,7 +208,7 @@ file so implementers don't update a stale/duplicate doc.
 
 ---
 
-## Part 2 — #981: frozen-surplus escrow hardening
+## Part 2 — #981: frozen-surplus set-aside hardening
 
 The surplus is frozen into `loan.borrower`'s vault. Two leaks (Codex P1/P2):
 
@@ -340,9 +340,9 @@ exclusion must be scoped to ONLY the frozen surplus owed to someone else.
   `frozenVpfiOwedByVault` gates tier (must be scoped). Both released at claim.
 
 This keeps the funds in `loan.borrower`'s vault (no `recoverStuckERC20` concern,
-no bespoke escrow claim path) while making both the spend-guard and the tier
+no bespoke set-aside claim path) while making both the spend-guard and the tier
 honor the fact that the VPFI belongs to the delistable holder, not the vault
-owner. (Rejected: option B — diamond escrow under a non-tier counter — is
+owner. (Rejected: option B — diamond set-aside under a non-tier counter — is
 heavier and reintroduces the sweep concern for no extra safety here.)
 
 ### 2.3 Surface the new claim lane in read views + event (P2)
@@ -490,7 +490,7 @@ reading the live loan is the smaller, more consistent change.)
 5. `backstopFill` where `o.creator` was flagged after opt-in → reverts before
    `executeFill`.
 
-**#981 escrow:**
+**#981 set-aside:**
 6. Frozen NON-VPFI surplus is encumbered → stored `loan.borrower` cannot use it as
    `freeBalance` in a signed-offer materialisation; claim after delist still pays.
 7. Frozen VPFI surplus does not raise `loan.borrower`'s effective tier

@@ -42,7 +42,7 @@ Address-level screening splits every action into one of three buckets:
   repaid / defaulted / liquidated against. **Important divergence (see Open
   gaps):** the *intent* is that any protocol value owed to a flagged *recipient*
   defers to a Tier-1 claim rather than being paid inline — but the current
-  implementation only achieves that where an explicit held-proceeds escrow or the
+  implementation only achieves that where an explicit held-proceeds set-aside or the
   consolidation-move-out exemption applies. Most settlement branches deposit the
   recipient's share through `vaultDepositERC20From(...)` / `LibFacet.getOrCreateVault(...)`,
   which resolve the recipient's vault via `getOrCreateUserVault`, and that helper
@@ -98,7 +98,7 @@ gate). Read-only screen: `LibVaipakam.isSanctionedAddress(who)` (also exposed as
 | Keeper-driven auto-lifecycle (auto-refinance / auto-extend) | **Tier-1 BLOCK** | the keeper **and** the participating NFT holders | auto-refinance: `RefinanceFacet._refinanceLoanLogic` (screens `msg.sender` + `currentBorrowerNftOwner`); auto-extend: `AutoLifecycleFacet` | gap — see Open gaps |
 | Keeper reward payout (VPFI housekeeping reward) | **Soft-skip (NOT a revert)** — when the keeper is flagged the reward is forfeited (returns 0 + emits `KeeperRewardSkipped("sanctioned-keeper")`) so the housekeeping/sweep tx still completes; liveness is preserved and no value reaches the flagged keeper | the keeper (reward recipient) | `LibKeeperReward.payVpfiReward` | gap — see Open gaps |
 | Paid-notification billing (`NotificationFeeFacet.markNotifBilled`, `NOTIF_BILLER_ROLE`) | **BLOCK the payer, FAIL-CLOSED while the oracle is configured** (#2769) — a protocol fee taken out of the payer's vault for a service that wallet consented to (#2721). Not a close-out: nothing a counterparty is owed depends on it, and a refused bill leaves the side unbilled and retryable. A flagged payer reverts `SanctionedAddress`, and an unreadable oracle reverts `SanctionsOracleUnavailable` rather than charging an unscreened vault (frozen, not seized). With no oracle configured, no screen (the deploy-window rule). Only the payer of the side being billed is screened; the caller is the billing role | the payer (`loan.lender` / `loan.borrower` for the side) | `LibNotificationFee._requireClearedPayer`, called from `bill` (reached through `NotificationFeeFacet.markNotifBilled`) before the vault withdrawal | `NotificationFeeTest.t.sol::test_markNotifBilled_RefusesFlaggedPayer_BillsOnceDelisted`, `…::test_markNotifBilled_RefusesDuringOracleOutage_BillsOnRetry`, `…::test_markNotifBilled_FlaggedCounterpartyDoesNotBlockTheCleanSide` |
-| Offer cancel | **No direct gate, but indirectly blocked — enforcement gap.** `cancelOffer` itself calls no `_assertNotSanctioned`, but the refund routes through `VaultFactoryFacet.vaultWithdraw*` with `creator` as the vault owner, which resolves the creator's vault via `getOrCreateUserVault(creator)` → screens the creator. So a creator **flagged after posting** an unfilled offer (or a third party clearing that creator's expired offer) **reverts before the refund** — the creator's own escrowed capital can't be wound down while flagged. Intended as wind-down of one's own capital; the recipient-vault screen diverges | the **creator** (indirectly, via the refund vault) | `OfferCancelFacet.cancelOffer` (no direct gate; indirect vault-owner screen) | gap — see Open gaps |
+| Offer cancel | **No direct gate, but indirectly blocked — enforcement gap.** `cancelOffer` itself calls no `_assertNotSanctioned`, but the refund routes through `VaultFactoryFacet.vaultWithdraw*` with `creator` as the vault owner, which resolves the creator's vault via `getOrCreateUserVault(creator)` → screens the creator. So a creator **flagged after posting** an unfilled offer (or a third party clearing that creator's expired offer) **reverts before the refund** — the creator's own set-aside capital can't be wound down while flagged. Intended as wind-down of one's own capital; the recipient-vault screen diverges | the **creator** (indirectly, via the refund vault) | `OfferCancelFacet.cancelOffer` (no direct gate; indirect vault-owner screen) | gap — see Open gaps |
 
 **Invariant (intent):** no Tier-1 path may route fresh value to a flagged wallet,
 and no Tier-2 path may be turned into a fresh-value path for a flagged wallet.
@@ -116,7 +116,7 @@ are now of one kind:
   existing vault, frozen behind the position-NFT transfer restriction + the
   live-claimant (`msg.sender`/`nftOwner`) screens, so the counterparty is made
   whole. `cancelOffer` intentionally still reverts (the
-  creator's own escrow → freeze, no counterparty to make whole). The one
+  creator's own set-aside → freeze, no counterparty to make whole). The one
   remaining liveness residual is the `completeLoanSale` / `completeOffset`
   **completion** paths (a committed buyer) — a tracked follow-up in
   `_CodeVsDocsAudit.md`.
@@ -309,9 +309,9 @@ gate-disabled — a route-gate bypass.)
   `SanctionedProceedsLocked` event records each park. The parallel-sale
   `recordOfferSaleProceeds` live-lender-holder leg is screened at fill (atomic,
   no stranding). **`cancelOffer` is intentionally NOT
-  vault-locked:** its refund returns the creator's OWN escrowed funds (a move-OUT
+  vault-locked:** its refund returns the creator's OWN set-aside funds (a move-OUT
   from their own vault), so with no counterparty to make whole the existing revert
-  IS the desired freeze — the flagged creator's escrow stays put until the flag
+  IS the desired freeze — the flagged creator's set-aside stays put until the flag
   clears. (The `completeLoanSale` / `completeOffset` completion-path residual from
   (b) remains the one open follow-up — see the new `_CodeVsDocsAudit.md` finding.)
 - **UI submit-disable on the flagged signal.** Pages warn via `SanctionsBanner`
@@ -327,5 +327,5 @@ gate-disabled — a route-gate bypass.)
   a value-to-a-flagged-wallet path), so it needs no Tier-1 revert test. The
   **offer-cancel** row is folded into the recipient-vault-brick gap (f) above: it
   is not a fresh-value-to-flagged path, but the indirect refund screen means a
-  flagged creator can't wind down their own escrow — that's the liveness gap, not
+  flagged creator can't wind down their own set-aside — that's the liveness gap, not
   a missing block.

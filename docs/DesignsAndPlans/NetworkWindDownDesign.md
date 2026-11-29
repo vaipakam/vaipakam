@@ -190,8 +190,9 @@ One switch, asked at the Terms rule's sites through the Terms rule's host.
   date from the reserve keeps working.
 - **A rate auction in progress** is unwound and every bid is released, when
   that feature is built.
-- **A loan in the fallback state** follows its own steps to the end. It has
-  no date by which it must end (section 7).
+- **A loan in the fallback state** follows its own steps to the end. Anyone
+  may finish it in kind 30 days after it entered that state (section 7,
+  `FallbackDatedEndDesign.md`).
 
 The earliest day a network can be Closed is read from the chain: the latest
 grace end among the loans then open, each read through the loan clock
@@ -383,4 +384,4 @@ Signers, proposal text and readbacks for each step are the runbook's.
 | Closing and closed views, and the notices | App threads |
 | Pass sets for a closing network | Keeper thread |
 | The order for leaving the reward sources | Reward builder |
-| Whether an unclaimed fallback gets a dated end | Design thread (#3865) |
+| The dated end of an unclaimed fallback (settled: 30 days, `FallbackDatedEndDesign.md`) | Builder of #3865 |

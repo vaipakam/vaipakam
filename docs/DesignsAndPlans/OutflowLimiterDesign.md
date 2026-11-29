@@ -64,7 +64,7 @@ What decides is the #3205 **destination class**, never the route.
 | Class | Delay meter + vault cap | Brake | Why |
 | --- | --- | --- | --- |
 | Owner: the owner's wallet or an allowlisted address | yes | yes | The wallet outflow the decision means: withdrawals, payout releases, escape withdrawals, surplus collateral to a wallet, a released lien leaving later |
-| Counterparty, position holder, seller claim, Diamond transient, listing escrow, backstop | no | no | Protocol destinations inside the system, each bound to a lien. Under #3268 the lender is paid vault to vault |
+| Counterparty, position holder, seller claim, Diamond transient, listing-locker, backstop | no | no | Protocol destinations inside the system, each bound to a lien. Under #3268 the lender is paid vault to vault |
 | Swap adapter, order taker, conduit | no | no (**Default**, Q4) | The value returns in the same transaction, under the 6% floor. Counting it would let a wave of liquidations trip the pause |
 | Treasury, incentive | no | counted, never held | These leave the system but must stay unblockable (#3178) |
 | Clawback to the recovery address (#3246) | **exempt** | **exempt** | It is the defence against a thief, so it never waits, is never held and never trips a pause. It still emits `VaultOutflow` |
