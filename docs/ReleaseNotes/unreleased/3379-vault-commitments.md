@@ -9,3 +9,7 @@ The rules live in a new code contract, fixed in the vault code and reached by de
 This is a fresh-deploy change, carried with B3.
 
 Advances #3379. The openings that use these commitments (posting, accepting, the lending mandate, the reserves, the due-date plan, the refinance request) follow in this part, as the outflow policy design describes.
+
+Each vault now also keeps one row for each lien it backs: a lender offer's principal, what an open offer holds, a loan's collateral, the amount set aside to lend in each asset, and each reserve of a borrowing. The total the vault holds under liens moves with these rows in the same step. The vault refuses any change that names a different asset, releases more than the lien holds, or touches a lien it does not hold. So a booking error on the platform's side fails loudly instead of drifting.
+
+A collateral lien's row also has room for the loan terms the borrower signed. From those terms the vault will work out, at any moment, the most the loan can owe: the principal still owed, plus interest at the highest rate the terms allow for the real time elapsed, plus the late-fee cap and the fees. Interest runs until the loan is closed, so this figure is never fixed in advance. The signed terms are recorded when openings present their commitments, and no check reads this figure before the receipts arrive.

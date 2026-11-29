@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
 
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
@@ -46,8 +47,170 @@ contract VaultLedger {
     error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
+    /// @notice #3379 B3 part 2 — the lien `key` (class `class_`, `ref`) now
+    ///         holds `amount` of `asset` #`tokenId` in this vault; 0 = released.
+    event LienChanged(
+        bytes32 indexed key, uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount
+    );
+    /// @notice The collateral lien `key` records these signed terms.
+    event CollateralLienTerms(
+        bytes32 indexed key,
+        uint256 principalOwed,
+        uint32 highestRateBps,
+        uint32 termSecs,
+        bool fullTermMin,
+        uint256 lateFeeCap,
+        uint256 feesAllowed,
+        uint64 earliestTake
+    );
+    /// @notice The principal the collateral lien `key` records as owed moved
+    ///         to `principalOwed`; `interestBound` is the bound stamped then.
+    event LienPrincipalOwed(bytes32 indexed key, uint256 principalOwed, uint256 interestBound);
+
+    /// @notice A lien class this record does not keep.
+    error LienClassUnknown(uint8 class_);
+    /// @notice A change that names another asset or id than the lien holds.
+    error LienMismatch(bytes32 key, address asset, uint256 tokenId);
+    /// @notice A decrease larger than the lien holds.
+    error LienUnderflow(bytes32 key, uint256 requested, uint256 amount);
+    /// @notice A change to a lien this vault does not hold.
+    error LienMissing(bytes32 key);
+    /// @notice A move onto a key that already holds a lien.
+    error LienExists(bytes32 key);
+
     constructor() {
         SELF = address(this);
+    }
+
+    /**
+     * @notice #3379 B3 part 2 — raise or lower the lien of `class_` for
+     *         `ref` in this vault, and the `liened` figure with it, in one
+     *         step. The first raise opens the row; a lowering to zero deletes
+     *         it. Only the vault's Diamond.
+     */
+    function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
+        external
+    {
+        _write();
+        if (amount == 0) return;
+        if (class_ == LT.NONE || class_ > LT.RESERVE) revert LienClassUnknown(class_);
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(class_, ref);
+        LT.Lien storage r = l.liens[k];
+        if (r.class_ == LT.NONE) {
+            if (!up) revert LienMissing(k);
+            r.class_ = class_;
+            r.asset = asset;
+            r.tokenId = tokenId;
+            r.openedAt = uint64(block.timestamp);
+            r.stampedAt = uint64(block.timestamp);
+        } else if (r.asset != asset || r.tokenId != tokenId) {
+            revert LienMismatch(k, asset, tokenId);
+        }
+        uint256 cur = r.amount;
+        uint256 next;
+        if (up) {
+            next = cur + amount;
+            l.liened[asset][tokenId] += amount;
+        } else {
+            if (amount > cur) revert LienUnderflow(k, amount, cur);
+            next = cur - amount;
+            uint256 agg = l.liened[asset][tokenId];
+            if (amount > agg) revert LedgerUnderflow(LIENED, asset, tokenId, amount, agg);
+            l.liened[asset][tokenId] = agg - amount;
+        }
+        if (next == 0) delete l.liens[k];
+        else r.amount = next;
+        emit LienChanged(k, class_, ref, asset, tokenId, next);
+    }
+
+    /**
+     * @notice Move this vault's lien of `class_` from `fromRef` to `toRef`
+     *         whole, terms and all: a refinance whose new loan carries the old
+     *         loan's collateral unchanged. Only the vault's Diamond.
+     */
+    function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 from = LT.key(class_, fromRef);
+        bytes32 to = LT.key(class_, toRef);
+        LT.Lien memory r = l.liens[from];
+        if (r.class_ == LT.NONE) revert LienMissing(from);
+        if (l.liens[to].class_ != LT.NONE) revert LienExists(to);
+        l.liens[to] = r;
+        delete l.liens[from];
+        emit LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
+        emit LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
+    }
+
+    /**
+     * @notice Record the signed terms of the collateral lien for `loanId`
+     *         (§3.7.2 item 3): the principal owed, the highest rate, the term
+     *         and its full-term minimum, the late-fee cap and fees as amounts,
+     *         the earliest time the collateral may be taken, the loan-to-value
+     *         limit and both sides' position tokens. The interest bound starts
+     *         at zero from now. Only the vault's Diamond, on an open lien.
+     */
+    function setCollateralTerms(uint256 loanId, LT.Lien calldata terms) external {
+        _write();
+        bytes32 k = LT.key(LT.COLLATERAL, loanId);
+        LT.Lien storage r = L.layout().liens[k];
+        if (r.class_ != LT.COLLATERAL) revert LienMissing(k);
+        r.ownToken = terms.ownToken;
+        r.otherToken = terms.otherToken;
+        r.commitment = terms.commitment;
+        r.principalOwed = terms.principalOwed;
+        r.interestBound = 0;
+        r.stampedAt = uint64(block.timestamp);
+        r.feesAllowed = terms.feesAllowed;
+        r.lateFeeCap = terms.lateFeeCap;
+        r.earliestTake = terms.earliestTake;
+        r.termSecs = terms.termSecs;
+        r.highestRateBps = terms.highestRateBps;
+        r.ltvBps = terms.ltvBps;
+        r.fullTermMin = terms.fullTermMin;
+        emit CollateralLienTerms(
+            k,
+            terms.principalOwed,
+            terms.highestRateBps,
+            terms.termSecs,
+            terms.fullTermMin,
+            terms.lateFeeCap,
+            terms.feesAllowed,
+            terms.earliestTake
+        );
+    }
+
+    /// @notice Move the principal the collateral lien for `loanId` records as
+    ///         owed, stamping the interest bound. Only the vault's Diamond.
+    function setPrincipalOwed(uint256 loanId, uint256 principalOwed) external {
+        _write();
+        bytes32 k = LT.key(LT.COLLATERAL, loanId);
+        LT.Lien storage r = L.layout().liens[k];
+        if (r.class_ != LT.COLLATERAL) revert LienMissing(k);
+        LT.Lien memory m = r;
+        LT.restamp(m, principalOwed, block.timestamp);
+        r.interestBound = m.interestBound;
+        r.principalOwed = principalOwed;
+        r.stampedAt = m.stampedAt;
+        emit LienPrincipalOwed(k, principalOwed, m.interestBound);
+    }
+
+    /// @notice The lien of `class_` for `ref` in this vault (an empty row if none).
+    function lienOf(uint8 class_, uint256 ref) external view returns (LT.Lien memory) {
+        return L.layout().liens[LT.key(class_, ref)];
+    }
+
+    /// @notice The most the loan behind this vault's collateral lien for
+    ///         `loanId` can owe now (0 if this vault holds no such lien).
+    function ceilingOf(uint256 loanId) external view returns (uint256) {
+        return LT.ceiling(L.layout().liens[LT.key(LT.COLLATERAL, loanId)], block.timestamp);
+    }
+
+    /// @dev A write: by delegatecall from a vault, asked by its Diamond.
+    function _write() private view {
+        if (address(this) == SELF) revert NotDelegateCall();
+        if (msg.sender != ILedgerVaultSelf(address(this)).vaultDiamond()) revert LedgerNotDiamond(msg.sender);
     }
 
     /**

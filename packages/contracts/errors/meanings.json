@@ -1750,6 +1750,31 @@
       "actor": "nobody",
       "internal": true,
       "message": "Something went wrong inside the platform: a commitment's terms did not have the shape their kind requires. Nothing was changed."
+    },
+    "LienClassUnknown": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to book a kind of lien it does not keep. Nothing was changed.",
+      "internal": true
+    },
+    "LienMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused a lien change that named a different asset than the lien it holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to release more from a lien than the lien holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienMissing": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to change a lien it does not hold. Nothing was changed.",
+      "internal": true
+    },
+    "LienExists": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to move a lien onto a record that already holds one. Nothing was changed.",
+      "internal": true
     }
   }
 }

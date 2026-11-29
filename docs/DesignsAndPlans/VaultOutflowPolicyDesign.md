@@ -1467,6 +1467,40 @@ reached through the vault's fallback.
   holding does not see such a send.
 - **Sizes:** the vault code is 24,070 bytes and `VaultCommitments` 6,340.
 
+**Part 2b (lien rows, 2026-11-29).** `VaultLedger` now keeps one row per lien
+the vault backs (`LibVaultLienTypes`, the one source of the classes, the row,
+the key and the ceiling rule).
+- **Keys.** A row is keyed by class and `ref`: a lender offer's principal by
+  the offer id, an open offer's hold by its position token, asset and id, a
+  loan's collateral by the loan id, the lending mandate by the lending asset,
+  and a borrowing's reserve by the borrowing and kind.
+- **One writer.** `LibEncumbrance` books every change of those families
+  through one private call (`_row`). The vault's `lienAdjust` moves the row and
+  the liened figure together. It refuses a change naming another asset, a
+  release beyond the row and a change to a row it does not hold. A refinance
+  that carries the collateral unchanged moves the row whole (`lienRekey`).
+- **What stays aggregate-only.** The families part 3 turns into amounts held
+  for a position (lender and borrower proceeds, amounts held for the lender,
+  seller interest, the parked leg) still move only the liened figure.
+- **The ceiling.** It is computed at each step by `LibVaultLienTypes.ceiling`:
+  - the principal still owed;
+  - plus the interest bound stamped when that principal last changed;
+  - plus interest at the highest rate over the real time since the stamp, and
+    over at least the whole signed term for a full-term loan;
+  - plus the late-fee cap fixed at opening;
+  - plus the fees allowed.
+
+  The late-fee cap is recorded as an amount, fixed when the lien opens, rather
+  than as a rate on the principal still owed. That keeps it an outer bound when
+  the late fee is charged on the principal lent.
+- **What 2b does not do yet.** A collateral row's signed terms are written by
+  `setCollateralTerms`, which part 2c calls with the accepted commitment's
+  terms. Until then a row carries amounts only, and `ceilingOf` reads 0. No
+  check reads the ceiling before part 3.
+- **Two records in the meantime.** The Diamond's own per-lien amounts stay
+  beside the rows. The vault's refusals make any drift between them loud. They
+  retire when the receipts (part 3) let the Diamond read the vault instead.
+
 ## 9. Order of work
 
 1. #3204's build (central vault code; it supplies the code-hash identity

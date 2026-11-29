@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {Test} from "forge-std/Test.sol";
+import {RepayFacetTest} from "./RepayFacetTest.t.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+
+/**
+ * @title  VaultLienRowsTest
+ * @notice #3379 Stage B3 part 2b — each vault keeps one row per lien it backs,
+ *         and the liened figure moves with the rows: an offer's principal row
+ *         opens at posting and leaves at the fill, the loan's collateral row
+ *         opens at the fill and leaves at the repayment, and the vault refuses
+ *         a change that does not match its row.
+ */
+contract VaultLienRowsTest is RepayFacetTest {
+    function _vaultOf(address who) internal returns (VaipakamVaultImplementation) {
+        return VaipakamVaultImplementation(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who));
+    }
+
+    function _row(address who, uint8 cls, uint256 ref) internal returns (LT.Lien memory) {
+        return abi.decode(_vaultOf(who).ledger(abi.encodeCall(VaultLedger.lienOf, (cls, ref))), (LT.Lien));
+    }
+
+    function _liened(address who, address asset) internal returns (uint256 l) {
+        (, l,) = abi.decode(
+            _vaultOf(who).ledger(abi.encodeCall(VaultLedger.figures, (asset, uint256(0)))), (uint256, uint256, uint256)
+        );
+    }
+
+    function test_rowsFollowTheLoan_offerToRepay() public {
+        helperOfferLoan();
+        // The lender offer (id 1) filled whole: its principal row is gone.
+        assertEq(_row(lender, LT.OFFER_PRINCIPAL, 1).amount, 0, "offer principal row closed at the fill");
+        // The loan's collateral row is the loan's collateral.
+        LT.Lien memory c = _row(borrower, LT.COLLATERAL, 1);
+        assertEq(c.class_, LT.COLLATERAL);
+        assertEq(c.asset, mockCollateralERC20);
+        assertEq(c.amount, 1500, "collateral row = the loan's collateral");
+        assertEq(_liened(borrower, mockCollateralERC20), 1500, "the liened figure is the row");
+
+        vm.warp(block.timestamp + 15 days);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(1);
+        // The collateral stays liened until the borrower side claims it.
+        assertEq(_row(borrower, LT.COLLATERAL, 1).amount, 1500, "held for the claim");
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(1);
+        assertEq(_row(borrower, LT.COLLATERAL, 1).class_, LT.NONE, "the claim releases the row");
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+    }
+
+    function test_vaultRefusesAMismatchedChange() public {
+        helperOfferLoan();
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.startPrank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.LienMismatch.selector, LT.key(LT.COLLATERAL, 1), mockERC20, uint256(0))
+        );
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockERC20, 0, 1, false)));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.LienUnderflow.selector, LT.key(LT.COLLATERAL, 1), uint256(1501), uint256(1500))
+        );
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockCollateralERC20, 0, 1501, false)));
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 99, mockCollateralERC20, 0, 1, false)));
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LienClassUnknown.selector, uint8(9)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (9, 1, mockCollateralERC20, 0, 1, true)));
+        vm.stopPrank();
+    }
+
+    function test_onlyTheDiamondWritesRows() public {
+        helperOfferLoan();
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, borrower));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockCollateralERC20, 0, 1500, false)));
+    }
+}
+
+/**
+ * @title  VaultLienCeilingTest
+ * @notice #3379 Stage B3 part 2b — the computed ceiling (ruled 2026-11-20) is
+ *         never below what a loan owes, at any moment and across part
+ *         repayments, including a default run months after a long pause. The
+ *         debt here is the platform's rule written out independently: simple
+ *         interest per second on the principal outstanding at the loan's rate,
+ *         plus a late fee no larger than the cap, plus the fees.
+ */
+contract VaultLienCeilingTest is Test {
+    function _lien(uint256 principal, uint32 rateBps, uint32 termSecs, bool fullTerm)
+        internal
+        view
+        returns (LT.Lien memory l)
+    {
+        l.class_ = LT.COLLATERAL;
+        l.principalOwed = principal;
+        l.highestRateBps = rateBps;
+        l.termSecs = termSecs;
+        l.fullTermMin = fullTerm;
+        l.lateFeeCap = (principal * 500) / 10_000;
+        l.feesAllowed = 7;
+        l.openedAt = uint64(block.timestamp);
+        l.stampedAt = uint64(block.timestamp);
+    }
+
+    function testFuzz_ceilingCoversTheDebt(
+        uint96 principal,
+        uint16 rateBps,
+        uint32 firstLeg,
+        uint32 lateBy,
+        uint8 repaidPct
+    ) public {
+        principal = uint96(bound(principal, 1e6, 1e30));
+        rateBps = uint16(bound(rateBps, 1, 10_000));
+        firstLeg = uint32(bound(firstLeg, 0, 400 days));
+        lateBy = uint32(bound(lateBy, 0, 3 * 365 days));
+        repaidPct = uint8(bound(repaidPct, 0, 99));
+        uint32 term = 30 days;
+        LT.Lien memory l = _lien(principal, rateBps, term, false);
+        uint256 start = block.timestamp;
+
+        // Debt accrued over the first leg at the loan's own rate.
+        uint256 owedInterest = (uint256(principal) * rateBps * firstLeg) / (10_000 * 365 days);
+        vm.warp(start + firstLeg);
+        // A part repayment of principal, stamped on the lien.
+        uint256 repaid = (uint256(principal) * repaidPct) / 100;
+        uint256 left = uint256(principal) - repaid;
+        LT.restamp(l, left, block.timestamp);
+        // A long pause and a late default: real time runs on.
+        vm.warp(block.timestamp + lateBy);
+        owedInterest += (left * rateBps * lateBy) / (10_000 * 365 days);
+        uint256 lateFee = (uint256(principal) * 500) / 10_000; // the most the late fee can be
+        uint256 owed = left + owedInterest + lateFee + 7;
+        assertGe(LT.ceiling(l, block.timestamp), owed, "ceiling below the debt");
+    }
+
+    function test_fullTermMinimum_boundsAtLeastTheWholeTerm() public {
+        LT.Lien memory l = _lien(1e18, 1000, 90 days, true);
+        // Repaid on day one: a full-term loan owes the whole term's interest.
+        vm.warp(block.timestamp + 1 days);
+        uint256 termInterest = (1e18 * 1000 * uint256(90 days)) / (10_000 * 365 days);
+        assertGe(LT.ceiling(l, block.timestamp), 1e18 + termInterest + l.lateFeeCap + 7);
+    }
+
+    function test_otherClasses_haveNoCeiling() public pure {
+        LT.Lien memory l;
+        l.class_ = LT.OFFER_PRINCIPAL;
+        l.principalOwed = 1e18;
+        assertEq(LT.ceiling(l, 1e9), 0);
+    }
+}

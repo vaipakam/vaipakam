@@ -19,6 +19,9 @@ interface IVaultLedgerWrite {
 interface IVaultLedgerCode {
     function adjust(uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external;
     function figures(address asset, uint256 tokenId) external view returns (uint256, uint256, uint256);
+    function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
+        external;
+    function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
 }
 
 /**
@@ -44,14 +47,39 @@ library LibVaultLedger {
     /// @notice Raise or lower one figure of `user`'s vault record.
     function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
         if (amount == 0) return;
-        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
-        if (vault == address(0)) revert LedgerVaultMissing(user);
-        IVaultLedgerWrite(vault).ledger(
+        IVaultLedgerWrite(_vault(user)).ledger(
             abi.encodeCall(IVaultLedgerCode.adjust, (figure, asset, tokenId, amount, up))
         );
     }
 
     /// @notice `user`'s vault record for one holding; zeros with no vault.
+    /// @notice #3379 B3 part 2 — raise or lower the lien of `class_` for
+    ///         `ref` in `user`'s vault, and its liened figure with it.
+    function lienAdjust(
+        address user,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool up
+    ) internal {
+        if (amount == 0) return;
+        IVaultLedgerWrite(_vault(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdjust, (class_, ref, asset, tokenId, amount, up))
+        );
+    }
+
+    /// @notice Move `user`'s vault's lien of `class_` from `fromRef` to `toRef`.
+    function lienRekey(address user, uint8 class_, uint256 fromRef, uint256 toRef) internal {
+        IVaultLedgerWrite(_vault(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienRekey, (class_, fromRef, toRef)));
+    }
+
+    function _vault(address user) private view returns (address vault) {
+        vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) revert LedgerVaultMissing(user);
+    }
+
     function figures(address user, address asset, uint256 tokenId)
         internal
         view

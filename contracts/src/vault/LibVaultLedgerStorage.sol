@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLienTypes} from "./LibVaultLienTypes.sol";
+
 /**
  * @title  LibVaultLedgerStorage
  * @author Vaipakam Developer Team
@@ -33,6 +35,11 @@ library LibVaultLedgerStorage {
         /// @notice The part of `tracked` held for a position (§3.7.2 item 5),
         ///         which only that position's holder can receive.
         mapping(address asset => mapping(uint256 tokenId => uint256)) held;
+        /// @notice #3379 B3 part 2 — one row per lien this vault backs
+        ///         (`LibVaultLienTypes`), keyed by class and `ref`. The
+        ///         `liened` figure is the sum of these rows plus the liens of
+        ///         the families part 3 turns into amounts held for a position.
+        mapping(bytes32 key => LibVaultLienTypes.Lien) liens;
     }
 
     function layout() internal pure returns (Layout storage l) {
