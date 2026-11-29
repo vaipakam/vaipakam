@@ -229,12 +229,13 @@ contract LenderIntentCapitalTest is SetupTest {
         LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 0);
     }
 
-    // ─── 3. Withdraw — releases into the vault's free balance ──────────────
+    // ─── 3. Withdraw — the owner's own money, through the owner door ──────
 
-    /// @dev Payout rule (2026-11-19): the capital stays in the lender's vault
-    ///      and becomes free balance there; the wallet is untouched and the
-    ///      ordinary Withdraw takes it out.
-    function test_withdraw_releasesIntoFreeBalance_andDecrements() public {
+    /// @dev The lending balance is the owner's own money, so its withdrawal
+    ///      is the owner's Withdraw: one call through the outflow policy's
+    ///      owner door. Without protected mode it reaches the wallet at once;
+    ///      the depository holding is not touched (it was never credited).
+    function test_withdraw_paysTheOwnerDoor_andDecrements() public {
         _setIntent();
         _fund(PRINCIPAL);
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
@@ -242,17 +243,14 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
         assertEq(_capital(), 0, "capital drained");
-        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "wallet untouched");
-        assertEq(_depository(lender), freeBefore + PRINCIPAL, "free balance rose");
-        vm.prank(lender);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
-        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "the Withdraw pays it");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid to the wallet");
+        assertEq(_depository(lender), freeBefore, "no free balance credited");
     }
 
     /// @dev Protected account mode — once a signer majority has replaced the
-    ///      lender's wallet, the old wallet can no longer release the intent's
-    ///      capital, and the controller can. Nothing is queued: the capital
-    ///      becomes free in the account's vault.
+    ///      lender's wallet, the old wallet can no longer withdraw the intent's
+    ///      capital, and the controller can: the owner door queues the payout
+    ///      to the controller behind the account's delay.
     function test_withdraw_byControllerAfterReplacement() public {
         _setIntent();
         _fund(PRINCIPAL);
@@ -265,13 +263,16 @@ contract LenderIntentCapitalTest is SetupTest {
         );
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
 
-        uint256 freeBefore = _depository(lender);
         vm.prank(nominee);
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
-        assertEq(_capital(), 0, "capital released");
-        assertEq(ERC20(mockERC20).balanceOf(nominee), 0, "nothing paid");
-        assertEq(VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender).length, 0, "nothing queued");
-        assertEq(_depository(lender), freeBefore + PRINCIPAL, "free in the vault");
+        assertEq(_capital(), 0, "capital withdrawn");
+        assertEq(ERC20(mockERC20).balanceOf(nominee), 0, "queued, not paid");
+        uint256[] memory ids = VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender);
+        assertEq(ids.length, 1, "one queued payout");
+        assertEq(VaultPayoutFacet(address(diamond)).getPendingPayout(ids[0]).recipient, nominee, "to the controller");
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        VaultPayoutFacet(address(diamond)).releasePayout(ids[0]);
+        assertEq(ERC20(mockERC20).balanceOf(nominee), PRINCIPAL, "paid to the controller");
     }
 
     function _depository(address who) internal view returns (uint256) {
@@ -483,11 +484,9 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
         assertEq(_capital(), 0, "VPFI capital withdrawn");
-        // The payout rule: the released capital is free balance in the same
-        // vault, so it still counts for the tier until the owner's Withdraw.
-        assertEq(_tierDayClose(lender), PRINCIPAL, "free VPFI in the vault still counts");
-        LibTestPayout.withdrawAllFree(address(diamond), lender);
-        assertEq(_tierDayClose(lender), 0, "tier record follows the owner's Withdraw");
+        // The owner door pays the wallet at once, so the VPFI leaves the
+        // vault and the tier record follows it out in the same call.
+        assertEq(_tierDayClose(lender), 0, "tier record follows the withdrawal");
     }
 
     /// @dev #2860 — a funded intent whose lending asset becomes VPFI after
