@@ -293,6 +293,14 @@
     "./serviceErrors": {
       "types": "./src/serviceErrors.ts",
       "default": "./src/serviceErrors.ts"
+    },
+    "./floatingCapPreselect": {
+      "types": "./src/floatingCapPreselect.ts",
+      "default": "./src/floatingCapPreselect.ts"
+    },
+    "./protectionPrompt": {
+      "types": "./src/protectionPrompt.ts",
+      "default": "./src/protectionPrompt.ts"
     }
   },
   "scripts": {
