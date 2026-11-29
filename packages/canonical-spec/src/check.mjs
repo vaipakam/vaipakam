@@ -237,6 +237,11 @@ export function checkSpec(parsed, opts = {}) {
     }
     // **Refused for:** names glossary parties, once the glossary lists them,
     // read by the same rule the catalogue keys it by.
+    // Every refusal says whom it is refused for, once the glossary lists
+    // the parties (design ruling 2026-11-29): a party list, "anyone but …",
+    // or "anyone." for a refusal that does not turn on who asks.
+    if (s.kind === 'refusal' && s.parts['Refused for'] == null && parties.parties.length)
+      add(s.file, s.line, 'party', `${s.id}: a refusal needs a **Refused for:** line (the parties it is refused for, "anyone but …", or "anyone.")`);
     if (s.parts['Refused for'] != null && parties.parties.length)
       for (const e of readRefusedFor(s.parts['Refused for'], parties).errors) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${e}`);
     // **Holds through:** names glossary conditions, once the glossary lists them.
