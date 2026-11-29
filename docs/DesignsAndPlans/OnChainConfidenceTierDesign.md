@@ -34,7 +34,8 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    recorded it. An hour's verdict is the LOWEST reading recorded in it, whoever recorded
    first.
 2. **Time at depth** is counted by the chain from readings. An hour counts toward a step when
-   its verdict cleared that step's size. An hour with no reading does not count and does not
+   it has ended and its verdict cleared that step's size. The hour still running never
+   counts, because a lower reading may yet become its verdict. An hour with no reading does not count and does not
    reset. The counted hours must fall within twice the time at depth (2 days; 14 days for the
    top step): older hours drop out of the count. The keeper's runs come at times that cannot
    be predicted inside the hour.
@@ -49,9 +50,11 @@ asset at the lowest tier; a wrong keeper raises a tier early.
    carries on. A real withdrawal of liquidity therefore lowers the tier within a morning.
 5. **Pools with no time-weighted record** can hold a tier already held but never add an hour
    toward a step up. The top tier is reached only through a pool that keeps one.
-6. **The 30 days at the top tier**: the proven tier rises to the top only
-   after the top step has been held 30 days in a row with no confirmed failure; the exposure
-   limit reads the proven tier, per-loan caps read the held tier.
+6. **The 30 days at the top tier**: the proven tier rises to the top only after the top step
+   has been held, with no confirmed failure, across 30 days' worth of ended hours whose
+   verdict cleared the top size, all inside 60 days. An hour with no reading adds nothing, so
+   the 30 days cannot be earned through silence. The exposure limit reads the proven tier;
+   per-loan caps read the held tier.
 7. **Off-chain evidence can only hold back.** The keeper keeps a role with one power: to hold
    an asset one or more steps below what the chain has earned, with a published reason code
    (a sale route that does not clear, an outside source's clear negative). Each off-chain
@@ -98,7 +101,9 @@ visible and lapses.
 
 ## 6. Tests owed
 
-A step up one hour short and at the hour; readings in the same hour (one counts); an empty
+A step up one hour short and at the hour; a step called on a clearing reading in the hour
+still running (refused) and a lower reading later in that hour; the 30 days with empty hours
+(they add nothing) and with the clearing hours spread past 60 days; readings in the same hour (one counts); an empty
 hour, several empty hours; a failing reading alone (pause, no loss); two failing readings in
 one hour, in one block, in one transaction (no loss); failing verdicts in two distinct hours
 (no loss) and in three (loss by the least of the three, restart); a clearing verdict between
