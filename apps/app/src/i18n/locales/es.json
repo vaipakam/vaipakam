@@ -234,9 +234,9 @@
       "matchesHidden_other": "{{count}} ofertas coincidentes están ocultas porque una revisión de seguridad independiente marcó uno de sus tokens como peligroso.",
       "matchesUnscreenedTail": "Hay más ofertas coincidentes además de las revisadas aquí. No se recomiendan sin una revisión de seguridad. El Libro de ofertas las muestra todas y marca las que la revisión de seguridad señala.",
       "matchesOfferBookLink": "Abrir el Libro de ofertas",
-      "tierIlliquid": "Nivel de liquidez 0: la plataforma no mide ningún mercado con profundidad suficiente para este token, así que cuenta como ilíquido. Como garantía vale cero y, en un impago, pasa al prestamista tal como está.",
+      "tierIlliquid": "Nivel de liquidez 0 de 3: la propia medición en cadena de la plataforma encuentra en los pools de este token muy poca profundidad para llegar al nivel 1. Más alto es más profundo.",
       "tierLine": "Nivel de liquidez {{tier}} de 3: la medida propia de la plataforma, en cadena, de cuánto de este token pueden absorber sus pools. Más alto es más profundo.",
-      "tierHeld": "Sus pools miden nivel {{measured}}, pero la comprobación de liquidez de la plataforma solo ha confirmado el nivel {{confirmed}} por ahora, así que se aplica el nivel más bajo.",
+      "tierHeld": "Sus pools miden el nivel {{measured}}, pero el límite de confianza de la plataforma para este token es el nivel {{confirmed}}, así que se aplica el nivel más bajo.",
       "tierUnread": "No pudimos leer el nivel de liquidez de este token ahora mismo.",
       "rankLine": "Puesto n.º {{rank}} por tamaño de mercado en la lista de {{source}} del {{date}}. Datos de {{source}}."
     },

@@ -219,10 +219,12 @@ export function AssetPicker({
       ) : showCustom && isAddressLike(value) && security.isError ? (
         <span className="field-hint">{copy.tokenSecurity.pickerUnknown}</span>
       ) : null}
-      {pasted !== undefined && tiers.data ? (
-        <TierHint statement={tierStatement(tiers.data)} />
-      ) : pasted !== undefined && tiers.isError ? (
+      {/* The error first: a failed refetch keeps the last tier in `data`,
+          and showing it would present an old reading as the current one. */}
+      {pasted !== undefined && tiers.isError ? (
         <span className="field-hint">{copy.tokenSecurity.tierUnread}</span>
+      ) : pasted !== undefined && tiers.data ? (
+        <TierHint statement={tierStatement(tiers.data)} />
       ) : null}
       {pasted !== undefined
         ? (ranks.data ?? []).map((r) => (
@@ -239,7 +241,7 @@ export function AssetPicker({
 /** The tier line, and why a lower tier applies when the confidence check
  *  holds it below what the pools measure. */
 function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }) {
-  if (statement.kind === 'illiquid') {
+  if (statement.kind === 'tierZero') {
     return (
       <span className="field-hint" data-testid="asset-tier">
         {copy.tokenSecurity.tierIlliquid}

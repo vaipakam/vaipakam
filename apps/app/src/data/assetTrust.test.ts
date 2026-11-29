@@ -5,8 +5,8 @@ const A = '0x00000000000000000000000000000000000000aA';
 const NOW = 1_800_000_000;
 
 describe('tierStatement (#4077)', () => {
-  it('says illiquid at tier 0', () => {
-    expect(tierStatement({ onChain: 0, confidence: 1, effective: 0 })).toEqual({ kind: 'illiquid' });
+  it('states tier 0 as a depth reading', () => {
+    expect(tierStatement({ onChain: 0, confidence: 1, effective: 0 })).toEqual({ kind: 'tierZero' });
   });
   it('states the applied tier, and why when the confidence check holds it lower', () => {
     expect(tierStatement({ onChain: 3, confidence: 3, effective: 3 })).toEqual({ kind: 'tier', tier: 3, heldBy: null });

@@ -234,9 +234,9 @@
       "matchesHidden_other": "independent security check가 tokens 중 하나를 dangerous로 flag해 {{count}} matching offers가 hidden되었습니다.",
       "matchesUnscreenedTail": "여기서 확인한 것 외에도 조건에 맞는 오퍼가 더 있습니다. 보안 검사 없이 추천하지는 않습니다. 오퍼 북은 모든 오퍼를 보여 주며 보안 검사가 경고한 오퍼를 표시합니다.",
       "matchesOfferBookLink": "오퍼 북 열기",
-      "tierIlliquid": "유동성 등급 0: 플랫폼이 이 토큰에 충분히 깊은 시장을 측정하지 못해 비유동 자산으로 간주됩니다. 담보로서 가치는 0이며, 채무불이행 시 그대로 대출자에게 넘어갑니다.",
+      "tierIlliquid": "유동성 등급 0/3: 플랫폼 자체의 온체인 측정에서 이 토큰 풀의 깊이가 1등급에 미치지 못합니다. 높을수록 깊습니다.",
       "tierLine": "유동성 등급 {{tier}}/3: 풀이 이 토큰을 얼마나 흡수할 수 있는지에 대한 플랫폼 자체의 온체인 측정값입니다. 높을수록 깊습니다.",
-      "tierHeld": "풀 측정값은 {{measured}}등급이지만 플랫폼의 유동성 확인은 지금까지 {{confirmed}}등급만 확인했으므로 낮은 등급이 적용됩니다.",
+      "tierHeld": "풀 측정치는 {{measured}}등급이지만 이 토큰에 대한 플랫폼의 신뢰 상한이 {{confirmed}}등급이므로 더 낮은 등급이 적용됩니다.",
       "tierUnread": "지금은 이 토큰의 유동성 등급을 읽을 수 없습니다.",
       "rankLine": "{{date}} 기준 {{source}} 목록에서 시장 규모 {{rank}}위. 데이터 출처: {{source}}."
     },

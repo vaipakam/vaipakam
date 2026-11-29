@@ -234,9 +234,9 @@
       "matchesHidden_other": "{{count}} passende Angebote sind ausgeblendet, weil eine unabhängige Sicherheitsprüfung einen ihrer Token als gefährlich markiert hat.",
       "matchesUnscreenedTail": "Es gibt weitere passende Angebote über die hier geprüften hinaus. Ohne Sicherheitsprüfung werden sie nicht empfohlen. Das Angebotsbuch listet sie alle und markiert die, vor denen die Sicherheitsprüfung warnt.",
       "matchesOfferBookLink": "Angebotsbuch öffnen",
-      "tierIlliquid": "Liquiditätsstufe 0: Die Plattform misst keinen Markt, der für diesen Token tief genug ist, daher gilt er als illiquide. Als Sicherheit zählt er nichts, und bei einem Ausfall geht er unverändert an den Kreditgeber.",
+      "tierIlliquid": "Liquiditätsstufe 0 von 3: Die eigene On-Chain-Messung der Plattform findet in den Pools dieses Tokens zu wenig Tiefe für Stufe 1. Höher ist tiefer.",
       "tierLine": "Liquiditätsstufe {{tier}} von 3: das eigene On-Chain-Maß der Plattform dafür, wie viel dieses Tokens ihre Pools aufnehmen können. Höher heißt tiefer.",
-      "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Liquiditätsprüfung der Plattform hat bisher Stufe {{confirmed}} bestätigt, daher gilt die niedrigere Stufe.",
+      "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Vertrauensobergrenze der Plattform für diesen Token ist Stufe {{confirmed}}, daher gilt die niedrigere Stufe.",
       "tierUnread": "Wir konnten die Liquiditätsstufe dieses Tokens gerade nicht lesen.",
       "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}."
     },

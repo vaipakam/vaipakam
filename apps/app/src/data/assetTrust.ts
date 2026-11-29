@@ -4,10 +4,13 @@
  *
  * THE TIER. The line every pasted token gets is the platform's liquidity
  * tier, read live from the Diamond: the tier its pools measure on chain
- * (`getLiquidityTier`, 0..3, higher is deeper), the confidence tier the
- * platform's own off-chain liquidity check has confirmed (`getKeeperTier`,
- * 1..3), and the tier that applies, the lower of the two
- * (`getEffectiveLiquidityTier`). It depends on no outside party. A tier that
+ * (`getLiquidityTier`, 0..3, higher is deeper), the platform's confidence
+ * cap for the token (`getKeeperTier`, 1..3: tier 1 until the platform's
+ * off-chain liquidity check raises it, so it is a cap and never evidence that
+ * a check ran), and the tier that applies, the lower of the two
+ * (`getEffectiveLiquidityTier`). Tier 0 is a depth reading only: whether a
+ * token counts as liquid, and how a default settles, are separate rules, so
+ * the line promises neither. It depends on no outside party. A tier that
  * could not be read says so; it is never shown as tier 0.
  *
  * THE RANK. An outside market-size rank is an optional extra line. It comes
@@ -29,9 +32,9 @@ type Hex = `0x${string}`;
 // ── The tier ────────────────────────────────────────────────────────────
 
 export interface LiquidityTiers {
-  /** What the token's pools measure on chain, 0..3 (0 = illiquid). */
+  /** What the token's pools measure on chain, 0..3 (0 = below tier 1). */
   onChain: number;
-  /** What the platform's confidence check has confirmed, 1..3. */
+  /** The platform's confidence cap, 1..3 (1 until a check raises it). */
   confidence: number;
   /** The tier that applies: the lower of the two (0 stays 0). */
   effective: number;
@@ -54,11 +57,11 @@ export async function readLiquidityTiers(
 /** The tier line's shape: what applies, and whether the confidence check
  *  is what holds it below the pools' own measure. */
 export type TierStatement =
-  | { kind: 'illiquid' }
+  | { kind: 'tierZero' }
   | { kind: 'tier'; tier: number; heldBy: { measured: number; confirmed: number } | null };
 
 export function tierStatement(t: LiquidityTiers): TierStatement {
-  if (t.onChain === 0 || t.effective === 0) return { kind: 'illiquid' };
+  if (t.onChain === 0 || t.effective === 0) return { kind: 'tierZero' };
   const held = t.confidence < t.onChain ? { measured: t.onChain, confirmed: t.confidence } : null;
   return { kind: 'tier', tier: t.effective, heldBy: held };
 }

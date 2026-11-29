@@ -324,13 +324,13 @@ const copySource = {
     // optional outside rank, named by its source. Facts only: a missing
     // rank is never a warning.
     tierIlliquid:
-      'Liquidity tier 0: the platform measures no market deep enough for this token, so it counts as illiquid. As collateral it is valued at nothing, and on a default it passes to the lender as it is.',
+      'Liquidity tier 0 of 3: the platform’s own on-chain measure finds too little depth in this token’s pools to reach tier 1. Higher is deeper.',
     tierLine: tmpl(
       'Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.',
       ['tier'],
     ),
     tierHeld: tmpl(
-      'Its pools measure tier {{measured}}, but the platform’s liquidity check has confirmed tier {{confirmed}} so far, so the lower tier applies.',
+      'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
       ['measured', 'confirmed'],
     ),
     tierUnread: 'We couldn’t read this token’s liquidity tier just now.',

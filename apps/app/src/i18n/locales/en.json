@@ -234,9 +234,9 @@
       "matchesHidden_other": "{{count}} matching offers are hidden because an independent security check flagged one of their tokens as dangerous.",
       "matchesUnscreenedTail": "More matching offers exist beyond the ones checked here. They are not recommended without a security check. The Offer Book lists them all and marks those the security check warns about.",
       "matchesOfferBookLink": "Open the Offer Book",
-      "tierIlliquid": "Liquidity tier 0: the platform measures no market deep enough for this token, so it counts as illiquid. As collateral it is valued at nothing, and on a default it passes to the lender as it is.",
+      "tierIlliquid": "Liquidity tier 0 of 3: the platform’s own on-chain measure finds too little depth in this token’s pools to reach tier 1. Higher is deeper.",
       "tierLine": "Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.",
-      "tierHeld": "Its pools measure tier {{measured}}, but the platform’s liquidity check has confirmed tier {{confirmed}} so far, so the lower tier applies.",
+      "tierHeld": "Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.",
       "tierUnread": "We couldn’t read this token’s liquidity tier just now.",
       "rankLine": "Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}."
     },
