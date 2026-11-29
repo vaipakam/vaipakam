@@ -56,7 +56,8 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-123 | K | PR, the dispute buffer: only a report made at least the buffer before the read, age still measured from the read, and no reading on a network younger than the buffer. | de9be153812b64e6 |
 | PRC-124 | N | New. Raised by threat PRC-T06; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | a1f6ee58493f3bdb |
 | PRC-132 | N | New. Raised by threat PRC-T05; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | e75b12a3d3a85eec |
-| PRC-135 | K | OP, the sequencer check: no price while the sequencer is down or inside the recovery window. PLT-090 owns the outage and the window. The last sentence: PR, "carries on without one that fails". | 0e33fc4f29386d2c |
+| PRC-135 | C | OP, the sequencer check: no price while the sequencer is down or inside the recovery window. PLT-090 owns the outage and the window. Changed on the security review's read: a state that cannot be read is treated as down. Approved by the owner on 2026-11-29, 15:34 UTC. | e05d9874ca647bf3 |
+| PRC-136 | N | New. Raised by the security review's read of 2026-11-29: the start and the end of an episode are recorded from the guard's own read. Approved by the owner on 2026-11-29, 15:34 UTC. | 66a17f7dc4e9df5a |
 | PRC-140 | K | PR, "Secondary Oracle Identity Comes With the Feed Registration", and OP: the token's own symbol is never read, the wrapped coin is the coin, and a register that cannot answer is no identity. | 163e92ad512ddbd6 |
 | PRC-150 | K | RC section 2: the price is the underlying's price times the rate, and the underlying keeps every check. RC section 3: the two kinds of rate source, an underlying priced by a feed and never by another rate. RC safeguard 4: the lower of the rate price and the market price. RC section 5: a binding is versioned. | 56bdd7bcb44ce79d |
 | PRC-151 | K | RC safeguard 1: the rate may not jump up, the bound counted as at most one day, anyone may record. Safeguard 2: a drop is taken at once. RC section 5: the accepted rate is measured state shared by every version with the binding. | d60df3f95550e51b |
@@ -276,6 +277,9 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 These changes were made after the approval above, and are entered with this folder for the
 owner's confirmation. Each was read for conflict before it was entered.
 
+- Section 2, on 2026-11-29: PRC-135 was changed and PRC-136 added, with the owner's approval of
+  15:34 UTC. A state of the sequencer that cannot be read is treated as down, where the approved
+  text read on without it.
 - Section 6, on 2026-11-29: the confidence tier is decided on the chain from readings, by the
   design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`. PRC-521, PRC-522, PRC-524,
   PRC-527, PRC-528, PRC-529 and PRC-542 were changed, and PRC-544 to PRC-549 and PRC-609 added,
@@ -369,6 +373,7 @@ when that domain is entered.
 | KOP owed: the keeper pass that keeps the cross-check's reading fresh | PRC-110 |
 | KOP owed: the keeper pass that moves loans off a retired part | PRC-264 |
 | KOP owed: the keeper pass that records readings | PRC-528 |
+| KOP owed: the keeper pass that records sequencer episodes | PRC-136 |
 | KOP owed: the keeper pass that records the accepted rates | PRC-151 |
 | KOP owed: the keeper pass that writes the price checkpoints | PRC-640 |
 | LON owed: what a loan owes at a moment | PRC-601 |

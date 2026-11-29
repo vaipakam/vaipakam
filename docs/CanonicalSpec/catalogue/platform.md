@@ -171,7 +171,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-090 unit` |  |
 | `PLT-090 functional` |  |
 | `PLT-090 process` | on at least one path |
-| `PLT-090 extra` | a path with an outage across an end of grace |
+| `PLT-090 extra` | a path with an outage across an end of grace, and an unreadable state one second shorter and longer than the cap |
 | `PLT-091 unit` |  |
 | `PLT-091 functional` |  |
 | `PLT-091 process` | on at least one path |
