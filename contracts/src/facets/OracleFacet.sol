@@ -93,8 +93,9 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     ///         every reader). A composed price can floor to zero even when
     ///         every component feed is positive. A zero price says nothing
     ///         about value, so it is refused rather than read as a value of
-    ///         0 ("no debt", "no risk") or as zero collateral. The try and
-    ///         status readers report it as Unavailable.
+    ///         0 ("no debt", "no risk") or as zero collateral. The try
+    ///         reader reports it as not ok and the status reader as
+    ///         Divergent: a distrusted price, never a missing one (#4003).
     error ZeroPrice(address asset);
 
     // 0.3% v3-style AMM fee tier — the standard ERC20/WETH venue. Resolved
@@ -1387,17 +1388,17 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     }
 
     /// @notice What a price read found (#666). `Priced`: {getAssetPrice}
-    ///         returned. `Unavailable`: there is no price to use right now
-    ///         (no feed, a stale or non-positive answer, the sequencer
-    ///         down, any other failure). `Divergent`: a price was read, but
-    ///         the independent sources the read checks it against disagree:
-    ///         every secondary oracle that responded disagreed with
-    ///         Chainlink ({OraclePriceDivergence}), or the Pyth cross-check
-    ///         of the ETH reference price diverged beyond its bound
-    ///         ({OracleCrossCheckDivergence}). The price exists and is
-    ///         DISTRUSTED. The two failures need opposite treatment where a
-    ///         missing price hands the lender the whole collateral: a
-    ///         missing price may, a distrusted one must refuse instead.
+    ///         returned. `Unavailable`: the price settings name no source
+    ///         for the asset ({NoPriceFeed}), so it has no price.
+    ///         `Divergent`: every other refusal, a DISTRUSTED price (#4003):
+    ///         the secondary oracles disagreed with Chainlink
+    ///         ({OraclePriceDivergence}), the Pyth cross-check diverged
+    ///         ({OracleCrossCheckDivergence}), or a source the read relies
+    ///         on failed to answer, answered in another shape, is stale,
+    ///         reads zero, or the sequencer is down. The two need opposite
+    ///         treatment where a missing price hands the lender the whole
+    ///         collateral: a missing price may, a distrusted one must refuse
+    ///         instead.
     enum PriceStatus { Priced, Unavailable, Divergent }
 
     /// @notice {getAssetPrice} without the revert, naming why a read

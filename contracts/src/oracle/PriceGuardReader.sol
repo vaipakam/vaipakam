@@ -17,6 +17,7 @@ import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
 import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
+import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
  * @title  PriceGuardReader
@@ -66,6 +67,7 @@ contract PriceGuardReader is PriceGuardState {
 
     /// @inheritdoc IPriceGuard
     function getAssetPrice(address asset) public view throughGuard returns (uint256 price, uint8 decimals) {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
         return _price(asset, _latest());
     }
 
@@ -75,26 +77,28 @@ contract PriceGuardReader is PriceGuardState {
         view throughGuard
         returns (uint256 price, uint8 decimals)
     {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
         return _price(asset, _version(guardEpoch, registryEpoch));
     }
 
     /// @inheritdoc IPriceGuard
-    /// @dev A divergence is recognised by its own selector at its own encoded
-    ///      length. Only the quorum raises {OraclePriceDivergence}, only the
-    ///      Pyth gate raises {OracleCrossCheckDivergence} and only the rate
-    ///      path raises {RatePriceDistrusted}; every secondary source, Pyth
-    ///      and a rate reader are read in their own guarded calls, so their
-    ///      revert data never reaches here. A primary Chainlink feed's or the
-    ///      sequencer feed's revert data does: those are the owner's own
-    ///      delayed config, not an outside source. The self-call takes 63/64
-    ///      of the gas left, so a caller cannot starve it into a false
-    ///      `Unavailable` and still afford its own work; a rate read that
-    ///      finds too little gas is passed on as {RateReadOutOfGas}.
+    /// @dev Every outside source is read by the safe read ({LibSafeRead}), so
+    ///      no source's reply, of any shape or length, reaches here as revert
+    ///      data: every refusal below is the reader's own error. Only
+    ///      {NoPriceFeed} reads as `Unavailable` ("no price"): the guard's own
+    ///      settings name no source for the asset. Every other refusal (a
+    ///      failed read of a primary part, a stale or non-positive answer, a
+    ///      route with a part missing, a disagreement, the sequencer) is
+    ///      `Divergent`, a distrusted price (#4003). The read checks it holds
+    ///      {PRICE_STATUS_GAS} before it reads anything, so its inner read is
+    ///      sure of {PRICE_READ_GAS}; a read that finds too little gas is
+    ///      passed on as {LibSafeRead.PriceReadOutOfGas}, never an answer.
     function getAssetPriceStatus(address asset)
         public
         view throughGuard
         returns (PriceStatus status, uint256 price, uint8 decimals)
     {
+        LibSafeRead.requireGas(PRICE_STATUS_GAS);
         try this.getAssetPrice(asset) returns (uint256 p, uint8 d) {
             return (PriceStatus.Priced, p, d);
         } catch (bytes memory reason) {
@@ -105,12 +109,23 @@ contract PriceGuardReader is PriceGuardState {
     /// @inheritdoc IPriceGuard
     /// @dev The version is checked before the read, outside the try, so an
     ///      unknown or retired version reverts rather than reading as a
-    ///      missing price.
+    ///      missing price. A registry whose epoch cannot be read is a
+    ///      distrusted price, not a refused read.
     function getAssetPriceStatusAt(address asset, uint64 guardEpoch, uint64 registryEpoch)
         public
         view throughGuard
         returns (PriceStatus status, uint256 price, uint8 decimals)
     {
+        LibSafeRead.requireGas(PRICE_STATUS_GAS);
+        if (guardEpoch != 0 && guardEpoch <= epoch) {
+            address registry = _addr(_valueAt(_id(Kind.FeedRegistry, 0), guardEpoch));
+            if (registry != address(0)) {
+                (bool read,) = LibSafeRead.uintWord(
+                    registry, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64
+                );
+                if (!read) return (PriceStatus.Divergent, 0, 0);
+            }
+        }
         _version(guardEpoch, registryEpoch);
         try this.getAssetPriceAt(asset, guardEpoch, registryEpoch) returns (uint256 p, uint8 d) {
             return (PriceStatus.Priced, p, d);
@@ -145,6 +160,7 @@ contract PriceGuardReader is PriceGuardState {
         view throughGuard
         returns (uint8 agreeing, uint8 disagreeing)
     {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
         Ver memory v = _latest();
         bytes32 h = _c(Kind.RateBinding, _w(asset), v);
         if (h != bytes32(0)) asset = _rateBinding[h].underlying;
@@ -162,12 +178,12 @@ contract PriceGuardReader is PriceGuardState {
     function sequencerHealthy() external view throughGuard returns (bool) {
         address feed = sequencerFeed();
         if (feed == address(0)) return true;
-        try AggregatorV3Interface(feed).latestRoundData() returns (uint80, int256 answer, uint256 startedAt, uint256, uint80) {
-            return answer == 0 && startedAt != 0 && startedAt <= block.timestamp
-                && block.timestamp - startedAt >= SEQUENCER_GRACE_PERIOD;
-        } catch {
-            return false;
-        }
+        (bool ok, LibSafeRead.Round memory r) = _round(feed);
+        // A failed read of the state is no information (#4003): no outage is
+        // known, and every price read keeps its own freshness rules.
+        if (!ok) return true;
+        return r.answer == 0 && r.startedAt != 0 && r.startedAt <= block.timestamp
+            && block.timestamp - r.startedAt >= SEQUENCER_GRACE_PERIOD;
     }
 
     /// @inheritdoc IPriceGuard
@@ -189,48 +205,37 @@ contract PriceGuardReader is PriceGuardState {
         returns (bool ok, uint256 price, uint8 decimals)
     {
         if (feed == address(0)) return (false, 0, 0);
-        int256 answer;
-        uint256 updatedAt;
-        try AggregatorV3Interface(feed).latestRoundData() returns (
-            uint80 roundId, int256 a, uint256, uint256 u, uint80 answeredInRound
-        ) {
-            if (a <= 0 || u == 0 || u > block.timestamp || roundId != answeredInRound) return (false, 0, 0);
-            answer = a;
-            updatedAt = u;
-        } catch {
-            return (false, 0, 0);
-        }
-        uint256 age = block.timestamp - updatedAt;
+        (bool read, LibSafeRead.Round memory r) = _round(feed);
+        if (!read || !_roundUsable(r)) return (false, 0, 0);
+        uint256 age = block.timestamp - r.updatedAt;
         if (age > STABLE_STALENESS) return (false, 0, 0);
         uint8 dec;
-        try AggregatorV3Interface(feed).decimals() returns (uint8 d) {
-            dec = d;
-        } catch {
-            return (false, 0, 0);
-        }
-        if (!_freshEnough(feed, answer, age, dec, allowStablePeg, _latest())) return (false, 0, 0);
+        (read, dec) = _feedDecimals(feed);
+        if (!read) return (false, 0, 0);
+        if (!_freshEnough(feed, r.answer, age, dec, allowStablePeg, _latest())) return (false, 0, 0);
         // safe: `answer` > 0 was checked above.
         // forge-lint: disable-next-line(unsafe-typecast)
-        return (true, uint256(answer), dec);
+        return (true, uint256(r.answer), dec);
     }
 
-    /// @dev The status a refused read means. A rate read starved of gas is
-    ///      passed on rather than read as a missing price.
+    /// @dev The status a refused read means (#4003). A read starved of gas is
+    ///      passed on, never an answer. Only {NoPriceFeed}, the guard's own
+    ///      settings naming no source, is "no price"; every other refusal is
+    ///      a distrusted price.
     function _statusOf(bytes memory reason) private pure returns (PriceStatus) {
-        if (reason.length >= 4) {
+        if (reason.length == 4) {
             bytes4 sel = bytes4(reason);
-            if (sel == RateReadOutOfGas.selector) {
-                assembly ("memory-safe") {
-                    revert(add(reason, 32), mload(reason))
-                }
-            }
-            if (
-                (sel == OraclePriceDivergence.selector && reason.length == 4)
-                    || (sel == OracleCrossCheckDivergence.selector && reason.length == 4 + 4 * 32)
-                    || (sel == RatePriceDistrusted.selector && reason.length == 4 + 32)
-            ) return PriceStatus.Divergent;
+            if (sel == LibSafeRead.PriceReadOutOfGas.selector) _bubble(reason);
+            if (sel == NoPriceFeed.selector) return PriceStatus.Unavailable;
         }
-        return PriceStatus.Unavailable;
+        return PriceStatus.Divergent;
+    }
+
+    /// @dev Revert with exactly `reason`.
+    function _bubble(bytes memory reason) private pure {
+        assembly ("memory-safe") {
+            revert(add(reason, 32), mload(reason))
+        }
     }
 
     /// @dev The asset's numeraire price at version `v`: from its exchange
@@ -297,28 +302,25 @@ contract PriceGuardReader is PriceGuardState {
     ///      {sequencerOutageWindow}.
     function _outageWindow(address feed) private view returns (uint256 downAt, uint256 windowEnd) {
         if (feed == address(0)) return (0, 0);
-        uint80 roundId;
-        int256 answer;
-        uint256 startedAt;
-        try AggregatorV3Interface(feed).latestRoundData() returns (uint80 r, int256 a, uint256 st, uint256, uint80) {
-            (roundId, answer, startedAt) = (r, a, st);
-        } catch {
-            return (block.timestamp, block.timestamp + SEQUENCER_GRACE_PERIOD);
-        }
+        (bool ok, LibSafeRead.Round memory r) = _round(feed);
+        // A failed read of the state is no information (#4003): no outage is
+        // known, so no deadline moves.
+        if (!ok) return (0, 0);
         // A missing or future start is a broken feed: read as down from now.
-        if (startedAt == 0 || startedAt > block.timestamp) {
+        if (r.startedAt == 0 || r.startedAt > block.timestamp) {
             return (block.timestamp, block.timestamp + SEQUENCER_GRACE_PERIOD);
         }
-        if (answer != 0) return (startedAt, block.timestamp + SEQUENCER_GRACE_PERIOD);
+        if (r.answer != 0) return (r.startedAt, block.timestamp + SEQUENCER_GRACE_PERIOD);
         // Up since `startedAt`: the outage began at the previous round, when
         // that round is readable and was a down round; otherwise unknown,
         // and only the recovery grace counts.
-        downAt = startedAt;
-        windowEnd = startedAt + SEQUENCER_GRACE_PERIOD;
-        if (roundId == 0) return (downAt, windowEnd);
-        try AggregatorV3Interface(feed).getRoundData(roundId - 1) returns (uint80, int256 pa, uint256 pst, uint256, uint80) {
-            if (pa != 0 && pst != 0 && pst <= startedAt) downAt = pst;
-        } catch {}
+        downAt = r.startedAt;
+        windowEnd = r.startedAt + SEQUENCER_GRACE_PERIOD;
+        if (r.roundId == 0) return (downAt, windowEnd);
+        (bool prevOk, LibSafeRead.Round memory p) = LibSafeRead.round(
+            feed, abi.encodeCall(AggregatorV3Interface.getRoundData, (r.roundId - 1)), FEED_ROUND_GAS
+        );
+        if (prevOk && p.answer != 0 && p.startedAt != 0 && p.startedAt <= r.startedAt) downAt = p.startedAt;
     }
 
     /// @dev The Chainlink primary, quoted in the numeraire.
@@ -353,14 +355,15 @@ contract PriceGuardReader is PriceGuardState {
             address feed = _registryFeed(registry, asset, PAD_DENOMINATOR, v);
             if (feed != address(0)) return _readStrict(feed, true, v);
 
-            if (anchor != address(0)) {
-                address ethQuoted = _registryFeed(registry, asset, ETH_DENOMINATOR, v);
-                if (ethQuoted != address(0)) {
-                    (uint256 perEth, uint8 perEthDec) = _readStrict(ethQuoted, false, v);
-                    (uint256 ethPad, uint8 ethDec) = _readStrict(anchor, false, v);
-                    _validatePythCrossCheck(ethPad, ethDec, v);
-                    return _composePrice(perEth, perEthDec, ethPad, ethDec);
-                }
+            address ethQuoted = _registryFeed(registry, asset, ETH_DENOMINATOR, v);
+            if (ethQuoted != address(0)) {
+                // A feed quoted in ETH with no ETH price is a route with a
+                // part missing: distrusted, never "no price" (#4003).
+                if (anchor == address(0)) revert PriceRouteIncomplete(asset);
+                (uint256 perEth, uint8 perEthDec) = _readStrict(ethQuoted, false, v);
+                (uint256 ethPad, uint8 ethDec) = _readStrict(anchor, false, v);
+                _validatePythCrossCheck(ethPad, ethDec, v);
+                return _composePrice(perEth, perEthDec, ethPad, ethDec);
             }
         }
         revert NoPriceFeed();
@@ -386,51 +389,48 @@ contract PriceGuardReader is PriceGuardState {
     }
 
     /// @dev The registry's feed for (`base`, `quote`) at the read's version;
-    ///      zero when none or the read fails. The registry is the chain's own
-    ///      VaipakamFeedRegistry (#2880), which answers Chainlink's `getFeed`
-    ///      shape on every chain; the newest version asks exactly that.
+    ///      zero when it has none. A lookup that fails is never "no source"
+    ///      (#4003): it reverts {PrimaryReadFailed}, a distrusted price. The
+    ///      registry is the chain's own VaipakamFeedRegistry (#2880), which
+    ///      answers Chainlink's `getFeed` shape on every chain; the newest
+    ///      version asks exactly that.
     // slither-disable-next-line chainlink-feed-registry
     function _registryFeed(address registry, address base, address quote, Ver memory v)
         private
         view
-        returns (address)
+        returns (address feed)
     {
         if (quote == address(0)) return address(0);
-        if (v.latest) {
-            try FeedRegistryInterface(registry).getFeed(base, quote) returns (AggregatorV2V3Interface f) {
-                return address(f);
-            } catch {
-                return address(0);
-            }
-        }
-        try IVersionedFeedRegistry(registry).getFeedAt(base, quote, v.r) returns (address f) {
-            return f;
-        } catch {
-            return address(0);
-        }
+        bytes memory call = v.latest
+            ? abi.encodeCall(FeedRegistryInterface.getFeed, (base, quote))
+            : abi.encodeCall(IVersionedFeedRegistry.getFeedAt, (base, quote, v.r));
+        bool ok;
+        (ok, feed) = LibSafeRead.addressWord(registry, call, REGISTRY_READ_GAS);
+        if (!ok) revert PrimaryReadFailed(registry);
     }
 
     /// @dev A Chainlink read that reverts {StalePriceData} unless the
-    ///      answer passes {_freshEnough}.
+    ///      answer passes {_freshEnough}, and {PrimaryReadFailed} when the
+    ///      feed's reply cannot be read: a distrusted price either way.
     function _readStrict(address feed, bool allowStablePeg, Ver memory v)
         private
         view
         returns (uint256 price, uint8 decimals)
     {
-        (uint80 roundId, int256 answer,, uint256 updatedAt, uint80 answeredInRound) =
-            AggregatorV3Interface(feed).latestRoundData();
-        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || roundId != answeredInRound) {
-            revert StalePriceData();
-        }
-        uint256 age = block.timestamp - updatedAt;
+        (bool read, LibSafeRead.Round memory r) = _round(feed);
+        if (!read) revert PrimaryReadFailed(feed);
+        if (!_roundUsable(r)) revert StalePriceData();
+        uint256 age = block.timestamp - r.updatedAt;
         // The outer bound before `decimals()`, so a stale feed reports itself
         // as stale rather than tripping on an odd `decimals()` reply.
         if (age > STABLE_STALENESS) revert StalePriceData();
-        uint8 dec = AggregatorV3Interface(feed).decimals();
-        if (!_freshEnough(feed, answer, age, dec, allowStablePeg, v)) revert StalePriceData();
+        uint8 dec;
+        (read, dec) = _feedDecimals(feed);
+        if (!read) revert PrimaryReadFailed(feed);
+        if (!_freshEnough(feed, r.answer, age, dec, allowStablePeg, v)) revert StalePriceData();
         // safe: `answer` > 0 was checked above.
         // forge-lint: disable-next-line(unsafe-typecast)
-        return (uint256(answer), dec);
+        return (uint256(r.answer), dec);
     }
 
     /// @dev The ONE freshness rule for a Chainlink answer. A volatile feed
@@ -473,21 +473,13 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev A peg reference (EUR/USD, XAU/USD...): fresh within the stable
     ///      ceiling and 8 decimals, never reverting.
     function _readRefPeg(address feed) private view returns (bool ok, int256 answer) {
-        try AggregatorV3Interface(feed).latestRoundData() returns (
-            uint80 roundId, int256 a, uint256, uint256 updatedAt, uint80 answeredInRound
-        ) {
-            if (a <= 0 || updatedAt == 0 || updatedAt > block.timestamp || roundId != answeredInRound) return (false, 0);
-            if (block.timestamp - updatedAt > STABLE_STALENESS) return (false, 0);
-            answer = a;
-        } catch {
-            return (false, 0);
-        }
-        try AggregatorV3Interface(feed).decimals() returns (uint8 d) {
-            if (d != 8) return (false, 0);
-        } catch {
-            return (false, 0);
-        }
-        return (true, answer);
+        (bool read, LibSafeRead.Round memory r) = _round(feed);
+        if (!read || !_roundUsable(r)) return (false, 0);
+        if (block.timestamp - r.updatedAt > STABLE_STALENESS) return (false, 0);
+        uint8 d;
+        (read, d) = _feedDecimals(feed);
+        if (!read || d != 8) return (false, 0);
+        return (true, r.answer);
     }
 
     function _withinPeg(int256 answer, int256 peg) private pure returns (bool) {
@@ -501,11 +493,14 @@ contract PriceGuardReader is PriceGuardState {
     function _requireSequencerHealthy(Ver memory v) private view {
         address feed = _ca(Kind.SequencerFeed, 0, v);
         if (feed == address(0)) return;
-        (, int256 answer, uint256 startedAt,,) = AggregatorV3Interface(feed).latestRoundData();
+        (bool read, LibSafeRead.Round memory r) = _round(feed);
+        // A failed read of the state is no information, and the read goes on
+        // without it (#4003): the price keeps every rule of its own.
+        if (!read) return;
         // A start time in the future is a broken feed, read as down rather
         // than left to underflow.
-        if (answer != 0 || startedAt == 0 || startedAt > block.timestamp) revert SequencerDown();
-        if (block.timestamp - startedAt < SEQUENCER_GRACE_PERIOD) revert SequencerGracePeriod();
+        if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) revert SequencerDown();
+        if (block.timestamp - r.startedAt < SEQUENCER_GRACE_PERIOD) revert SequencerGracePeriod();
     }
 
     /// @dev Cross-check an ETH-anchor reading against Pyth. Soft-skips when
@@ -520,13 +515,9 @@ contract PriceGuardReader is PriceGuardState {
         address pyth = _ca(Kind.PythOracle, 0, v);
         bytes32 feedId = _c(Kind.PythFeedId, 0, v);
         if (pyth == address(0) || feedId == bytes32(0)) return;
-        IPyth.Price memory snap;
-        try IPyth(pyth).getPriceUnsafe(feedId) returns (IPyth.Price memory p) {
-            snap = p;
-        } catch {
-            return;
-        }
-        if (snap.price <= 0) return;
+        (bool read, IPyth.Price memory snap) = _readPyth(pyth, feedId);
+        // A failed read, of any shape, is no information.
+        if (!read || snap.price <= 0) return;
         if (block.timestamp > snap.publishTime + uint256(_c(Kind.PythMaxStaleness, 0, v))) return;
         uint256 pythScaled = _pythPriceToScale(uint256(uint64(snap.price)), snap.expo, chainlinkDecimals);
         if (pythScaled == 0) return;
@@ -541,6 +532,27 @@ contract PriceGuardReader is PriceGuardState {
     }
     // slither-disable-end pyth-unchecked-confidence
     // slither-disable-end pyth-unchecked-publishtime
+
+    /// @dev Pyth's `getPriceUnsafe` by the safe read: `(int64 price, uint64
+    ///      conf, int32 expo, uint256 publishTime)`, 128 bytes, each word
+    ///      within its type.
+    function _readPyth(address pyth, bytes32 feedId) private view returns (bool ok, IPyth.Price memory p) {
+        bytes memory ret;
+        (ok, ret) = LibSafeRead.read(pyth, abi.encodeCall(IPyth.getPriceUnsafe, (feedId)), PYTH_READ_GAS, 128);
+        if (!ok) return (false, p);
+        (bool a, int256 price) = LibSafeRead.asInt(ret, 0, 64);
+        (bool b, uint256 conf) = LibSafeRead.asUint(ret, 1, 64);
+        (bool c, int256 expo) = LibSafeRead.asInt(ret, 2, 32);
+        if (!a || !b || !c) return (false, p);
+        // safe: each fits its type, checked above.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        p.price = int64(price);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        p.conf = uint64(conf);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        p.expo = int32(expo);
+        p.publishTime = uint256(LibSafeRead.word(ret, 3));
+    }
 
     /// @dev Pyth's (price, expo) in `targetDecimals`; 0 (treated as no data)
     ///      when the scale step exceeds 30 decimals either way.
@@ -578,9 +590,9 @@ contract PriceGuardReader is PriceGuardState {
         view
         returns (SecondaryStatus[3] memory st)
     {
-        st[0] = _asCounted(Source.Tellor, _checkTellor(symbol, primary, dec, v));
-        st[1] = _asCounted(Source.Api3, _checkApi3(symbol, primary, dec, v));
-        st[2] = _asCounted(Source.Dia, _checkDia(symbol, primary, dec, v));
+        st[0] = _asCounted(Source.Tellor, _checkSecondary(Source.Tellor, symbol, primary, dec, v));
+        st[1] = _asCounted(Source.Api3, _checkSecondary(Source.Api3, symbol, primary, dec, v));
+        st[2] = _asCounted(Source.Dia, _checkSecondary(Source.Dia, symbol, primary, dec, v));
     }
 
     function _asCounted(Source source, SecondaryStatus status) private view returns (SecondaryStatus) {
@@ -590,94 +602,61 @@ contract PriceGuardReader is PriceGuardState {
         return status;
     }
 
-    /// @dev The source contract a probe may ask, or zero when it is unset or
-    ///      removed.
-    function _liveSource(Source source, Ver memory v) private view returns (address) {
-        if (secondaryState[source] == SecondaryState.Removed) return address(0);
-        return _ca(Kind.SecondarySource, bytes32(uint256(uint8(source))), v);
+    /// @dev One secondary source's reading of `symbol` against `primary`,
+    ///      by the safe read: Tellor SpotPrice (the newest value reported at
+    ///      least {TELLOR_DISPUTE_BUFFER} ago, #665, 18 decimals), the API3
+    ///      dAPI `<SYMBOL>/<NUMERAIRE>` (18 decimals) or the DIA key
+    ///      `<SYMBOL>/<NUMERAIRE>` (8 decimals). A failed read of any shape or
+    ///      length is {SecondaryReading.ReadFailed}, never a revert.
+    function _readSecondary(Source source, bytes32 symbol, uint256 primary, uint8 dec, Ver memory v)
+        private
+        view
+        returns (SecondaryReading)
+    {
+        if (secondaryState[source] == SecondaryState.Removed) return SecondaryReading.Removed;
+        address src = _ca(Kind.SecondarySource, bytes32(uint256(uint8(source))), v);
+        if (src == address(0)) return SecondaryReading.Unset;
+        (bool named, bytes memory data, uint256 cap, uint256 len) = _secondaryCall(source, symbol);
+        if (!named) return SecondaryReading.NoReading;
+        (bool read, bytes memory ret) = LibSafeRead.read(src, data, cap, len);
+        if (!read) return SecondaryReading.ReadFailed;
+        (bool well, uint256 value, uint8 valueDec, uint256 at) = _secondaryReading(source, ret);
+        if (!well) return SecondaryReading.ReadFailed;
+        if (value == 0 || at == 0 || at > block.timestamp) return SecondaryReading.NoReading;
+        if (block.timestamp - at > uint256(_c(Kind.SecondaryMaxStaleness, 0, v))) return SecondaryReading.NoReading;
+        SecondaryStatus st = _classify(primary, _rescale(value, valueDec, dec), v);
+        if (st == SecondaryStatus.Agree) return SecondaryReading.Agree;
+        if (st == SecondaryStatus.Disagree) return SecondaryReading.Disagree;
+        return SecondaryReading.NoReading;
     }
 
-    /// @dev Tellor SpotPrice: the newest value reported at least
-    ///      {TELLOR_DISPUTE_BUFFER} ago (#665), 18 decimals.
-    function _checkTellor(bytes32 symbol, uint256 primary, uint8 dec, Ver memory v)
+    /// @dev {_readSecondary} as the quorum counts it.
+    function _checkSecondary(Source source, bytes32 symbol, uint256 primary, uint8 dec, Ver memory v)
         private
         view
         returns (SecondaryStatus)
     {
-        address oracle = _liveSource(Source.Tellor, v);
-        if (oracle == address(0)) return SecondaryStatus.Unavailable;
-        if (block.timestamp <= TELLOR_DISPUTE_BUFFER) return SecondaryStatus.Unavailable;
-        bytes32 queryId = keccak256(
-            abi.encode("SpotPrice", abi.encode(_toLower(_wordToString(symbol)), _wordToString(NUMERAIRE_SYMBOL)))
-        );
-        bytes memory raw;
-        uint256 reportedAt;
-        try ITellor(oracle).getDataBefore(queryId, block.timestamp - TELLOR_DISPUTE_BUFFER) returns (
-            bytes memory v, uint256 t
-        ) {
-            raw = v;
-            reportedAt = t;
-        } catch {
-            return SecondaryStatus.Unavailable;
-        }
-        if (reportedAt == 0 || raw.length < 32) return SecondaryStatus.Unavailable;
-        if (block.timestamp - reportedAt > uint256(_c(Kind.SecondaryMaxStaleness, 0, v))) return SecondaryStatus.Unavailable;
-        uint256 at18 = abi.decode(raw, (uint256));
-        if (at18 == 0) return SecondaryStatus.Unavailable;
-        return _classify(primary, _rescale(at18, 18, dec), v);
+        SecondaryReading r = _readSecondary(source, symbol, primary, dec, v);
+        if (r == SecondaryReading.Agree) return SecondaryStatus.Agree;
+        if (r == SecondaryReading.Disagree) return SecondaryStatus.Disagree;
+        return SecondaryStatus.Unavailable;
     }
 
-    /// @dev API3 dAPI `<SYMBOL>/<NUMERAIRE>`, 18 decimals.
-    function _checkApi3(bytes32 symbol, uint256 primary, uint8 dec, Ver memory v)
-        private
-        view
-        returns (SecondaryStatus)
-    {
-        address server = _liveSource(Source.Api3, v);
-        if (server == address(0)) return SecondaryStatus.Unavailable;
-        bytes memory packed = abi.encodePacked(_toUpper(_wordToString(symbol)), "/", _numeraireUpper());
-        if (packed.length > 32) return SecondaryStatus.Unavailable;
-        bytes32 dapiName;
-        for (uint256 i; i < packed.length; ++i) {
-            dapiName |= bytes32(packed[i]) >> (i * 8);
-        }
-        int224 value;
-        uint32 reportedAt;
-        try IApi3ServerV1(server).readDataFeedWithDapiNameHash(keccak256(abi.encodePacked(dapiName))) returns (
-            int224 v, uint32 t
-        ) {
-            value = v;
-            reportedAt = t;
-        } catch {
-            return SecondaryStatus.Unavailable;
-        }
-        if (value <= 0 || reportedAt == 0) return SecondaryStatus.Unavailable;
-        if (block.timestamp - reportedAt > uint256(_c(Kind.SecondaryMaxStaleness, 0, v))) return SecondaryStatus.Unavailable;
-        // safe: `value` > 0 was checked above.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return _classify(primary, _rescale(uint256(int256(value)), 18, dec), v);
-    }
-
-    /// @dev DIA key `<SYMBOL>/<NUMERAIRE>`, 8 decimals.
-    function _checkDia(bytes32 symbol, uint256 primary, uint8 dec, Ver memory v)
-        private
-        view
-        returns (SecondaryStatus)
-    {
-        address oracle = _liveSource(Source.Dia, v);
-        if (oracle == address(0)) return SecondaryStatus.Unavailable;
-        string memory key = string(abi.encodePacked(_toUpper(_wordToString(symbol)), "/", _numeraireUpper()));
-        uint128 value;
-        uint128 reportedAt;
-        try IDIAOracleV2(oracle).getValue(key) returns (uint128 v, uint128 t) {
-            value = v;
-            reportedAt = t;
-        } catch {
-            return SecondaryStatus.Unavailable;
-        }
-        if (value == 0 || reportedAt == 0) return SecondaryStatus.Unavailable;
-        if (block.timestamp - uint256(reportedAt) > uint256(_c(Kind.SecondaryMaxStaleness, 0, v))) return SecondaryStatus.Unavailable;
-        return _classify(primary, _rescale(uint256(value), 8, dec), v);
+    /// @notice What each secondary source's read gives for `asset` now, in
+    ///         {Source} order, against the asset's primary price (#4003): the
+    ///         view the daily launch check reads to report a source that is
+    ///         set but never counts. Reverts as {getAssetPrice} does when the
+    ///         primary cannot be read; every entry is `Unset` when the asset
+    ///         has no registered pair name.
+    function secondaryReadings(address asset) external view throughGuard returns (SecondaryReading[3] memory out) {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
+        Ver memory v = _latest();
+        bytes32 h = _c(Kind.RateBinding, _w(asset), v);
+        if (h != bytes32(0)) asset = _rateBinding[h].underlying;
+        (uint256 primary, uint8 dec) = _primaryPrice(asset, v);
+        bytes32 symbol = _secondarySymbol(asset, v);
+        if (symbol == bytes32(0) || primary == 0) return out;
+        for (uint256 i; i < 3; ++i) out[i] = _readSecondary(Source(i), symbol, primary, dec, v);
     }
 
     /// @dev Agree within the secondary tolerance; a secondary that scales to
@@ -702,8 +681,8 @@ contract PriceGuardReader is PriceGuardState {
         return symbol;
     }
 
-    /// @dev One `pairBase` read at the read's version; a failure or a reply
-    ///      that is not one word is zero.
+    /// @dev One `pairBase` read at the read's version, by the safe read; a
+    ///      failure or a reply that is not one word is no name.
     function _pairBase(address registry, address base, address quote, Ver memory v)
         private
         view
@@ -712,11 +691,7 @@ contract PriceGuardReader is PriceGuardState {
         bytes memory call = v.latest
             ? abi.encodeCall(IFeedRegistryPairBase.pairBase, (base, quote))
             : abi.encodeCall(IVersionedFeedRegistry.pairBaseAt, (base, quote, v.r));
-        (bool ok, bytes memory ret) = registry.staticcall(call);
-        if (ok && ret.length == 32) symbol = abi.decode(ret, (bytes32));
-    }
-
-    function _numeraireUpper() private view returns (string memory) {
-        return _toUpper(_wordToString(NUMERAIRE_SYMBOL));
+        (bool ok, bytes memory ret) = LibSafeRead.read(registry, call, REGISTRY_READ_GAS, 32);
+        if (ok) symbol = LibSafeRead.word(ret, 0);
     }
 }

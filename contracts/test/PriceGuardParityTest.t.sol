@@ -23,6 +23,7 @@ import {IPyth} from "../src/interfaces/IPyth.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
 /**
  * @title  PriceGuardParityTest
@@ -159,9 +160,13 @@ contract PriceGuardParityTest is Test {
 
     /// @dev The differential is only evidence if it reaches every outcome.
     ///      Seeded worlds, compared the same way, must land the direct-feed
-    ///      asset on each of Priced, Unavailable and Divergent.
+    ///      asset on both Priced and Divergent. Only an asset with no source
+    ///      reads Unavailable (#4003): every failure of a source the asset has
+    ///      is Divergent, so the asset with none is the Unavailable case,
+    ///      reached in every world whose sequencer lets the read through.
     function test_GuardMatchesTheDiamondAcrossSeededWorlds() public {
         uint256[3] memory seen;
+        uint256 noSource;
         for (uint256 seed; seed < 200; ++seed) {
             uint256 snap = vm.snapshotState();
             World memory w = _seeded(seed);
@@ -181,10 +186,16 @@ contract PriceGuardParityTest is Test {
             for (uint256 i; i < assets.length; ++i) _assertSame(guard, assets[i]);
             (IPriceGuard.PriceStatus st,,) = guard.getAssetPriceStatus(assetDirect);
             seen[uint8(st)]++;
+            (st,,) = guard.getAssetPriceStatus(assetNone);
+            assertTrue(st != IPriceGuard.PriceStatus.Priced, "an asset with no source is never priced");
+            // A world whose sequencer stops the read first distrusts every
+            // price, an asset with no source's included.
+            if (st == IPriceGuard.PriceStatus.Unavailable) noSource++;
             vm.revertToState(snap);
         }
         assertGt(seen[0], 10, "Priced reached");
-        assertGt(seen[1], 10, "Unavailable reached");
+        assertEq(seen[1], 0, "a source the asset has never reads as no price");
+        assertGt(noSource, 10, "Unavailable reached, by the asset with no source");
         assertGt(seen[2], 10, "Divergent reached");
     }
 
@@ -262,6 +273,12 @@ contract PriceGuardParityTest is Test {
 
     function _configure(World memory w) internal returns (PriceGuard guard) {
         address overrideTarget = w.overrideOnDirect ? directFeed : ethUsdFeed;
+        // The guard checks each secondary's answer shape when it is set
+        // (#4003); a source with no value yet refuses the question, which
+        // passes. The previous world's replies are replaced in {_arrange}.
+        vm.mockCallRevert(tellor, abi.encodePacked(ITellor.getDataBefore.selector), "");
+        vm.mockCallRevert(api3, abi.encodePacked(IApi3ServerV1.readDataFeedWithDapiNameHash.selector), "");
+        vm.mockCallRevert(dia, abi.encodePacked(IDIAOracleV2.getValue.selector), "");
 
         PriceGuardState.Identity memory id;
         id.numeraireSymbol = bytes32("usd");
@@ -462,7 +479,7 @@ contract PriceGuardParityTest is Test {
 
     function _sentinel(string memory name) internal returns (address a) {
         a = makeAddr(name);
-        vm.etch(a, hex"00");
+        LibTestPriceGuard.etchShapeStub(a);
     }
 
     function _cut(address facet, bytes4[] memory sels) internal pure returns (IDiamondCut.FacetCut memory) {

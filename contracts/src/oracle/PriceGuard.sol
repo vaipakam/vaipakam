@@ -18,6 +18,7 @@ import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {PriceGuardReader} from "./PriceGuardReader.sol";
+import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
  * @title  PriceGuard
@@ -233,6 +234,15 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @inheritdoc IPriceGuard
     function readFeed(address, bool) external view returns (bool ok, uint256 price, uint8 decimals) {
+        _forward();
+    }
+
+    /// @notice What each secondary source's read gives for `asset` now, in
+    ///         {Source} order (#4003): not set, removed, the read failed, no
+    ///         reading, or a reading that agrees or disagrees with the
+    ///         asset's primary price. The daily launch check reads it to
+    ///         report a source that is set but never counts.
+    function secondaryReadings(address) external view returns (SecondaryReading[3] memory) {
         _forward();
     }
 
@@ -718,6 +728,50 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             // Weth, EthPadFeed, PadNumeraireRateFeed, SequencerFeed, PythOracle: 0 turns it off.
             _requireAddress(kind, subject, value, value, true);
         }
+        _probe(kind, subject, _addr(value));
+    }
+
+    /// @dev A source is set only if a read of it now has the shape the guard
+    ///      expects (#4003), at the proposal and again at the execution, and
+    ///      for the guard's first settings. A feed and the registry must
+    ///      answer in their shape. A cross-check or a secondary source may
+    ///      refuse the question asked (it may have no reading for it), but a
+    ///      reply it does give must have its shape. This is a check made once,
+    ///      not the defence: every read takes a reply only in its shape.
+    function _probe(Kind kind, bytes32 subject, address a) private view {
+        if (a == address(0) || kind == Kind.Weth) return;
+        bool well;
+        if (kind == Kind.FeedRegistry) {
+            (well,) = LibSafeRead.uintWord(a, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64);
+        } else if (kind == Kind.SequencerFeed) {
+            (well,) = _round(a);
+        } else if (kind == Kind.PythOracle) {
+            (bool success, uint256 size,) = LibSafeRead.readUpTo(
+                a, abi.encodeCall(IPyth.getPriceUnsafe, (_cfg[_id(Kind.PythFeedId, 0)])), PYTH_READ_GAS, 0
+            );
+            well = !success || size == 128;
+        } else if (kind == Kind.SecondarySource) {
+            Source source = Source(uint8(uint256(subject)));
+            (bool named, bytes memory data, uint256 cap, uint256 len) = _secondaryCall(source, bytes32("eth"));
+            if (!named) return;
+            (bool success, uint256 size, bytes memory ret) = LibSafeRead.readUpTo(a, data, cap, len);
+            if (!success) {
+                well = true;
+            } else if (size == len) {
+                (well,,,) = _secondaryReading(source, ret);
+            } else {
+                // Tellor with no reading: `(bytes value, uint256 timestamp)`
+                // holding an empty value, 96 bytes.
+                well = source == Source.Tellor && size == 96 && uint256(LibSafeRead.word(ret, 0)) == 0x40
+                    && uint256(LibSafeRead.word(ret, 2)) == 0;
+            }
+        } else {
+            // A price feed: EthNumeraireFeed, EthPadFeed, PadNumeraireRateFeed,
+            // AssetDirectFeed, StableRef.
+            (well,) = _round(a);
+            if (well) (well,) = _feedDecimals(a);
+        }
+        if (!well) revert SourceShapeRefused(kind, a);
     }
 
     /// @dev A binding for the token `subject` (#3683): the token is a

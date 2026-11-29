@@ -15,9 +15,12 @@ pragma solidity ^0.8.29;
  */
 interface IPriceGuard {
     /// @notice What a price read found. `Priced`: a price every rule accepts.
-    ///         `Unavailable`: no price (missing, stale, sequencer down, or a
-    ///         zero composition). `Divergent`: a price the sources contradict,
-    ///         which is distrusted rather than missing (#666).
+    ///         `Unavailable`: no price, because the settings name no source
+    ///         for the asset. `Divergent`: a price the guard does not trust
+    ///         (#666, #4003): the sources contradict, or a source the read
+    ///         relies on failed to answer, answered in another shape, is
+    ///         stale or reads zero, or the sequencer is down. A distrusted
+    ///         price is never read as a missing one.
     enum PriceStatus {
         Priced,
         Unavailable,

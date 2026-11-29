@@ -2168,14 +2168,15 @@ contract DefaultedFacetTest is Test {
         );
         vm.warp(block.timestamp + 33 days + 3);
 
-        // The principal's price reads zero: the strict read refuses it, the
+        // The principal has no price source: the strict read refuses it, the
         // status read reports it unavailable, and the liquidity probe (which
-        // needs a price) classifies it Illiquid, as the live probe does.
+        // needs a price) classifies it Illiquid, as the live probe does. (A
+        // zero or stale price is distrusted instead, and refuses: #4003.)
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockERC20),
-            abi.encodeWithSelector(OracleFacet.ZeroPrice.selector, mockERC20)
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
         );
         vm.mockCall(
             address(diamond),
@@ -2233,7 +2234,7 @@ contract DefaultedFacetTest is Test {
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.StalePriceData.selector)
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
         );
         vm.mockCall(
             address(diamond),

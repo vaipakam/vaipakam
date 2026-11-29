@@ -16,6 +16,7 @@ import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
 import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
+import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
  * @title  PriceGuardState
@@ -74,8 +75,10 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant PYTH_MAX_STALENESS_MIN = 60;
     uint64 public constant PYTH_MAX_STALENESS_MAX = 3600;
 
-    /// @notice The most stable-peg references the peg check walks.
-    uint256 public constant MAX_STABLE_REFS = 16;
+    /// @notice The most stable-peg references the peg check walks. Each is
+    ///         two reads inside a price read's fixed budget
+    ///         ({PRICE_READ_GAS}), so the walk is kept short (#4003).
+    uint256 public constant MAX_STABLE_REFS = 3;
     /// @notice The longest stable-reference symbol (an ISO 4217 or metal ticker).
     uint256 public constant MAX_STABLE_SYMBOL_LEN = 10;
 
@@ -93,9 +96,64 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant RATE_OBSERVATION_MAX = 48 hours;
     /// @notice How far past its stated heartbeat a rate feed may be read.
     uint256 public constant RATE_FEED_GRACE = 1 hours;
-    /// @notice The gas a rate reader is given; one that needs more is read
-    ///         as not answering.
-    uint256 public constant RATE_READ_GAS = 200_000;
+    // ─── Read bounds (#4003) ────────────────────────────────────────────
+    //
+    // Every outside read is made by {LibSafeRead} with one of these bounds:
+    // exactly this much gas, whatever the transaction carries. A source that
+    // needs more fails its read (what that means is stated per source); a
+    // read that could not be handed its bound fails the whole read by name,
+    // {LibSafeRead.PriceReadOutOfGas}. The bounds of every read one price
+    // read can make add up to less than {PRICE_READ_GAS}, which the read
+    // checks it holds before it reads any source, so no source, however much
+    // it spends, can leave a later one without its bound.
+
+    /// @notice A feed's `latestRoundData` or `getRoundData`. A Chainlink
+    ///         proxy read costs about 12,000-15,000 gas cold.
+    uint256 public constant FEED_ROUND_GAS = 25_000;
+    /// @notice A feed's `decimals`, read after its round (warm).
+    uint256 public constant FEED_DECIMALS_GAS = 15_000;
+    /// @notice One read of the feed registry: a feed, a pair's base symbol,
+    ///         its epoch.
+    uint256 public constant REGISTRY_READ_GAS = 20_000;
+    /// @notice The cross-check's snapshot.
+    uint256 public constant PYTH_READ_GAS = 30_000;
+    /// @notice Tellor's `getDataBefore`, a search over the value's reports.
+    uint256 public constant TELLOR_READ_GAS = 100_000;
+    /// @notice API3's `readDataFeedWithDapiNameHash`.
+    uint256 public constant API3_READ_GAS = 30_000;
+    /// @notice DIA's `getValue`.
+    uint256 public constant DIA_READ_GAS = 30_000;
+    /// @notice A rate reader's `rate`; one that needs more is read as not
+    ///         answering.
+    uint256 public constant RATE_READ_GAS = 150_000;
+
+    /// @notice What one price read must hold before it reads any source: the
+    ///         bounds of the most reads it can make, plus its own work. The
+    ///         most reads: the sequencer's state; two registry lookups; two
+    ///         feeds each walking every peg reference (the industrial route's
+    ///         two parts); a rate source with its market feed; two pair-name
+    ///         lookups and the three secondary sources. That is 775,000; the
+    ///         rest is the read's own work, measured with every source
+    ///         spending its whole bound (PriceGuardReadBudgetTest).
+    uint256 public constant PRICE_READ_GAS = 900_000;
+
+    /// @dev One hop of a capped call: the 63/64 rule and the call's own cost.
+    uint256 internal constant HOP_OVERHEAD_GAS = 20_000;
+
+    /// @notice What a status read ({IPriceGuard.getAssetPriceStatus}) must
+    ///         hold to hand its inner price read {PRICE_READ_GAS} through the
+    ///         guard's three hops (its self-call, the static call and the
+    ///         delegate call).
+    uint256 public constant PRICE_STATUS_GAS =
+        (((((PRICE_READ_GAS * 64) / 63 + HOP_OVERHEAD_GAS) * 64) / 63 + HOP_OVERHEAD_GAS) * 64) / 63
+            + HOP_OVERHEAD_GAS;
+
+    /// @notice What a caller must hand the guard for any price read, so the
+    ///         read reaches the reader's code holding {PRICE_STATUS_GAS}: the
+    ///         guard's own static call and delegate call. The Diamond hands
+    ///         this, rounded up (`LibPriceGuard.GUARD_READ_GAS`).
+    uint256 public constant GUARD_ENTRY_GAS =
+        (((PRICE_STATUS_GAS * 64) / 63 + HOP_OVERHEAD_GAS) * 64) / 63 + HOP_OVERHEAD_GAS;
 
     uint256 internal constant BPS = 10_000;
 
@@ -171,6 +229,22 @@ abstract contract PriceGuardState is IPriceGuard {
 
     enum SecondaryStatus {
         Unavailable,
+        Agree,
+        Disagree
+    }
+
+    /// @notice What one secondary source's read gave, for the per-source view
+    ///         ({PriceGuard.secondaryReadings}, #4003): not set, removed (not
+    ///         asked), the read failed (a revert, another shape, no reply),
+    ///         no reading for the asset (none, nil, dated in the future or
+    ///         too old), or a reading that agrees or disagrees. A muted
+    ///         source's reading is reported as it is; its state says how the
+    ///         quorum counts it.
+    enum SecondaryReading {
+        Unset,
+        Removed,
+        ReadFailed,
+        NoReading,
         Agree,
         Disagree
     }
@@ -355,7 +429,18 @@ abstract contract PriceGuardState is IPriceGuard {
     error RateNotDistrusted(address token, bytes32 hash);
     error RateStillMoving(address token, bytes32 hash, uint256 reported);
     error RateObservationNotOver(address token, bytes32 hash, uint256 confirmableAt);
-    error RateReadOutOfGas();
+    /// @notice A read of a primary part of an asset's route failed (#4003):
+    ///         a lookup in the feed registry or a feed's own reply. The price
+    ///         is distrusted, never "no price": the guard has a source for the
+    ///         asset and could not read it.
+    error PrimaryReadFailed(address source);
+    /// @notice An asset's route has one part bound and another missing (a
+    ///         feed quoted in ETH and no ETH price): distrusted, never "no
+    ///         price".
+    error PriceRouteIncomplete(address asset);
+    /// @notice A source was refused when set (#4003): a read of it now did
+    ///         not reply in the shape the guard reads.
+    error SourceShapeRefused(Kind kind, address source);
 
     // ─── Construction ────────────────────────────────────────────────────
 
@@ -374,7 +459,18 @@ abstract contract PriceGuardState is IPriceGuard {
     function priceVersion() public view returns (uint64 guardEpoch, uint64 registryEpoch) {
         guardEpoch = epoch;
         address registry = feedRegistry();
-        if (registry != address(0)) registryEpoch = IVersionedFeedRegistry(registry).epoch();
+        if (registry != address(0)) registryEpoch = _registryEpoch(registry);
+    }
+
+    /// @dev The registry's epoch, by the safe read; {PrimaryReadFailed} when
+    ///      it cannot be read: without it no version can be named.
+    function _registryEpoch(address registry) internal view returns (uint64) {
+        (bool ok, uint256 e) =
+            LibSafeRead.uintWord(registry, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64);
+        if (!ok) revert PrimaryReadFailed(registry);
+        // safe: `e` fits 64 bits, checked by the read.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return uint64(e);
     }
 
     /// @inheritdoc IPriceGuard
@@ -427,7 +523,7 @@ abstract contract PriceGuardState is IPriceGuard {
     function _version(uint64 g, uint64 r) internal view returns (Ver memory v) {
         if (g == 0 || g > epoch) revert UnknownPriceVersion(g, r);
         address registry = _addr(_valueAt(_id(Kind.FeedRegistry, 0), g));
-        if (registry == address(0) ? r != 0 : (r == 0 || r > IVersionedFeedRegistry(registry).epoch())) {
+        if (registry == address(0) ? r != 0 : (r == 0 || r > _registryEpoch(registry))) {
             revert UnknownPriceVersion(g, r);
         }
         if (g < _floorGuardEpoch || (registry == _floorRegistry && r < _floorRegistryEpoch)) {
@@ -495,17 +591,17 @@ abstract contract PriceGuardState is IPriceGuard {
     }
 
     /// @dev What the rate source reports, 1e18-scaled, never reverting except
-    ///      for too little gas: a reader is called with a fixed budget, so a
-    ///      caller cannot starve it into "no rate" and still afford its own
-    ///      work. A rate feed's answer must be no older than its heartbeat
-    ///      plus {RATE_FEED_GRACE}.
+    ///      for too little gas: a reader is called with a fixed budget by the
+    ///      safe read, so a caller cannot starve it into "no rate" and still
+    ///      afford its own work, and a reply of any other shape is no rate. A
+    ///      rate feed's answer must be no older than its heartbeat plus
+    ///      {RATE_FEED_GRACE}.
     function _reportedRate(address token, RateBinding memory b) internal view returns (bool ok, uint256 rate) {
         if (b.sourceIsReader) {
-            if (gasleft() < RATE_READ_GAS + RATE_READ_GAS / 63 + 10_000) revert RateReadOutOfGas();
-            (bool success, bytes memory ret) =
-                b.source.staticcall{gas: RATE_READ_GAS}(abi.encodeCall(IRateReader.rate, (token, b.underlying)));
-            if (!success || ret.length != 32) return (false, 0);
-            rate = abi.decode(ret, (uint256));
+            (ok, rate) = LibSafeRead.uintWord(
+                b.source, abi.encodeCall(IRateReader.rate, (token, b.underlying)), RATE_READ_GAS, 256
+            );
+            if (!ok) return (false, 0);
         } else {
             uint256 answer;
             uint8 dec;
@@ -516,25 +612,93 @@ abstract contract PriceGuardState is IPriceGuard {
         ok = rate != 0 && rate <= type(uint128).max;
     }
 
+    /// @dev A feed's newest round, by the safe read.
+    function _round(address feed) internal view returns (bool ok, LibSafeRead.Round memory r) {
+        return LibSafeRead.round(feed, abi.encodeCall(AggregatorV3Interface.latestRoundData, ()), FEED_ROUND_GAS);
+    }
+
+    /// @dev A feed's `decimals`, by the safe read: one word that fits uint8.
+    function _feedDecimals(address feed) internal view returns (bool ok, uint8 dec) {
+        uint256 d;
+        (ok, d) = LibSafeRead.uintWord(feed, abi.encodeCall(AggregatorV3Interface.decimals, ()), FEED_DECIMALS_GAS, 8);
+        // safe: `d` fits 8 bits, checked by the read.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        dec = uint8(d);
+    }
+
+    /// @dev Whether a round is one the guard may use at all: a positive
+    ///      answer, dated, not in the future, answered in its own round.
+    function _roundUsable(LibSafeRead.Round memory r) internal view returns (bool) {
+        return r.answer > 0 && r.updatedAt != 0 && r.updatedAt <= block.timestamp && r.roundId == r.answeredInRound;
+    }
+
     /// @dev A Chainlink answer no older than `heartbeat` plus
     ///      {RATE_FEED_GRACE}, never reverting.
     function _readWithin(address feed, uint32 heartbeat) internal view returns (bool ok, uint256 answer, uint8 dec) {
-        try AggregatorV3Interface(feed).latestRoundData() returns (
-            uint80 roundId, int256 a, uint256, uint256 u, uint80 answeredInRound
-        ) {
-            if (a <= 0 || u == 0 || u > block.timestamp || roundId != answeredInRound) return (false, 0, 0);
-            if (block.timestamp - u > uint256(heartbeat) + RATE_FEED_GRACE) return (false, 0, 0);
+        (bool read, LibSafeRead.Round memory r) = _round(feed);
+        if (!read || !_roundUsable(r)) return (false, 0, 0);
+        if (block.timestamp - r.updatedAt > uint256(heartbeat) + RATE_FEED_GRACE) return (false, 0, 0);
+        (read, dec) = _feedDecimals(feed);
+        if (!read || dec > 36) return (false, 0, 0);
+        // safe: `answer` > 0 was checked above.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return (true, uint256(r.answer), dec);
+    }
+
+    /// @dev The call that asks secondary `source` about `symbol`, the gas it
+    ///      is handed and the exact length of a reply that holds a reading.
+    ///      `ok` is false when the asset cannot be named to that source.
+    function _secondaryCall(Source source, bytes32 symbol)
+        internal
+        view
+        returns (bool ok, bytes memory data, uint256 cap, uint256 len)
+    {
+        string memory num = _toUpper(_wordToString(NUMERAIRE_SYMBOL));
+        if (source == Source.Tellor) {
+            if (block.timestamp <= TELLOR_DISPUTE_BUFFER) return (false, data, 0, 0);
+            bytes32 queryId = keccak256(
+                abi.encode("SpotPrice", abi.encode(_toLower(_wordToString(symbol)), _wordToString(NUMERAIRE_SYMBOL)))
+            );
+            // `(bytes value, uint256 timestamp)` holding one word: the offset
+            // 0x40, the time, the length 32 and the value.
+            return (true, abi.encodeCall(ITellor.getDataBefore, (queryId, block.timestamp - TELLOR_DISPUTE_BUFFER)), TELLOR_READ_GAS, 128);
+        }
+        bytes memory name = abi.encodePacked(_toUpper(_wordToString(symbol)), "/", num);
+        if (source == Source.Api3) {
+            if (name.length > 32) return (false, data, 0, 0);
+            // `(int224 value, uint32 timestamp)`.
+            return (true, abi.encodeCall(IApi3ServerV1.readDataFeedWithDapiNameHash, (keccak256(abi.encodePacked(bytes32(name))))), API3_READ_GAS, 64);
+        }
+        // DIA: `(uint128 value, uint128 timestamp)`.
+        return (true, abi.encodeCall(IDIAOracleV2.getValue, (string(name))), DIA_READ_GAS, 64);
+    }
+
+    /// @dev The reading in a reply of the length {_secondaryCall} names:
+    ///      `well` is false when a word is not of the shape the source's
+    ///      reply has (another tuple, a value out of its type).
+    function _secondaryReading(Source source, bytes memory ret)
+        internal
+        pure
+        returns (bool well, uint256 value, uint8 valueDecimals, uint256 reportedAt)
+    {
+        if (source == Source.Tellor) {
+            well = uint256(LibSafeRead.word(ret, 0)) == 0x40 && uint256(LibSafeRead.word(ret, 2)) == 32;
+            return (well, uint256(LibSafeRead.word(ret, 3)), 18, uint256(LibSafeRead.word(ret, 1)));
+        }
+        bool a;
+        bool b;
+        if (source == Source.Api3) {
+            int256 v;
+            (a, v) = LibSafeRead.asInt(ret, 0, 224);
+            (b, reportedAt) = LibSafeRead.asUint(ret, 1, 32);
+            // A reading of nil or less is no reading.
             // forge-lint: disable-next-line(unsafe-typecast)
-            answer = uint256(a);
-        } catch {
-            return (false, 0, 0);
+            value = v > 0 ? uint256(v) : 0;
+            return (a && b, value, 18, reportedAt);
         }
-        try AggregatorV3Interface(feed).decimals() returns (uint8 d) {
-            if (d > 36) return (false, 0, 0);
-            return (true, answer, d);
-        } catch {
-            return (false, 0, 0);
-        }
+        (a, value) = LibSafeRead.asUint(ret, 0, 128);
+        (b, reportedAt) = LibSafeRead.asUint(ret, 1, 128);
+        return (a && b, value, 8, reportedAt);
     }
 
     /// @dev A non-empty, left-aligned run of lower-case ASCII letters.

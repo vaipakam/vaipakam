@@ -551,6 +551,18 @@
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
     },
+    "PriceReadOutOfGas": {
+      "actor": "user",
+      "message": "The transaction did not carry enough gas to read the price sources in full, so nothing was read. Send it again with a higher gas limit."
+    },
+    "PriceRouteIncomplete": {
+      "actor": "nobody",
+      "message": "This asset's price is quoted against ETH, but no ETH price is set on this network, so its price cannot be trusted and the step is refused. Operators must complete the price settings."
+    },
+    "PrimaryReadFailed": {
+      "actor": "nobody",
+      "message": "A price source this asset relies on did not answer, or answered in a form the platform does not accept. The price is not trusted, so the step is refused rather than treated as having no price. Try again later; operators are alerted to a source that stops answering."
+    },
     "RefinanceRequestTokenMoved": {
       "actor": "user",
       "message": "This refinance request can no longer be taken: its position token moved after it was posted. Its creator can cancel it, and the loan's holder can post a new request. Nothing was changed."
@@ -748,6 +760,10 @@
     "SequencerUnhealthy": {
       "actor": "user",
       "message": "L2 sequencer is currently considered unhealthy (down or in the 1h post-recovery grace window). Try again shortly."
+    },
+    "SourceShapeRefused": {
+      "actor": "operator",
+      "message": "The price source proposed for this setting answers in a form the platform does not accept, so the change was refused. Check the address and the source type."
     },
     "StalePriceData": {
       "actor": "user",
