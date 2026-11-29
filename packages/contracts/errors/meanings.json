@@ -1698,6 +1698,58 @@
     "OpeningStampBelowBound": {
       "actor": "user",
       "message": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them."
+    },
+    "CommitmentNotDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault refused to use a commitment for a request that did not come from the platform. Nothing was changed."
+    },
+    "CommitmentNotOwner": {
+      "actor": "user",
+      "message": "Only the vault's owner can authorize or revoke a commitment, from its own wallet. Nothing was changed."
+    },
+    "CommitmentUsedAlready": {
+      "actor": "user",
+      "message": "This signed commitment was already used or revoked, so it cannot be used again. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentExpired": {
+      "actor": "user",
+      "message": "The commitment you signed has passed its deadline. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentNotProven": {
+      "actor": "user",
+      "message": "Your vault could not find your approval for this action: no signature from your wallet, no authorization in this transaction, or no NFT you sent naming it. Sign or send again and retry. Nothing was changed."
+    },
+    "CommitmentProofUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to accept a commitment with a kind of proof it does not know. Nothing was changed."
+    },
+    "CommitmentNftMismatch": {
+      "actor": "user",
+      "message": "The NFT you sent to your vault does not match what this action commits: a different collection, token or amount. Send the right token naming this action and retry. Nothing was changed."
+    },
+    "CommitmentNftNotFree": {
+      "actor": "user",
+      "message": "The NFT this action commits is no longer free in your vault: it was withdrawn or is already in use. Nothing was changed."
+    },
+    "CommitmentPullShort": {
+      "actor": "user",
+      "message": "Your wallet sent less of the token than the amount you signed for; the token may charge a fee on transfers, which the platform does not accept. Nothing was changed."
+    },
+    "CommitmentBatchSend": {
+      "actor": "user",
+      "message": "A batch transfer of several NFTs to your vault cannot name an action. Send the token for the action on its own and retry. Nothing was changed."
+    },
+    "CommitmentKindUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to use a kind of commitment it does not know. Nothing was changed."
+    },
+    "CommitmentTermsMalformed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a commitment's terms did not have the shape their kind requires. Nothing was changed."
     }
   }
 }

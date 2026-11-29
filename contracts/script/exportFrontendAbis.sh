@@ -526,6 +526,10 @@ FACETS=(
   # #3246 part 2 — the recovery-address and clawback code VaultProtection
   # delegatecalls; the app encodes those writes for `protect`.
   "VaultRecovery"
+  # #3379 B3 part 2 — the commitments code every vault delegatecalls through
+  # its fallback (authorize, revoke, the NFT receive hooks); the app calls it
+  # at the vault's address and the indexer decodes its events.
+  "VaultCommitments"
   # #2399 — the Diamond PROXY itself. Not a facet: its fallback raises
   # `FunctionDoesNotExist()` for an unrouted selector, the revert a stale ABI
   # produces. Listed under `proxy` in diamond-facets.json, and the combined

@@ -1429,10 +1429,43 @@ decisions 2026-11-10 (delegatecall split; the vault is the only writer).
 
 ### Build notes, part 2 Stage B3: owner-authorized commitments and the vault's own bounds
 
-Not built yet. The design is §3.7 as refreshed on 2026-11-19 and as ruled on
+Being built in parts (part 1 merged into the batch 2026-11-29). The design is §3.7 as refreshed on 2026-11-19 and as ruled on
 2026-11-20 after the builder's scout of the code (the lien record's ceiling,
 the fee class, and the answered open items at the end of §3.7). The build
 records here the choices it made where §3.7 left room.
+
+**Part 1 (records).** The vault keeps its own balance record (`VaultLedger`,
+delegatecalled through the vault's `ledger` entry). The Diamond's three figures
+retire. The lien bookings call the vault.
+
+**Part 2a (commitments, 2026-11-29).** `VaultCommitments` is a second delegated
+code contract, created in the vault's constructor like `VaultLedger`, and
+reached through the vault's fallback.
+- **Choices where §3.7 left room:**
+  - Every commitment is EIP-712 typed data in the vault's own domain.
+  - Every kind starts with the same five fields: nonce, deadline, asset, token
+    id, amount. All of them are static words, so the ABI encoding is the
+    EIP-712 data encoding.
+  - `LibVaultCommitmentTypes` is the one source of every type hash and Permit2
+    witness string.
+  - A commitment is used once, by its hash. The nonce is therefore a free salt
+    with no order. The owner may revoke an unused commitment by its own call.
+  - The four proofs are the owner's `authorize` call (transient, this
+    transaction only), the owner's signature (ERC-1271 by static call), an NFT
+    send naming the hash, and a Permit2 witness pull. In the pull, the vault is
+    the spender and the hash is the witness, and the vault books its own pull.
+  - An NFT-send proof needs the sent token, id and amount to cover what the
+    commitment sets aside. It also needs the token still free in the record,
+    so taking it back ends the authorization.
+- **The receive hooks moved into `VaultCommitments`**, because the vault code
+  had 233 bytes left. The vault keeps `acceptsNftFrom` as a view, and the hooks
+  ask it for every sender other than the owner's own send. That acceptance rule
+  is unchanged.
+- **Owner NFT sends.** The owner's own send raises the record's tracked figure
+  through `LibVaultLedgerStorage.raiseTracked`. It is the one write to that
+  record made outside `VaultLedger`. Until part 3, the Diamond's depository
+  holding does not see such a send.
+- **Sizes:** the vault code is 24,070 bytes and `VaultCommitments` 6,340.
 
 ## 9. Order of work
 

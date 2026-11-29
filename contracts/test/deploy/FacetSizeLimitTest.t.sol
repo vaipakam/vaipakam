@@ -17,6 +17,7 @@ import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
 import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
+import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
@@ -123,6 +124,9 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         _assertUnderLimit(type(VaultOutsideCalls).name);
         // The vault's creation code carries the ledger's and the outside
         // calls' (swap and flash bodies), which it creates.
+        _assertUnderLimit(type(VaultCommitments).name);
+        // The vault's creation code carries the ledger's and the commitments
+        // code's, which it creates.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,
