@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "Vault 提款失败 — 请重试。",
     "VaultResolutionFailed": "Vault 解析失败 — 请重试。",
     "VaultTransferFailed": "Vault 转账失败 — 请重试。",
+    "OutflowExceedsFree": "所请求的金额超过了你 vault 中可自由使用的部分。部分余额被保留用于未结贷款、报价或排队中的付款。请将金额降低到可自由使用的部分后重试。未做任何更改。",
     "TreasuryTransferFailed": "Treasury 转账失败 — 请重试。",
     "NFTRenterUpdateFailed": "NFT 租用者更新失败 — 请重试。",
     "LoanInitiationFailed": "贷款发起失败 — 请重试。",

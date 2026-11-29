@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "vault 出金に失敗しました — 再試行してください。",
     "VaultResolutionFailed": "vault の解決に失敗しました — 再試行してください。",
     "VaultTransferFailed": "vault 転送に失敗しました — 再試行してください。",
+    "OutflowExceedsFree": "vault 内で自由に使える額を超えています。残高の一部は、未完了のローン、オファー、または待機中の支払いのために保持されています。金額を自由に使える額まで下げて、もう一度お試しください。何も変更されていません。",
     "TreasuryTransferFailed": "トレジャリー転送に失敗しました — 再試行してください。",
     "NFTRenterUpdateFailed": "NFT レンター更新に失敗しました — 再試行してください。",
     "LoanInitiationFailed": "ローン開始に失敗しました — 再試行してください。",

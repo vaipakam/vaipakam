@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "فشل سحب vault — حاول مرة أخرى.",
     "VaultResolutionFailed": "فشل حل vault — حاول مرة أخرى.",
     "VaultTransferFailed": "فشل تحويل vault — حاول مرة أخرى.",
+    "OutflowExceedsFree": "يطلب هذا أكثر مما هو متاح في خزنتك. جزء من الرصيد محجوز لقروض مفتوحة أو عروض أو مدفوعات في قائمة الانتظار. خفّض المبلغ إلى المتاح وحاول مرة أخرى. لم يتغير شيء.",
     "TreasuryTransferFailed": "فشل تحويل treasury — حاول مرة أخرى.",
     "NFTRenterUpdateFailed": "فشل تحديث NFT renter — حاول مرة أخرى.",
     "LoanInitiationFailed": "فشل بدء loan — حاول مرة أخرى.",

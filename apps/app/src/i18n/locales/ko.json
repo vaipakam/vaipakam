@@ -4478,6 +4478,7 @@
     "VaultWithdrawFailed": "vault withdraw에 실패했습니다. 다시 시도하세요.",
     "VaultResolutionFailed": "vault resolution에 실패했습니다. 다시 시도하세요.",
     "VaultTransferFailed": "vault transfer에 실패했습니다. 다시 시도하세요.",
+    "OutflowExceedsFree": "vault에서 자유롭게 쓸 수 있는 금액보다 많이 요청했습니다. 잔액 일부는 진행 중인 대출, 오퍼 또는 대기 중인 지급을 위해 보유되어 있습니다. 금액을 쓸 수 있는 만큼으로 낮춘 뒤 다시 시도하세요. 아무것도 변경되지 않았습니다.",
     "TreasuryTransferFailed": "treasury transfer에 실패했습니다. 다시 시도하세요.",
     "NFTRenterUpdateFailed": "NFT renter update에 실패했습니다. 다시 시도하세요.",
     "LoanInitiationFailed": "loan initiation에 실패했습니다. 다시 시도하세요.",
