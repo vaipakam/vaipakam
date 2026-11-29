@@ -19,6 +19,7 @@ import {RewardReconciliationFacet} from "../src/facets/RewardReconciliationFacet
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
 import {RewardHorizonSweepFacet} from "../src/facets/RewardHorizonSweepFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -255,7 +256,9 @@ abstract contract RewardDayDeliveryGateBase is SetupTest, IVaipakamErrors {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }
@@ -1381,12 +1384,12 @@ contract RewardDayDeliveryGateTest is RewardDayDeliveryGateBase {
     /// @dev The (alice, lender) staging domain's progress scalars.
     function _domainOf() internal view returns (uint8 phase, uint64 prepared, uint64 lastDay, uint32 records) {
         (, phase, , lastDay, prepared, , , , records, , , , ) =
-            RewardStagingDomainFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+            RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev The phase of alice's lender staging record for day `d`.
     function _recordPhase(uint256 d) internal view returns (uint8) {
-        return RewardStagingDomainFacet(address(diamond)).getStagingRecord(
+        return RewardStagingViewFacet(address(diamond)).getStagingRecord(
             LibRewardCustody.stagingKey(alice, LibVaipakam.RewardSide.Lender, d)
         ).phase;
     }

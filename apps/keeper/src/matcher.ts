@@ -6,7 +6,7 @@
  * pairs via the on-chain `previewMatch` view, and submit
  * `matchOffers(lenderId, borrowerId)` for every pair the preview
  * accepts; THEN run the #625 WI-2c auto-lend intent-fill pass — page the
- * funded, active lender intents (`getActiveLenderIntents`), size a fill
+ * funded lending balances and their slots (`getFundedBalances`, #3811), size a fill
  * against the same hydrated borrower book, confirm it with `previewIntent`,
  * and submit `matchIntent`; and FINALLY the auto-roll pass — page the
  * fully-repaid intent loans (`getRollableIntentLoans`) and `rollIntentLoan`
@@ -54,7 +54,6 @@ import {
   OfferMatchFacetABI,
   OfferMatchIntentFacetABI,
   RiskAccessFacetABI,
-  RiskPreviewFacetABI,
   AdminFacetABI,
   LenderIntentFacetABI,
   LenderIntentViewFacetABI,
@@ -84,6 +83,7 @@ import {
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
+import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
@@ -94,11 +94,16 @@ import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 // split; `previewMatch` / `matchOffers` on OfferMatchFacet. Merge the
 // relevant facet ABIs so viem can resolve every selector against the
 // Diamond.
-// `getActiveLenderIntents` lives on LenderIntentFacet (moved off MetricsFacet
-// in #3618); `previewIntent` on
-// RiskPreviewFacet (split off RiskAccessFacet in #1104); `matchIntent` on OfferMatchIntentFacet (split out of
+// The intent feed (`getFundedBalances` + `getOwnerAssetSlots`, #3811) lives
+// on LenderIntentViewFacet; `matchIntent` on OfferMatchIntentFacet (split out of
 // OfferMatchFacet in the #1219 host split) — added for the #625
 // WI-2c auto-lend intent-fill pass alongside the Range-Orders selectors.
+// `previewIntent` is taken from the combined Diamond ABI rather than from its
+// host facet's ABI: its host has moved twice (RiskAccessFacet, then
+// RiskPreviewFacet in #1104, then IntentPreviewFacet in #3843), and a host's
+// ABI that no longer carries it left the intent-fill confirmation unable to
+// encode the call at runtime, hidden by the `as Abi` casts.
+export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewIntent');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -107,7 +112,7 @@ const MATCHER_ABI: Abi = [
   ...(OfferMatchFacetABI as Abi),
   ...(OfferMatchIntentFacetABI as Abi), // matchIntent — its own host since #1219
   ...(RiskAccessFacetABI as Abi),
-  ...(RiskPreviewFacetABI as Abi), // previewIntent — split off RiskAccessFacet (#1104)
+  ...PREVIEW_INTENT_ABI,
   ...(AdminFacetABI as Abi), // keepersPaused() self-gate (Codex #748 r3)
   ...(LenderIntentFacetABI as Abi), // rollIntentLoan — #625 WI-2c part 2b
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot
@@ -153,6 +158,7 @@ const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
  *  younger than the terms-age rule allows. The fresh lane does not count such
  *  a preview as the offer's entry. */
 export const MATCH_ERR_TERMS_TOO_FRESH = 25;
+export { MATCH_ERR_TERMS_NOT_ACCEPTED };
 
 /** `LibVaipakam.OfferType`. */
 const OFFER_TYPE_LENDER = 0;
@@ -211,7 +217,7 @@ const keepersPausedLogged = new Map<number, boolean>();
 // #625 WI-2c — auto-lend intent-fill pass
 //
 // Alongside the Range-Orders matcher, each tick also scans the funded,
-// active LENDER INTENTS (`getActiveLenderIntents`, the WI-2a discovery feed)
+// active LENDER INTENTS (`getFundedBalances` + `getOwnerAssetSlots`, #3811)
 // and, for each, looks across the already-hydrated borrower book for a fillable
 // counterparty. The keeper sizes the fill from the intent's + borrower's
 // bounds, confirms it with the gas-free `previewIntent` view (WI-2b — the SAME
@@ -222,7 +228,7 @@ const keepersPausedLogged = new Map<number, boolean>();
 // `previewIntent` `KeeperUnauthorized` code surfaces that without a revert.
 // ═══════════════════════════════════════════════════════════════════════
 
-/** Pagination size for `getActiveLenderIntents`. */
+/** Pagination size for `getFundedBalances`. */
 const INTENT_SCAN_PAGE = 100n;
 
 /** `LibVaipakam.FillMode.Aon`. */
@@ -262,6 +268,15 @@ export function intentRefusalScope(intentError: number): 'pass' | 'capacity' | '
   if (intentError === INTENT_ERR_CAPACITY_EXHAUSTED) return 'capacity';
   if (INTENT_ERR_INTENT_TERMINAL.has(intentError)) return 'intent';
   return 'borrower';
+}
+
+/** #3734 — whether a non-ok intent preview is the Terms rule's refusal. The
+ *  intent preview has no Terms member of its own: it reports it through
+ *  `matchError`, with `intentError` Ok. Pure. */
+export function intentOpeningVerdict(p: { intentError: number; matchError: number }): 'terms' | null {
+  if (p.intentError !== 0) return null;
+  if (p.matchError === MATCH_ERR_TERMS_NOT_ACCEPTED) return 'terms';
+  return null;
 }
 const INTENT_ERR_INTENT_DISABLED = 4;
 
@@ -376,7 +391,8 @@ export async function searchIntentFill<P>(
   return best;
 }
 
-/** One row of `LenderIntentFacet.getActiveLenderIntents` (`LenderIntentSummary`). */
+/** One slot as `LenderIntentViewFacet.getOwnerAssetSlots` returns it
+ *  (`LenderIntentSummary`, #3811). */
 export interface LenderIntentSummary {
   owner: Address;
   lendingAsset: Address;
@@ -391,7 +407,11 @@ export interface LenderIntentSummary {
   minFillAmount: bigint;
   requiresKeeperAuth: boolean;
   livePrincipal: bigint;
-  availableCapital: bigint;
+  /** #3811 — what the slot could lend now: the lesser of its unused exposure
+   *  and its owner's lending balance in the asset, which every slot of the
+   *  owner on the asset shares (so after one fill the others' figure is
+   *  stale until the next read; the preview is what decides). */
+  couldFill: bigint;
   /** #3618 — the lend-until time (unix seconds; 0 = none). The feed already
    *  leaves out an intent whose window cannot take a one-day loan; a longer
    *  request past it is refused by the protocol preview (`PastLendUntil`). */
@@ -400,7 +420,7 @@ export interface LenderIntentSummary {
   acceptsProRata: boolean;
 }
 
-/** `RiskAccessFacet.previewIntent` → `LibOfferMatch.IntentPreviewResult`. */
+/** `IntentPreviewFacet.previewIntent` → `LibOfferMatch.IntentPreviewResult`. */
 interface IntentPreview {
   ok: boolean;
   intentError: number;
@@ -409,7 +429,8 @@ interface IntentPreview {
   matchAmount: bigint;
   matchRateBps: bigint;
   reqCollateral: bigint;
-  availableCapital: bigint;
+  /** #3811 — the owner's lending balance in the asset. */
+  lendingBalance: bigint;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -923,7 +944,7 @@ function liftIntent(raw: Record<string, unknown>): LenderIntentSummary {
     minFillAmount: BigInt(raw['minFillAmount'] as bigint | number),
     requiresKeeperAuth: Boolean(raw['requiresKeeperAuth']),
     livePrincipal: BigInt(raw['livePrincipal'] as bigint | number),
-    availableCapital: BigInt(raw['availableCapital'] as bigint | number),
+    couldFill: BigInt(raw['couldFill'] as bigint | number),
     lendUntil: BigInt(raw['lendUntil'] as bigint | number),
     acceptsProRata: Boolean(raw['acceptsProRata']),
   };
@@ -937,7 +958,36 @@ async function listActiveIntents(
   // Codex #748 r3 — stop paging the registry the moment the per-chain
   // wall-time budget is spent; a large/slow registry must not delay later
   // chains in the same cron tick before any borrower scanning starts.
-  return walkRegistry(ctx, 'getActiveLenderIntents', INTENT_SCAN_PAGE, run, readsOver(ctx, overBudget), liftIntent);
+  // #3811 — the feed lists funded lending balances (owner, lending asset);
+  // each one's active slots, with what each could lend now, are one more
+  // read. A slot that could lend nothing now is left out.
+  const stop = readsOver(ctx, overBudget);
+  const balances = await walkRegistry(ctx, 'getFundedBalances', INTENT_SCAN_PAGE, run, stop, (r) => ({
+    owner: r['owner'] as Address,
+    lendingAsset: r['lendingAsset'] as Address,
+  }));
+  const out: LenderIntentSummary[] = [];
+  for (const b of balances) {
+    if (stop()) break;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const slots = (await ctx.client.readContract({
+        address: ctx.diamond,
+        abi: MATCHER_ABI,
+        functionName: 'getOwnerAssetSlots',
+        args: [b.owner, b.lendingAsset],
+      })) as readonly Record<string, unknown>[];
+      for (const s of slots) {
+        const i = liftIntent(s);
+        if (i.couldFill > 0n) out.push(i);
+      }
+    } catch (err) {
+      console.error(
+        `[matcher] chain=${ctx.chainId} getOwnerAssetSlots owner=${b.owner} asset=${b.lendingAsset} failed: ${summarizeFailure(err, 200)}`,
+      );
+    }
+  }
+  return out;
 }
 
 /** When a read phase that feeds sends must stop: the pass's own budget, or
@@ -956,7 +1006,7 @@ function readsOver(ctx: KeeperContext, overBudget: () => boolean): () => boolean
  *  would do the same to everything after it. */
 async function walkRegistry<T>(
   ctx: KeeperContext,
-  functionName: 'getActiveLenderIntents' | 'getRollableIntentLoans',
+  functionName: 'getFundedBalances' | 'getRollableIntentLoans',
   pageSize: bigint,
   run: number,
   stop: () => boolean,
@@ -1011,7 +1061,7 @@ async function previewIntent(
       matchAmount: BigInt(raw['matchAmount'] as bigint | number),
       matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
       reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
-      availableCapital: BigInt(raw['availableCapital'] as bigint | number),
+      lendingBalance: BigInt(raw['lendingBalance'] as bigint | number),
     };
   } catch {
     return null;
@@ -1217,9 +1267,9 @@ function sizeIntentFill(
     b.amountMax > b.amountFilled ? b.amountMax - b.amountFilled : 0n;
   const lo = intent.minFillAmount > b.amount ? intent.minFillAmount : b.amount;
   let hi =
-    exposureHeadroom < intent.availableCapital
+    exposureHeadroom < intent.couldFill
       ? exposureHeadroom
-      : intent.availableCapital;
+      : intent.couldFill;
   if (borrowerRemaining < hi) hi = borrowerRemaining;
   if (hi === 0n || hi < lo) return null;
   if (b.fillMode === FILL_MODE_AON) {
@@ -1250,13 +1300,16 @@ export async function runIntentFillPass(
   // #2572 r8 — this run's index ({@link runIndex}), which moves where the
   // intent registry walk starts.
   run = 0,
+  // #3734 — the run's record of wallets not current on the Terms, shared with
+  // the offer match: their commitments are passed over without a preview.
+  notCurrent: TermsNotCurrent = new TermsNotCurrent(),
   // #625 WI-2c part 2b — returns the cumulative submit count so the tick can
   // thread the SHARED per-tick budget on into the roll pass.
 ): Promise<number> {
   // Codex #748 r1/r2 — don't even PAGE the intent registry unless there is
   // budget left to act on it: the wall-time budget, AND the inherited shared
   // preview/submit caps the matchOffers loop may already have drained. Either
-  // way the pass can do no legal work, so the `getActiveLenderIntents` RPCs
+  // way the pass can do no legal work, so the intent-feed RPCs
   // would be pure waste (and could themselves blow the 90s budget).
   if (
     overBudget() ||
@@ -1317,7 +1370,11 @@ export async function runIntentFillPass(
     // and one with no fill the intent can size. All three cost no preview, so
     // they are passed over inside the walk rather than handed out.
     skip: (i, o) =>
-      uncertainBorrowers.has(o.id.toString()) || !borrowerFitsIntent(i, o) || sizeIntentFill(i, o) === null,
+      uncertainBorrowers.has(o.id.toString()) ||
+      notCurrent.has(i.owner) ||
+      notCurrent.has(o.creator) ||
+      !borrowerFitsIntent(i, o) ||
+      sizeIntentFill(i, o) === null,
     stop: overBudget,
     maxLive: MAX_PREVIEW_CALLS_PER_TICK,
   })) {
@@ -1383,6 +1440,20 @@ export async function runIntentFillPass(
     // `ok` already folds intentError == Ok && matchError == Ok && riskBlock == 0.
     if (!preview.ok) {
       const e = preview.intentError;
+      const verdict = intentOpeningVerdict(preview);
+      // #3734 — a party is not current on the Terms. The intent's owner ends
+      // the intent for the run; the borrower's creator is passed over by every
+      // intent. A side that cannot be read skips only this pairing.
+      if (verdict === 'terms') {
+        const t = await termsSideOf(ctx.client, ctx.diamond, intent.owner, b.creator);
+        if (t?.side === 'a') {
+          notCurrent.note(intent.owner, t.block);
+          deadIntents.add(intent);
+        } else if (t?.side === 'b') {
+          notCurrent.note(b.creator, t.block);
+        }
+        continue;
+      }
       const scope = intentRefusalScope(e);
       // GLOBAL terminal — same verdict for EVERY intent + borrower this tick,
       // so stop the whole pass; the master kill-switches additionally log
@@ -1792,6 +1863,10 @@ export interface MatchWalkIO {
   /** Submits the match; false when it failed or is still uncertain at
    *  `deadlineMs` (the receipt wait ends there). */
   submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<boolean>;
+  /** #3734 — after a `TermsNotAccepted` preview, which side's creator the
+   *  rule refuses ({@link termsSideOf}); null when it cannot tell. Absent: the
+   *  pair is skipped and nothing is remembered. */
+  termsSide?(L: OfferLite, B: OfferLite, deadlineMs: number): Promise<TermsSide>;
 }
 
 export interface MatchWalkArgs {
@@ -1815,6 +1890,9 @@ export interface MatchWalkArgs {
   onEntered: (o: OfferLite) => void;
   io: MatchWalkIO;
   log: (line: string) => void;
+  /** #3734 — the run's record of wallets not current on the Terms, shared
+   *  with the intent pass. A fresh one when absent. */
+  notCurrent?: TermsNotCurrent;
 }
 
 export interface MatchWalkResult {
@@ -1829,6 +1907,9 @@ export interface MatchWalkResult {
   /** Borrowers left in flight by an uncertain submit; the intent pass passes
    *  over them too. */
   uncertainBorrowers: Set<string>;
+  /** #3734 — wallets a preview found not current on the Terms this run; every
+   *  later pair of theirs is passed over, here and in the intent pass. */
+  notCurrent: TermsNotCurrent;
 }
 
 /**
@@ -1860,6 +1941,9 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // doesn't queue a `matchIntent` for the same borrower while the offer-match
   // tx may still mine.
   const uncertainBorrowers = new Set<string>();
+  // #3734 — wallets the rule refuses this run, by creator.
+  const notCurrent = args.notCurrent ?? new TermsNotCurrent();
+  const refusedOnTerms = (L: OfferLite, B: OfferLite) => notCurrent.has(L.creator) || notCurrent.has(B.creator);
   // A lender is `dead` once the walks are done with it for this run: fully
   // filled, or backed off after an uncertain submit.
   const doneLenders = new Set<OfferLite>();
@@ -1882,6 +1966,17 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
       return { code: p.errorCode, stop: true };
+    }
+    if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED && io.termsSide) {
+      // #3734 — one side is not current on the Terms. Every other pair of that
+      // wallet would answer the same until it accepts, so it is remembered and
+      // passed over for the rest of the run; the run's summary names it.
+      const t = await io.termsSide(L, B, deadlineMs);
+      if (t !== null) {
+        notCurrent.note(t.side === 'a' ? L.creator : B.creator, t.block);
+        if (t.side === 'a') doneLenders.add(L);
+      }
+      return { code: p.errorCode, stop: false };
     }
     if (!p || p.errorCode !== MATCH_ERR_OK) {
       // Defence-in-depth: the units never pair a creator with itself (#235 /
@@ -1937,7 +2032,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        (!isFresh(l) && !isFresh(b)) || uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b),
+        (!isFresh(l) && !isFresh(b)) || uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || refusedOnTerms(l, b),
       stop: laneStop,
       maxLive: lane.previews,
     })) {
@@ -1963,7 +2058,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || tried.has(pairKey(l, b)),
+        uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b),
       stop,
       maxLive: MAX_PREVIEW_CALLS_PER_TICK,
     })) {
@@ -1975,7 +2070,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     }
   }
 
-  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers };
+  return { previews, submits, lanePreviews, laneSubmits, laneAttempts, capacitySpent, uncertainBorrowers, notCurrent };
 }
 
 /** One pass over a chain's order book. */
@@ -2049,12 +2144,13 @@ async function runOfferMatcherTickForChain(
     io: {
       preview: (L, B, deadlineMs) => beforeDeadline(previewMatch(ctx, L.id, B.id), deadlineMs, null),
       submit: (L, B, p, deadlineMs) => submitMatch(ctx, L.id, B.id, p, deadlineMs),
+      termsSide: (L, B, deadlineMs) => beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
     },
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
   const previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent } = walk;
+  const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
@@ -2083,8 +2179,11 @@ async function runOfferMatcherTickForChain(
       uncertainBorrowers,
       capacitySpent,
       run,
+      notCurrent,
     );
   }
+  const termsLine = notCurrent.summary();
+  if (termsLine !== null) console.log(`[matcher] chain=${ctx.chainId} ${termsLine}`);
 
   if (submits > 0 || previewCalls > 0) {
     console.log(

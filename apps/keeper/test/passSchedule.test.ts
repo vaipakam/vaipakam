@@ -118,13 +118,16 @@ describe('the stagger reduces real dispatched work', () => {
       [
         'autoLifecycle', // bounded drain, no urgency ordering
         'commitmentReport', // resumes a persisted frontier
+        'exitRunner', // due ahead of a liquidation; no staggered minute is free (#3752)
         'keeperFeeBalance', // fees spike in the crash that makes liquidations due (#3365)
         'liquidator', // protocol safety
         'liquidityConfidence', // demotes with no window
         'matcher', // user-visible latency
         'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
         'protectedAccount', // due the second a delay ends; no staggered minute is free
+        'rateReferenceUpdate', // no staggered minute is free; writes each series at its own interval (#3337)
         'remitAck', // first-receipt discovery is unbounded by the re-send backoff
+        'termsAnnouncementAlert', // no staggered minute is free; paces itself hourly per chain (#3734)
         'watcher', // protocol safety
       ].sort(),
     );

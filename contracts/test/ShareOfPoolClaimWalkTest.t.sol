@@ -11,6 +11,7 @@ import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {RewardReporterFacet} from "../src/facets/RewardReporterFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -96,7 +97,9 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }
@@ -123,7 +126,7 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
     }
 
     function _domainState() internal view returns (uint8 phase, uint64 prepared, uint64 lastDay) {
-        (, phase, , lastDay, prepared, , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, phase, , lastDay, prepared, , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev Since A2-ii a side whose pending window exceeds one chunk is settled as
@@ -476,7 +479,9 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }

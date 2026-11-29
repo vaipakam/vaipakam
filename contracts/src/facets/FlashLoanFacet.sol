@@ -17,7 +17,6 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /// @dev The borrower callback of the single-transaction lending standard
 ///      (ERC-3156), so a receiver written for it needs no change.
@@ -65,7 +64,6 @@ interface IVaultFlashOut {
  *         figure moves.
  */
 contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
-    using EnumerableSet for EnumerableSet.Bytes32Set;
 
     /// @notice The value the borrower's callback must return.
     bytes32 internal constant CALLBACK_SUCCESS = keccak256("ERC3156FlashBorrower.onFlashLoan");
@@ -224,10 +222,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         if (on) {
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.flashCfg.enabled) revert FlashLendingDisabled();
-            _requireNetworkOpen();
             LibVaipakam._assertNotSanctioned(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
-            LibTerms.requireCurrent(msg.sender);
+            // The opening rule: the network is open, then the wallet is current.
+            LibTerms.requireMayOpen(msg.sender);
             if (s.isAggregatorAdapter[msg.sender]) revert FlashAdapterLender();
             if (!_assetEligible(s, lendingAsset)) revert FlashAssetNotEligible(lendingAsset);
             (uint16 lo, uint16 hi) = _feeBounds(s);
@@ -279,10 +277,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ) external nonReentrant whenNotPaused returns (uint256 totalFee) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.flashCfg.enabled) revert FlashLendingDisabled();
-        _requireNetworkOpen();
         LibFacet.requireAssetNotPaused(asset);
         LibVaipakam._assertNotSanctioned(msg.sender);
-        LibTerms.requireCurrent(msg.sender);
+        // The opening rule: the network is open, then the caller is current.
+        LibTerms.requireMayOpen(msg.sender);
         if (msg.sender.code.length == 0) revert FlashReceiverNotContract();
 
         (uint256[] memory take, uint256[] memory fees, bytes4[] memory skips, uint256 got) =
@@ -444,31 +442,16 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         if (avail == 0) return (FlashSkipNoBalance.selector, 0, 0);
     }
 
-    /// @dev The lender's lending balance in `asset`: the un-lent capital
-    ///      behind every Auto-lend slot it has in that asset, active or
-    ///      paused (`LendingBalanceDesign.md` 3.1). The ONE read of it here;
-    ///      #3811 (L1) stores the balance as one figure per lender and asset,
-    ///      and this body becomes that read.
+    /// @dev The lender's lending balance in `asset` (#3811: one figure per
+    ///      lender and asset, `LendingBalanceDesign.md` 3.1). The ONE read
+    ///      of it here.
     function _lendingBalance(LibVaipakam.Storage storage s, address lender, address asset)
         private
         view
-        returns (uint256 total)
+        returns (uint256)
     {
-        EnumerableSet.Bytes32Set storage keys = s.ownerIntentKeys[lender];
-        uint256 n = keys.length();
-        for (uint256 i; i < n; ++i) {
-            LibVaipakam.IntentKey storage k = s.intentKeyTuple[keys.at(i)];
-            if (k.lendingAsset != asset) continue;
-            total += s.lenderIntentCapital[lender][asset][k.collateralAsset][k.slot];
-        }
+        return s.lendingBalance[lender][asset];
     }
-
-    /// @dev The network's closing question, asked by every opening step
-    ///      here: a new flash loan and turning a consent on. #3864 adds the
-    ///      network closing switch and its one view; this check calls that
-    ///      view once it exists. Turning a consent off never asks it.
-    // TODO(#3864): refuse here when the network is closing.
-    function _requireNetworkOpen() private view {}
 
     /// @dev Whether `owner` may open commitments (not locked, retired or
     ///      recovered), asked of the rule's one host.

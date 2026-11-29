@@ -341,9 +341,25 @@ FACETS=(
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
   # link admission); the app previews the band and the linked bound with it.
   "RateLinkFacet"
-  # The backstop's Role B (absorb) governance, split off BackstopFacet (EIP-170).
+  # #3843 — the sale reads (saleAdmission, quoteSellerBounds,
+  # getSaleListingBounds), split off RiskPreviewFacet (EIP-170).
+  "SaleAdmissionFacet"
+  # #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
   "BackstopAbsorbFacet"
-  # #3748 — flash lending from Auto-lend slots.
+  # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
+  "IntentPreviewFacet"
+  # Sell and repay before liquidation (#3752).
+  "ExitInstructionFacet"
+  "LendingBalanceFacet"
+  # Borrowing A — a borrower's loans on one pair as one record.
+  "BorrowingFacet"
+  # Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
+  "StandingInstructionPlanFacet"
+  "ExitInstructionSettingsFacet"
+  # #3902 — split off EarlyWithdrawal and RewardStagingDomain.
+  "EarlyWithdrawalSettleFacet"
+  "RewardStagingViewFacet"
+  # #3748 — flash lending on a lender's lending balance.
   "FlashLoanFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
@@ -476,6 +492,10 @@ FACETS=(
   # facet). The rate reference per series, its averages, the term average
   # and the band; the rate-curve page and the indexer read it.
   "RateReference"
+  # #3337 part 2 — the RateReference's read side (standalone; deployed by the
+  # reference, found through its READS()): term average, linked rate, band,
+  # unusual state and status.
+  "RateReferenceReads"
   # #3379 B2 — the vault code (standalone; NOT a diamond facet). Every user
   # vault runs it; the app reads its protected record and its owner from it
   # and sends protected-mode writes to it (`protect`).
@@ -616,6 +636,28 @@ if ! node "$CONTRACTS_PKG_DIR/scripts/build-diamond-abi.mjs" \
   exit 1
 fi
 
+# #3916 — the error catalogue, from the STAGED interfaces, before anything is
+# published. Its "raised by" half needs the compiler's AST, so this builds src/
+# once more with `--ast` (quick profile, about five minutes cold); its other
+# half is the staged ABIs plus the hand-written errors/meanings.json. A new
+# error with no meaning, a stale meaning, or a meaning file whose count of
+# errors without a meaning is out of date stops the export here, with nothing
+# written, the same way an unclassified facet does.
+if ! node "$CONTRACTS_DIR/script/error-raisers.mjs" --build \
+     --abi-dir "$STAGE_DIR" --write "$STAGE_DIR/_errorRaisers.json"; then
+  echo "" >&2
+  echo "The error raisers could not be derived — NOTHING was published." >&2
+  exit 1
+fi
+if ! node "$CONTRACTS_PKG_DIR/scripts/build-error-catalogue.mjs" \
+     --abi-dir "$STAGE_DIR" --raisers "$STAGE_DIR/_errorRaisers.json" \
+     --out "$STAGE_DIR/_errorCatalogue.json"; then
+  echo "" >&2
+  echo "The error catalogue could not be built — NOTHING was published." >&2
+  echo "Fix packages/contracts/errors/meanings.json (named above) and re-run." >&2
+  exit 1
+fi
+
 # Every inspect succeeded and the union is built; publish the complete set.
 # Same filesystem, so each rename is atomic and no reader can observe a
 # half-written file. Facets, union and facet list land together.
@@ -623,6 +665,8 @@ for facet in "${FACETS[@]}"; do
   mv "$STAGE_DIR/$facet.json" "$OUT_DIR/$facet.json"
 done
 mv "$STAGE_DIR/_diamondAbi.json" "$CONTRACTS_PKG_DIR/src/diamondAbi.json"
+mv "$STAGE_DIR/_errorRaisers.json" "$CONTRACTS_PKG_DIR/src/errorRaisers.json"
+mv "$STAGE_DIR/_errorCatalogue.json" "$CONTRACTS_PKG_DIR/src/errorCatalogue.json"
 
 # The sidecar records the facet list this export ran with, and nothing
 # else (#2343). It used to carry the exporting commit and a timestamp. Both
@@ -638,6 +682,7 @@ cat > "$OUT_DIR/_source.json" <<EOF
 EOF
 echo "  facet list -> $OUT_DIR/_source.json"
 echo "  combined Diamond ABI -> $CONTRACTS_PKG_DIR/src/diamondAbi.json"
+echo "  error catalogue -> $CONTRACTS_PKG_DIR/src/errorCatalogue.json (+ errorRaisers.json)"
 
 echo ""
 echo "Done. Next steps:"

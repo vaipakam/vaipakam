@@ -3,8 +3,8 @@ pragma solidity ^0.8.29;
 
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
-import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -82,7 +82,7 @@ contract FlashLoanTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), capital);
         vm.prank(who);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, slot, capital);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, capital);
     }
 
     function _one(address who) internal pure returns (address[] memory s) {
@@ -130,7 +130,7 @@ contract FlashLoanTest is InstantMarketBase {
         if (mode == Mode.CallMutator) {
             _expectLockRefusal(
                 abi.encodeWithSelector(
-                    LenderIntentFacet.withdrawLenderIntentCapital.selector, mockERC20, mockCollateralERC20, uint8(0), 1
+                    LendingBalanceFacet.withdrawLendingBalance.selector, lender2, mockERC20, uint256(1)
                 )
             );
         } else if (mode == Mode.CallView) {
@@ -176,9 +176,7 @@ contract FlashLoanTest is InstantMarketBase {
     function test_oneSlot_repaysAmountPlusFee_feeSplit_nothingElseMoves() public {
         _flashSlot(lender2, 0, 10_000 ether, 30);
         _age();
-        uint256 capBefore = LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(
-            lender2, mockERC20, mockCollateralERC20, 0
-        );
+        uint256 capBefore = LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20);
         uint256 freeBefore = _vaultFree(lender2, mockERC20);
         uint256 vaultBefore = _vaultBal(lender2, mockERC20);
         uint256 treasuryBefore = ERC20(mockERC20).balanceOf(_treasury());
@@ -197,9 +195,9 @@ contract FlashLoanTest is InstantMarketBase {
         assertEq(platform + lenderPart, fee, "fee split two ways, nothing lost");
         assertEq(_vaultBal(lender2, mockERC20), vaultBefore + lenderPart, "vault ends richer by its part");
         assertEq(
-            LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(lender2, mockERC20, mockCollateralERC20, 0),
+            LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20),
             capBefore,
-            "capital unchanged"
+            "lending balance unchanged"
         );
         _assertLockClear();
     }
@@ -487,7 +485,7 @@ contract FlashLoanTest is InstantMarketBase {
         });
         calls[1] = MulticallFacet.Call({
             callData: abi.encodeWithSelector(
-                LenderIntentFacet.fundLenderIntent.selector, mockERC20, mockCollateralERC20, uint8(0), 1_000 ether
+                LendingBalanceFacet.addLendingBalance.selector, mockERC20, 1_000 ether
             ),
             allowFailure: false
         });

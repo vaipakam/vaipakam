@@ -274,9 +274,26 @@ export interface DeploymentFacets {
   referralFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
-  /** The backstop's Role B (absorb) governance, split off backstopFacet. */
+  /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
+  saleAdmissionFacet?: HexAddress;
+  /** #3843 — backstop Role B (absorb) governance, split off backstopFacet. */
   backstopAbsorbFacet?: HexAddress;
-  /** #3748 — flash lending from Auto-lend slots. */
+  /** #3843 — the standing-intent fill preview, split off riskPreviewFacet. */
+  intentPreviewFacet?: HexAddress;
+  /** #3752 — sell and repay before liquidation (the exit instruction). */
+  exitInstructionFacet?: HexAddress;
+  lendingBalanceFacet?: HexAddress;
+  /** Borrowing A — a borrower's loans on one pair as one record. */
+  borrowingFacet?: HexAddress;
+  /** Borrowing A — the walks' sizing (split off standingInstructionFacet). */
+  standingInstructionPlanFacet?: HexAddress;
+  /** Borrowing A — the exit instruction's settings (split off exitInstructionFacet). */
+  exitInstructionSettingsFacet?: HexAddress;
+  /** #3902 — the listed sale's settlement, split off earlyWithdrawalFacet. */
+  earlyWithdrawalSettleFacet?: HexAddress;
+  /** #3902 — the reward staging reads, split off rewardStagingDomainFacet. */
+  rewardStagingViewFacet?: HexAddress;
+  /** #3748 — flash lending on a lender's lending balance. */
   flashLoanFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
@@ -285,6 +302,25 @@ export interface DeploymentFacets {
   swapToRepayIntentFacet?: HexAddress;
   vpfiDiscountAccumulatorFacet?: HexAddress;
 }
+
+/**
+ * The launch list's row ids (#3824), in file order. The list itself is
+ * `contracts/script/launch/launch-list.json`; `scripts/launch-list.test.mjs`
+ * fails when this array and the file disagree.
+ */
+export const LAUNCH_LIST_ROW_IDS = [
+  'platform-token-and-transport',
+  'backstop',
+  'rate-reference',
+  'floating-rate-loans',
+] as const;
+
+/** One launch list row id. */
+export type LaunchListRowId = (typeof LAUNCH_LIST_ROW_IDS)[number];
+
+/** The row covering the platform token and everything that carries it or
+ *  rewards between networks (#3824). */
+export const PLATFORM_TOKEN_AND_TRANSPORT: LaunchListRowId = 'platform-token-and-transport';
 
 /**
  * Per-chain deployment record. Required fields are present on every
@@ -316,6 +352,9 @@ export interface Deployment {
   /** #3431 — the backstop vault, provisioned by the deploy before the vault
    *  code, which fixes its address as the only backstop-class owner. */
   backstopVault?: HexAddress;
+  /** Deploy step 4: the collateral listing executor proxy (the Seaport zone
+   *  the prepay-listing path trusts), bound to the Diamond. */
+  collateralListingExecutor?: HexAddress;
   /** #3379 B2 — the protected-mode code every vault delegatecalls; fixed in
    *  the vault code. */
   vaultProtection?: HexAddress;
@@ -331,11 +370,18 @@ export interface Deployment {
    *  reads, over the guard's storage. Fixed in the guard's code: a new
    *  reader means a new guard. Recorded so the pair is visible together. */
   priceGuardReader?: HexAddress;
+  /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
+  aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read
    *  through the registry's `RATE_REFERENCE` pointer (read the pointer, not
    *  this key, to find the reference in force). Optional until each chain's
    *  next fresh deploy writes it. */
   rateReference?: HexAddress;
+  /** #3337 part 2 — the RateReferenceReads companion the RateReference
+   *  deployed (its `READS()`): the term average, the linked rate, the band,
+   *  the unusual state and the status. Read `READS()` on the reference in
+   *  force rather than this key. Optional until the next fresh deploy. */
+  rateReferenceReads?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;
@@ -359,6 +405,29 @@ export interface Deployment {
    *  unset, the admin dashboard's pending-change indicator soft-
    *  skips. Written by `DeployTimelock.s.sol`. */
   timelock?: HexAddress;
+
+  // ── Launch list declaration (#3824) ─────────────────────────────
+  /** The launch list rows this chain declares NOT installed, written by
+   *  `RecordLaunchList.s.sol` from `contracts/script/launch/launch-list.json`
+   *  and proved on the chain when written (the daily launch check compares
+   *  it again). A row named here has no contracts on this chain at all.
+   *  Read it through {@link isNotInstalled}, and narrow on it BEFORE the
+   *  canonical flags below: a chain that declares
+   *  {@link PLATFORM_TOKEN_AND_TRANSPORT} carries no platform token, no
+   *  cross-network transport and no reward messenger, whatever
+   *  `isCanonicalVPFI` / `isCanonicalReward` say. Absent on a chain whose
+   *  artifact predates the declaration. */
+  notInstalled?: readonly LaunchListRowId[];
+
+  /** #3858 — the network's recorded wind-down state. `'closed'` is written
+   *  in a reviewed commit only after the Closed test passes on the chain
+   *  (no loan Active or in the fallback state, the closing switch on); the
+   *  daily launch check fails a closed record the chain contradicts. Absent
+   *  or `'open'` is an open record. Closing is NOT recorded here: it is the
+   *  chain's own fact, read from the closing switch. Read it through
+   *  {@link isClosedNetwork}. A closed network stays in the bundle: its users
+   *  still withdraw, claim, cancel offers and take capital out of slots. */
+  networkState?: NetworkState;
 
   // ── Discriminators ──────────────────────────────────────────────
   /** True on the chain that hosts the canonical VPFIToken + OFT Adapter
@@ -604,6 +673,13 @@ export interface TestnetMocks {
    *  (Tier 2). Pays proceeds from its own balance, so it must be funded
    *  with the loan's principal token before a liquidation. */
   mockSwapAdapter?: HexAddress;
+  /** The rate reference's four mock sources (#3337,
+   *  `ConfigureRateReference.s.sol`): test contracts whose rate the test
+   *  admin sets per asset, read by every testnet series. Refused on mainnet. */
+  rateSource1?: HexAddress;
+  rateSource2?: HexAddress;
+  rateSource3?: HexAddress;
+  rateSource4?: HexAddress;
 }
 
 /**
@@ -628,4 +704,27 @@ export function getDeployment(
 ): Deployment | undefined {
   if (chainId == null) return undefined;
   return DEPLOYMENTS[chainId];
+}
+
+/** #3858 — the values a deployment record's `networkState` may carry. */
+export const NETWORK_STATES = ['open', 'closed'] as const;
+
+/** A recorded network state. Closing is not one: the chain says it. */
+export type NetworkState = (typeof NETWORK_STATES)[number];
+
+/** Whether the chain's record says the network is Closed. A missing record,
+ *  or one with no `networkState`, is open. */
+export function isClosedNetwork(dep: Pick<Deployment, 'networkState'> | undefined): boolean {
+  return dep?.networkState === 'closed';
+}
+
+/** Whether `deployment` declares the launch list row `row` not installed
+ *  (#3824). False for a missing deployment or a chain whose artifact
+ *  carries no declaration: only a positive declaration says "not
+ *  installed". */
+export function isNotInstalled(
+  deployment: Deployment | undefined,
+  row: LaunchListRowId,
+): boolean {
+  return deployment?.notInstalled?.includes(row) ?? false;
 }

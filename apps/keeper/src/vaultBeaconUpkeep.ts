@@ -265,7 +265,7 @@ export async function beaconUpkeepOnce(chainId: number, diamond: Address, deps: 
       spends: 'the gas',
       target: beacon,
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   report.refused = sender.refused;
   report.unread = sender.unread;

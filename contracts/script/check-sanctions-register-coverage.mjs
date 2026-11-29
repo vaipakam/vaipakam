@@ -63,7 +63,7 @@ const CONTRACTS_SRC = join(__dirname, '..', 'src');
  * it is for genuine exceptions, not for punching a hole around a real payout.
  */
 const ALLOWLIST = {
-  'EarlyWithdrawalFacet.sol::_completeLoanSaleImpl':
+  'EarlyWithdrawalSettleFacet.sol::_completeLoanSaleImpl':
     'temp-loan-sale close writes only ZERO / claimed:true artifact rows to avoid a stuck record; BOTH temp-loan position NFTs are burned first, so there is no live-NFT deferred payout to freeze (design §2 Invariant A, r5 R5-2)',
   'LibFacet.sol::depositForNewLender':
     'new-lender shortfall funding on the lender-SALE path; the incoming lender is sanctions-screened Tier-1 at sale entry (EarlyWithdrawalFacet), not a deferred close-out payout to a possibly-flagged holder',

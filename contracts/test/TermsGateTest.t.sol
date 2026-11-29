@@ -19,6 +19,7 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
@@ -199,7 +200,7 @@ contract TermsGateTest is SetupTest {
         vm.prank(borrower);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
         assertFalse(OfferCancelFacet(address(diamond)).getOffer(offerId).accepted, "still on the book");
-        (address w, uint32 v) = _l().termsBlocker(lender, borrower);
+        (, address w, uint32 v) = _l().openingBlocker(lender, borrower);
         assertEq(w, lender);
         assertEq(v, 2);
 
@@ -375,7 +376,7 @@ contract TermsGateTest is SetupTest {
         );
         _expectTerms(lender, 1);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, 1 ether);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
     }
 
     function test_StandingInstructions_RefuseAStaleBorrower() public {
@@ -385,7 +386,7 @@ contract TermsGateTest is SetupTest {
         cfg.payInterest = true;
         _expectTerms(borrower, 2);
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).setStandingInstructions(loanId, cfg);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(0, loanId, cfg);
     }
 
     function test_Extension_RefusesAStaleParty() public {
@@ -394,18 +395,18 @@ contract TermsGateTest is SetupTest {
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            loanId, true, 0, 1000, farExpiry, type(uint256).max
+            0, loanId, true, 0, 1000, farExpiry, type(uint256).max
         );
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
         vm.stopPrank();
         // A new version comes into force inside the extension window: the
         // lender accepts it, the borrower does not.
-        (uint64 opensAt, uint64 closesAt) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);
         if (at < opensAt) at = opensAt;
         assertLe(at, closesAt, "the version comes into force inside the window");
@@ -435,16 +436,16 @@ contract TermsGateTest is SetupTest {
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            loanId, true, 0, 1000, farExpiry, type(uint256).max
+            0, loanId, true, 0, 1000, farExpiry, type(uint256).max
         );
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
         vm.stopPrank();
-        (uint64 opensAt, uint64 closesAt) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt, uint64 closesAt, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         uint64 at = uint64(vm.getBlockTimestamp() + 7 days);
         if (at < opensAt) at = opensAt;
         assertLe(at, closesAt);

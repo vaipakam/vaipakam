@@ -10,7 +10,8 @@ import {LibOfferMatch} from "../../src/libraries/LibOfferMatch.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
-import {RiskPreviewFacet} from "../../src/facets/RiskPreviewFacet.sol";
+import {IntentPreviewFacet} from "../../src/facets/IntentPreviewFacet.sol";
+import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
@@ -19,16 +20,19 @@ import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
 
 /**
  * @title PositiveFlowsLenderIntent
- * @notice Standing lender intents (#848 Phase 2): a lender registers bounds
- *         for an asset pair and funds working capital; a solver fills a
- *         borrower offer against it; the lender pauses it with capital still
- *         reserved, withdraws, or rolls a repaid loan's proceeds back in.
+ * @notice Standing lender intents (#848 Phase 2, #3811): a lender registers
+ *         an Auto-lend slot's bounds for an asset pair and adds to its one
+ *         lending balance in the asset; a solver fills a borrower offer
+ *         against the slot, drawing on the balance; the lender pauses the
+ *         slot with the balance still set aside, withdraws, or rolls a repaid
+ *         loan's proceeds back into the balance.
  *
  *         Each step is checked against both views a lender or keeper reads:
- *         the per-owner list (`getLenderIntentsByOwner`, which keeps a paused
- *         intent while it holds capital) and the global keeper feed
- *         (`getActiveLenderIntents`, which lists an intent only while it is
- *         active and funded for at least one fill).
+ *         the per-owner list (`getLenderIntentsByOwner`, which lists the
+ *         owner's active slots) and the keeper feed of funded balances
+ *         (`getFundedBalances`, which lists a balance while its owner has an
+ *         active slot on the asset and the balance covers the smallest
+ *         fill).
  *
  *         The fill path needs two admin switches, `partialFillEnabled` and
  *         `lenderIntentEnabled`. A scenario skips, saying so, when partial
@@ -63,9 +67,9 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
 
     function scenarios() public pure override returns (Scenario[] memory list) {
         list = new Scenario[](2);
-        list[0] = Scenario("PF-070", "Standing intent: register, fund, solver fill, pause with capital reserved, withdraw",
+        list[0] = Scenario("PF-070", "Standing intent: register, add balance, solver fill, pause with balance set aside, withdraw",
             "PF-070, PF-073, PF-071, PF-072");
-        list[1] = Scenario("PF-074", "A repaid intent loan rolls its proceeds back into the intent's capital",
+        list[1] = Scenario("PF-074", "A repaid intent loan rolls its proceeds back into the lending balance",
             "PF-074, PF-073");
     }
 
@@ -101,14 +105,14 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
 
     function _openLifecycle() internal {
         // PF-070: a bare registration is listed for its owner but not offered
-        // to keepers, since it commits no capital.
+        // to keepers, since no balance stands behind it.
         _setIntent();
         _requireOwnerRow(true, 0, 0, "PF-070: a registered intent should be listed for its owner, active, unfunded");
-        require(!_inKeeperFeed(), "PF-070: an unfunded intent should not be in the keeper feed");
+        require(!_inKeeperFeed(), "PF-070: an unfunded balance should not be in the keeper feed");
 
         _fundIntent(MAX_EXPOSURE);
-        _requireOwnerRow(true, MAX_EXPOSURE, 0, "PF-070: the funded capital should show in the owner view");
-        require(_inKeeperFeed(), "PF-070: a funded intent should be in the keeper feed");
+        _requireOwnerRow(true, MAX_EXPOSURE, 0, "PF-070: the slot should be able to fill from the balance");
+        require(_inKeeperFeed(), "PF-070: a funded balance should be in the keeper feed");
         console.log("Intent registered and funded:", MAX_EXPOSURE);
         _keep(REQUEST, _postIntentRequest());
     }
@@ -117,46 +121,38 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         // PF-073: a solver fills a borrower offer against the intent.
         uint256 loanId = _fillFromIntent(_kept(REQUEST), LOAN_AMOUNT);
         _requireOwnerRow(true, MAX_EXPOSURE - LOAN_AMOUNT, LOAN_AMOUNT,
-            "PF-073: the fill should move its principal from capital to live principal");
+            "PF-073: the fill should move its principal from the balance to live principal");
 
-        // PF-071: pausing (cancelling) leaves the reserved capital in place,
-        // listed for the owner, out of the keeper feed, and closed to new
-        // capital.
+        // PF-071: pausing (cancelling) the slot leaves the balance set aside,
+        // takes the slot out of the owner view and the balance out of the
+        // keeper feed (no active slot stands behind it).
         vm.startBroadcast(lenderKey);
         LenderIntentFacet(diamond).cancelLenderIntent(address(usdc), address(weth), 0);
         vm.stopBroadcast();
-        _requireOwnerRow(false, MAX_EXPOSURE - LOAN_AMOUNT, LOAN_AMOUNT,
-            "PF-071: a paused intent should stay listed with its reserved capital");
-        require(!_inKeeperFeed(), "PF-071: a paused intent should leave the keeper feed");
-        _requireRefused(
-            lender,
-            abi.encodeWithSelector(
-                LenderIntentFacet.fundLenderIntent.selector, address(usdc), address(weth), uint8(0), LOAN_AMOUNT
-            ),
-            abi.encodeWithSelector(LenderIntentFacet.LenderIntentNotActive.selector),
-            "PF-071: a paused intent should refuse new capital (LenderIntentNotActive)"
+        require(_ownerRowIndex() == type(uint256).max, "PF-071: a paused slot should leave the owner view");
+        require(
+            _intentCapital() == MAX_EXPOSURE - LOAN_AMOUNT,
+            "PF-071: pausing the slot should leave the lending balance set aside"
         );
-        console.log("Intent paused with capital reserved:", MAX_EXPOSURE - LOAN_AMOUNT);
+        require(!_inKeeperFeed(), "PF-071: a balance with no active slot should leave the keeper feed");
+        console.log("Slot paused with the balance set aside:", MAX_EXPOSURE - LOAN_AMOUNT);
 
-        // PF-072: withdrawing the rest tears the intent down; it leaves the
-        // owner view while its one loan runs on.
+        // PF-072: withdrawing the balance returns it to the wallet while the
+        // slot's one loan runs on.
         uint256 walletBefore = usdc.balanceOf(lender);
         vm.startBroadcast(lenderKey);
-        LenderIntentFacet(diamond).withdrawLenderIntentCapital(
-            lender, address(usdc), address(weth), 0, MAX_EXPOSURE - LOAN_AMOUNT
-        );
+        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), MAX_EXPOSURE - LOAN_AMOUNT);
         vm.stopBroadcast();
         require(
             usdc.balanceOf(lender) - walletBefore == MAX_EXPOSURE - LOAN_AMOUNT,
-            "PF-072: the withdrawn capital should reach the lender's wallet"
+            "PF-072: the withdrawn balance should reach the lender's wallet"
         );
-        require(_intentCapital() == 0, "PF-072: no capital should remain reserved");
-        require(_ownerRowIndex() == type(uint256).max, "PF-072: a torn-down intent should leave the owner view");
+        require(_intentCapital() == 0, "PF-072: no balance should remain set aside");
         require(
             _livePrincipal() == LOAN_AMOUNT,
             "PF-072: the open loan's principal should still count against the intent"
         );
-        console.log("Intent capital withdrawn; the open loan runs on");
+        console.log("Lending balance withdrawn; the open loan runs on");
 
         // The loan settles normally; the lender's claim releases its exposure.
         _repayInFull(borrowerKey, loanId);
@@ -167,8 +163,8 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     // ─── PF-074 ───────────────────────────────────────────────────────────
 
     /// @dev The owner rolls a repaid intent loan: its proceeds (principal plus
-    ///      the lender's interest, net of the treasury's share) become intent
-    ///      capital again instead of a wallet payout, and the lender claim is
+    ///      the lender's interest, net of the treasury's share) join the
+    ///      lending balance instead of a wallet payout, and the lender claim is
     ///      consumed. The owner then winds the intent down.
     function _openRoll() internal {
         _setIntent();
@@ -178,7 +174,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
 
     function _intentRoll() internal {
         uint256 loanId = _fillFromIntent(_kept(REQUEST), LOAN_AMOUNT);
-        require(_intentCapital() == 0, "PF-074: the fill should draw the whole funded capital");
+        require(_intentCapital() == 0, "PF-074: the fill should draw the whole lending balance");
 
         _repayInFull(borrowerKey, loanId);
         (address asset, uint256 proceeds, bool claimedBefore,,,,,) = ClaimViewFacet(diamond).getClaimable(loanId, true);
@@ -190,19 +186,19 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         LenderIntentFacet(diamond).rollIntentLoan(loanId);
         vm.stopBroadcast();
         require(usdc.balanceOf(lender) == walletBefore, "PF-074: a roll should pay nothing to the wallet");
-        require(_intentCapital() == proceeds, "PF-074: the whole lender claim should become intent capital");
+        require(_intentCapital() == proceeds, "PF-074: the whole lender claim should join the lending balance");
         require(_livePrincipal() == 0, "PF-074: the rolled loan should release its exposure");
         (,, bool claimed,,,,,) = ClaimViewFacet(diamond).getClaimable(loanId, true);
         require(claimed, "PF-074: the lender claim should be consumed by the roll");
-        _requireOwnerRow(true, proceeds, 0, "PF-074: the owner view should show the rolled capital");
-        console.log("Repaid intent loan rolled into capital:", proceeds);
+        _requireOwnerRow(true, proceeds, 0, "PF-074: the slot should be able to fill from the rolled balance");
+        console.log("Repaid intent loan rolled into the lending balance:", proceeds);
 
         // Wind down: pause, withdraw everything, and the borrower claims.
         vm.startBroadcast(lenderKey);
         LenderIntentFacet(diamond).cancelLenderIntent(address(usdc), address(weth), 0);
-        LenderIntentFacet(diamond).withdrawLenderIntentCapital(lender, address(usdc), address(weth), 0, proceeds);
+        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), proceeds);
         vm.stopBroadcast();
-        require(usdc.balanceOf(lender) - walletBefore == proceeds, "PF-074: the rolled capital should be withdrawable");
+        require(usdc.balanceOf(lender) - walletBefore == proceeds, "PF-074: the rolled balance should be withdrawable");
         vm.startBroadcast(borrowerKey);
         ClaimFacet(diamond).claimAsBorrower(loanId);
         vm.stopBroadcast();
@@ -242,10 +238,10 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         uint256 capitalBefore = _intentCapital();
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amount);
-        LenderIntentFacet(diamond).fundLenderIntent(address(usdc), address(weth), 0, amount);
+        LendingBalanceFacet(diamond).addLendingBalance(address(usdc), amount);
         vm.stopBroadcast();
-        require(walletBefore - usdc.balanceOf(lender) == amount, "PF-070: funding should pull exactly the amount");
-        require(_intentCapital() == capitalBefore + amount, "PF-070: funding should add to the intent's capital");
+        require(walletBefore - usdc.balanceOf(lender) == amount, "PF-070: adding should pull exactly the amount");
+        require(_intentCapital() == capitalBefore + amount, "PF-070: adding should raise the lending balance");
     }
 
     /// @dev `borrower` posts a full-term, full-repay-only borrower offer: the
@@ -272,7 +268,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         // has let both stand the minimum age.
         uint256 capitalBefore = _intentCapital();
         uint256 liveBefore = _livePrincipal();
-        LibOfferMatch.IntentPreviewResult memory preview = RiskPreviewFacet(diamond).previewIntent(
+        LibOfferMatch.IntentPreviewResult memory preview = IntentPreviewFacet(diamond).previewIntent(
             newLender, newLender, lender, address(usdc), address(weth), 0, requestId, amount
         );
         require(preview.ok, "PF-073: the fill should preview clear");
@@ -295,13 +291,13 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         );
         require(loan.useFullTermInterest && !loan.allowsPartialRepay,
             "PF-073: an intent loan should be full-term and full-repay-only");
-        require(_intentCapital() == capitalBefore - amount, "PF-073: the fill should draw its principal from the capital");
+        require(_intentCapital() == capitalBefore - amount, "PF-073: the fill should draw its principal from the balance");
         require(_livePrincipal() == liveBefore + amount, "PF-073: the fill should add to the live principal");
         console.log("Solver filled the intent; loanId / rate bps:", loanId, loan.interestRateBps);
     }
 
     function _intentCapital() internal view returns (uint256) {
-        return LenderIntentViewFacet(diamond).getLenderIntentCapital(lender, address(usdc), address(weth), 0);
+        return LendingBalanceFacet(diamond).getLendingBalance(lender, address(usdc));
     }
 
     function _livePrincipal() internal view returns (uint256) {
@@ -309,14 +305,15 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     }
 
     /// @dev Requires the owner view to list the module's intent with exactly
-    ///      this state.
-    function _requireOwnerRow(bool active, uint256 capital, uint256 live, string memory failure) internal view {
+    ///      this state: `couldFill` is what the slot could lend now (its room,
+    ///      capped at the balance).
+    function _requireOwnerRow(bool active, uint256 couldFill, uint256 live, string memory failure) internal view {
         uint256 i = _ownerRowIndex();
         require(i != type(uint256).max, failure);
         (LibMetricsTypes.OwnerLenderIntentSummary[] memory rows,) =
             LenderIntentViewFacet(diamond).getLenderIntentsByOwner(lender, i, 1);
         require(
-            rows[0].active == active && rows[0].intent.availableCapital == capital
+            rows[0].active == active && rows[0].intent.couldFill == couldFill
                 && rows[0].intent.livePrincipal == live,
             failure
         );
@@ -337,14 +334,11 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     }
 
     function _inKeeperFeed() internal view returns (bool) {
-        (LibMetricsTypes.LenderIntentSummary[] memory rows, uint256 total) =
-            LenderIntentViewFacet(diamond).getActiveLenderIntents(0, type(uint256).max);
+        (LibMetricsTypes.FundedBalance[] memory rows, uint256 total) =
+            LenderIntentViewFacet(diamond).getFundedBalances(0, type(uint256).max);
         require(rows.length == total, "the keeper feed should return every row in one page");
         for (uint256 i; i < rows.length; ++i) {
-            if (
-                rows[i].owner == lender && rows[i].lendingAsset == address(usdc)
-                    && rows[i].collateralAsset == address(weth)
-            ) return true;
+            if (rows[i].owner == lender && rows[i].lendingAsset == address(usdc)) return true;
         }
         return false;
     }

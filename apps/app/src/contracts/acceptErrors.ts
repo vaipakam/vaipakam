@@ -93,6 +93,8 @@ export const ACCEPT_ERROR_NAMES = [
   'RateReferenceUnavailable',
   'RateReferenceUnusual',
   'RateRangeEmpty',
+  // #3864 — the network is closing: no new position may open on it.
+  'NetworkClosing',
   // #3805 — whoever holds the offer's position token now is flagged.
   'SanctionedOfferHolder',
 ] as const;
@@ -167,6 +169,7 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   RateReferenceUnavailable: 'rateReferenceUnavailable',
   RateReferenceUnusual: 'rateReferenceUnusual',
   RateRangeEmpty: 'rateRangeEmpty',
+  NetworkClosing: 'networkClosing',
   SanctionedOfferHolder: 'flaggedHolder',
 };
 

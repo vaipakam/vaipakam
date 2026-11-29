@@ -32,7 +32,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { MAX_RATE_BPS } from '../post/postModel';
-import { freedInVault, OFFER_HOLDER, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
+import { freedInVault, OFFER_REFUND_CLASSES, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
 import { answerOrNull } from '../reads/answer';
 import type { Receipt, ReceiptRow } from '../receipt/types';
@@ -339,7 +339,7 @@ export async function modifyArgs(c: PublicClient, offerId: bigint, t: EditTerms)
   // #3713 — this app does not ask for the far-from-average confirmation yet,
   // so an edit that moves the checked rate outside the band is refused by
   // name (`RateFarFromTermAverage`); an edit that leaves it needs none.
-  return [offerId, { ...t, rateFarFromAverageAcknowledged: false }, await chainValidUntil(c)] as const;
+  return [offerId, { ...t, rateFarFromAverageAcknowledged: false }, await chainValidUntil(c, 'editOffer')] as const;
 }
 
 export async function readEditReview(own: OwnStateClient, diamond: Hex, offerId: bigint, terms: EditTerms, identity: string, copy: Copy): Promise<EditReview> {
@@ -559,7 +559,7 @@ export function measureEdit(r: EditReview, logs: readonly Log[], diamond: Hex, v
   legs.push(
     freedLeg(
       {
-        freed: freedInVault(logs, diamond, r.facts.offer?.creator ?? viewer, asset, [OFFER_HOLDER], { ref: r.offerId }),
+        freed: freedInVault(logs, diamond, r.facts.offer?.creator ?? viewer, asset, OFFER_REFUND_CLASSES, { ref: r.offerId }),
         expected: m.amount,
         what: (v) => w(asset, v, false),
         exact: (v) => w(asset, v, true),

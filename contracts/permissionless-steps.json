@@ -53,7 +53,9 @@
       "class": "keeper",
       "pass": "positionUpkeep",
       "flag": "BACKSTOP_FILL_ENABLED",
-      "evidence": "apps/keeper/src/positionUpkeep.ts"
+      "evidence": "apps/keeper/src/positionUpkeep.ts",
+      "callerChooses": "which eligible borrower offer the backstop fills, and so which offer uses the day's room in its lending asset (first come, first served; the keeper's own order is oldest eligible first)",
+      "boundedBy": "the backstop's daily limit per lending asset per UTC day, a governed share of its lending capital in the asset (LibBackstopDailyLimit.consume, checked in MarketLedgerFacet.onSlotFilled, #3849); the borrower's own opt-in and its deadline, the offer's whole amount and terms, the pair's funded capital and exposure cap, and the liquidity, oracle-coverage, calm-price and sanctions gates (BackstopFacet.backstopFill, LibIntentFill.admitFill)"
     },
     "BackstopVaultImplementation.initialize(address)": {
       "class": "init",
@@ -98,19 +100,31 @@
       "class": "user",
       "why": "the lender sells its own loan"
     },
-    "EarlyWithdrawalFacet.completeLoanSale(uint256)": {
-      "class": "user",
-      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
-    },
     "EarlyWithdrawalFacet.createLoanSaleOffer(uint256,uint256,bool,uint64,uint256,uint256,uint64)": {
       "class": "user",
       "why": "the lender lists its own loan"
+    },
+    "EarlyWithdrawalSettleFacet.completeLoanSale(uint256)": {
+      "class": "user",
+      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
     },
     "EncumbranceMutateFacet.refreshTierExclusion(uint256[])": {
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "TIER_EXCLUSION_REFRESH_ENABLED",
       "evidence": "apps/keeper/src/tierExclusionRefresh.ts"
+    },
+    "ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)": {
+      "class": "keeper",
+      "pass": "exitRunner",
+      "flag": "EXIT_RUNNER_ENABLED",
+      "evidence": "apps/keeper/src/exitRunner.ts"
+    },
+    "ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)": {
+      "class": "keeper",
+      "pass": "exitRunner",
+      "flag": "EXIT_RUNNER_ENABLED",
+      "evidence": "apps/keeper/src/exitRunner.ts"
     },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
@@ -152,16 +166,21 @@
       "class": "keeper",
       "pass": "matcher",
       "flag": "HELD_RECOMMIT_ENABLED",
-      "evidence": "apps/keeper/src/matcher.ts"
+      "evidence": "apps/keeper/src/matcher.ts",
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch"
     },
-    "LenderIntentFacet.withdrawLenderIntentCapital(address,address,address,uint8,uint256)": {
+    "LendingBalanceFacet.addLendingBalance(address,uint256)": {
+      "class": "user",
+      "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
+    },
+    "LendingBalanceFacet.withdrawLendingBalance(address,address,uint256)": {
       "class": "gap",
       "issue": "#3246",
-      "why": "the account's manager withdraws its own un-lent intent capital; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+      "why": "the account's manager withdraws its own lending balance; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
     },
-    "MarketLedgerFacet.rollMarketLedger(address,address,uint256)": {
+    "MarketLedgerFacet.rollMarketLedger(address,uint256)": {
       "class": "user",
-      "why": "housekeeping a lender or app may run before a slot write after a long quiet gap; no keeper is owed because no figure depends on it: reads subtract the unrolled days themselves (Declared and Available) and every slot write rolls its own asset and pair"
+      "why": "housekeeping a lender or app may run before a balance or slot write after a long quiet gap; no keeper is owed because no figure depends on it: the Available read subtracts the unrolled days itself and every balance or slot write rolls its own asset"
     },
     "InstantMarketFacet.borrowInstant(struct:InstantMarketFacet.InstantBorrowRequest,struct:InstantFillFacet.InstantSource[])": {
       "class": "user",
@@ -179,7 +198,8 @@
       "class": "keeper",
       "pass": "matcher",
       "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/matcher.ts"
+      "evidence": "apps/keeper/src/matcher.ts",
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch"
     },
     "LenderIntentFacet.setLenderIntent(address,address,uint8,uint256,uint256,uint16,uint32,uint256,bool,uint64,bool,bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
       "class": "user",
@@ -262,6 +282,12 @@
       "class": "gap",
       "issue": "#3246",
       "why": "moves a recovered account's free balance on to the recovery address its own record names (a payout that reached it after the clawback); the keeper pass is to be built, disarmed, with the protected-account work"
+    },
+    "FallbackCustodyFacet.finishFallbackInKind(uint256)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "FALLBACK_FINISH_ENABLED",
+      "evidence": "apps/keeper/src/fallbackEnd.ts"
     },
     "SettlementLegFacet.releaseParkedTreasury(address,address)": {
       "class": "gap",
@@ -356,22 +382,6 @@
     "PositionNFT.transferFrom(address,address,uint256)": {
       "class": "user",
       "why": "an ERC-721 transfer by the holder or one it approved; refused out of a locked holder and shown to the transfer check"
-    },
-    "PrecloseFacet.precloseDirect(uint256)": {
-      "class": "user",
-      "why": "the borrower closes its own loan early"
-    },
-    "PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64)": {
-      "class": "user",
-      "why": "the borrower hands over its own loan"
-    },
-    "PrecloseOffsetFacet.completeOffset(uint256)": {
-      "class": "user",
-      "why": "completes the borrower's own offset; an accepted offset offer completes it automatically"
-    },
-    "PrecloseOffsetFacet.offsetWithNewOffer(uint256,uint256,uint256,address,uint256,bool,address,bool,uint64)": {
-      "class": "user",
-      "why": "the borrower offsets its own loan"
     },
     "PrepayListingFacet.executorCloseListingGrant(uint256,uint96)": {
       "class": "gated",
@@ -491,6 +501,14 @@
     "RepayFacet.repayLoan(uint256)": {
       "class": "user",
       "why": "the borrower (or anyone paying for it) repays; the borrower is the party it serves"
+    },
+    "RepayFacet.repayPartial(uint256,uint256)": {
+      "class": "user",
+      "why": "#3779 — the borrower, or anyone not on the lender side, pays part of a loan; the borrower is the party it serves"
+    },
+    "RepayPeriodicFacet.payInterest(uint256,uint256)": {
+      "class": "user",
+      "why": "#3779 — the borrower, or anyone not on the lender side, pays the interest so far; the borrower is the party it serves"
     },
     "RepayPeriodicFacet.autoDeductDaily(uint256)": {
       "class": "keeper",
@@ -842,29 +860,10 @@
       "class": "user",
       "why": "the signer cancels its own signed offers below a floor"
     },
-    "StandingInstructionFacet.clearStandingInstructions(uint256)": {
-      "class": "user",
-      "why": "the current borrower-position holder clears its own standing instructions; any other caller is refused"
-    },
     "StandingInstructionFacet.runCollateralTopUp(uint256)": {
       "class": "gap",
       "issue": "#3681",
-      "why": "moves the holder's own collateral reserve into the loan's collateral when the health factor is at or below the holder's trigger, at most once per configured interval; anyone may call it once the instruction is due, and a skipped run says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681"
-    },
-    "StandingInstructionFacet.runDueRepayment(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "repays the loan in full from the holder's own payment reserve inside the holder's lead window before the due date; anyone may call it once the instruction is due, and a skipped run says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681"
-    },
-    "StandingInstructionFacet.runInterestPayment(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "pays an ended period's unpaid interest from the holder's own payment reserve through the shared interest booking; anyone may call it once the instruction is due, and a skipped run says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681"
-    },
-    "StandingInstructionFacet.withdrawLoanReserve(address,uint256,uint8,uint256)": {
-      "class": "gap",
-      "issue": "#3246",
-      "why": "the account's manager withdraws its own unused loan reserve; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+      "why": "walks the borrowing's loans lowest health factor first and moves the owner's own collateral reserve into each loan at or below the owner's trigger, at most once per loan per configured interval; anyone may call it once a loan is due, and each skipped loan says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
     },
     "SwapToRepayIntentFacet.cancelExpiredIntent(uint256)": {
       "class": "keeper",
@@ -977,6 +976,10 @@
     "VaipakamVaultImplementation.protect(bytes)": {
       "class": "gated",
       "gate": "runs only the vault's fixed VaultProtection code, whose every write is authorized by its key (a direct call from the key, or the key's EIP-712 / ERC-1271 signature bound to the chain, the vault, a per-purpose nonce and an expiry); its four finalizers are the permissionless steps recorded under VaultProtection"
+    },
+    "VaipakamVaultImplementation.ledger(bytes)": {
+      "class": "gated",
+      "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
     },
     "VaultBeacon.cancelPin(address,bytes)": {
       "class": "gated",
@@ -1128,10 +1131,6 @@
       "class": "gated",
       "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only moves Ready back to the Protected balance (#3344)"
     },
-    "StandingInstructionFacet.previewInterestPayment(uint256)": {
-      "class": "user",
-      "why": "a keeper's eth_call preview of the pay-my-interest instruction: it always reverts with the skip reason it would record, so it changes nothing and no keeper is owed"
-    },
     "BackstopFacet.setOfferBackstopEligible(uint256,uint64)": {
       "class": "user",
       "why": "the holder of a borrower offer's position token opts its own offer into backstop eligibility. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
@@ -1173,13 +1172,29 @@
       "why": "the holder of an open offer's position token chooses the keepers that may act on its own offer. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
     },
     "RateReference.update(address)": {
-      "class": "gap",
-      "issue": "#3337",
-      "why": "folds every live series' sources into the asset's reference, index and checkpoints; no one chooses the value (the median of agreeing sources, stepped and capped by the series). Unrun, the series goes stale and every read reports it unavailable: a market-linked limit cannot be used and no band is asked for, never a wrong figure. The keeper's hourly pass is to call it for every asset with a live or pending series, shipped disarmed"
+      "class": "keeper",
+      "pass": "rateReferenceUpdate",
+      "flag": "RATE_REFERENCE_UPDATE_ENABLED",
+      "evidence": "apps/keeper/src/rateReferenceUpdate.ts"
     },
     "RateReference.executeChange(enum:IRateReference.Kind,bytes32)": {
       "class": "user",
       "why": "governance applies a change it proposed (a setting, a series opening, an unmute) once the reference's own delay has passed; a change nobody executes leaves the current state in place"
+    },
+    "BorrowingFacet.prune(uint256)": {
+      "class": "gap",
+      "issue": "#3808",
+      "why": "drops from a borrowing's stored list the loans that no longer count in it (closed, token moved, added elsewhere); it changes no loan, setting or balance, and every add prunes first, so an unpruned list only holds room until the owner's next add. A keeper pass is optional upkeep, to ship disarmed with the borrowing keeper follow-up"
+    },
+    "StandingInstructionFacet.runPayments(uint256)": {
+      "class": "gap",
+      "issue": "#3681",
+      "why": "one walk over the borrowing's payments in the order they fell due: ended periods' interest and, inside the owner's lead window, whole repayments, from the owner's own payment reserve through the shared interest booking and the ordinary repayment; anyone may call it once a payment is due, and each skipped payment says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
+    },
+    "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": {
+      "class": "gap",
+      "issue": "#3246",
+      "why": "the account's manager withdraws its own unused borrowing reserve; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
     },
     "FlashLoanFacet.flashLoan(address,uint256,uint16,address[],bytes)": {
       "class": "user",

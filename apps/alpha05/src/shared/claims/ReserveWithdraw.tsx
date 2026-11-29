@@ -18,16 +18,16 @@ import { measureReserve, readReserveReview, reserveBlockers, reserveCall, reserv
 
 type Hex = `0x${string}`;
 
-/** The store key a reserve withdrawal on one loan keeps its state under. */
-export const RESERVE_KEY_PREFIX = 'claim.reserve.';
-export function reserveKey(loanId: bigint): string {
-  return `${RESERVE_KEY_PREFIX}${loanId.toString()}`;
+/** The store key a reserve withdrawal for one borrowing keeps its state under. */
+export const RESERVE_KEY_PREFIX = 'claim.borrowingReserve.';
+export function reserveKey(borrowingId: bigint): string {
+  return `${RESERVE_KEY_PREFIX}${borrowingId.toString()}`;
 }
 
-/** Whether the withdrawal on a loan is open or in flight, so a page keeps
+/** Whether the withdrawal for a borrowing is open or in flight, so a page keeps
  *  its panel on screen until the reader closes the finish card. */
-export function useReserveHeld(loanId: bigint): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = reserveKey(loanId);
+export function useReserveHeld(borrowingId: bigint): { held: boolean; setOpen: (v: boolean | null) => void } {
+  const key = reserveKey(borrowingId);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -39,7 +39,7 @@ export function reserveWords(meta: TokenMetaMap | null, format: ReturnType<typeo
 }
 
 interface ReserveWithdrawProps {
-  loanId: bigint;
+  borrowingId: bigint;
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
@@ -53,14 +53,14 @@ interface ReserveWithdrawProps {
  * passes, and its outcome is measured from the transaction's own record.
  * Nothing leaves the wallet and no approval is asked.
  */
-export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWithdrawProps) {
+export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: ReserveWithdrawProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = reserveKey(loanId);
+  const flowKey = reserveKey(borrowingId);
   const [review, setReview] = useStoredValue<ReserveReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -72,12 +72,12 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
     account,
     sources: own.sources,
     send: async () => {
-      if (!review || review.row.funding === null) throw new Error('no reserve withdrawal under review');
+      if (!review || review.row.reserve === null) throw new Error('no reserve withdrawal under review');
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'ReserveWithdrawStopped', reason, reopensAt: null, remedy: null });
       };
       // The amount is the reserve the review read and the reader confirmed.
-      const call = reserveCall(loanId, account, review.row.funding.reserved);
+      const call = reserveCall(borrowingId, account, review.row.reserve.reserved);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
@@ -89,7 +89,7 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
   });
 
   const mounted = useMounted();
-  const read = (who: string) => readReserveReview(own, diamond, loanId, who, copy);
+  const read = (who: string) => readReserveReview(own, diamond, borrowingId, who, copy);
   const load = async () => {
     try {
       const next = await read(identity);
@@ -102,13 +102,13 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
   };
 
   // RB-RAILS: read again each block while the review is on screen.
-  const onReview = tx.phase.kind === 'review' && review !== null && review.loanId === loanId;
+  const onReview = tx.phase.kind === 'review' && review !== null && review.borrowingId === borrowingId;
   useReviewRefresh<ReserveReview>({
     chainId: chain.chainId,
     active: onReview,
     review,
     read: (before) => read(before.identity),
-    sameSubject: (a, b) => a.loanId === b.loanId,
+    sameSubject: (a, b) => a.borrowingId === b.borrowingId,
     changed: (before, next) => reserveChanged(before, next, copy) !== null,
     setReview,
     onChanged: () => undefined,
@@ -122,7 +122,7 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
       reviewOpened.current = true;
       tx.review();
     }
-    if (review === null || review.loanId !== loanId || review.identity !== identity) {
+    if (review === null || review.borrowingId !== borrowingId || review.identity !== identity) {
       setReview(null);
       let live = true;
       read(identity).then(
@@ -139,9 +139,9 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
         live = false;
       };
     }
-    // Opened once per loan; the tracker and the stored review carry the rest.
+    // Opened once per borrowing; the tracker and the stored review carry the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loanId]);
+  }, [borrowingId]);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -198,7 +198,7 @@ export function ReserveWithdraw({ loanId, chain, own, meta, onClose }: ReserveWi
   };
 
   return (
-    <div className="repay-loan" data-testid={`reserve-panel-${loanId.toString()}`}>
+    <div className="repay-loan" data-testid={`reserve-panel-${borrowingId.toString()}`}>
       {loadError !== null && (
         <Notice tone="warn" tier="A">
           {format('flow.unreadable', { reason: loadError })}{' '}

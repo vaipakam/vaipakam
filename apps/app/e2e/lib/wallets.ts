@@ -24,7 +24,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  *  drive's one loan (spec 54, #3207). Theirs are the only reward entries on
  *  the chain, and the indexer stub serves a wallet carrying claim-horizon
  *  logs its chain-derived feed instead of the synthetic one spec 22 reads,
- *  so no other spec may use them. */
+ *  so no other spec may use them.
+ *
+ *  `termsAlertUser` switches keeper access on in spec 58 (#3719); the stub
+ *  serves a wallet carrying that log its chain-derived feed too, so no other
+ *  spec may use it. */
 export type Role =
   | 'lender'
   | 'borrower'
@@ -33,7 +37,8 @@ export type Role =
   | 'vaultOwner'
   | 'vaultRecovery'
   | 'rewardLender'
-  | 'rewardBorrower';
+  | 'rewardBorrower'
+  | 'termsAlertUser';
 export const ROLES: Role[] = [
   'lender',
   'borrower',
@@ -43,6 +48,7 @@ export const ROLES: Role[] = [
   'vaultRecovery',
   'rewardLender',
   'rewardBorrower',
+  'termsAlertUser',
 ];
 
 const STATE_FILE = path.join(HERE, '..', '.state', 'wallets.json');

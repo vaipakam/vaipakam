@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
@@ -14,6 +15,7 @@ import {LibTestVaultBeacon} from "../helpers/LibTestVaultBeacon.sol";
 import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {EarlyWithdrawalFacet} from "../../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {SaleExitVerdictFacet} from "../../src/facets/SaleExitVerdictFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {SellerClaimFacet} from "../../src/facets/SellerClaimFacet.sol";
@@ -30,6 +32,7 @@ import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
 import {RiskPreviewFacet} from "../../src/facets/RiskPreviewFacet.sol";
+import {SaleAdmissionFacet} from "../../src/facets/SaleAdmissionFacet.sol";
 import {RiskMatchLiquidationFacet} from "../../src/facets/RiskMatchLiquidationFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {DefaultedFacet} from "../../src/facets/DefaultedFacet.sol";
@@ -157,7 +160,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](33);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](34);
         // #1503 item 12 — the reward-migration hook is ATOMIC with the sale
         // settlement now, so `transferLenderRewardEntry` must resolve here;
         // unrouted it would bubble as the deploy-drift failure and revert
@@ -196,11 +199,13 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         cuts[14] = IDiamondCut.FacetCut({facetAddress: address(testMutatorFacet),   action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getTestMutatorFacetSelectors()});
         cuts[15] = IDiamondCut.FacetCut({facetAddress: address(offerCancelFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCancelFacetSelectors()});
         cuts[16] = IDiamondCut.FacetCut({facetAddress: ArtifactDeploy.deploy(type(RiskMatchLiquidationFacet).name), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getRiskMatchLiquidationFacetSelectors()});
-        // #1503 PR-E — the sale paths now read `RiskPreviewFacet.saleAdmission`
+        // #1503 PR-E — the sale paths now read `SaleAdmissionFacet.saleAdmission` (on RiskPreviewFacet until #3843)
         // (the admission classification lives there for EIP-170 headroom), so
         // this scenario's diamond must route it or every sale reverts
         // FunctionDoesNotExist.
         cuts[19] = IDiamondCut.FacetCut({facetAddress: ArtifactDeploy.deploy(type(RiskPreviewFacet).name), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getRiskPreviewFacetSelectors()});
+        // #3843 — the sale reads, split off RiskPreviewFacet.
+        cuts[33] = IDiamondCut.FacetCut({facetAddress: ArtifactDeploy.deploy(type(SaleAdmissionFacet).name), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getSaleAdmissionFacetSelectors()});
         // #407 PR 4 (T-407-B, 2026-06-12) — encumbrance mutate facet,
         // required so the loan-lifecycle terminals' cross-facet
         // release call (e.g. {RepayFacet.repayLoan}) resolves
@@ -303,6 +308,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
@@ -529,9 +535,9 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         // we mock the cross-facet calls and verify the key state transitions.
 
         // First verify SaleOfferNotAccepted revert (proves the link was created)
-        vm.expectRevert(EarlyWithdrawalFacet.SaleOfferNotAccepted.selector);
+        vm.expectRevert(EarlyWithdrawalSettleFacet.SaleOfferNotAccepted.selector);
         vm.prank(lender);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(activeLoanId);
 
         // Now set up state for a successful completeLoanSale:
         // Mark the sale offer accepted and backfill creator=lender. With the
@@ -562,11 +568,11 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
         // Expect LoanSaleCompleted event
         vm.expectEmit(true, true, true, false);
-        emit EarlyWithdrawalFacet.LoanSaleCompleted(activeLoanId, lender, newLender);
+        emit EarlyWithdrawalSettleFacet.LoanSaleCompleted(activeLoanId, lender, newLender);
 
         // Complete the sale (permissionless call)
         vm.prank(lender);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(activeLoanId);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(activeLoanId);
 
         // Verify: loan.lender is now newLender
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);

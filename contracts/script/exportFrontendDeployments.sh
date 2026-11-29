@@ -76,6 +76,20 @@ fi
 
 CONTRACTS_PKG_DIR="$(cd "$CONTRACTS_PKG_DIR" && pwd)"
 DEPLOYMENTS_DIR="$CONTRACTS_DIR/deployments"
+# A deploy rehearsal (#3891) folds its OWN records, in its scratch folder; its
+# driver points CONTRACTS_PKG_DIR at a scratch copy of the package as well.
+if [ "${VAIPAKAM_REHEARSAL:-}" = 1 ]; then
+  case "${VAIPAKAM_REHEARSAL_ROOT:-}" in
+    deployments/.forge-test/rehearsal/?*) : ;;
+    *) echo "Error: a rehearsal export needs VAIPAKAM_REHEARSAL_ROOT under deployments/.forge-test/rehearsal/" >&2; exit 1 ;;
+  esac
+  case "/$VAIPAKAM_REHEARSAL_ROOT/" in */../*) echo "Error: VAIPAKAM_REHEARSAL_ROOT has a '..' segment" >&2; exit 1 ;; esac
+  DEPLOYMENTS_DIR="$CONTRACTS_DIR/$VAIPAKAM_REHEARSAL_ROOT"
+  case "$CONTRACTS_PKG_DIR/" in
+    "$DEPLOYMENTS_DIR"/*) : ;;
+    *) echo "Error: a rehearsal export writes only inside its scratch folder (CONTRACTS_PKG_DIR)" >&2; exit 1 ;;
+  esac
+fi
 FRONTEND_OUT_DIR="$CONTRACTS_PKG_DIR/src"
 
 # ── Provenance snapshot — after the OUTPUT PATHS are resolved, before any write ──
@@ -196,6 +210,13 @@ if allow_list_path.exists():
 merged: dict[str, dict] = {}
 warnings: list[str] = []
 
+# #3824 — a chain's `notInstalled` declaration may name only rows of the
+# launch list. A declaration naming anything else is refused, not exported:
+# every consumer narrows on it before the canonical flags, so an unknown id
+# would be read as "installed" there.
+launch_list = json.loads((deployments_dir.parent / "script" / "launch" / "launch-list.json").read_text())
+launch_ids = {row["id"] for row in launch_list["rows"]}
+
 for chain_dir in sorted(deployments_dir.iterdir()):
     if not chain_dir.is_dir():
         continue
@@ -238,6 +259,25 @@ for chain_dir in sorted(deployments_dir.iterdir()):
     # the Diamond rejects at `lendingAsset == s.vpfiToken`. Derive it here so
     # the per-chain artifact stays the single source of truth and the alias
     # can't drift out of a hand-edited bundle.
+    if "notInstalled" in data:
+        declared = data["notInstalled"]
+        if (
+            not isinstance(declared, list)
+            or not all(isinstance(x, str) for x in declared)
+            or len(set(declared)) != len(declared)
+            or not set(declared) <= launch_ids
+        ):
+            sys.exit(
+                f"  ✗ {chain_dir.name}/addresses.json: notInstalled {declared!r} is not a list of "
+                f"distinct launch list row ids ({sorted(launch_ids)}); refusing to export"
+            )
+    # #3858 — the recorded wind-down state is the closed set the launch
+    # check accepts (NetworkWindDown.recorded); any other value is refused.
+    if "networkState" in data and data["networkState"] not in ("open", "closed"):
+        sys.exit(
+            f"  ✗ {chain_dir.name}/addresses.json: networkState {data['networkState']!r} is neither "
+            f"'open' nor 'closed'; refusing to export"
+        )
     if "vpfiToken" not in data and "vpfiMirror" in data:
         data["vpfiToken"] = data["vpfiMirror"]
     merged[key] = data

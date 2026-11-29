@@ -8,6 +8,7 @@ import {RewardCustodyFacet} from "../src/facets/RewardCustodyFacet.sol";
 import {RewardReporterFacet} from "../src/facets/RewardReporterFacet.sol";
 import {RewardRemittanceLensFacet} from "../src/facets/RewardRemittanceLensFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
@@ -17,6 +18,7 @@ import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {Signers, Signer} from "./lib/Signers.sol";
 import {RewardCustodyCeremonyBase} from "./lib/RewardCustodyCeremonyBase.sol";
 
 /**
@@ -188,7 +190,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         // the record's remaining pages (permissionless; it only completes),
         // re-establish the figures under a fresh pause, and rerun.
         {
-            uint256 encumbered = RewardStagingDomainFacet(diamond).getStagingEncumberedCount();
+            uint256 encumbered = RewardStagingViewFacet(diamond).getStagingEncumberedCount();
             require(
                 encumbered == 0,
                 "ActivateRewardCustody: a staging record holds a RESERVATION (reserved or resolving) -- its reservations count against this balance and a resolving record's consumed epoch value rests here under no attribution until its last page pays it, so the activation would strand it; unpause, settle the records (resolveStagedDayPage) or unwind them (unwindStagedDayPage) -- both permissionless -- re-establish the figures under a fresh pause, then rerun"
@@ -313,8 +315,8 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
     // ─── Direct ─────────────────────────────────────────────────────────────
 
     function run() external {
-        uint256 adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
-        address admin = vm.addr(adminKey);
+        Signer memory adminSigner = Signers.role("ADMIN");
+        address admin = adminSigner.addr;
         (address diamond, address holder) = _boundNotActivated();
         _requireNoPendingRecord(KIND);
         AccessControlFacet acl = AccessControlFacet(diamond);
@@ -344,7 +346,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         console.log("Role:   ", f.role);
         _logFigures(f, a);
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).pause(); // always, immediately before: counted, so the activation states epoch + 1
         if (funding != 0) IERC20(vpfi).approve(diamond, funding);
         _applyAnswers(diamond, a);

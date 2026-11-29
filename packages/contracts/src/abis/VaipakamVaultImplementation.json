@@ -113,6 +113,19 @@
   },
   {
     "type": "function",
+    "name": "LEDGER",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_CONCURRENT_RENTALS_1155",
     "inputs": [],
     "outputs": [
@@ -602,6 +615,25 @@
   },
   {
     "type": "function",
+    "name": "ledger",
+    "inputs": [
+      {
+        "name": "data",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "listingEscrowAddress",
     "inputs": [
       {
@@ -860,7 +892,7 @@
     ],
     "outputs": [
       {
-        "name": "result",
+        "name": "",
         "type": "bytes",
         "internalType": "bytes"
       }

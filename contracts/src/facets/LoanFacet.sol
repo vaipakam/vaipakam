@@ -260,15 +260,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         if (!isLenderSaleVehicle && offer.assetType == LibVaipakam.AssetType.ERC20) {
             LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
         }
-        // #3734 — both parties of a new loan must have accepted the Terms in
-        // force, whichever route opens it. A lender-sale vehicle's creator is
+        // #3734 / #3864 — the opening rule, whichever route opens a new loan:
+        // the network is open, and both parties have accepted the Terms in
+        // force. A lender-sale vehicle's creator is
         // the exiting lender, who is leaving, so only its buyer is asked.
         if (!isLenderSaleVehicle) {
-            LibTerms.requireCurrent(offer.creator);
-            if (offerHolder != offer.creator) LibTerms.requireCurrent(offerHolder);
+            LibTerms.requireMayOpen(offer.creator);
+            if (offerHolder != offer.creator) LibTerms.requireMayOpen(offerHolder);
         }
-        LibTerms.requireCurrent(acceptor);
-        if (acceptorOwner != acceptor) LibTerms.requireCurrent(acceptorOwner);
+        LibTerms.requireMayOpen(acceptor);
+        if (acceptorOwner != acceptor) LibTerms.requireMayOpen(acceptorOwner);
 
         // If this is a lender-sale vehicle, the underlying live loan must still
         // be Active.  Otherwise the principal transfer in acceptOffer would send
@@ -370,10 +371,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // updated by EarlyWithdrawalFacet via {transferLenderEntry}.
         if (!isLenderSaleVehicle) {
             LibVaipakam.Loan storage loanRef = s.loans[loanId];
+            // #3744 — the entries belong to the wallets that hold the two
+            // position tokens as the loan opens (an offer's token holder, or
+            // the acceptor's side owner in a match), not to the vaults that
+            // fund it: `loan.lender` / `loan.borrower` stay the custody
+            // anchors only. An entry keyed to a funding creator who never held
+            // the position would earn on, or be frozen by, the wrong wallet.
             LibInteractionRewards.registerLoan(
                 loanId,
-                loanRef.lender,
-                loanRef.borrower,
+                LibPositionNFT.ownerOf(loanRef.lenderTokenId),
+                LibPositionNFT.ownerOf(loanRef.borrowerTokenId),
                 loanRef.principalAsset,
                 loanRef.principal,
                 loanRef.interestRateBps,
@@ -410,7 +417,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // `Amount` / `TokenId` / `Quantity` / `AssetType` are final.
         // The lien is the on-chain proof that "this exact collateral
         // backs this exact loan"; the aggregate
-        // `s.encumbered[user][asset][tokenId]` it ticks under is
+        // (the liened figure of the owner's vault record) it ticks under is
         // what the vault-withdraw guard reads to enforce
         // `freeBalance = balance − Σ liens`. Every loan-lifecycle
         // terminal (`RepayFacet.repayLoan`, `PrecloseFacet.precloseDirect`,
@@ -1066,11 +1073,12 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // Safe through year 2554; every reader implicitly widens.
         loan.startTime = uint64(block.timestamp);
         loan.durationDays = offer.durationDays;
-        // #641 — seed the interest-accrual clock at origination. A later
-        // partial liquidation / repay re-stamps THIS field (not
+        // #641 / #3779 — start the interest accrual at origination, through
+        // the one restart writer (nothing has accrued, so nothing is due).
+        // A later partial liquidation / repay restarts THIS clock (not
         // startTime/durationDays), keeping maturity + grace intact; the
         // full-term minimum is derived from the term (#3169).
-        loan.interestAccrualStart = uint64(block.timestamp);
+        LibInterestLedger.restartAccrual(loan, 0);
         // Range Orders Phase 1 — when matchOffers (PR3-B) is in flight,
         // the per-tx `matchOverride` slot carries the midpoint match
         // terms (amount / rate / collateral) and the matcher address.
@@ -1199,10 +1207,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // `intervalDays(cadence)` later.
         loan.periodicInterestCadence = offer.periodicInterestCadence;
         loan.lastPeriodicInterestSettledAt = uint64(block.timestamp);
-        // `interestPaidSinceLastPeriod` defaults to zero — Solidity
-        // zero-initialises the field at struct-write time. Spelled out
-        // here as a readable invariant.
-        loan.interestPaidSinceLastPeriod = 0;
         // Snapshot the effective fallback-path split right now so any future
         // governance change via `ConfigFacet.setFallbackSplit` applies
         // prospectively — dual-consent at offer creation guarantees both

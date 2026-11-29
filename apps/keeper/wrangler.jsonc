@@ -467,6 +467,13 @@
   //     LIQUIDATION_GAS gas (default 2500000) at the current fee, and a
   //     recovery message once it does. Read-only; sends no transaction.
   //     Ships unset.
+  //   - TERMS_ALERT_ENABLED — 'true' arms the #3734 Terms announcement
+  //     alert, hourly: while a new version of the Terms is in its notice
+  //     period, one alert (Telegram through the agent, and Push) to each
+  //     subscribed wallet whose open offers, Auto-lend or standing
+  //     instructions it affects, at most TERMS_ALERT_DAILY_BUDGET (default
+  //     500) delivered a network a day. Read-only; sends no transaction.
+  //     Ships unset.
   //   - PRICE_CHECKPOINT_ENABLED — 'true' arms the #3384 price checkpoint
   //     pass, at :11 and :41 each hour: checkpointHourlyPrices for the assets
   //     of active ERC-20 loans with no checkpoint for the UTC hour and an
@@ -474,12 +481,39 @@
   //     two hours' checkpoints; without them every forced sale uses the full
   //     slippage cap. Simulated first. Permissionless; moves no value and
   //     pays only gas. Ships unset.
+  //   - RATE_REFERENCE_UPDATE_ENABLED — 'true' arms the #3337 rate reference
+  //     update pass, every minute: RateReference.update(asset) for each
+  //     asset with a pending or live series due by its interval (the reference is the one the Diamond's
+  //     getRateReference names). Without it every series goes stale three
+  //     intervals after its last update and every rate link is refused.
+  //     Simulated first. Permissionless; moves no value and pays only gas.
+  //     Ships unset.
+  //   - EXIT_RUNNER_ENABLED — 'true' arms the #3752 exit-runner pass, every
+  //     minute: for each active loan whose borrower set an exit instruction,
+  //     previewExit and, when the run is due with no skip, runExit (close) or
+  //     runReduce (reduce) with a quoted swap route. The holder's instruction
+  //     sizes the sale; the caller receives nothing. Simulated first.
+  //     Permissionless; pays only gas. Ships unset.
+  //   - FALLBACK_END_ENABLED — 'true' arms the #3865 fallback-end pass, hourly
+  //     at :36 after positionUpkeep: for each loan left in the fallback state (getFallbackEnd), a
+  //     notice to both position holders when the end date is set, a week
+  //     before it and a day before it (held while the protocol is paused).
+  //     FALLBACK_FINISH_ENABLED — 'true' also lets it send the permissionless
+  //     finishFallbackInKind for loans past their end, simulated first: the
+  //     recorded split lands as vault claims and the loan becomes Defaulted;
+  //     pays only gas. Both ship unset.
   //   - ASSET_RANKINGS_ENABLED — 'true' arms the #3446 asset rankings pass,
   //     hourly at :56: once a UTC day per source and mainnet chain, the top
   //     500 tokens by market-cap rank from two public market-data sources,
   //     keyed by contract address, written to the shared asset_ranking table
   //     the app's asset trust tiers read. A failed day keeps the last good
   //     list. Off-chain only; sends no transaction. Ships unset.
+  //   - MARKET_DATA_COINGECKO_ENABLED / MARKET_DATA_COINPAPRIKA_ENABLED /
+  //     MARKET_DATA_DEFILLAMA_ENABLED — #4077, one switch per outside
+  //     market-data source, shared by every pass that reads it; on a mainnet
+  //     keeper a source also needs its key (COINGECKO_API_KEY,
+  //     COINPAPRIKA_API_KEY, DEFILLAMA_API_KEY, machine env file only) or it
+  //     is refused. All ship unset.
   //   - REWARD_STAGING_UPKEEP_ENABLED — 'true' arms the #3097 reward staging
   //     upkeep pass, hourly: prepareStagedDay / reserveStagedDay /
   //     resolveStagedDayPage for open staging records, reserveDomainPage /

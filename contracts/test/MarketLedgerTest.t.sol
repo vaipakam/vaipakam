@@ -7,6 +7,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -20,11 +21,13 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 
 /**
  * @title  MarketLedgerTest
- * @notice Instant market §8 — the common ledger. Declared is the sum of
- *         `maxExposure` over active Auto-lend slots; Lent is the open principal
- *         of every ERC-20 loan in the active set. Both are kept per lending
- *         asset and per pair, and each test checks them against the sum over
- *         their sources after the step (design §12.6).
+ * @notice Instant market §8, on one lending balance per lender and lending
+ *         asset (#3811). Set aside is the sum of lending balances, counted
+ *         once; Available is the sum, over lenders, of the lesser of the
+ *         balance and the open room of the lender's active slots; Lent is the
+ *         open principal of every ERC-20 loan in the active set, per lending
+ *         asset and per pair. Each test checks the figures against their
+ *         sources after the step (LendingBalanceDesign §3.7, §12).
  */
 abstract contract MarketLedgerBase is SetupTest {
     address internal solver;
@@ -58,11 +61,15 @@ abstract contract MarketLedgerBase is SetupTest {
     }
 
     function _fund(uint256 amount) internal {
-        ERC20Mock(mockERC20).mint(lender, amount);
-        vm.prank(lender);
+        _fundAs(lender, amount);
+    }
+
+    function _fundAs(address who, uint256 amount) internal {
+        ERC20Mock(mockERC20).mint(who, amount);
+        vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
-        vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, amount);
+        vm.prank(who);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -128,12 +135,20 @@ abstract contract MarketLedgerBase is SetupTest {
         );
     }
 
-    function _asset() internal view returns (uint256 declared, uint256 lent) {
-        (declared, , lent, , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
+    function _asset() internal view returns (uint256 setAside, uint256 lent) {
+        (setAside, , lent, , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
     }
 
-    function _pair(address coll) internal view returns (uint256 declared, uint256 lent) {
-        (declared, , lent, , ) = MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, coll);
+    function _available() internal view returns (uint256 a) {
+        (, a, , , ) = MarketLedgerFacet(address(diamond)).getMarketLedger(mockERC20);
+    }
+
+    function _pairLent(address coll) internal view returns (uint256 lent) {
+        (lent, , ) = MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, coll);
+    }
+
+    function _lenderShare(address who) internal view returns (uint256 a) {
+        (, , , a) = MarketLedgerFacet(address(diamond)).getLenderLedger(who, mockERC20);
     }
 
     function _fromSlots() internal view returns (uint256 f) {
@@ -150,7 +165,7 @@ abstract contract MarketLedgerBase is SetupTest {
 
     /// @dev The stored total as a write would leave it, read through a roll.
     function _rollAll() internal {
-        MarketLedgerFacet(address(diamond)).rollMarketLedger(mockERC20, mockCollateralERC20, 10_000);
+        MarketLedgerFacet(address(diamond)).rollMarketLedger(mockERC20, 10_000);
     }
 
     function _principal(uint256 loanId) internal view returns (uint256) {
@@ -158,49 +173,89 @@ abstract contract MarketLedgerBase is SetupTest {
     }
 }
 
-/// @notice Declared and Lent through set, cancel, fill and repay.
+/// @notice Set aside, Available and Lent through set, cancel, fund, fill and repay.
 contract MarketLedgerTest is MarketLedgerBase {
-    // ─── Declared ───────────────────────────────────────────────────────────
+    // ─── Set aside and Available ────────────────────────────────────────────
 
-    /// @dev Set, re-set, a second slot, a second pair and a cancel: Declared
-    ///      equals the sum of the active slots' `maxExposure` after each step.
-    function test_declaredFollowsEveryActiveSlot() public {
-        otherCollateral = address(new ERC20Mock("Other", "OTH", 18));
+    /// @dev §12 test 7: one balance behind several slots is set aside once and
+    ///      counted in Available once, capped by the balance.
+    function test_oneBalanceBehindSeveralSlots_countedOnce() public {
         _set(mockCollateralERC20, 0, 5000 ether, false);
-        (uint256 d, ) = _asset();
-        assertEq(d, 5000 ether, "first slot");
+        _set(mockCollateralERC20, 1, 5000 ether, false);
+        _fund(2 * PRINCIPAL);
+        (uint256 setAside, ) = _asset();
+        assertEq(setAside, 2 * PRINCIPAL, "set aside counts the balance once");
+        assertEq(_available(), 2 * PRINCIPAL, "available capped by the balance, not summed per slot");
+        assertEq(_lenderShare(lender), 2 * PRINCIPAL, "the lender's share is the whole of it");
 
-        _set(mockCollateralERC20, 0, 3000 ether, false); // re-set lower
-        (d, ) = _asset();
-        assertEq(d, 3000 ether, "re-set replaces, never adds");
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        (setAside, ) = _asset();
+        assertEq(setAside, PRINCIPAL, "withdraw lowers set aside");
+        assertEq(_available(), PRINCIPAL, "and available");
+    }
 
-        _set(mockCollateralERC20, 1, 2000 ether, false); // second slot, same pair
-        (d, ) = _pair(mockCollateralERC20);
-        assertEq(d, 5000 ether, "pair sums its slots");
-
-        // The admission check on a second pair may refuse an unpriced
-        // collateral; the per-pair split is shown on the first pair either way.
-        try this.setOther() {
-            (d, ) = _asset();
-            assertEq(d, 5000 ether + 1000 ether, "asset sums every pair");
-            (d, ) = _pair(otherCollateral);
-            assertEq(d, 1000 ether, "second pair alone");
-        } catch {}
+    /// @dev §12 test 8: Available is the lesser of the balance and the open
+    ///      room, and the room is each slot's unused exposure summed.
+    function test_availableIsTheLesserOfBalanceAndRoom() public {
+        _fund(10 * PRINCIPAL);
+        _set(mockCollateralERC20, 0, 800 ether, false);
+        assertEq(_available(), 800 ether, "room binds");
+        _set(mockCollateralERC20, 1, 700 ether, false);
+        assertEq(_available(), 1500 ether, "rooms add across slots");
+        _set(mockCollateralERC20, 0, 300 ether, false); // re-set lower
+        assertEq(_available(), 1000 ether, "re-set replaces, never adds");
 
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 1);
-        (d, ) = _pair(mockCollateralERC20);
-        assertEq(d, 3000 ether, "cancel removes the slot");
+        assertEq(_available(), 300 ether, "cancel removes the slot's room");
+        (uint256 setAside, ) = _asset();
+        assertEq(setAside, 10 * PRINCIPAL, "the balance stays set aside");
         // Cancelling again is refused, so it cannot subtract twice.
         vm.prank(lender);
         vm.expectRevert();
         LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 1);
     }
 
-    /// @dev The slot hosts are Diamond-internal.
+    /// @dev §12 test 9: a balance below the smallest fill of every active slot
+    ///      counts for nothing; a balance with no slot counts for nothing.
+    function test_belowTheFloorOrWithoutASlot_countsNothing() public {
+        _fund(MIN_FILL - 1);
+        (uint256 setAside, ) = _asset();
+        assertEq(setAside, MIN_FILL - 1, "set aside without a slot");
+        assertEq(_available(), 0, "no slot, nothing available");
+
+        _set(mockCollateralERC20, 0, 5000 ether, false);
+        assertEq(_available(), 0, "below the floor, nothing available");
+
+        _fund(1);
+        assertEq(_available(), MIN_FILL, "at the floor it counts");
+    }
+
+    /// @dev Two lenders: Available sums their shares and set aside their
+    ///      balances.
+    function test_twoLenders_sumTheirShares() public {
+        address lender2 = makeAddr("ledgerLender2");
+        _set(mockCollateralERC20, 0, 600 ether, false);
+        _fund(2 * PRINCIPAL);
+        vm.prank(lender2);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, 5000 ether, MIN_RATE_BPS, MAX_INIT_LTV_BPS,
+            MAX_DURATION, MIN_FILL, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        _fundAs(lender2, 400 ether);
+        (uint256 setAside, ) = _asset();
+        assertEq(setAside, 2 * PRINCIPAL + 400 ether, "both balances");
+        assertEq(_available(), 600 ether + 400 ether, "room-bound plus balance-bound");
+        assertEq(_lenderShare(lender) + _lenderShare(lender2), _available(), "shares sum to the total");
+    }
+
+    /// @dev The slot and balance hosts are Diamond-internal.
     function test_slotHostsAreDiamondInternal() public {
         vm.expectRevert(MarketLedgerFacet.OnlyDiamondInternal.selector);
         MarketLedgerFacet(address(diamond)).syncSlot(lender, mockERC20, mockCollateralERC20, 0);
+        vm.expectRevert(MarketLedgerFacet.OnlyDiamondInternal.selector);
+        MarketLedgerFacet(address(diamond)).syncBalance(lender, mockERC20);
         vm.expectRevert(MarketLedgerFacet.OnlyDiamondInternal.selector);
         MarketLedgerFacet(address(diamond)).onSlotFilled(1);
         vm.expectRevert(MarketLedgerFacet.OnlyDiamondInternal.selector);
@@ -214,40 +269,23 @@ contract MarketLedgerTest is MarketLedgerBase {
         assertEq(LibMarketLedger.ON_SLOT_LOAN_PRINCIPAL, MarketLedgerFacet.onSlotLoanPrincipal.selector);
     }
 
-    function setOther() external {
-        _set(otherCollateral, 0, 1000 ether, false);
-    }
-
-    /// @dev Funding and withdrawing capital change no slot's declared figure.
-    function test_capitalDoesNotMoveDeclared() public {
-        _set(mockCollateralERC20, 0, 5000 ether, false);
-        _fund(2 * PRINCIPAL);
-        (uint256 d, ) = _asset();
-        assertEq(d, 5000 ether, "funding leaves declared");
-        vm.prank(lender);
-        LenderIntentFacet(address(diamond)).withdrawLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0, PRINCIPAL
-        );
-        (d, ) = _asset();
-        assertEq(d, 5000 ether, "withdrawing leaves declared");
-    }
-
     // ─── Lent ───────────────────────────────────────────────────────────────
 
-    /// @dev A fill adds its principal; a full repay takes it out at once (the
-    ///      loan leaves the active set), and the lender's claim moves nothing.
+    /// @dev A fill adds its principal to Lent and draws it from the balance;
+    ///      a full repay takes it out of Lent at once, and the claim moves
+    ///      nothing.
     function test_lentFollowsOpenPrincipalThroughRepayAndClaim() public {
         _set(mockCollateralERC20, 0, 5000 ether, false);
         _fund(2 * PRINCIPAL);
         address b = _newBorrower("b-full");
         uint256 loanId = _fill(_postBorrower(b, false));
 
-        (uint256 d, uint256 l) = _asset();
+        (uint256 setAside, uint256 l) = _asset();
         assertEq(l, PRINCIPAL, "fill adds principal");
         assertEq(_fromSlots(), PRINCIPAL, "a slot fill counts as lent from slots");
-        assertEq(d, 5000 ether, "a fill does not change declared");
-        (, l) = _pair(mockCollateralERC20);
-        assertEq(l, PRINCIPAL, "pair lent");
+        assertEq(setAside, PRINCIPAL, "the fill drew the balance");
+        assertEq(_available(), PRINCIPAL, "available follows the balance left");
+        assertEq(_pairLent(mockCollateralERC20), PRINCIPAL, "pair lent");
 
         vm.prank(b);
         RepayFacet(address(diamond)).repayLoan(loanId);
@@ -278,76 +316,79 @@ contract MarketLedgerTest is MarketLedgerBase {
     }
 }
 
-/// @notice Declared after a slot's fill window closes, without a transaction.
+/// @notice Available after a slot's fill window closes, without a transaction.
 contract MarketLedgerExpiryTest is MarketLedgerBase {
-    // ─── Expiry ─────────────────────────────────────────────────────────────
-
-    /// @dev A slot counts through the UTC day its fill window closes (one day
-    ///      before lend-until) and drops out the next day with no transaction.
+    /// @dev §12 test 10: a slot's room counts through the UTC day its fill
+    ///      window closes and leaves the next day with no transaction.
     ///      Cancelling it afterwards takes nothing out again.
-    function test_expiredSlotLeavesDeclaredWithoutATransaction() public {
+    function test_expiredSlotLeavesAvailableWithoutATransaction() public {
+        _fund(100 * PRINCIPAL);
         uint64 until = uint64(vm.getBlockTimestamp() + 10 days);
         _setUntil(0, 4000 ether, until);
         _set(mockCollateralERC20, 1, 1000 ether, false); // no lend-until
-        (uint256 d, ) = _asset();
-        assertEq(d, 5000 ether, "both slots");
+        assertEq(_available(), 5000 ether, "both slots");
 
         uint256 closes = until - 1 days; // the window closes a day early
         vm.warp((closes / 1 days) * 1 days + 1 days - 1); // last second of that day
-        (d, ) = _asset();
-        assertEq(d, 5000 ether, "counts through its closing day");
+        assertEq(_available(), 5000 ether, "counts through its closing day");
 
         vm.warp((closes / 1 days) * 1 days + 1 days); // the next day starts
-        (d, ) = _asset();
-        assertEq(d, 1000 ether, "gone the next day, read with no write");
-        (d, ) = _pair(mockCollateralERC20);
-        assertEq(d, 1000 ether, "and from the pair");
+        assertEq(_available(), 1000 ether, "gone the next day, read with no write");
+        assertEq(_lenderShare(lender), 1000 ether, "and from the lender's share");
 
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 0);
-        (d, ) = _asset();
-        assertEq(d, 1000 ether, "cancelling an expired slot subtracts nothing");
+        assertEq(_available(), 1000 ether, "cancelling an expired slot subtracts nothing");
         _rollAll();
-        (d, ) = _asset();
-        assertEq(d, 1000 ether, "rolling agrees with the read");
+        assertEq(_available(), 1000 ether, "rolling agrees with the read");
+    }
+
+    /// @dev A balance smaller than the room: the dated slot's closing lowers
+    ///      Available only by what the balance loses.
+    function test_expiryLowersOnlyWhatTheBalanceLoses() public {
+        _fund(2000 ether);
+        uint64 until = uint64(vm.getBlockTimestamp() + 10 days);
+        _setUntil(0, 4000 ether, until);
+        _set(mockCollateralERC20, 1, 1500 ether, false);
+        assertEq(_available(), 2000 ether, "balance binds");
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        assertEq(_available(), 1500 ether, "the undated room binds after the closing day");
+        _rollAll();
+        assertEq(_available(), 1500 ether, "rolled total agrees");
     }
 
     /// @dev Cancelling a slot before its closing day takes it out of both the
     ///      total and its day's bucket, so the bucket does not subtract it a
     ///      second time when that day passes.
     function test_cancelBeforeExpiryLeavesTheBucket() public {
+        _fund(100 * PRINCIPAL);
         uint64 until = uint64(vm.getBlockTimestamp() + 10 days);
         _setUntil(0, 4000 ether, until);
         _set(mockCollateralERC20, 1, 1000 ether, false);
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 0);
         vm.warp(vm.getBlockTimestamp() + 30 days);
-        (uint256 d, ) = _asset();
-        assertEq(d, 1000 ether, "no second subtraction at the closing day");
+        assertEq(_available(), 1000 ether, "no second subtraction at the closing day");
         _rollAll();
-        (d, ) = _asset();
-        assertEq(d, 1000 ether, "rolled total agrees");
+        assertEq(_available(), 1000 ether, "rolled total agrees");
     }
 
     /// @dev After a quiet gap longer than one write rolls, a write and the
     ///      roll entry both leave the total exact.
     function test_longGapStaysExact() public {
+        _fund(100 * PRINCIPAL);
         _setUntil(0, 4000 ether, uint64(vm.getBlockTimestamp() + 10 days));
         _setUntil(1, 3000 ether, uint64(vm.getBlockTimestamp() + 60 days));
         _set(mockCollateralERC20, 2, 1000 ether, false);
         vm.warp(vm.getBlockTimestamp() + 200 days);
-        (uint256 d, ) = _asset();
-        assertEq(d, 1000 ether, "both dated slots expired");
+        assertEq(_available(), 1000 ether, "both dated slots expired");
         // A write rolls at most 31 days; the rest stays for later writes.
         _set(mockCollateralERC20, 3, 500 ether, false);
-        (d, ) = _asset();
-        assertEq(d, 1500 ether, "write after a long gap is exact");
+        assertEq(_available(), 1500 ether, "write after a long gap is exact");
         // Re-setting an expired slot whose day is still unrolled.
         _setUntil(1, 2000 ether, uint64(vm.getBlockTimestamp() + 10 days));
-        (d, ) = _asset();
-        assertEq(d, 3500 ether, "re-set expired slot counts once, at its new size");
+        assertEq(_available(), 3500 ether, "re-set expired slot counts once, at its new size");
         _rollAll();
-        (d, ) = _asset();
-        assertEq(d, 3500 ether, "rolled total agrees");
+        assertEq(_available(), 3500 ether, "rolled total agrees");
     }
 }

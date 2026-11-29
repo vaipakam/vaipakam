@@ -51,7 +51,7 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  *         Invariants enforced on every entry point:
  *           - msg.sender holds the offer's position token (`NotOfferHolder`,
  *             #3744); a raise of the escrow also needs the creator
- *             (`OfferEscrowRaiseByCreatorOnly`).
+ *             (`OfferSetAsideRaiseByCreatorOnly`).
  *           - !offer.accepted (`OfferAlreadyAccepted`).
  *           - Range invariants identical to {OfferCreateFacet} so the
  *             post-mutation offer satisfies the same shape any
@@ -605,10 +605,11 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     error OfferLockedByParallelSale();
 
     /// @notice #3744 — only the offer's creator, still holding its token, may
-    ///         raise the escrow (it is pulled into the creator's vault). The
+    ///         raise the amount set aside for it (the extra is pulled into the
+    ///         creator's vault). The
     ///         token's other holders may lower it, change its terms, or
     ///         cancel it.
-    error OfferEscrowRaiseByCreatorOnly();
+    error OfferSetAsideRaiseByCreatorOnly();
 
     /// @dev #2749 — the offer-shape rules are {LibOfferShape}'s, the same
     ///      definition `createOffer` applies, so the edited offer satisfies
@@ -884,7 +885,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 newAmount
     ) private {
         if (newAmount > oldAmount) {
-            if (msg.sender != offer.creator) revert OfferEscrowRaiseByCreatorOnly();
+            if (msg.sender != offer.creator) revert OfferSetAsideRaiseByCreatorOnly();
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     VaultFactoryFacet.vaultDepositERC20From, (msg.sender, offer.creator, token, newAmount - oldAmount)

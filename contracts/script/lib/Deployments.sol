@@ -3,7 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm, VmSafe} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
-import {artifactRootState, hasParentSegment} from "./ArtifactRoot.sol";
+import {artifactRootState, hasParentSegment, unredirectedRecordRoot} from "./ArtifactRoot.sol";
 // The REAL cut interface, imported rather than approximated. An earlier
 // revision declared a "minimal" `diamondCut(bytes,address,bytes)` here to keep
 // this library free of domain imports; that has a DIFFERENT selector from the
@@ -88,10 +88,30 @@ library Deployments {
     ///      shares it), and for why it is read directly rather than through a
     ///      call to the script (#2347). A script that never set an override
     ///      reads the empty default.
+    ///
+    ///      **Rehearsal (#3891).** With no wrapper override, the root comes from
+    ///      `unredirectedRecordRoot()` in `ArtifactRoot.sol`: the committed root
+    ///      on a real chain, Anvil or a test; the run's scratch folder in a deploy
+    ///      rehearsal; and a REFUSAL on a node carrying the local-node marker that
+    ///      is neither rehearsing nor redirected. A fork keeps the real chain id,
+    ///      so without that refusal a script run by hand on a fork would read and
+    ///      write the committed records of the real chain. Every path in this
+    ///      library reaches the root through here ({dirForSlug}), so the rule
+    ///      cannot be skipped by a new script.
     function artifactRoot() internal view returns (string memory) {
         string memory overridden = artifactRootState().rootOverride;
         if (bytes(overridden).length != 0) return overridden;
+        string memory rehearsal = unredirectedRecordRoot();
+        if (bytes(rehearsal).length != 0) return rehearsal;
         return ARTIFACT_ROOT;
+    }
+
+    /// The archive manifest this run reads: beside the record root, so a
+    /// rehearsal's publication marker is the one its own deploy script wrote
+    /// into the scratch folder. A wrapper redirect never reads it (the
+    /// publication gate exempts a redirected run).
+    function archiveManifestPath() internal view returns (string memory) {
+        return string.concat(artifactRoot(), "/archive-manifest.json");
     }
 
     /// TRUE when this run writes to a scratch root rather than the committed
@@ -528,6 +548,19 @@ library Deployments {
         return _tryReadAddr(string.concat(".testnetMocks.", key));
     }
 
+    /// #3337 — record one more key under `.testnetMocks` (the rate
+    /// reference's mock sources, `ConfigureRateReference`). The rig object
+    /// must already exist: `DeployTestnetMocks` writes it.
+    function writeTestnetMock(string memory key, address a) internal {
+        _writeAddr(string.concat(".testnetMocks.", key), a);
+    }
+
+    /// #3337 part 1 — the rate reference `DeployDiamond` seeds into the
+    /// protocol registry's RATE_REFERENCE pointer.
+    function readRateReference() internal view returns (address) {
+        return _readAddr(".rateReference", "RATE_REFERENCE_ADDRESS");
+    }
+
     // Track-C mock infra (Base Sepolia testnet only). Falls back to env on chains
     // where these aren't deployed; readers pre-check for `address(0)` and skip.
     function readMockChainlinkAggregator() internal view returns (address) { return _tryReadAddr(".mockChainlinkAggregator"); }
@@ -600,6 +633,8 @@ library Deployments {
     function writePositionNFT(address a)    internal { _writeAddr(".positionNFT",    a); }
     function writeProtocolRegistry(address a) internal { _writeAddr(".protocolRegistry", a); }
     function writeBackstopVault(address a)   internal { _writeAddr(".backstopVault",   a); }
+    /// @notice Deploy step 4 — the collateral listing executor proxy.
+    function writeCollateralListingExecutor(address a) internal { _writeAddr(".collateralListingExecutor", a); }
     function writeVaultProtection(address a) internal { _writeAddr(".vaultProtection", a); }
     function writeVaultRecovery(address a) internal { _writeAddr(".vaultRecovery", a); }
     /// @notice #3272 — the chain's PriceGuard, the one price source the
@@ -607,9 +642,13 @@ library Deployments {
     function writePriceGuard(address a) internal { _writeAddr(".priceGuard", a); }
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
+    /// @notice #3893 — the aggregator adapter feature's shared implementation,
+    ///         deployed once by `initializeAdapterImplementation`.
+    function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
     /// @notice #3337 part 1 — the rate reference the registry's
     ///         RATE_REFERENCE pointer names at deploy.
     function writeRateReference(address a) internal { _writeAddr(".rateReference", a); }
+    function writeRateReferenceReads(address a) internal { _writeAddr(".rateReferenceReads", a); }
     function writeTimelock(address a)        internal { _writeAddr(".timelock",        a); }
     function writeVpfiToken(address a)       internal { _writeAddr(".vpfiToken",       a); }
     function writeVpfiTokenImpl(address a)   internal { _writeAddr(".vpfiTokenImpl",   a); }
@@ -1470,12 +1509,12 @@ library Deployments {
             )
         );
         require(
-            publicationMarked(CHEATS.readFile(ARCHIVE_MANIFEST), chainSlug(), token),
+            publicationMarked(CHEATS.readFile(archiveManifestPath()), chainSlug(), token),
             string.concat(
                 "Deployments: VAIPAKAM_LIVE_PUBLICATION_TOKEN does not match an in-progress live-publication marker for ",
                 chainSlug(),
                 " in ",
-                ARCHIVE_MANIFEST,
+                archiveManifestPath(),
                 " - the token must come from archive-manifest.mjs live-begin in the same deploy run"
             )
         );
@@ -1530,6 +1569,23 @@ library Deployments {
         requireMarkedPublication(".serviceCapacityEscrow");
         _ensureFile();
         CHEATS.writeJson(CHEATS.toString(a), path(), ".serviceCapacityEscrow");
+    }
+
+    /// @dev #3824 — the ONLY writer of `.notInstalled`, the chain's
+    ///      declaration of which launch list rows it does not install, and the
+    ///      third reconciliation exception to the dry-run gate on the same
+    ///      ground: its caller, `RecordLaunchList.s.sol`, sends nothing, so
+    ///      forge classifies it as a dry run, yet it IS the real run. It writes
+    ///      only ids the launch list expects not installed AND the live chain
+    ///      proves not installed (`LaunchRows`), so the declaration can never
+    ///      claim a row the chain carries. The value is a JSON array of row ids.
+    function writeNotInstalledReconciled(string[] memory ids) internal {
+        _ensureFile();
+        string memory arr = "[";
+        for (uint256 i; i < ids.length; ++i) {
+            arr = string.concat(arr, i == 0 ? "" : ",", "\"", ids[i], "\"");
+        }
+        CHEATS.writeJson(string.concat(arr, "]"), path(), ".notInstalled");
     }
 
     function _writeAddr(string memory jsonKey, address a) private {

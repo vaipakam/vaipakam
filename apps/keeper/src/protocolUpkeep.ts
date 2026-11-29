@@ -279,7 +279,7 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: UpkeepReport = {
     chainId,

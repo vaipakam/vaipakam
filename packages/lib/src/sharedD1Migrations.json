@@ -93,5 +93,18 @@
   "0094_signed_offer_set.sql",
   "0095_activity_participants.sql",
   "0096_drop_shared_keeper_runner_lease.sql",
-  "0104_recycle_backing_block_settled.sql"
+  "0104_recycle_backing_block_settled.sql",
+  "0116_settings_issued_at.sql",
+  "0117_asset_issuer_powers.sql",
+  "0118_loan_opening_parties.sql",
+  "0119_rental_rights.sql",
+  "0120_rate_curve_daily.sql",
+  "0121_activity_payload_loan_index.sql",
+  "0122_terms_acceptance.sql",
+  "0123_failed_transactions.sql",
+  "0124_failed_tx_pass_state.sql",
+  "0125_event_and_state_history.sql",
+  "0126_service_build_history.sql",
+  "0127_offers_loans_last_event.sql",
+  "0128_loan_side_last_event.sql"
 ]

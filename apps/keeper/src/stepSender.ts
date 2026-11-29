@@ -20,10 +20,11 @@
 
 import type { Abi, Address, Hex, PublicClient, TransactionReceipt } from 'viem';
 import { PastRunDeadline } from './batchRead';
-import { classify, revertArgs, shortErr } from './callErrors';
+import { classify, revertArgs, revertSelector, shortErr } from './callErrors';
 import { keeperTxPending } from './keeperSend';
 import type { KeeperContext } from './keeper';
 import { isDefinitiveRejection, reportSendError } from './submissionQueue';
+import { recordDecision, withSubject, type DecisionOutcome } from './decisionRecord';
 
 /** 'landed'; 'skipped' (not sent: budget, deadline, a race, no key, or the
  *  run stopped); 'idle' (not sent: the simulation's own result says the call
@@ -70,12 +71,41 @@ export interface StepSenderConfig {
 
 /** What one chain's run gives the sender. */
 export interface StepSenderDeps {
+  /** The network this run works on: every decision the sender records names
+   *  it, including one made before the signing context is built (#3920). */
+  chainId: number;
   /** The signing context, built only when there is something to send. */
   context: () => KeeperContext | null;
   /** No send starts at or after this. */
   sendDeadline: number;
   /** The paid-send ceiling; absent for a pass that never pays. */
   feeCeiling?: SendFeeCeiling;
+}
+
+/** `step:subject` → why, where a step's own write is a keeper rule that
+ *  declined the call before sending: recorded as a skip (#3920). The sender's
+ *  own writes go through `setQuiet`, which records nothing, since the sender
+ *  records each of those itself with its true outcome. */
+class DeclineMap extends Map<string, string> {
+  constructor(private readonly onDecline: (key: string, why: string) => void) {
+    super();
+  }
+
+  override set(key: string, why: string): this {
+    // Map's constructor calls set for initial entries, before onDecline exists.
+    if (this.onDecline) this.onDecline(key, why);
+    return super.set(key, why);
+  }
+
+  setQuiet(key: string, why: string): void {
+    super.set(key, why);
+  }
+}
+
+/** A `step:subject` key split at its first colon. */
+function splitKey(key: string): { step: string; subject: string } {
+  const i = key.indexOf(':');
+  return i < 0 ? { step: '', subject: key } : { step: key.slice(0, i), subject: key.slice(i + 1) };
 }
 
 export class StepSender {
@@ -101,7 +131,7 @@ export class StepSender {
   refusal: { name: string; args: readonly unknown[] } | null = null;
   /** `step:subject` → why, for calls refused this run (by the contract, or
    *  declined by the step before sending). */
-  readonly refused = new Map<string, string>();
+  readonly refused: Map<string, string> = new DeclineMap((key, why) => this.decide(key, 'skipped', why));
   /** `step:subject` keys whose call landed this run. */
   readonly landed = new Set<string>();
   /** Steps that used their whole `stepBudgets` share this run. */
@@ -126,9 +156,24 @@ export class StepSender {
   /** Record that `what` could not be read, keeping `step:subject` from being
    *  worked this run. Several reads for one step are all named. */
   noteUnread(key: string, what: string): void {
+    this.decide(key, 'unread', what);
     const had = this.unread.get(key);
     if (had === undefined) this.unread.set(key, what);
     else if (!had.split('; ').includes(what)) this.unread.set(key, `${had}; ${what}`);
+  }
+
+  /** Record one decision about `key` in the run's decision record. */
+  private decide(key: string, outcome: DecisionOutcome, reason: string, tx?: string): void {
+    const { step, subject } = splitKey(key);
+    recordDecision({ chainId: this.deps.chainId, step, subject, outcome, reason, tx: tx ?? null });
+  }
+
+  /** A contract refusal, as the record keeps it: the decoded name, its
+   *  selector when known and its values (addresses withheld by the record). */
+  private static refusalText(name: string, args: readonly unknown[]): string {
+    if (args.length === 0) return name;
+    const shown = args.map((a) => (typeof a === 'bigint' ? a.toString() : typeof a === 'string' ? a : JSON.stringify(a, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))));
+    return `${name}(${shown.join(', ')})`;
   }
 
   /** The run was stopped by a paused protocol. */
@@ -139,6 +184,12 @@ export class StepSender {
   /** Sends this run has made so far. */
   get sent(): number {
     return this.sends;
+  }
+
+  /** Stop the run, recording why the call on `key` was not made. */
+  private stopAt(key: string, why: string, reason: string, stall: string | null = null): 'skipped' {
+    this.decide(key, 'skipped', reason);
+    return this.stop(why, stall);
   }
 
   private stop(why: string, stall: string | null = null): 'skipped' {
@@ -186,9 +237,12 @@ export class StepSender {
   ): Promise<CallResult> {
     this.receipt = null;
     this.refusal = null;
-    if (this.stopped) return 'skipped';
     const { abi, pass, describe } = this.config;
     const key = `${step}:${subject}`;
+    if (this.stopped) {
+      this.decide(key, 'skipped', `the run stopped sending earlier (${this.stopReason}); next run`);
+      return 'skipped';
+    }
     // The fee ceiling is checked before anything else is read: a send that
     // would pay more than it, or a ceiling that cannot be read, goes nowhere.
     if (value > 0n) {
@@ -199,7 +253,8 @@ export class StepSender {
       }
       if (value > cap.wei) {
         const why = `its quoted CCIP fee of ${value} wei is above this keeper's ceiling of ${cap.wei} wei on this chain (${cap.from}), so nothing was paid or sent; it goes out once the quote is at or under the ceiling, or the ceiling is raised`;
-        this.refused.set(key, why);
+        (this.refused as DeclineMap).setQuiet(key, why);
+        this.decide(key, 'skipped', why);
         return why;
       }
     }
@@ -209,13 +264,14 @@ export class StepSender {
     }
     if (share !== undefined && (this.stepSends.get(step) ?? 0) >= share) {
       this.budgetReached.add(step);
+      this.decide(key, 'skipped', `this step's send budget for the run (${share}) is used; next run`);
       return 'skipped';
     }
-    if (this.sends >= this.config.maxSends) return this.stop('send-budget');
-    if (Date.now() >= this.deps.sendDeadline) return this.stop('deadline');
+    if (this.sends >= this.config.maxSends) return this.stopAt(key, 'send-budget', `the run's send budget (${this.config.maxSends}) is used; next run`);
+    if (Date.now() >= this.deps.sendDeadline) return this.stopAt(key, 'deadline', "past the run's send deadline; next run");
     if (this.ctx === undefined) this.ctx = this.deps.context();
     const ctx = this.ctx;
-    if (!ctx) return this.stop('no-signing-key', 'it has no signing key for this chain, so it sent nothing');
+    if (!ctx) return this.stopAt(key, 'no-signing-key', 'no signing key for this chain', 'it has no signing key for this chain, so it sent nothing');
     // A transaction of this keeper's still unmined (an earlier run's whose
     // receipt was not seen, or another pass's) may be this very step: the
     // state reads as before it, and a second send would queue behind it only
@@ -226,18 +282,19 @@ export class StepSender {
       try {
         pending = await keeperTxPending(ctx.client as PublicClient, ctx.wallet.account!.address, ctx.chainId);
       } catch (err) {
-        if (err instanceof PastRunDeadline) return this.stop('deadline');
+        if (err instanceof PastRunDeadline) return this.stopAt(key, 'deadline', "past the run's read cutoff; next run");
         console.error(`[keeper] ${pass} chain=${ctx.chainId} the keeper's pending transactions could not be read: ${shortErr(err)}`);
+        this.decide(key, 'unread', `whether a transaction of the keeper's own is still unmined (${shortErr(err)})`);
         return this.stop('rpc-unavailable', `it could not read whether a transaction of its own is still unmined (${shortErr(err)}), so it sent nothing`);
       }
-      if (pending !== null) return this.stop(pending, `a transaction of its own is still unmined on this chain (${pending}), so it sent nothing behind it`);
+      if (pending !== null) return this.stopAt(key, pending, `a transaction of the keeper's own is still unmined on this chain (${pending})`, `a transaction of its own is still unmined on this chain (${pending}), so it sent nothing behind it`);
       this.pendingChecked = true;
     }
     let simulated: unknown;
     try {
       ({ result: simulated } = await ctx.client.simulateContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, account: ctx.wallet.account! }));
     } catch (err) {
-      if (err instanceof PastRunDeadline) return this.stop('deadline');
+      if (err instanceof PastRunDeadline) return this.stopAt(key, 'deadline', "past the run's read cutoff; next run");
       const c = classify(err);
       if ('unread' in c) {
         // No answer from the contract is not its refusal: say nothing about
@@ -248,26 +305,46 @@ export class StepSender {
       }
       const reason = c.refused;
       this.refusal = { name: reason, args: revertArgs(err) };
-      if (reason === this.config.pausedRefusal) return this.stop(reason);
-      if (this.config.races.has(reason)) return 'skipped';
-      if (!this.config.unrecorded?.has(reason)) this.refused.set(key, reason);
+      const said = StepSender.refusalText(reason, this.refusal.args);
+      const selector = revertSelector(err);
+      const refusal = selector === undefined ? said : `${said} [${selector}]`;
+      if (reason === this.config.pausedRefusal) {
+        this.decide(key, 'refused', refusal);
+        return this.stop(reason);
+      }
+      if (this.config.races.has(reason)) {
+        this.decide(key, 'skipped', `another caller got there first: ${refusal}`);
+        return 'skipped';
+      }
+      // An expected wait the step reports in its own words is the contract's
+      // answer all the same, so the record keeps it as a refusal.
+      this.decide(key, 'refused', refusal);
+      if (!this.config.unrecorded?.has(reason)) (this.refused as DeclineMap).setQuiet(key, reason);
       return reason;
     }
-    if (worth !== undefined && !worth(simulated)) return 'idle';
+    if (worth !== undefined && !worth(simulated)) {
+      this.decide(key, 'skipped', `the simulation shows ${functionName} would do nothing now`);
+      return 'idle';
+    }
     this.sends += 1;
     this.stepSends.set(step, (this.stepSends.get(step) ?? 0) + 1);
     const label = `[keeper] ${pass} chain=${ctx.chainId} ${functionName}(${subject})`;
     let hash: Hex;
     try {
-      hash = (await ctx.wallet.writeContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, chain: undefined, account: ctx.wallet.account ?? null } as never)) as Hex;
+      // The send is made with its subject named, so the broadcast path
+      // records it against this pass, step and subject (#3920).
+      hash = (await withSubject(ctx.chainId, step, subject, () =>
+        ctx.wallet.writeContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, chain: undefined, account: ctx.wallet.account ?? null } as never),
+      )) as Hex;
     } catch (err) {
       // A deferral at the deadline sent nothing, and says so.
-      if (reportSendError(label, err, `send failed: ${shortErr(err)}`)) return this.stop('deadline');
+      if (reportSendError(label, err, `send failed: ${shortErr(err)}`)) return this.stopAt(key, 'deadline', "past the run's send deadline before the send's turn; nothing sent, next run");
       // Only a send the node did not answer may have gone out (a timeout, a
       // lost response, a nonce already taken): one the node refused outright
       // (insufficient funds, a coded RPC refusal) left nothing.
       const refused = isDefinitiveRejection(err);
       if (!refused) this.maybeSent += 1;
+      this.decide(key, 'failed', `the node ${refused ? 'refused' : 'did not answer'} the send of ${functionName} (${shortErr(err)})${refused ? '; nothing went out' : '; it may still have gone out'}`);
       return this.stop(
         'send-failed',
         `the node ${refused ? 'refused' : 'did not answer'} its send of ${functionName} for ${describe(subject)} (${shortErr(err)})${refused ? ', so nothing went out' : ', which may still have gone out'}; a refusal like insufficient funds for ${this.config.spends} repeats every run until it is fixed`,
@@ -277,17 +354,20 @@ export class StepSender {
     try {
       const receipt = await ctx.client.waitForTransactionReceipt({ hash, timeout: this.config.receiptTimeoutMs });
       if (receipt.status !== 'success') {
-        this.refused.set(key, `reverted on chain (tx ${hash})`);
+        (this.refused as DeclineMap).setQuiet(key, `reverted on chain (tx ${hash})`);
+        this.decide(key, 'failed', `${functionName} reverted on chain`, hash);
         return `reverted on chain (tx ${hash})`;
       }
       this.receipt = receipt;
     } catch (err) {
       console.error(`${label} receipt not seen in time: ${shortErr(err)}`);
       this.maybeSent += 1;
+      this.decide(key, 'unread', `${functionName} was sent, and its receipt was not seen in time; it may still land`, hash);
       return this.stop('receipt-timeout', `it saw no receipt for ${functionName} for ${describe(subject)} (tx ${hash}) in time; it may still land`);
     }
     this.maybeSent += 1;
     this.landed.add(key);
+    this.decide(key, 'acted', functionName, hash);
     return 'landed';
   }
 }

@@ -27,6 +27,8 @@ import {ISwapAdapter} from "./interfaces/ISwapAdapter.sol";
 import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
+import {VaultLedger} from "./vault/VaultLedger.sol";
+import {VaultFlash} from "./vault/VaultFlash.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -42,12 +44,6 @@ interface IVaultOwnerView {
 /// @dev #3393 — the init-code hash every vault proxy of a beacon shares.
 interface IVaultBeaconInitHash {
     function PROXY_INIT_CODE_HASH() external view returns (bytes32);
-}
-
-/// @dev #3748 — the Diamond's continuation a lending vault calls between its
-///      send and its closing check.
-interface IFlashContinue {
-    function flashContinue() external;
 }
 
 /**
@@ -120,6 +116,13 @@ contract VaipakamVaultImplementation is
     address public immutable PRICE_GUARD;
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
+    /// @notice #3379 B3 — the balance-record code this vault delegatecalls
+    ///         (`VaultLedger`). Created with the vault code itself, so the
+    ///         two can never be paired wrongly and no deploy can omit it.
+    address public immutable LEDGER;
+    /// @notice #3748 — the flash-loan body this vault delegatecalls
+    ///         (`VaultFlash`), created with the vault code like `LEDGER`.
+    address public immutable FLASH;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -259,6 +262,8 @@ contract VaipakamVaultImplementation is
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
+        LEDGER = address(new VaultLedger());
+        FLASH = address(new VaultFlash());
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -664,11 +669,10 @@ contract VaipakamVaultImplementation is
      *         lien bound on the amount. Refused while a grant is open.
      */
     function transferOut(VaultOutflowTypes.Outflow calldata o) external onlyDiamond {
-        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
-        if (_swapping) revert SwapOutcomeRefused();
-        if (_flashing) revert FlashRunning();
+        _requireIdle();
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
+        _requireOwnFree(o);
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(o.asset).safeTransfer(o.to, o.amount);
         } else if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {
@@ -688,9 +692,7 @@ contract VaipakamVaultImplementation is
      *         approval (rule 3); an ERC-1155 listing goes through an escrow.
      */
     function grantAllowance(VaultOutflowTypes.Grant calldata g) external onlyDiamond {
-        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
-        if (_swapping) revert SwapOutcomeRefused();
-        if (_flashing) revert FlashRunning();
+        _requireIdle();
         if (g.kind == VaultOutflowTypes.AssetKind.ERC1155) revert GrantRefused(g.class_, g.spender);
         _requireSpender(g.class_, g.spender);
         _openGrant = OpenGrant({kind: g.kind, asset: g.asset, tokenId: g.tokenId, amount: g.amount, spender: g.spender, ref: g.ref});
@@ -765,9 +767,7 @@ contract VaipakamVaultImplementation is
         onlyDiamond
         returns (uint256 spent, uint256 received)
     {
-        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
-        if (_swapping) revert SwapOutcomeRefused();
-        if (_flashing) revert FlashRunning();
+        _requireIdle();
         address adapter = w.adapter;
         if (
             w.maxIn == 0 || w.assetIn == w.assetOut || adapter.code.length == 0 || adapter == address(this)
@@ -797,59 +797,56 @@ contract VaipakamVaultImplementation is
     // ─── #3748 — lend for one transaction, judged by the outcome ─────────
 
     /// @notice #3748 — this vault lent `amount` of `asset` to `receiver` for
-    ///         one transaction and ended it `gained` richer.
+    ///         one transaction and ended it `gained` richer. Logged by the
+    ///         `VaultFlash` body, which declares it byte-identical.
     event VaultFlashOut(address indexed asset, address indexed receiver, uint256 amount, uint256 fee, uint256 gained);
 
     /// @dev A flash call is running on this vault.
     error FlashRunning();
-    /// @dev The flash call's receiver, delivery or closing balance was refused.
+    /// @dev The flash call's receiver, delivery or closing balance was
+    ///      refused (raised by the `VaultFlash` body).
     error FlashOutcomeRefused();
 
     /// @dev #3748 — set for the length of a {flashOut}: no other outflow,
     ///      grant, swap or flash may run while this vault's lent amount is out.
     bool private transient _flashing;
 
+    /// @dev Nothing else holds this vault's funds or an allowance on them:
+    ///      no open grant ({GrantOpen}), no swap ({SwapOutcomeRefused}) and no
+    ///      flash ({FlashRunning}). Every outflow, grant, swap and flash
+    ///      opens with it.
+    function _requireIdle() private view {
+        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
+        if (_swapping) revert SwapOutcomeRefused();
+        if (_flashing) revert FlashRunning();
+    }
+
     /**
      * @notice #3748 — lend `amount` of one ERC-20 to `receiver` for the rest
      *         of this call, and end the call holding at least what this vault
      *         held plus `fee`, or revert.
      * @dev    Diamond-gated (layer 1 chose the source and its consent). This
-     *         is the whole of layer 2 for a flash loan: the vault measures
-     *         its own balance before and after, so a faulty or hostile caller
-     *         gains nothing. The receiver must be a contract and not this
-     *         vault, the Diamond or the asset; it must see its balance rise by
-     *         the whole `amount` (a token that takes a fee on transfer fails
-     *         here). Between the send and the closing check the vault calls
-     *         its own Diamond's `flashContinue()`, never an address a caller
-     *         supplies, so the next vault's draw and the borrower's callback
-     *         all run inside this call. Refused while a grant is open, a swap
-     *         runs or another flash runs on this vault.
+     *         entry holds the exclusion: refused while a grant is open, a swap
+     *         runs or another flash runs on this vault, and it marks the vault
+     *         busy for the call. The body (`VaultFlash.flashOut`, by delegatecall)
+     *         measures the vault's own balance before and after, sends, calls
+     *         the vault's own Diamond's `flashContinue()` between the send and
+     *         the closing check, and refuses a receiver that is not a
+     *         contract, is this vault, the Diamond or the asset, or does not
+     *         receive the whole amount.
      * @return gained What this vault's balance rose by over the call (at
      *         least `fee`).
      */
-    function flashOut(address asset, uint256 amount, uint256 fee, address receiver)
-        external
-        onlyDiamond
-        returns (uint256 gained)
-    {
-        if (_openGrant.spender != address(0)) revert GrantOpen(_openGrant.ref);
-        if (_swapping || _flashing) revert FlashRunning();
-        if (
-            amount == 0 || fee == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
-                || receiver == asset
-        ) revert FlashOutcomeRefused();
-        IERC20 token = IERC20(asset);
-        uint256 before = token.balanceOf(address(this));
-        uint256 receiverBefore = token.balanceOf(receiver);
+    function flashOut(address, uint256, uint256, address) external onlyDiamond returns (uint256) {
+        _requireIdle();
         _flashing = true;
-        token.safeTransfer(receiver, amount);
-        if (token.balanceOf(receiver) < receiverBefore + amount) revert FlashOutcomeRefused();
-        IFlashContinue(diamond).flashContinue();
+        // The body carries this entry's own signature, so the call is
+        // forwarded as it came and its answer returned as it came.
+        bytes memory ret = _delegate(FLASH, msg.data);
         _flashing = false;
-        uint256 afterBal = token.balanceOf(address(this));
-        if (afterBal < before + fee) revert FlashOutcomeRefused();
-        gained = afterBal - before;
-        emit VaultFlashOut(asset, receiver, amount, fee, gained);
+        assembly ("memory-safe") {
+            return(add(ret, 0x20), mload(ret))
+        }
     }
 
     /// @notice The open allowance, if any (`spender` 0 = none).
@@ -988,9 +985,47 @@ contract VaipakamVaultImplementation is
      *         from the key, or the key's signature), and it writes only this
      *         vault's protected record and, on a replacement, its owner.
      */
-    function protect(bytes calldata data) external returns (bytes memory result) {
+    function protect(bytes calldata data) external returns (bytes memory) {
         address code = PROTECTION;
         if (code == address(0)) revert ProtectionUnset();
+        return _delegate(code, data);
+    }
+
+    /**
+     * @notice #3379 B3 — run one write to this vault's balance record: this
+     *         vault delegatecalls its fixed `VaultLedger` code with `data`.
+     *         The ledger code authorizes every write itself.
+     */
+    function ledger(bytes calldata data) external returns (bytes memory) {
+        return _delegate(LEDGER, data);
+    }
+
+    /// @dev #3379 B3 — an outflow to the owner (its wallet, an allowlisted
+    ///      address or its recovery address) takes only what this vault's own
+    ///      balance record shows as free. The rule is `VaultLedger.requireOwnerFree`,
+    ///      run here by delegatecall. The Diamond's own check is the tighter
+    ///      one (it also keeps queued payouts back); this one holds when the
+    ///      Diamond's does not.
+    function _requireOwnFree(VaultOutflowTypes.Outflow calldata o) private {
+        VaultOutflowTypes.OutflowClass c = o.class_;
+        if (
+            c != VaultOutflowTypes.OutflowClass.Owner && c != VaultOutflowTypes.OutflowClass.OwnerAllowlisted
+                && c != VaultOutflowTypes.OutflowClass.Recovery
+        ) return;
+        (bool ok, bytes memory ret) = LEDGER.delegatecall(
+            abi.encodeCall(
+                VaultLedger.requireOwnerFree,
+                (o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId, o.amount)
+            )
+        );
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
+    }
+
+    function _delegate(address code, bytes calldata data) private returns (bytes memory result) {
         bool ok;
         (ok, result) = code.delegatecall(data);
         if (!ok) {

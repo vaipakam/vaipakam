@@ -218,7 +218,7 @@ contract OfferHolderRightsTest is SetupTest {
         uint256 id = _lenderOffer(0);
         _sell(id, buyer);
         vm.prank(buyer);
-        vm.expectRevert(OfferMutateFacet.OfferEscrowRaiseByCreatorOnly.selector);
+        vm.expectRevert(OfferMutateFacet.OfferSetAsideRaiseByCreatorOnly.selector);
         OfferMutateFacet(address(diamond)).setOfferAmount(id, 1000 ether, 2000 ether, type(uint64).max);
     }
 

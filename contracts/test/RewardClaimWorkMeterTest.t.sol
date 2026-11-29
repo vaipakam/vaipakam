@@ -9,6 +9,7 @@ import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {RewardReporterFacet} from "../src/facets/RewardReporterFacet.sol";
 import {RewardRemittanceFacet} from "../src/facets/RewardRemittanceFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {RewardEpochViewFacet} from "../src/facets/RewardEpochViewFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
@@ -98,7 +99,9 @@ contract RewardClaimWorkMeterTest is SetupTest {
                     borrowerTariffPaid: 0,
                     lenderTariffPaid: 0,
                     cStarOpen: 0,
-                    loanSideRewardCapOpen: type(uint128).max
+                    loanSideRewardCapOpen: type(uint128).max,
+                    keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                    keptFeeNumeraire18: 0
                 })
             );
             ids[i] = _mut().pushRewardEntry(alice, loan, LibVaipakam.RewardSide.Lender, 1e18, 1);
@@ -188,7 +191,7 @@ contract RewardClaimWorkMeterTest is SetupTest {
         // Preparation: claims pay nothing while the domain prepares.
         uint256 calls = _claimUntilDone(40);
         assertGt(calls, 0);
-        (, , , , , , , , , , , , uint256 entryCount) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, , , , , , , , , , , , uint256 entryCount) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
         assertEq(entryCount, LibClaimWork.DOMAIN_MAX_ENTRIES, "the snapshot is bounded");
         assertEq(_vaultFree(alice, address(vpfi)), 0, "nothing paid while the domain prepares");
         // Reserve and resolve; then the entries outside the snapshot take the
@@ -196,7 +199,7 @@ contract RewardClaimWorkMeterTest is SetupTest {
         _settleDomain();
         for (uint256 round; round < 4; ++round) {
             _claimUntilDone(40);
-            (, uint8 phase, , , , , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+            (, uint8 phase, , , , , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
             if (phase == uint8(LibVaipakam.DomainPhase.None)) break;
             _settleDomain();
         }
@@ -263,7 +266,7 @@ contract RewardClaimWorkMeterTest is SetupTest {
         uint256 n = LibClaimWork.DOMAIN_MAX_ENTRIES + 8;
         uint256[] memory ids = _scene(n, 40);
         _claimUntilDone(40);
-        (, uint8 phase, , , , , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, uint8 phase, , , , , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
         assertTrue(phase != uint8(LibVaipakam.DomainPhase.None), "a domain stands");
         _assertWaits(ids[n - 1]);
         uint256 pages;
@@ -274,7 +277,7 @@ contract RewardClaimWorkMeterTest is SetupTest {
         pages = 0;
         while (true) {
             bool done = _domain().resolveDomainPage(_dk());
-            (, phase, , , , , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+            (, phase, , , , , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
             if (phase != uint8(LibVaipakam.DomainPhase.None)) _assertWaits(ids[n - 1]);
             if (done) break;
             if (++pages > 128) fail();

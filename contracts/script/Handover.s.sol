@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {Signers, Signer} from "./lib/Signers.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
 
 /**
@@ -146,6 +147,8 @@ contract Handover is Script {
     ///         broadcast. `run()` builds it from the environment and the
     ///         chain's `addresses.json`; a test builds it directly.
     struct Config {
+        /// @dev The admin's key, or zero in a deploy rehearsal, where the
+        ///      admin signs as its impersonated `ADMIN_ADDRESS` ({_adminSigner}).
         uint256 adminKey;
         address admin;
         address governanceSafe;
@@ -160,6 +163,12 @@ contract Handover is Script {
         address vpfiToken;
         /// @dev The CCIP `TokenAdminRegistry`; zero skips the CCT leg.
         address cctRegistry;
+        /// @dev Deploy step 4: the chain's `SanctionsList` (`.sanctionsList`),
+        ///      zero when none is recorded. Its owner moves to the Timelock
+        ///      with the other found contracts; before that the governance
+        ///      Safe becomes its direct remover and the admin keeps no adder
+        ///      or remover role.
+        address sanctionsList;
     }
 
     function run() external {
@@ -171,7 +180,7 @@ contract Handover is Script {
     ///      the admin key or silently unheld. Set it to the zero address to
     ///      leave the role unheld on purpose.
     function _loadConfig() internal returns (Config memory c) {
-        c.adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
+        c.adminKey = Signers.role("ADMIN").key; // zero in a rehearsal (#3891)
         c.admin = vm.envAddress("ADMIN_ADDRESS");
         // D1 renamed the Safe's variable: it no longer receives
         // DEFAULT_ADMIN_ROLE. Refuse the old name outright — a stale .env
@@ -196,15 +205,26 @@ contract Handover is Script {
         c.diamond = _readAddrOrRevert(addrJson, "diamond", addressesPath);
         c.timelock = _readAddrOrRevert(addrJson, "timelock", addressesPath);
         c.targets = HandoverPlan.targets(addrJson, c.diamond, c.timelock);
+        HandoverPlan.logTestnetAdminHeld(addrJson, c.diamond);
         c.vpfiToken = HandoverPlan.vpfiToken(addrJson);
         c.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
+        c.sanctionsList = HandoverPlan.readOptional(addrJson, "sanctionsList");
+    }
+
+    /// @dev The admin signer for `c`: its key when the config carries one (a
+    ///      real run, or a test), else the impersonated `ADMIN_ADDRESS` of a
+    ///      deploy rehearsal (`Signers`, #3891).
+    function _adminSigner(Config memory c) internal view returns (Signer memory) {
+        return c.adminKey != 0 ? Signers.fromKey("ADMIN", c.adminKey) : Signers.role("ADMIN");
     }
 
     /// @dev The whole handover for one resolved `Config`.
     function _execute(Config memory c) internal {
+        Signer memory adminSigner = _adminSigner(c);
         _preflight(c);
         _rotateDiamond(c);
         _rotateGuardians(c);
+        _rotateSanctionsRoles(c);
 
         // ── Owned contracts → Timelock ──────────────────────────────────
         // The whole CCIP stack is ADMIN-owned two-step: `DeployCrosschain`
@@ -222,7 +242,7 @@ contract Handover is Script {
         // gate refuses until it is moved.
         for (uint256 i; i < c.targets.length; ++i) {
             if (c.targets[i].addr == address(0)) continue; // warned in _preflight
-            _transferCrossChainOwnership(c.adminKey, c.targets[i].addr, c.targets[i].label, c.timelock);
+            _transferCrossChainOwnership(adminSigner, c.targets[i].addr, c.targets[i].label, c.timelock);
         }
 
         // ── CCT admin → Timelock ────────────────────────────────────────
@@ -232,7 +252,7 @@ contract Handover is Script {
         // when CCIP_TOKEN_ADMIN_REGISTRY is unset, or when ADMIN is not the
         // current administrator (CCT registration may have been done by a
         // separate token owner — see ConfigureCcip `_registerCct`).
-        bool cctRotated = _transferCctAdmin(c.adminKey, c.cctRegistry, c.vpfiToken, c.timelock);
+        bool cctRotated = _transferCctAdmin(adminSigner, c.cctRegistry, c.vpfiToken, c.timelock);
 
         _printAcceptSteps(c, cctRotated);
     }
@@ -258,9 +278,39 @@ contract Handover is Script {
                 IOwnable2Step(t.addr).owner() == c.admin,
                 string.concat(t.label, ": its guardian is not the Pauser Safe and the admin no longer owns it to rotate it")
             );
-            vm.broadcast(c.adminKey);
+            Signers.broadcastNext(_adminSigner(c));
             IFeedRegistryGuardian(t.addr).setGuardian(c.pauserSafe);
             console.log(string.concat(t.label, " guardian -> Pauser Safe:"), c.pauserSafe);
+        }
+    }
+
+    /// @dev Deploy step 4: while the admin still owns the sanctions list,
+    ///      make the governance Safe its direct remover and take the adder
+    ///      and remover roles off the admin. Ownership itself then moves to
+    ///      the Timelock with the other found contracts (two-step). The
+    ///      automated adder and the delisting timelock keep their roles; the
+    ///      gate checks the result.
+    function _rotateSanctionsRoles(Config memory c) internal {
+        if (c.sanctionsList == address(0)) return;
+        ISanctionsListRoles list = ISanctionsListRoles(c.sanctionsList);
+        if (IOwnable2Step(c.sanctionsList).owner() != c.admin) {
+            console.log("sanctionsList: not owned by the admin; roles left as they are (the gate checks them)");
+            return;
+        }
+        if (!list.isRemover(c.governanceSafe)) {
+            vm.broadcast(c.adminKey);
+            list.setRemover(c.governanceSafe, true);
+            console.log("sanctionsList remover -> governance Safe:", c.governanceSafe);
+        }
+        if (list.isRemover(c.admin)) {
+            vm.broadcast(c.adminKey);
+            list.setRemover(c.admin, false);
+            console.log("sanctionsList: admin remover role removed");
+        }
+        if (list.isAdder(c.admin)) {
+            vm.broadcast(c.adminKey);
+            list.setAdder(c.admin, false);
+            console.log("sanctionsList: admin adder role removed");
         }
     }
 
@@ -362,6 +412,12 @@ contract Handover is Script {
         // named here could revoke but never queue a repair, while an
         // unverified multisig controlled every delayed action (Codex #2642
         // r3). Refuse before the admin gives anything up.
+        // The Pauser Safe is also the one urgent approver: an urgent fix waits
+        // only the restart delay when it approved that exact operation.
+        require(
+            ITimelockRoles(c.timelock).hasRole(HandoverPlan.URGENT_APPROVER_ROLE, c.pauserSafe),
+            "timelock does not grant URGENT_APPROVER_ROLE to PAUSER_ADDRESS - redeploy it with DeployTimelock"
+        );
         require(
             ITimelockRoles(c.timelock).hasRole(HandoverPlan.PROPOSER_ROLE, c.governanceSafe),
             "timelock does not grant PROPOSER_ROLE to EMERGENCY_REVOKER_ADDRESS - the Governance Safe must be TIMELOCK_PROPOSER"
@@ -376,9 +432,23 @@ contract Handover is Script {
         uint256 tlDelay = ITimelockRoles(c.timelock).getMinDelay();
         uint256 tlFloor = ITimelockRoles(c.timelock).MIN_DELAY_FLOOR();
         require(tlFloor > 0, "timelock has a zero MIN_DELAY_FLOOR - redeploy it with DeployTimelock");
+        // The 48-hour restart route reaches only this Diamond, and only calls
+        // it routes (design ruling on #3828).
+        string memory restartProblem = HandoverPlan.restartListProblem(c.timelock, c.diamond);
+        require(bytes(restartProblem).length == 0, string.concat("timelock restart list: ", restartProblem));
         if (Deployments.requiresProductionGovernance()) {
-            require(tlDelay >= 48 hours, "timelock delay < 48h on a production chain");
+            require(tlDelay >= 48 hours, "timelock restart delay < 48h on a production chain");
             require(tlFloor >= 48 hours, "timelock MIN_DELAY_FLOOR < 48h on a production chain");
+            // Owner decision 2026-11-19 (option A): every change but a restart
+            // or a Pauser-approved urgent fix waits at least 7 days.
+            require(
+                ITimelockRoles(c.timelock).STANDARD_DELAY_FLOOR() >= 7 days,
+                "timelock STANDARD_DELAY_FLOOR < 7 days on a production chain"
+            );
+            require(
+                ITimelockRoles(c.timelock).standardDelay() >= 7 days,
+                "timelock standard delay < 7 days on a production chain"
+            );
         }
     }
 
@@ -396,7 +466,7 @@ contract Handover is Script {
         bytes32[] memory bots = HandoverPlan.botRoles();
         string[] memory botEnv = HandoverPlan.botRoleEnvNames();
 
-        vm.startBroadcast(c.adminKey);
+        Signers.start(_adminSigner(c));
 
         // a. Grant DEFAULT_ADMIN_ROLE to the Timelock FIRST (D1, #934).
         //    ADMIN keeps it too until the very last call, so if any later
@@ -517,7 +587,7 @@ contract Handover is Script {
 
     /// @dev Transfer a CCIP cross-chain contract's `Ownable2Step`
     ///      ownership to `newOwner` if (and only if) the EOA matching
-    ///      `signingKey` is currently the on-chain owner. On mismatch,
+    ///      `signing` signer is currently the on-chain owner. On mismatch,
     ///      log a clear skip + the operator's recovery path. Each
     ///      successful transfer broadcasts in its own single-tx window —
     ///      Foundry sequences the broadcasts as separate transactions,
@@ -525,7 +595,7 @@ contract Handover is Script {
     ///      `transferOwnership` (Multicall3 batching would set
     ///      msg.sender = Multicall3 and revert).
     function _transferCrossChainOwnership(
-        uint256 signingKey,
+        Signer memory signing,
         address target,
         string memory label,
         address newOwner
@@ -535,7 +605,7 @@ contract Handover is Script {
             // on a mirror chain, or vice-versa) — silently skip.
             return;
         }
-        address signer = vm.addr(signingKey);
+        address signer = signing.addr;
         address currentOwner = IOwnable2Step(target).owner();
         if (currentOwner != signer) {
             console.log("  SKIP ownership transfer:", label);
@@ -545,7 +615,7 @@ contract Handover is Script {
             console.log("    transferOwnership must be run from the current owner.");
             return;
         }
-        vm.broadcast(signingKey);
+        Signers.broadcastNext(signing);
         IOwnable2Step(target).transferOwnership(newOwner);
         console.log("  transferOwnership pending:", label);
         console.log("    address:    ", target);
@@ -556,9 +626,9 @@ contract Handover is Script {
     ///      `token` to `newAdmin`, first leg of a two-step transfer.
     ///      Returns true iff the transfer was broadcast. Skips — never
     ///      reverts — when the registry / token is unknown or when the
-    ///      `signingKey` EOA is not the current administrator.
+    ///      `signing` signer is not the current administrator.
     function _transferCctAdmin(
-        uint256 signingKey,
+        Signer memory signing,
         address registry,
         address token,
         address newAdmin
@@ -571,7 +641,7 @@ contract Handover is Script {
             console.log("  SKIP CCT admin transfer: no VPFI token in addresses.json.");
             return false;
         }
-        address signer = vm.addr(signingKey);
+        address signer = signing.addr;
         address currentAdmin =
             ITokenAdminRegistry(registry).getTokenConfig(token).administrator;
         if (currentAdmin != signer) {
@@ -581,7 +651,7 @@ contract Handover is Script {
             console.log("    transferAdminRole must be run from the current admin.");
             return false;
         }
-        vm.broadcast(signingKey);
+        Signers.broadcastNext(signing);
         ITokenAdminRegistry(registry).transferAdminRole(token, newAdmin);
         console.log("  CCT transferAdminRole pending:", token);
         console.log("    pending to:", newAdmin);
@@ -603,11 +673,20 @@ interface IAccessControl {
 interface ITimelockRoles {
     function getMinDelay() external view returns (uint256);
     function MIN_DELAY_FLOOR() external view returns (uint256);
+    function standardDelay() external view returns (uint256);
+    function STANDARD_DELAY_FLOOR() external view returns (uint256);
     function hasRole(bytes32 role, address account) external view returns (bool);
 }
 
 interface IOwnership {
     function transferOwnership(address newOwner) external;
+}
+
+interface ISanctionsListRoles {
+    function isAdder(address account) external view returns (bool);
+    function isRemover(address account) external view returns (bool);
+    function setAdder(address account, bool enabled) external;
+    function setRemover(address account, bool enabled) external;
 }
 
 interface IFeedRegistryGuardian {

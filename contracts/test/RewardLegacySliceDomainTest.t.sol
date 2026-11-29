@@ -12,6 +12,7 @@ import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {RewardReporterFacet} from "../src/facets/RewardReporterFacet.sol";
 import {RewardRemittanceFacet} from "../src/facets/RewardRemittanceFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
 import {LibRewardEntryProgress} from "../src/libraries/LibRewardEntryProgress.sol";
@@ -86,7 +87,9 @@ contract RewardLegacySliceDomainTest is SetupTest, IVaipakamErrors {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
     }
@@ -138,7 +141,7 @@ contract RewardLegacySliceDomainTest is SetupTest, IVaipakamErrors {
     }
 
     function _dom(uint256 id) internal view returns (uint8 phase, uint64 preparedThrough, uint32 live, uint256 epochFresh) {
-        (, phase, , , preparedThrough, , live, epochFresh) = _domain().getLegacySliceDomain(id);
+        (, phase, , , preparedThrough, , live, epochFresh) = RewardStagingViewFacet(address(diamond)).getLegacySliceDomain(id);
     }
 
     /// @dev No epoch lists any of the slice's days: it pays as before, at once,
@@ -201,7 +204,9 @@ contract RewardLegacySliceDomainTest is SetupTest, IVaipakamErrors {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
         uint256 b = _mut().pushRewardEntry(alice, LOAN + 1, LibVaipakam.RewardSide.Lender, 1e18, 1);
@@ -231,7 +236,9 @@ contract RewardLegacySliceDomainTest is SetupTest, IVaipakamErrors {
                 borrowerTariffPaid: 0,
                 lenderTariffPaid: 0,
                 cStarOpen: 0,
-                loanSideRewardCapOpen: type(uint128).max
+                loanSideRewardCapOpen: type(uint128).max,
+                keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
+                keptFeeNumeraire18: 0
             })
         );
         // Two never-closed entries of the still-Active loan, each with the forward
@@ -277,7 +284,7 @@ contract RewardLegacySliceDomainTest is SetupTest, IVaipakamErrors {
         uint256 paid;
         for (uint256 k; k < 8 && paid == 0; ++k) {
             paid = _claim(); // never reverts: each claim moves the slice one step
-            if (RewardStagingDomainFacet(address(diamond)).getStagingRecord(key).pendingOverflow) overflowSeen = true;
+            if (RewardStagingViewFacet(address(diamond)).getStagingRecord(key).pendingOverflow) overflowSeen = true;
         }
         assertTrue(overflowSeen, "fixture-live: the slice's record passed more pending epochs than it tracks");
         assertEq(paid, total, "the claim still settles the whole slice");
