@@ -314,7 +314,7 @@ contract InstantTakeoverTest is InstantMarketBase {
         vm.prank(lender);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
         vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_ALL);
         vm.prank(lender);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));

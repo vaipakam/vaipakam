@@ -1772,7 +1772,7 @@ contract EarlyWithdrawalFacetTest is Test {
         address keeper = makeAddr("ew-keeper-rate");
         vm.startPrank(lender);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_EARLY_WITHDRAW);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_ALL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(activeLoanId, keeper, true);
         vm.stopPrank();
         vm.prank(keeper);

@@ -87,7 +87,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         list[6] = Scenario("P-G", "Two offer states: one fully filled, one range offer partly filled and still open", "P-G");
         list[7] = Scenario("P-N", "Active loan with one partial repayment applied", "P-N");
         list[8] = Scenario("P-O", "Active loan whose collateral was doubled", "P-O");
-        list[9] = Scenario("P-P", "Active loan with a keeper approved to start a preclose", "P-P");
+        list[9] = Scenario("P-P", "Active loan with a keeper approved to extend in place", "P-P");
         list[10] = Scenario("P-Q", "Active loan with a refinance request posted and no lender yet", "P-Q");
         list[11] = Scenario("P-T", "Active loan whose lender listed the position, no buyer yet", "P-T");
         list[12] = Scenario("P-U", "Stray ERC-20 in a vault, recovery not started", "P-U");
@@ -301,7 +301,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     // ─── P-P ──────────────────────────────────────────────────────────────
 
     /// @dev The borrower turns on its three keeper switches for newBorrower:
-    ///      the master switch, the per-action approval (start a preclose) and
+    ///      the master switch, the per-action approval (the in-place extension) and
     ///      the per-loan opt-in. `approveKeeper` refuses a keeper that is
     ///      already approved, so an approval another run left is revoked
     ///      first, but only when the chain shows one (a revoke with nothing to
@@ -313,11 +313,11 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         vm.startBroadcast(borrowerKey);
         ProfileFacet(diamond).setKeeperAccess(true);
         if (alreadyApproved) ProfileFacet(diamond).revokeKeeper(keeper);
-        ProfileFacet(diamond).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_INIT_PRECLOSE);
+        ProfileFacet(diamond).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
         ProfileFacet(diamond).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopBroadcast();
         require(ProfileFacet(diamond).isApprovedKeeper(borrower, keeper), "P-P: the keeper should be approved");
-        console.log("Keeper newBorrower may start a preclose on loan:", loanId);
+        console.log("Keeper newBorrower may extend in place on loan:", loanId);
     }
 
     // ─── P-Q ──────────────────────────────────────────────────────────────

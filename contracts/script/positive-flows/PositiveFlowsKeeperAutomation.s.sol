@@ -36,8 +36,10 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
     /// @dev Recorded with the keeper's address: put back means the borrower
     ///      no longer approves it.
     string private constant KEEPER_APPROVAL = "keeperApproval";
-    /// @dev `ProfileFacet` action bit for starting a preclose.
-    uint8 private constant INIT_PRECLOSE = 1 << 3;
+    /// @dev `ProfileFacet` action bit the keeper is granted: the in-place
+    ///      extension, a borrower-side loan action. The early close itself is
+    ///      the holder's own since K1, so its bit is retired.
+    uint16 private constant EXTEND = 1 << 5;
 
     function moduleName() public pure override returns (string memory) {
         return "PositiveFlowsKeeperAutomation";
@@ -85,7 +87,7 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
 
     // ─── PF-300 ───────────────────────────────────────────────────────────
 
-    /// @dev The borrower delegates one action, starting a preclose, to a
+    /// @dev The borrower delegates one action, the in-place extension, to a
     ///      keeper (`newBorrower`, any wallet the borrower trusts). The keeper
     ///      gate needs three switches on: the borrower's master switch
     ///      (`setKeeperAccess`), the per-loan opt-in (`setLoanKeeperEnabled`)
@@ -106,10 +108,10 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
         vm.startBroadcast(borrowerKey);
         ProfileFacet(diamond).setKeeperAccess(true);
         if (alreadyApproved) ProfileFacet(diamond).revokeKeeper(keeper);
-        ProfileFacet(diamond).approveKeeper(keeper, INIT_PRECLOSE);
+        ProfileFacet(diamond).approveKeeper(keeper, EXTEND);
         ProfileFacet(diamond).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopBroadcast();
-        console.log("Borrower approved the keeper to start a preclose on loan:", loanId);
+        console.log("Borrower approved the keeper to extend in place on loan:", loanId);
     }
 
     /// @dev The keeper repays the loan, then the borrower revokes it.
