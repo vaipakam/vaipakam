@@ -493,5 +493,5 @@ function ProtectionReminderSlot({
   const facts = useOwnRead(['vault', 'protectReminder', diamond, block.toString(), complete], (c) =>
     readReminderFacts(c, diamond, own.account, rows, complete),
   );
-  return <ProtectionReminder chain={chain} own={own} protectionOn={facts.data?.protectionOn ?? null} value={facts.data?.value ?? null} />;
+  return <ProtectionReminder chain={chain} own={own} protectionOn={facts.data?.protectionOn ?? null} value={facts.data?.value ?? null} reading={facts.state === 'reading'} />;
 }

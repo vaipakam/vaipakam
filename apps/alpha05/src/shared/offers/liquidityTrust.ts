@@ -12,7 +12,10 @@
  * A new loan uses the lower of the two (`getEffectiveLiquidityTier`). The
  * sizes and the slippage are read from `getDepthTierConfigBundle`, so the
  * badge states the measurement behind its tier rather than a label alone.
- * Tier 0 means the protocol values the token at nothing for a loan.
+ * Tier 0 is no depth tier. Whether the token is then valued at all is a
+ * separate answer (`checkLiquidity`): an illiquid token counts as nothing for
+ * a loan, while a liquid one at tier 0 is still priced, under the terms set
+ * for tier 0.
  *
  * Outside market-size rankings are an optional extra line, shown only where
  * a source's list is stored and fresh (`rankShown`); without one nothing is
@@ -47,6 +50,10 @@ export interface LiquidityTrust {
   effective: number;
   /** The slippage bound the probes use, in basis points. */
   slippageBps: number;
+  /** Whether the protocol counts the token as liquid (`checkLiquidity`):
+   *  priced and valued for a loan. Independent of the tier; a liquid token
+   *  can still be at tier 0. */
+  liquid: boolean;
   /** The probe sizes in whole numeraire units: below tier 1, then tiers 1-3. */
   floorSize: bigint;
   tierSizes: readonly [bigint, bigint, bigint];
@@ -55,16 +62,23 @@ export interface LiquidityTrust {
 /** Reads the badge's facts at one block. */
 export async function readLiquidityTrust(c: PublicClient, diamond: Hex, asset: Hex, blockNumber?: bigint): Promise<LiquidityTrust> {
   const at = blockNumber === undefined ? {} : { blockNumber };
-  const [tier, confidence, bundle] = await Promise.all([
+  const [tier, confidence, bundle, status] = await Promise.all([
     c.readContract({ address: diamond, abi: ORACLE as Abi, functionName: 'getLiquidityTier', args: [asset], ...at }) as Promise<number | bigint>,
     c.readContract({ address: diamond, abi: CONFIG, functionName: 'getKeeperTier', args: [asset], ...at }) as Promise<number | bigint>,
     c.readContract({ address: diamond, abi: CONFIG, functionName: 'getDepthTierConfigBundle', ...at }) as Promise<readonly unknown[]>,
+    c.readContract({ address: diamond, abi: ORACLE as Abi, functionName: 'checkLiquidity', args: [asset], ...at }) as Promise<number | bigint>,
   ]);
-  return liquidityTrustFrom(Number(tier), Number(confidence), bundle);
+  return liquidityTrustFrom(Number(tier), Number(confidence), bundle, Number(status));
 }
 
-/** Shapes the three answers; refuses a tier outside the protocol's range. */
-export function liquidityTrustFrom(tier: number, confidence: number, bundle: readonly unknown[]): LiquidityTrust {
+/** `LibVaipakam.LiquidityStatus`: 0 Liquid, 1 Illiquid. */
+const LIQUID = 0;
+const ILLIQUID = 1;
+
+/** Shapes the four answers; refuses a tier or status outside the protocol's
+ *  range. */
+export function liquidityTrustFrom(tier: number, confidence: number, bundle: readonly unknown[], status: number): LiquidityTrust {
+  if (status !== LIQUID && status !== ILLIQUID) throw new Error(`The protocol answered liquidity status ${status}, neither liquid nor illiquid.`);
   if (!Number.isInteger(tier) || tier < 0 || tier > MAX_LIQUIDITY_TIER) throw new Error(`The protocol answered liquidity tier ${tier}, outside 0 to ${MAX_LIQUIDITY_TIER}.`);
   if (!Number.isInteger(confidence) || confidence < 0 || confidence > MAX_LIQUIDITY_TIER) throw new Error(`The protocol answered confidence tier ${confidence}, outside 0 to ${MAX_LIQUIDITY_TIER}.`);
   const n = (i: number) => {
@@ -77,6 +91,7 @@ export function liquidityTrustFrom(tier: number, confidence: number, bundle: rea
     tier,
     confidence,
     effective,
+    liquid: status === LIQUID,
     slippageBps: Number(n(1)),
     floorSize: n(4) / PAD_SCALE,
     tierSizes: [n(5) / PAD_SCALE, n(6) / PAD_SCALE, n(7) / PAD_SCALE],

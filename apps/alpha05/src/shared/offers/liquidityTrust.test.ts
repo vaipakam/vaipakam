@@ -7,30 +7,35 @@ const bundle = [true, 200n, 1800n, 300n, 5_000n * M, 10_000n * M, 100_000n * M, 
 
 describe('liquidityTrustFrom', () => {
   it('states the measurement behind the tier', () => {
-    const t = liquidityTrustFrom(2, 3, bundle);
+    const t = liquidityTrustFrom(2, 3, bundle, 0);
     expect(t).toMatchObject({ tier: 2, confidence: 3, effective: 2, slippageBps: 200, floorSize: 5_000n });
     expect(t.tierSizes).toEqual([10_000n, 100_000n, 1_000_000n]);
     expect(tierSize(t)).toBe(100_000n);
   });
   it('uses the lower of the measured and confirmed tiers', () => {
-    expect(liquidityTrustFrom(3, 1, bundle).effective).toBe(1);
-    expect(liquidityTrustFrom(3, 0, bundle).effective).toBe(1);
+    expect(liquidityTrustFrom(3, 1, bundle, 0).effective).toBe(1);
+    expect(liquidityTrustFrom(3, 0, bundle, 0).effective).toBe(1);
   });
   it('reads tier 0 as not liquid whatever the confidence, bounded by the tier 1 size', () => {
     // Tier 0 is the floor probe OR the tier 1 probe failing; the protocol
     // does not say which, so the size is the upper bound of the two.
-    const t = liquidityTrustFrom(0, 3, bundle);
+    const t = liquidityTrustFrom(0, 3, bundle, 0);
     expect(t.effective).toBe(0);
     expect(tierSize(t)).toBe(10_000n);
   });
   it('refuses a tier outside the protocol range', () => {
-    expect(() => liquidityTrustFrom(4, 1, bundle)).toThrow(/outside 0 to 3/);
-    expect(() => liquidityTrustFrom(-1, 1, bundle)).toThrow();
-    expect(() => liquidityTrustFrom(1, 4, bundle)).toThrow(/confidence/);
-    expect(() => liquidityTrustFrom(1.5, 1, bundle)).toThrow();
+    expect(() => liquidityTrustFrom(4, 1, bundle, 0)).toThrow(/outside 0 to 3/);
+    expect(() => liquidityTrustFrom(-1, 1, bundle, 0)).toThrow();
+    expect(() => liquidityTrustFrom(1, 4, bundle, 0)).toThrow(/confidence/);
+    expect(() => liquidityTrustFrom(1.5, 1, bundle, 0)).toThrow();
+  });
+  it('keeps the liquidity answer apart from the tier', () => {
+    expect(liquidityTrustFrom(0, 1, bundle, 0).liquid).toBe(true);
+    expect(liquidityTrustFrom(0, 1, bundle, 1).liquid).toBe(false);
+    expect(() => liquidityTrustFrom(0, 1, bundle, 2)).toThrow(/status/);
   });
   it('refuses settings it cannot read', () => {
-    expect(() => liquidityTrustFrom(1, 1, [true, 200n])).toThrow(/settings/);
+    expect(() => liquidityTrustFrom(1, 1, [true, 200n], 0)).toThrow(/settings/);
   });
 });
 

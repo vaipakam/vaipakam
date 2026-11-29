@@ -121,14 +121,14 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
   };
   if (t.tier === 0)
     return (
-      <div data-testid="trust-tier" data-tier="0">
+      <div data-testid="trust-tier" data-tier="0" data-liquid={t.liquid}>
         <p>
           <span className="badge trust-badge" data-tier="none">
             {text('trust.tierNone')}
           </span>
         </p>
         <Notice tone="warn" tier="A">
-          {format('trust.tierNoneLine', vars)}
+          {format(t.liquid ? 'trust.tierNoneLiquidLine' : 'trust.tierNoneLine', vars)}
         </Notice>
         <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
       </div>
