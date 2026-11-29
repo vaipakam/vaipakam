@@ -18,6 +18,7 @@ import { assetName, type TokenMetaMap } from '../reads/tokens';
 import { Notice } from '../ui/Notice';
 import { useNow } from '../ui/useNow';
 import { IssuerPowersLine } from './IssuerPowersLine';
+import type { AssetClass } from './assets';
 import { freshRankings, MAX_LIQUIDITY_TIER, readLiquidityTrust, shownSources, tierSize } from './liquidityTrust';
 import { readNumeraireSymbol } from '../reads/numeraire';
 import { formatBps, formatUtc } from '../ui/format';
@@ -94,6 +95,10 @@ function TrustFor({ asset, chain, meta, testToken }: { asset: Hex; chain: Suppor
   );
 }
 
+/** What tier 0 says, by the asset class: only an illiquid token is worth
+ *  nothing; a distrusted price states no value at all. */
+const TIER_NONE_LINE = { liquid: 'trust.tierNoneLiquidLine', illiquid: 'trust.tierNoneLine', distrusted: 'trust.tierNoneDistrustedLine' } as const satisfies Record<AssetClass, CopyKey>;
+
 /** #4077: the badge, from the protocol's own liquidity and confidence tiers. */
 function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; name: string }) {
   const { text, format } = useCopy();
@@ -127,14 +132,14 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
   );
   if (t.tier === 0)
     return (
-      <div data-testid="trust-tier" data-tier="0" data-liquid={t.liquid} data-tiers-enabled={t.tiersEnabled}>
+      <div data-testid="trust-tier" data-tier="0" data-class={t.assetClass} data-tiers-enabled={t.tiersEnabled}>
         <p>
           <span className="badge trust-badge" data-tier="none">
             {text('trust.tierNone')}
           </span>
         </p>
         <Notice tone="warn" tier="A">
-          {format(t.liquid ? 'trust.tierNoneLiquidLine' : 'trust.tierNoneLine', vars)}
+          {format(TIER_NONE_LINE[t.assetClass], vars)}
         </Notice>
         {tiersOffNotice}
         <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
