@@ -34,6 +34,10 @@ describe('liquidityTrustFrom', () => {
     expect(liquidityTrustFrom(0, 1, bundle, 1).liquid).toBe(false);
     expect(() => liquidityTrustFrom(0, 1, bundle, 2)).toThrow(/status/);
   });
+  it('carries whether the tier-based loan limits are on', () => {
+    expect(liquidityTrustFrom(1, 1, bundle, 0).tiersEnabled).toBe(true);
+    expect(liquidityTrustFrom(1, 1, [false, ...bundle.slice(1)], 0).tiersEnabled).toBe(false);
+  });
   it('refuses settings it cannot read', () => {
     expect(() => liquidityTrustFrom(1, 1, [true, 200n], 0)).toThrow(/settings/);
   });

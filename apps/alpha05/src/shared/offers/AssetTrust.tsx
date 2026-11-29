@@ -119,9 +119,15 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
     confidence: String(t.confidence),
     effective: String(t.effective),
   };
+  // A network whose tier-based loan limits are off says so beside the tier.
+  const tiersOffNotice = t.tiersEnabled ? null : (
+    <p className="tier-b" data-testid="trust-tiers-off">
+      {text('trust.tiersOff')}
+    </p>
+  );
   if (t.tier === 0)
     return (
-      <div data-testid="trust-tier" data-tier="0" data-liquid={t.liquid}>
+      <div data-testid="trust-tier" data-tier="0" data-liquid={t.liquid} data-tiers-enabled={t.tiersEnabled}>
         <p>
           <span className="badge trust-badge" data-tier="none">
             {text('trust.tierNone')}
@@ -130,11 +136,12 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
         <Notice tone="warn" tier="A">
           {format(t.liquid ? 'trust.tierNoneLiquidLine' : 'trust.tierNoneLine', vars)}
         </Notice>
+        {tiersOffNotice}
         <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
       </div>
     );
   return (
-    <div data-testid="trust-tier" data-tier={t.tier} data-effective={t.effective}>
+    <div data-testid="trust-tier" data-tier={t.tier} data-effective={t.effective} data-tiers-enabled={t.tiersEnabled}>
       <p>
         <span className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
           {format('trust.tierBadge', vars)}
@@ -142,6 +149,7 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
       </p>
       <p className="tier-b">{format('trust.tierLine', vars)}</p>
       <p className="tier-b">{format(t.effective < t.tier ? 'trust.confidenceLower' : 'trust.confidenceSame', vars)}</p>
+      {tiersOffNotice}
       <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
     </div>
   );

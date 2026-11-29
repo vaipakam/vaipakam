@@ -48,6 +48,11 @@ export interface LiquidityTrust {
   confidence: number;
   /** What a new loan uses: the lower of the two, 0 when not liquid. */
   effective: number;
+  /** Whether this network applies the tier-based limits to a new loan
+   *  (`getDepthTierConfigBundle`'s enabled flag). Off, the tier is still
+   *  measured, but the per-tier admission limits are skipped, and the badge
+   *  says so. */
+  tiersEnabled: boolean;
   /** The slippage bound the probes use, in basis points. */
   slippageBps: number;
   /** Whether the protocol counts the token as liquid (`checkLiquidity`):
@@ -86,12 +91,15 @@ export function liquidityTrustFrom(tier: number, confidence: number, bundle: rea
     if (typeof v !== 'bigint') throw new Error('The protocol’s tier settings could not be read.');
     return v;
   };
+  const enabled = bundle[0];
+  if (typeof enabled !== 'boolean') throw new Error('The protocol’s tier settings could not be read.');
   const effective = tier === 0 ? 0 : Math.min(tier, Math.max(confidence, 1));
   return {
     tier,
     confidence,
     effective,
     liquid: status === LIQUID,
+    tiersEnabled: enabled,
     slippageBps: Number(n(1)),
     floorSize: n(4) / PAD_SCALE,
     tierSizes: [n(5) / PAD_SCALE, n(6) / PAD_SCALE, n(7) / PAD_SCALE],

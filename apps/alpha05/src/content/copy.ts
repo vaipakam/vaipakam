@@ -4727,6 +4727,7 @@ export const copy = {
     tierNone: B('No liquidity tier'),
     tierNoneLine: A('{{asset}} has no liquidity tier: a simulated sale of {{size}} or less moved its price by more than {{slippage}}, or it has no price. The platform does not count it as liquid, so it is worth nothing for a loan.'),
     tierNoneLiquidLine: A('{{asset}} has no liquidity tier: a simulated sale of {{size}} or less moved its price by more than {{slippage}}. It is still priced and counted at its value for a loan, under the terms set for tier 0.'),
+    tiersOff: A('Tiered loan limits are switched off on this network, so the tier-based limits on a new loan do not apply here.'),
     tierBadge: B('Liquidity tier {{tier}} of {{max}}'),
     tierLine: B('A simulated sale of {{size}} moves its price by at most {{slippage}}.'),
     confidenceSame: B('The keeper’s check confirms tier {{confidence}}, so a new loan uses tier {{effective}}.'),
