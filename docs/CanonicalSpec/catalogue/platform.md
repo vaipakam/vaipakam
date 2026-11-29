@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-41 statements and 0 models owe 133 obligations:
-15 abuse, 26 extra, 31 functional, 10 invariant, 2 path, 24 process, 23 unit, 2 walk.
+42 statements and 0 models owe 219 obligations:
+15 abuse, 27 extra, 89 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
 
 ## Statements
 
@@ -42,10 +42,36 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-020 process` | on at least one path |
 | `PLT-020 extra` | (APP owed: the tests of each surface) |
 | `PLT-030 extra` | one functional test for each way a loan opens, showing the same fee |
-| `PLT-040 functional` | refused, and nothing changed; parties not split |
+| `PLT-040 functional` | refused, and nothing changed |
 | `PLT-040 extra` | on every step |
-| `PLT-041 path` | from every state it names to the outcome it promises; states and conditions not split |
-| `PLT-041 functional` | from each of those states under every condition it holds through; states and conditions not split |
+| `PLT-041 path paused` | from every state it names, through paused, to the outcome it promises; states not split |
+| `PLT-041 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
+| `PLT-041 path outage-window` | from every state it names, through outage-window, to the outcome it promises; states not split |
+| `PLT-041 path price-not-vouched` | from every state it names, through price-not-vouched, to the outcome it promises; states not split |
+| `PLT-041 path no-price` | from every state it names, through no-price, to the outcome it promises; states not split |
+| `PLT-041 path protected` | from every state it names, through protected, to the outcome it promises; states not split |
+| `PLT-041 path locked` | from every state it names, through locked, to the outcome it promises; states not split |
+| `PLT-041 path cool-down` | from every state it names, through cool-down, to the outcome it promises; states not split |
+| `PLT-041 path recovered` | from every state it names, through recovered, to the outcome it promises; states not split |
+| `PLT-041 path lien-split` | from every state it names, through lien-split by a repayment of all the loan owes, to the outcome it promises; states not split |
+| `PLT-041 path flagged-party` | from every state it names, through flagged-party, to the outcome it promises; states not split |
+| `PLT-041 path flagged-caller` | from every state it names, through flagged-caller by a repayment, to the outcome it promises; states not split |
+| `PLT-041 path screen-unreadable` | from every state it names, through screen-unreadable, to the outcome it promises; states not split |
+| `PLT-041 path terms-not-current` | from every state it names, through terms-not-current, to the outcome it promises; states not split |
+| `PLT-041 functional paused` | from each of those states, through paused; states not split |
+| `PLT-041 functional asset-paused` | from each of those states, through asset-paused; states not split |
+| `PLT-041 functional outage-window` | from each of those states, through outage-window; states not split |
+| `PLT-041 functional price-not-vouched` | from each of those states, through price-not-vouched; states not split |
+| `PLT-041 functional no-price` | from each of those states, through no-price; states not split |
+| `PLT-041 functional protected` | from each of those states, through protected; states not split |
+| `PLT-041 functional locked` | from each of those states, through locked; states not split |
+| `PLT-041 functional cool-down` | from each of those states, through cool-down; states not split |
+| `PLT-041 functional recovered` | from each of those states, through recovered; states not split |
+| `PLT-041 functional lien-split` | from each of those states, through lien-split by a repayment of all the loan owes; states not split |
+| `PLT-041 functional flagged-party` | from each of those states, through flagged-party; states not split |
+| `PLT-041 functional flagged-caller` | from each of those states, through flagged-caller by a repayment; states not split |
+| `PLT-041 functional screen-unreadable` | from each of those states, through screen-unreadable; states not split |
+| `PLT-041 functional terms-not-current` | from each of those states, through terms-not-current; states not split |
 | `PLT-041 walk` | after every step of the random walks, the promised step would still succeed |
 | `PLT-042 unit` |  |
 | `PLT-042 functional` |  |
@@ -55,17 +81,69 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-043 functional` |  |
 | `PLT-043 process` | on at least one path |
 | `PLT-043 extra` | one path for each of the three |
-| `PLT-050 functional` | refused, and nothing changed; parties not split |
+| `PLT-050 functional` | refused, and nothing changed |
 | `PLT-051 unit` |  |
 | `PLT-051 functional` |  |
 | `PLT-051 process` | on at least one path |
 | `PLT-051 extra` | each named step under a paused asset |
-| `PLT-060 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
-| `PLT-060 functional queued-payout.queued.release` | refused, and nothing changed; parties not split |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-caller` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-owner` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-holder` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-lender` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-borrower` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-seller` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-incoming-lender` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-leaving-holder` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-filler` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-liquidator` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-matcher` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-inviter` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-integrator` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-destination` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.not-asked.ask-a-payout.flagged-recovery-address` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-caller` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-owner` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-holder` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-lender` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-borrower` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-seller` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-incoming-lender` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-leaving-holder` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-filler` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-liquidator` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-matcher` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-inviter` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-integrator` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-destination` | refused, and nothing changed |
+| `PLT-060 functional queued-payout.queued.release.flagged-recovery-address` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault` | one path through both lives |
-| `PLT-061 path` | from every state it names to the outcome it promises; states and conditions not split |
-| `PLT-061 functional` | from each of those states under every condition it holds through; states and conditions not split |
+| `PLT-061 path running` | from every state it names, through running, to the outcome it promises; states not split |
+| `PLT-061 path paused` | from every state it names, through paused by a repayment, to the outcome it promises; states not split |
+| `PLT-061 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
+| `PLT-061 path outage-window` | from every state it names, through outage-window by a repayment, to the outcome it promises; states not split |
+| `PLT-061 path price-not-vouched` | from every state it names, through price-not-vouched by a repayment, to the outcome it promises; states not split |
+| `PLT-061 path no-price` | from every state it names, through no-price, to the outcome it promises; states not split |
+| `PLT-061 path protected` | from every state it names, through protected, to the outcome it promises; states not split |
+| `PLT-061 path locked` | from every state it names, through locked, to the outcome it promises; states not split |
+| `PLT-061 path cool-down` | from every state it names, through cool-down, to the outcome it promises; states not split |
+| `PLT-061 path recovered` | from every state it names, through recovered, to the outcome it promises; states not split |
+| `PLT-061 path lien-split` | from every state it names, through lien-split by a repayment of all the loan owes, to the outcome it promises; states not split |
+| `PLT-061 path screen-unreadable` | from every state it names, through screen-unreadable, to the outcome it promises; states not split |
+| `PLT-061 path terms-not-current` | from every state it names, through terms-not-current, to the outcome it promises; states not split |
+| `PLT-061 functional running` | from each of those states, through running; states not split |
+| `PLT-061 functional paused` | from each of those states, through paused by a repayment; states not split |
+| `PLT-061 functional asset-paused` | from each of those states, through asset-paused; states not split |
+| `PLT-061 functional outage-window` | from each of those states, through outage-window by a repayment; states not split |
+| `PLT-061 functional price-not-vouched` | from each of those states, through price-not-vouched by a repayment; states not split |
+| `PLT-061 functional no-price` | from each of those states, through no-price; states not split |
+| `PLT-061 functional protected` | from each of those states, through protected; states not split |
+| `PLT-061 functional locked` | from each of those states, through locked; states not split |
+| `PLT-061 functional cool-down` | from each of those states, through cool-down; states not split |
+| `PLT-061 functional recovered` | from each of those states, through recovered; states not split |
+| `PLT-061 functional lien-split` | from each of those states, through lien-split by a repayment of all the loan owes; states not split |
+| `PLT-061 functional screen-unreadable` | from each of those states, through screen-unreadable; states not split |
+| `PLT-061 functional terms-not-current` | from each of those states, through terms-not-current; states not split |
 | `PLT-061 walk` | after every step of the random walks, the promised step would still succeed |
 | `PLT-062 unit` |  |
 | `PLT-062 functional` |  |
@@ -83,7 +161,15 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-065 functional` |  |
 | `PLT-065 process` | on at least one path |
 | `PLT-065 extra` | with the screen failing on each step that asks it |
-| `PLT-070 functional` | refused, and nothing changed; parties not split |
+| `PLT-066 unit` |  |
+| `PLT-066 functional` |  |
+| `PLT-066 process` | on at least one path |
+| `PLT-066 extra` | with a flagged sender of a step that lets value leave a vault and of each of the three kinds not refused, a flagged borrower's repayment from its own vault with what it is owed held, a default sent by a flagged party and by a flagged wallet that is no party, and a lot that leaves a listing-locker |
+| `PLT-070 functional not-current-lender` | refused, and nothing changed |
+| `PLT-070 functional not-current-borrower` | refused, and nothing changed |
+| `PLT-070 functional not-current-incoming-lender` | refused, and nothing changed |
+| `PLT-070 functional not-current-owner` | refused, and nothing changed |
+| `PLT-070 functional not-current-filler` | refused, and nothing changed |
 | `PLT-070 extra` | on every such step |
 | `PLT-071 unit` |  |
 | `PLT-071 functional` |  |
@@ -103,7 +189,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-091 functional` |  |
 | `PLT-091 process` | on at least one path |
 | `PLT-091 extra` | with two outages in one loan's life |
-| `PLT-100 functional` | refused, and nothing changed; parties not split |
+| `PLT-100 functional` | refused, and nothing changed |
 | `PLT-101 unit` |  |
 | `PLT-101 functional` |  |
 | `PLT-101 process` | on at least one path |

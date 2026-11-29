@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-246 statements and 14 models owe 7181 obligations:
-46 abuse, 1 deploy, 5031 dimension-pair, 209 extra, 224 functional, 39 invariant, 525 pair, 2 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
+246 statements and 14 models owe 7372 obligations:
+46 abuse, 1 deploy, 5031 dimension-pair, 209 extra, 394 functional, 39 invariant, 525 pair, 23 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
 
 ## Statements
 
@@ -32,7 +32,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-005 invariant` | held through random walks |
 | `VLT-005 abuse VLT-T04` |  |
 | `VLT-005 extra` | on every step of the loan model |
-| `VLT-006 functional` | refused, and nothing changed; parties not split |
+| `VLT-006 functional` | refused, and nothing changed |
 | `VLT-006 extra` | with a payee that calls back |
 | `VLT-010 unit` |  |
 | `VLT-010 functional` |  |
@@ -41,7 +41,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-011 functional` |  |
 | `VLT-011 process` | on at least one path |
 | `VLT-011 extra` | the balance check on every path |
-| `VLT-012 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
+| `VLT-012 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
 | `VLT-013 unit` |  |
 | `VLT-013 functional` |  |
 | `VLT-013 process` | on at least one path |
@@ -71,8 +71,21 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-030 unit` |  |
 | `VLT-030 functional` |  |
 | `VLT-030 process` | on at least one path |
-| `VLT-031 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
-| `VLT-032 functional` | refused, and nothing changed; parties not split |
+| `VLT-031 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
+| `VLT-032 functional signer` | refused, and nothing changed |
+| `VLT-032 functional nominee` | refused, and nothing changed |
+| `VLT-032 functional destination` | refused, and nothing changed |
+| `VLT-032 functional recovery-address` | refused, and nothing changed |
+| `VLT-032 functional lock-keeper` | refused, and nothing changed |
+| `VLT-032 functional clawback-keeper` | refused, and nothing changed |
+| `VLT-032 functional waiting-owner` | refused, and nothing changed |
+| `VLT-032 functional former-owner` | refused, and nothing changed |
+| `VLT-032 functional former-signer` | refused, and nothing changed |
+| `VLT-032 functional waiting-destination` | refused, and nothing changed |
+| `VLT-032 functional former-destination` | refused, and nothing changed |
+| `VLT-032 functional waiting-recovery-address` | refused, and nothing changed |
+| `VLT-032 functional former-recovery-address` | refused, and nothing changed |
+| `VLT-032 functional stranger` | refused, and nothing changed |
 | `VLT-032 extra` | for each other kind of caller |
 | `VLT-033 unit` |  |
 | `VLT-033 functional` |  |
@@ -112,8 +125,26 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-045 unit` |  |
 | `VLT-045 functional` |  |
 | `VLT-045 process lien.move-custody-to-the-new-holders-vault` |  |
-| `VLT-050 path` | from every state it names to the outcome it promises; states and conditions not split |
-| `VLT-050 functional` | from each of those states under every condition it holds through; states and conditions not split |
+| `VLT-050 path running` | from every state it names, through running, to the outcome it promises; states not split |
+| `VLT-050 path paused` | from every state it names, through paused, to the outcome it promises; states not split |
+| `VLT-050 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
+| `VLT-050 path outage-window` | from every state it names, through outage-window, to the outcome it promises; states not split |
+| `VLT-050 path price-not-vouched` | from every state it names, through price-not-vouched, to the outcome it promises; states not split |
+| `VLT-050 path no-price` | from every state it names, through no-price, to the outcome it promises; states not split |
+| `VLT-050 path protected` | from every state it names, through protected, to the outcome it promises; states not split |
+| `VLT-050 path cool-down` | from every state it names, through cool-down, to the outcome it promises; states not split |
+| `VLT-050 path screen-unreadable` | from every state it names, through screen-unreadable, to the outcome it promises; states not split |
+| `VLT-050 path terms-not-current` | from every state it names, through terms-not-current, to the outcome it promises; states not split |
+| `VLT-050 functional running` | from each of those states, through running; states not split |
+| `VLT-050 functional paused` | from each of those states, through paused; states not split |
+| `VLT-050 functional asset-paused` | from each of those states, through asset-paused; states not split |
+| `VLT-050 functional outage-window` | from each of those states, through outage-window; states not split |
+| `VLT-050 functional price-not-vouched` | from each of those states, through price-not-vouched; states not split |
+| `VLT-050 functional no-price` | from each of those states, through no-price; states not split |
+| `VLT-050 functional protected` | from each of those states, through protected; states not split |
+| `VLT-050 functional cool-down` | from each of those states, through cool-down; states not split |
+| `VLT-050 functional screen-unreadable` | from each of those states, through screen-unreadable; states not split |
+| `VLT-050 functional terms-not-current` | from each of those states, through terms-not-current; states not split |
 | `VLT-050 walk` | after every step of the random walks, the promised step would still succeed |
 | `VLT-051 unit` |  |
 | `VLT-051 functional` |  |
@@ -131,14 +162,38 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-061 unit` |  |
 | `VLT-061 functional` |  |
 | `VLT-061 process allowance.grant` |  |
-| `VLT-062 functional allowance.none.grant` | refused, and nothing changed; parties not split |
-| `VLT-062 functional allowance.closed.grant` | refused, and nothing changed; parties not split |
+| `VLT-062 functional allowance.none.grant` | refused, and nothing changed |
+| `VLT-062 functional allowance.closed.grant` | refused, and nothing changed |
 | `VLT-063 unit` |  |
 | `VLT-063 functional` |  |
 | `VLT-063 process allowance.close` |  |
 | `VLT-063 extra` | with tokens sent into the vault in between |
-| `VLT-064 path` | from every state it names to the outcome it promises; states and conditions not split |
-| `VLT-064 functional` | from each of those states under every condition it holds through; states and conditions not split |
+| `VLT-064 path running` | from every state it names, through running, to the outcome it promises; states not split |
+| `VLT-064 path paused` | from every state it names, through paused, to the outcome it promises; states not split |
+| `VLT-064 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
+| `VLT-064 path outage-window` | from every state it names, through outage-window, to the outcome it promises; states not split |
+| `VLT-064 path price-not-vouched` | from every state it names, through price-not-vouched, to the outcome it promises; states not split |
+| `VLT-064 path no-price` | from every state it names, through no-price, to the outcome it promises; states not split |
+| `VLT-064 path protected` | from every state it names, through protected, to the outcome it promises; states not split |
+| `VLT-064 path locked` | from every state it names, through locked, to the outcome it promises; states not split |
+| `VLT-064 path cool-down` | from every state it names, through cool-down, to the outcome it promises; states not split |
+| `VLT-064 path recovered` | from every state it names, through recovered, to the outcome it promises; states not split |
+| `VLT-064 path flagged-caller` | from every state it names, through flagged-caller, to the outcome it promises; states not split |
+| `VLT-064 path screen-unreadable` | from every state it names, through screen-unreadable, to the outcome it promises; states not split |
+| `VLT-064 path terms-not-current` | from every state it names, through terms-not-current, to the outcome it promises; states not split |
+| `VLT-064 functional running` | from each of those states, through running; states not split |
+| `VLT-064 functional paused` | from each of those states, through paused; states not split |
+| `VLT-064 functional asset-paused` | from each of those states, through asset-paused; states not split |
+| `VLT-064 functional outage-window` | from each of those states, through outage-window; states not split |
+| `VLT-064 functional price-not-vouched` | from each of those states, through price-not-vouched; states not split |
+| `VLT-064 functional no-price` | from each of those states, through no-price; states not split |
+| `VLT-064 functional protected` | from each of those states, through protected; states not split |
+| `VLT-064 functional locked` | from each of those states, through locked; states not split |
+| `VLT-064 functional cool-down` | from each of those states, through cool-down; states not split |
+| `VLT-064 functional recovered` | from each of those states, through recovered; states not split |
+| `VLT-064 functional flagged-caller` | from each of those states, through flagged-caller; states not split |
+| `VLT-064 functional screen-unreadable` | from each of those states, through screen-unreadable; states not split |
+| `VLT-064 functional terms-not-current` | from each of those states, through terms-not-current; states not split |
 | `VLT-064 walk` | after every step of the random walks, the promised step would still succeed |
 | `VLT-065 invariant` | held through random walks |
 | `VLT-065 abuse VLT-T03` |  |
@@ -158,13 +213,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-070 functional` |  |
 | `VLT-070 process` | on at least one path |
 | `VLT-070 extra` | with a token that delivers less than it sends |
-| `VLT-071 functional` | refused, and nothing changed; parties not split |
+| `VLT-071 functional` | refused, and nothing changed |
 | `VLT-071 extra` | with the short delivery at each hop |
 | `VLT-072 unit` |  |
 | `VLT-072 functional` |  |
 | `VLT-072 process lien.release-in-full` |  |
 | `VLT-072 extra` | with a token that blocks the payee |
-| `VLT-073 functional` | refused, and nothing changed; parties not split |
+| `VLT-073 functional` | refused, and nothing changed |
 | `VLT-080 invariant` | held through random walks |
 | `VLT-080 abuse VLT-T01` |  |
 | `VLT-080 abuse VLT-T11` |  |
@@ -176,7 +231,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-082 functional` |  |
 | `VLT-082 process` | on at least one path |
 | `VLT-082 extra` | one abuse case for each of the four |
-| `VLT-090 functional` | refused, and nothing changed; parties not split |
+| `VLT-090 functional` | refused, and nothing changed |
 | `VLT-090 extra` | for every class |
 | `VLT-091 unit` |  |
 | `VLT-091 functional` |  |
@@ -345,8 +400,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-149 process lien.add-to-the-rest` |  |
 | `VLT-149 process lien.cure` |  |
 | `VLT-149 extra` | with a cure, a cure attempted with no price, a top-up short of a cure after a price rise and with no price (the slice unchanged, the step not refused), and a part repayment accepted again after a cure |
-| `VLT-155 functional lien.bound.pay-the-other-side` | refused, and nothing changed; parties not split |
-| `VLT-155 functional lien.split.pay-the-other-side` | refused, and nothing changed; parties not split |
+| `VLT-155 functional lien.bound.pay-the-other-side` | refused, and nothing changed |
+| `VLT-155 functional lien.split.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 extra` | with each kind of part payment, the same in a pause, under an asset's pause and with a flagged lender's side, a standing instruction's run, a repayment to nil while split, and a part repayment accepted again after a cure |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
@@ -366,8 +421,22 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-154 functional` |  |
 | `VLT-154 process` | on at least one path |
 | `VLT-154 extra` | one path for each kind of release, and a release presented as a repayment |
-| `VLT-160 functional untracked-asset.not-in-the-vault.arrive-outside-a-step` | refused, and nothing changed; parties not split |
-| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step` | refused, and nothing changed; parties not split |
+| `VLT-160 functional untracked-asset.not-in-the-vault.arrive-outside-a-step` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.signer` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.nominee` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.destination` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.recovery-address` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.lock-keeper` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.clawback-keeper` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-owner` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-owner` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-signer` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-destination` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-destination` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-recovery-address` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.stranger` | refused, and nothing changed |
+| `VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.other-listing-locker` | refused, and nothing changed |
 | `VLT-161 extra` | for each standard and each kind of sender, and a lot coming back from a listing-locker that is torn down, and a return that carries more than the lot left |
 | `VLT-162 unit` |  |
 | `VLT-162 functional` |  |
@@ -380,11 +449,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-170 functional` |  |
 | `VLT-170 process untracked-asset.adopt-source-clean` |  |
 | `VLT-170 extra` | for each kind of asset |
-| `VLT-171 functional untracked-asset.untracked.adopt-source-clean` | refused, and nothing changed; parties not split |
-| `VLT-171 functional untracked-asset.untracked.adopt-source-flagged` | refused, and nothing changed; parties not split |
+| `VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
+| `VLT-171 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
 | `VLT-171 extra` | one path for each reason |
-| `VLT-172 functional untracked-asset.untracked.adopt-source-clean` | refused, and nothing changed; parties not split |
-| `VLT-172 functional untracked-asset.untracked.adopt-source-flagged` | refused, and nothing changed; parties not split |
+| `VLT-172 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
+| `VLT-172 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
 | `VLT-172 extra` | with the screen unset, failing and reverting |
 | `VLT-173 unit` |  |
 | `VLT-173 functional` |  |
@@ -436,7 +505,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-201 functional` |  |
 | `VLT-201 process` | on at least one path |
 | `VLT-201 extra` | with an address read before creation and after a replacement |
-| `VLT-202 functional vault.not-created.create` | refused, and nothing changed; parties not split |
+| `VLT-202 functional vault.not-created.create.first-owner` | refused, and nothing changed |
+| `VLT-202 functional vault.not-created.create.stranger` | refused, and nothing changed |
+| `VLT-202 functional vault.not-created.create.flagged-first-owner` | refused, and nothing changed |
 | `VLT-202 extra` | one path for each reason, a borrower's first repayment in a pause, and the backstop's own vault created and used as a lender's |
 | `VLT-210 unit` |  |
 | `VLT-210 functional` |  |
@@ -459,7 +530,14 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-221 process` | on at least one path |
 | `VLT-221 extra` | with a close-out on a vault created under an earlier version |
 | `VLT-222 functional holder` |  |
-| `VLT-222 functional other-caller` | each other kind of caller, refused |
+| `VLT-222 functional other-caller.platform` | refused |
+| `VLT-222 functional other-caller.genuine-vault` | refused |
+| `VLT-222 functional other-caller.listing-locker` | refused |
+| `VLT-222 functional other-caller.backstop` | refused |
+| `VLT-222 functional other-caller.keeper` | refused |
+| `VLT-222 functional other-caller.pauser` | refused |
+| `VLT-222 functional other-caller.deployer` | refused |
+| `VLT-222 functional other-caller.stranger` | refused |
 | `VLT-222 extra` | with a second proposal while one waits, and a revoke of the current version proposed with no successor |
 | `VLT-222 process joint.pin+version-of-the-vault-code` | one path through both lives |
 | `VLT-223 unit` |  |
@@ -503,12 +581,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-230 process pin.pinned-version-is-revoked` |  |
 | `VLT-230 process pin.pinned-version-and-the-version-asked-for-are-revoked-in-one-call` |  |
 | `VLT-230 extra` | with a pin across a change of the current version and across a revoke |
-| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed; parties not split |
-| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed; parties not split |
-| `VLT-231 functional pin.pinned.ask-for-a-pin-with-a-pin-delay` | refused, and nothing changed; parties not split |
-| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed; parties not split |
-| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed; parties not split |
-| `VLT-231 functional pin.pinned.ask-for-a-pin-with-no-pin-delay` | refused, and nothing changed; parties not split |
+| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-a-pin-delay.owner` | refused, and nothing changed |
+| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-a-pin-delay.owner` | refused, and nothing changed |
+| `VLT-231 functional pin.pinned.ask-for-a-pin-with-a-pin-delay.owner` | refused, and nothing changed |
+| `VLT-231 functional pin.not-pinned.ask-for-a-pin-with-no-pin-delay.owner` | refused, and nothing changed |
+| `VLT-231 functional pin.unpinned.ask-for-a-pin-with-no-pin-delay.owner` | refused, and nothing changed |
+| `VLT-231 functional pin.pinned.ask-for-a-pin-with-no-pin-delay.owner` | refused, and nothing changed |
 | `VLT-231 extra` | one path for each reason, with a pin asked to the version a waiting replacement names |
 | `VLT-232 unit` |  |
 | `VLT-232 functional` |  |
@@ -544,7 +622,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-242 functional` |  |
 | `VLT-242 process` | on at least one path |
 | `VLT-242 extra` | with a pinned vault across a change of treasury |
-| `VLT-243 functional` | refused, and nothing changed; parties not split |
+| `VLT-243 functional` | refused, and nothing changed |
 | `VLT-244 unit` |  |
 | `VLT-244 functional` |  |
 | `VLT-244 process` | on at least one path |
@@ -564,14 +642,14 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-301 functional` |  |
 | `VLT-301 process` | on at least one path |
 | `VLT-301 extra` | with a token that delivers less than it sends, and a withdrawal of the whole deposit afterwards, with protection off and on |
-| `VLT-302 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
-| `VLT-302 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
+| `VLT-302 functional ready-balance.nil.fund-from-the-wallet.owner` | refused, and nothing changed |
+| `VLT-302 functional ready-balance.counting.fund-from-the-wallet.owner` | refused, and nothing changed |
 | `VLT-302 extra` | with an approval given to the vault and no permit, a permit below the amount, a permit past its deadline, a permit used once already, a permit signed for another purpose, a wallet that holds less than the amount, and a contract owner's send inside its own step (not refused) |
-| `VLT-303 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
-| `VLT-303 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
+| `VLT-303 functional ready-balance.nil.fund-from-the-wallet.owner` | refused, and nothing changed |
+| `VLT-303 functional ready-balance.counting.fund-from-the-wallet.owner` | refused, and nothing changed |
 | `VLT-303 extra` | for a token and for a multi-unit NFT |
-| `VLT-304 functional ready-balance.nil.fund-from-the-wallet` | refused, and nothing changed; parties not split |
-| `VLT-304 functional ready-balance.counting.fund-from-the-wallet` | refused, and nothing changed; parties not split |
+| `VLT-304 functional ready-balance.nil.fund-from-the-wallet.owner` | refused, and nothing changed |
+| `VLT-304 functional ready-balance.counting.fund-from-the-wallet.owner` | refused, and nothing changed |
 | `VLT-304 extra` | with each kind stated for each other kind, a kind the platform does not know, and an asset that answers as no kind |
 | `VLT-305 unit` |  |
 | `VLT-305 functional` |  |
@@ -595,8 +673,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-333 process ready-balance.draw-part-of-it` |  |
 | `VLT-333 process ready-balance.draw-all-of-it` |  |
 | `VLT-333 extra` | with each of the three steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
-| `VLT-322 functional ready-balance.counting.draw-part-of-it` | refused, and nothing changed; parties not split |
-| `VLT-322 functional ready-balance.counting.draw-all-of-it` | refused, and nothing changed; parties not split |
+| `VLT-322 functional ready-balance.counting.draw-part-of-it.owner` | refused, and nothing changed |
+| `VLT-322 functional ready-balance.counting.draw-part-of-it.filler` | refused, and nothing changed |
+| `VLT-322 functional ready-balance.counting.draw-all-of-it.owner` | refused, and nothing changed |
+| `VLT-322 functional ready-balance.counting.draw-all-of-it.filler` | refused, and nothing changed |
 | `VLT-322 extra` | with a Ready balance one smallest part short, one that stopped counting an instant before, and a protected balance that would cover it |
 | `VLT-323 unit` |  |
 | `VLT-323 functional` |  |
@@ -643,7 +723,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-330 functional` |  |
 | `VLT-330 process ready-balance.lapse` |  |
 | `VLT-330 extra` | with a draw one instant before and after the period ends, a funding that restarts it, and a time named one instant inside the longest period |
-| `VLT-331 functional` | refused, and nothing changed; parties not split |
+| `VLT-331 functional owner` | refused, and nothing changed |
 | `VLT-331 extra` | with a period one instant below its least and above its most, and a time that has passed |
 | `VLT-332 unit` |  |
 | `VLT-332 functional` |  |
@@ -660,7 +740,23 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-352 functional` |  |
 | `VLT-352 process listing-locker.tear-down-returning-what-is-left` |  |
 | `VLT-352 extra` | with a listing that ends unsold, sold in part and sold whole, a second teardown, an order and the approval tried after the teardown, a teardown inside a full repayment in a pause, and a return that carries more of the id than the lot left |
-| `VLT-353 functional` | refused, and nothing changed; parties not split |
+| `VLT-353 functional signer` | refused, and nothing changed |
+| `VLT-353 functional nominee` | refused, and nothing changed |
+| `VLT-353 functional destination` | refused, and nothing changed |
+| `VLT-353 functional recovery-address` | refused, and nothing changed |
+| `VLT-353 functional lock-keeper` | refused, and nothing changed |
+| `VLT-353 functional clawback-keeper` | refused, and nothing changed |
+| `VLT-353 functional waiting-owner` | refused, and nothing changed |
+| `VLT-353 functional former-owner` | refused, and nothing changed |
+| `VLT-353 functional former-signer` | refused, and nothing changed |
+| `VLT-353 functional waiting-destination` | refused, and nothing changed |
+| `VLT-353 functional former-destination` | refused, and nothing changed |
+| `VLT-353 functional waiting-recovery-address` | refused, and nothing changed |
+| `VLT-353 functional former-recovery-address` | refused, and nothing changed |
+| `VLT-353 functional stranger` | refused, and nothing changed |
+| `VLT-353 functional owner` | refused, and nothing changed |
+| `VLT-353 functional other-genuine-vault` | refused, and nothing changed |
+| `VLT-353 functional other-listing-locker` | refused, and nothing changed |
 | `VLT-353 extra` | for each sender and each of the two assets |
 | `VLT-354 unit` |  |
 | `VLT-354 functional` |  |
@@ -674,7 +770,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-400 functional` |  |
 | `VLT-400 process` | on at least one path |
 | `VLT-400 extra` | with protection switched on at each bound of the delay, with a recovery address in force and one that waits, and each of the three effects read straight afterwards |
-| `VLT-401 functional` | refused, and nothing changed; parties not split |
+| `VLT-401 functional owner` | refused, and nothing changed |
 | `VLT-401 extra` | with a delay one instant below its least and above its most, a delay given in another unit of time, and a recovery address that was cancelled before the switch-on |
 | `VLT-402 unit` |  |
 | `VLT-402 functional` |  |
@@ -717,7 +813,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-421 functional` |  |
 | `VLT-421 process` | on at least one path |
 | `VLT-421 extra` | with one of each thing a lock ends present, and a lock applied with too little of the network's fee measure to finish |
-| `VLT-422 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
+| `VLT-422 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
+| `VLT-422 functional queued-payout.not-asked.ask-a-payout.filler` | refused, and nothing changed |
+| `VLT-422 functional queued-payout.not-asked.ask-a-payout.matcher` | refused, and nothing changed |
+| `VLT-422 functional queued-payout.not-asked.ask-a-payout.stranger` | refused, and nothing changed |
 | `VLT-422 extra` | with each step refused, a fill of the account's open offer by another party, and each of the four steps that are not refused |
 | `VLT-423 invariant` | held through random walks |
 | `VLT-423 abuse VLT-T34` |  |
@@ -779,7 +878,21 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-457 functional` |  |
 | `VLT-457 process` | on at least one path |
 | `VLT-457 extra` | with the move run by a third party an instant before and after it has waited and it lapses, and a second replacement while it waits |
-| `VLT-458 functional` | refused, and nothing changed; parties not split |
+| `VLT-458 functional signer` | refused, and nothing changed |
+| `VLT-458 functional nominee` | refused, and nothing changed |
+| `VLT-458 functional destination` | refused, and nothing changed |
+| `VLT-458 functional recovery-address` | refused, and nothing changed |
+| `VLT-458 functional lock-keeper` | refused, and nothing changed |
+| `VLT-458 functional clawback-keeper` | refused, and nothing changed |
+| `VLT-458 functional waiting-owner` | refused, and nothing changed |
+| `VLT-458 functional former-owner` | refused, and nothing changed |
+| `VLT-458 functional former-signer` | refused, and nothing changed |
+| `VLT-458 functional waiting-destination` | refused, and nothing changed |
+| `VLT-458 functional former-destination` | refused, and nothing changed |
+| `VLT-458 functional waiting-recovery-address` | refused, and nothing changed |
+| `VLT-458 functional former-recovery-address` | refused, and nothing changed |
+| `VLT-458 functional stranger` | refused, and nothing changed |
+| `VLT-458 functional owner` | refused, and nothing changed |
 | `VLT-458 extra` | with each case, and a move that had waited when the lock was placed |
 | `VLT-459 unit` |  |
 | `VLT-459 functional` |  |
@@ -813,7 +926,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-511 unit` |  |
 | `VLT-511 functional` |  |
 | `VLT-511 process queued-payout.release` |  |
-| `VLT-511 extra` | with a release an instant early, by the owner, a signer and a stranger, to a protected recipient, under each condition of the platform, by a flagged sender and for a flagged owner, a payout asked in a pause released an instant before and after the later of its two times, with a recovery address in force, and of a token that arrives short |
+| `VLT-511 extra` | with a release an instant early, by the owner, a signer and a stranger, to a protected recipient, under each condition of the platform, by a flagged caller and for a flagged owner, a payout asked in a pause released an instant before and after the later of its two times, with a recovery address in force, and of a token that arrives short |
 | `VLT-512 unit` |  |
 | `VLT-512 functional` |  |
 | `VLT-512 process queued-payout.cancel` |  |
@@ -842,7 +955,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-522 functional` |  |
 | `VLT-522 process queued-payout.co-sign` |  |
 | `VLT-522 extra` | with a co-signature by a stranger, by the recipient, by a flagged signer, relayed twice, given for another payout, given by a signer removed before the release, given and then its giver flagged before the release, and a release while the screen cannot be read |
-| `VLT-530 functional queued-payout.not-asked.ask-a-payout` | refused, and nothing changed; parties not split |
+| `VLT-530 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
 | `VLT-530 extra` | with the payout that would make one more than the most, the same payout after one is released and after one is cancelled, and a repayment and a collection arriving while the queue is full |
 | `VLT-540 unit` |  |
 | `VLT-540 functional` |  |
@@ -873,7 +986,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-544 invariant` | held through random walks |
 | `VLT-544 abuse VLT-T41` |  |
 | `VLT-544 extra` | with a payment tried for more, twice in a period, for a lapsed period, to another address, on terms still waiting, and after each change of VLT-543 |
-| `VLT-545 functional scheduled-payment.not-set.set` | refused, and nothing changed; parties not split |
+| `VLT-545 functional scheduled-payment.not-set.set.owner` | refused, and nothing changed |
 | `VLT-545 extra` | with each of the four, a setting the instant the cool-down ends and after an unlock, and one after a scheduled payment ends |
 | `VLT-600 unit` |  |
 | `VLT-600 functional` |  |
@@ -897,9 +1010,51 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-604 functional` |  |
 | `VLT-604 process recovery-address.clear` |  |
 | `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
-| `VLT-605 functional recovery-address.none.set` | refused, and nothing changed; parties not split |
-| `VLT-605 functional recovery-address.in-force.ask-a-change` | refused, and nothing changed; parties not split |
-| `VLT-605 functional recovery-address.in-force.clear` | refused, and nothing changed; parties not split |
+| `VLT-605 functional recovery-address.none.set.signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.nominee` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.waiting-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.waiting-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.none.set.owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.nominee` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.waiting-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.waiting-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.ask-a-change.owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.nominee` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.waiting-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.waiting-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.in-force.clear.owner` | refused, and nothing changed |
 | `VLT-605 extra` | with each case, and a change asked on a recovered account and in a cool-down |
 | `VLT-620 unit` |  |
 | `VLT-620 functional` |  |
@@ -913,8 +1068,44 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-622 functional` |  |
 | `VLT-622 process vault.claw-back` |  |
 | `VLT-622 extra` | with one of each thing a lock ends present, several assets with some not named, a payout that waited, a collateral lien, an amount held for a position, a protected recovery address, and a second clawback for another asset |
-| `VLT-623 functional vault.open.claw-back` | refused, and nothing changed; parties not split |
-| `VLT-623 functional vault.locked.claw-back` | refused, and nothing changed; parties not split |
+| `VLT-623 functional vault.open.claw-back.nominee` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.destination` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.lock-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.waiting-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.former-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.former-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.waiting-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.former-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.former-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.stranger` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.owner` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.signer` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.flagged-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.flagged-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.open.claw-back.flagged-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.nominee` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.destination` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.lock-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.waiting-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.former-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.former-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.waiting-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.former-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.former-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.stranger` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.owner` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.signer` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.flagged-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.flagged-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.locked.claw-back.flagged-recovery-address` | refused, and nothing changed |
 | `VLT-623 extra` | with each case, and a clawback asked in the block in which protection was switched on and a first setting asked |
 | `VLT-624 invariant` | held through random walks |
 | `VLT-624 abuse VLT-T42` |  |
