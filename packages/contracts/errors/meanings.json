@@ -1044,6 +1044,14 @@
     "UrgentApprovalNotPending": {
       "actor": "operator",
       "message": "There is no pending urgent approval for this governance change. Nothing was changed."
+    },
+    "RenterForwardRefused": {
+      "actor": "user",
+      "message": "The rental could not start because the item's collection refused to record the renter. Nothing was moved. Try another item, or ask the collection's operator why it refuses."
+    },
+    "CollectionCallGasShort": {
+      "actor": "user",
+      "message": "The transaction did not carry enough gas for the step that updates the item's collection. Nothing was changed. Send it again with a higher gas limit."
     }
   }
 }
