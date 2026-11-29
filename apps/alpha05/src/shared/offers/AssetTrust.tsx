@@ -120,7 +120,7 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
     tier: String(t.tier),
     max: String(MAX_LIQUIDITY_TIER),
     size: `${tierSize(t).toLocaleString('en-US')} ${unit.state === 'ready' && unit.data ? unit.data : text('home.exposureUnit')}`,
-    slippage: formatBps(BigInt(t.slippageBps)),
+    slippage: `${formatBps(BigInt(t.slippageBps))}%`,
     confidence: String(t.confidence),
     effective: String(t.effective),
   };

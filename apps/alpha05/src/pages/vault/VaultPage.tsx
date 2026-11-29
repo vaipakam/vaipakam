@@ -303,7 +303,9 @@ export function VaultPage() {
           {/* Read on its own facts, never behind holdings discovery, so a failed
               holdings scan can never hide Lock now or a safety send in flight. */}
           {data !== null && data.vault !== null && (
-            <ProtectionReminderSlot chain={chain} own={own} rows={data.rows} complete={data.listComplete && data.positionsComplete} block={data.block} />
+            // Keyed by wallet and network, so one identity's reminder record
+            // and visit state never carry over to another's.
+            <ProtectionReminderSlot key={`${own.chainId}:${own.account.toLowerCase()}`} chain={chain} own={own} rows={data.rows} complete={data.listComplete && data.positionsComplete} block={data.block} />
           )}
           <SafetyCard own={own} chain={chain} />
           {currentVault !== null && (
