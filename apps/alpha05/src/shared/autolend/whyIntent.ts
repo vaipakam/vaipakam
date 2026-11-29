@@ -62,6 +62,7 @@ export const INTENT_ERRORS = [
   'PairNoCheckpoint',
   'PairNotCalm',
   'PairUnpriced',
+  'BackstopDailyLimit',
   'TakeoverOffer',
 ] as const;
 export type IntentErrorName = (typeof INTENT_ERRORS)[number];
@@ -287,6 +288,7 @@ const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
   PairNoCheckpoint: 'whyIntent.intentNoCheckpoint',
   PairNotCalm: 'whyIntent.intentNotCalm',
   PairUnpriced: 'whyIntent.intentUnpriced',
+  BackstopDailyLimit: 'whyIntent.intentBackstopDailyLimit',
   TakeoverOffer: 'whyIntent.intentTakeover',
 };
 
