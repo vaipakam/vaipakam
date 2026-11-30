@@ -4368,8 +4368,19 @@
         "noSide": "This wallet held no side of this loan in the period.",
         "rate": "Interest rate: {{rate}}% a year",
         "term": "Term: {{days}} days",
+        "opened": "Opened on {{date}}",
+        "openedUnknown": "Opening date: not in the index",
+        "due": "Due date stated at opening: {{date}}",
+        "dueUnknown": "Due date: not stated at opening",
         "open": "Still open at the end of the period",
-        "closed": "Closed on {{date}}",
+        "ended": "Ended on {{date}}: {{how}}",
+        "endedHow": {
+          "repaid": "repaid",
+          "defaulted": "defaulted or liquidated",
+          "settled": "settled",
+          "matched": "closed by an internal match",
+          "other": "status {{status}}"
+        },
         "sellerClaim": "Your seller claim: {{paid}} paid of {{owed}} owed",
         "sellerClaimOpen": "Still open"
       }

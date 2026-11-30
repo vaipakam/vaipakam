@@ -4373,8 +4373,19 @@
         "noSide": "此钱包在本期间未持有此贷款的任何一方。",
         "rate": "利率：年化 {{rate}}%",
         "term": "期限：{{days}} 天",
+        "opened": "开始于 {{date}}",
+        "openedUnknown": "开始日期：索引中没有",
+        "due": "开始时载明的到期日：{{date}}",
+        "dueUnknown": "到期日：开始时未载明",
         "open": "期间结束时仍未结清",
-        "closed": "于 {{date}} 结束",
+        "ended": "结束于 {{date}}：{{how}}",
+        "endedHow": {
+          "repaid": "已还款",
+          "defaulted": "违约或已清算",
+          "settled": "已结清",
+          "matched": "因内部撮合而结束",
+          "other": "状态 {{status}}"
+        },
         "sellerClaim": "你的卖方债权：应得 {{owed}}，已付 {{paid}}",
         "sellerClaimOpen": "仍未结清"
       }

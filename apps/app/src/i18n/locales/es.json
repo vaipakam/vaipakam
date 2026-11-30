@@ -4373,8 +4373,19 @@
         "noSide": "Esta cartera no tuvo ningún lado de este préstamo en el periodo.",
         "rate": "Tipo de interés: {{rate}} % anual",
         "term": "Plazo: {{days}} días",
+        "opened": "Abierto el {{date}}",
+        "openedUnknown": "Fecha de apertura: no está en el índice",
+        "due": "Vencimiento indicado al abrir: {{date}}",
+        "dueUnknown": "Vencimiento: no indicado al abrir",
         "open": "Aún abierto al final del periodo",
-        "closed": "Cerrado el {{date}}",
+        "ended": "Terminó el {{date}}: {{how}}",
+        "endedHow": {
+          "repaid": "reembolsado",
+          "defaulted": "impagado o liquidado",
+          "settled": "saldado",
+          "matched": "cerrado por un emparejamiento interno",
+          "other": "estado {{status}}"
+        },
         "sellerClaim": "Tu reclamación de vendedor: {{paid}} pagado de {{owed}} adeudado",
         "sellerClaimOpen": "Aún abierta"
       }

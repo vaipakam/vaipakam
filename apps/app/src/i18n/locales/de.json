@@ -4373,8 +4373,19 @@
         "noSide": "Diese Wallet hielt im Zeitraum keine Seite dieses Darlehens.",
         "rate": "Zinssatz: {{rate}} % pro Jahr",
         "term": "Laufzeit: {{days}} Tage",
+        "opened": "Eröffnet am {{date}}",
+        "openedUnknown": "Eröffnungsdatum: nicht im Index",
+        "due": "Bei Eröffnung genannte Fälligkeit: {{date}}",
+        "dueUnknown": "Fälligkeit: bei Eröffnung nicht genannt",
         "open": "Am Ende des Zeitraums noch offen",
-        "closed": "Geschlossen am {{date}}",
+        "ended": "Beendet am {{date}}: {{how}}",
+        "endedHow": {
+          "repaid": "zurückgezahlt",
+          "defaulted": "ausgefallen oder liquidiert",
+          "settled": "abgewickelt",
+          "matched": "durch einen internen Abgleich geschlossen",
+          "other": "Statuswert {{status}}"
+        },
         "sellerClaim": "Ihr Verkäuferanspruch: {{paid}} bezahlt von {{owed}} geschuldet",
         "sellerClaimOpen": "Noch offen"
       }

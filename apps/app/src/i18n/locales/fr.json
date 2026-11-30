@@ -4373,8 +4373,19 @@
         "noSide": "Ce portefeuille n’a détenu aucun côté de ce prêt sur la période.",
         "rate": "Taux d’intérêt : {{rate}} % par an",
         "term": "Durée : {{days}} jours",
+        "opened": "Ouvert le {{date}}",
+        "openedUnknown": "Date d’ouverture : absente de l’index",
+        "due": "Échéance indiquée à l’ouverture : {{date}}",
+        "dueUnknown": "Échéance : non indiquée à l’ouverture",
         "open": "Toujours ouvert à la fin de la période",
-        "closed": "Clôturé le {{date}}",
+        "ended": "Terminé le {{date}} : {{how}}",
+        "endedHow": {
+          "repaid": "remboursé",
+          "defaulted": "en défaut ou liquidé",
+          "settled": "soldé",
+          "matched": "clos par un appariement interne",
+          "other": "statut {{status}}"
+        },
         "sellerClaim": "Votre créance de vendeur : {{paid}} payé sur {{owed}} dû",
         "sellerClaimOpen": "Toujours ouverte"
       }

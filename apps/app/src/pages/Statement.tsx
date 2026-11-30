@@ -189,6 +189,16 @@ function TotalsView({ totals }: { totals: StatementTotal[] }) {
   );
 }
 
+/** How a loan ended, from the loan status its closing edge set (1 Repaid, 2 Defaulted, 3 Settled, 5 InternalMatched). */
+function endedHow(status: number): string {
+  const h = copy.statement.loanView.endedHow;
+  if (status === 1) return h.repaid;
+  if (status === 2) return h.defaulted;
+  if (status === 3) return h.settled;
+  if (status === 5) return h.matched;
+  return h.other(String(status));
+}
+
 function LoanViewPanel({ page }: { page: StatementPage }) {
   const v = page.loanView;
   // The seller claim is in the loan's lending asset; shown in whole units when the token answers.
@@ -207,7 +217,9 @@ function LoanViewPanel({ page }: { page: StatementPage }) {
       </p>
       {v.terms?.interestRateBps != null ? <p>{s.rate((v.terms.interestRateBps / 100).toString())}</p> : null}
       {v.terms?.durationDays != null ? <p>{s.term(v.terms.durationDays)}</p> : null}
-      <p>{v.closed ? s.closed(utc(v.closed.at).slice(0, 10)) : s.open}</p>
+      <p>{v.terms?.openedAt != null ? s.opened(utc(v.terms.openedAt).slice(0, 10)) : s.openedUnknown}</p>
+      <p>{v.terms?.dueTimestamp != null ? s.due(utc(v.terms.dueTimestamp).slice(0, 10)) : s.dueUnknown}</p>
+      <p>{v.closed ? s.ended(utc(v.closed.at).slice(0, 10), endedHow(v.closed.status)) : s.open}</p>
       {v.sellerClaim ? (
         <p>
           {s.sellerClaim(units(v.sellerClaim.grossPaid), units(v.sellerClaim.grossOwed))}

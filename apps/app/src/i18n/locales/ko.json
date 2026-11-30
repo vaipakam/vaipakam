@@ -4373,8 +4373,19 @@
         "noSide": "이 지갑은 기간 중 이 대출의 어느 쪽도 보유하지 않았습니다.",
         "rate": "이자율: 연 {{rate}}%",
         "term": "기간: {{days}}일",
+        "opened": "{{date}}에 시작",
+        "openedUnknown": "시작일: 인덱스에 없음",
+        "due": "시작 시 명시된 만기일: {{date}}",
+        "dueUnknown": "만기일: 시작 시 명시되지 않음",
         "open": "기간 종료 시점에 아직 진행 중",
-        "closed": "{{date}}에 종료",
+        "ended": "{{date}}에 종료: {{how}}",
+        "endedHow": {
+          "repaid": "상환됨",
+          "defaulted": "채무 불이행 또는 청산",
+          "settled": "정산됨",
+          "matched": "내부 매칭으로 종료",
+          "other": "상태 {{status}}"
+        },
         "sellerClaim": "내 판매자 청구: {{owed}} 중 {{paid}} 지급됨",
         "sellerClaimOpen": "아직 진행 중"
       }

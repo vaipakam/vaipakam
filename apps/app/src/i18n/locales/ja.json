@@ -4373,8 +4373,19 @@
         "noSide": "このウォレットは期間中、このローンのどちらの側も保有していませんでした。",
         "rate": "金利：年 {{rate}}%",
         "term": "期間：{{days}} 日",
+        "opened": "{{date}} に開始",
+        "openedUnknown": "開始日: インデックスにありません",
+        "due": "開始時に示された期日: {{date}}",
+        "dueUnknown": "期日: 開始時に示されていません",
         "open": "期間終了時点でまだ継続中",
-        "closed": "{{date}} に終了",
+        "ended": "{{date}} に終了: {{how}}",
+        "endedHow": {
+          "repaid": "返済済み",
+          "defaulted": "不履行または清算",
+          "settled": "精算済み",
+          "matched": "内部マッチングで終了",
+          "other": "ステータス {{status}}"
+        },
         "sellerClaim": "あなたの売り手請求：{{owed}} のうち {{paid}} を支払い済み",
         "sellerClaimOpen": "未完了"
       }

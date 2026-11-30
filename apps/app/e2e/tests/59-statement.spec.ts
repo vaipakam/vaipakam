@@ -116,9 +116,18 @@ async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
             ? null
             : {
                 loanId: 7,
-                terms: null,
+                // An opening that states no due date, and a loan that ended by default or liquidation.
+                terms: {
+                  principalAsset: USDC,
+                  collateralAsset: null,
+                  collateralAmount: null,
+                  interestRateBps: 800,
+                  durationDays: 30,
+                  dueTimestamp: null,
+                  openedAt: Date.parse('2026-03-01T00:00:00Z') / 1000,
+                },
                 sides: ['lender'],
-                closed: null,
+                closed: { status: 2, at: Date.parse('2026-04-15T00:00:00Z') / 1000 },
                 sellerClaim: null,
               },
       }),
@@ -157,6 +166,10 @@ test('the statement shows values, empty cells with reasons, marks and the downlo
   // Totals and the per-loan view.
   await expect(page.getByText('Incomplete', { exact: false }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Loan #7 in this period' })).toBeVisible();
+  // Its dates and how it ended; a date the opening did not state says so.
+  await expect(page.getByText('Opened on 2026-03-01')).toBeVisible();
+  await expect(page.getByText('Due date: not stated at opening')).toBeVisible();
+  await expect(page.getByText('Ended on 2026-04-15: defaulted or liquidated')).toBeVisible();
   // The CSV is the same statement as a file.
   const csv = await page.getByRole('link', { name: /Download CSV/ }).getAttribute('href');
   expect(new URL(csv!).searchParams.get('format')).toBe('csv');
