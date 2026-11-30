@@ -158,13 +158,28 @@ Every thing that can change is in exactly one class.
 | **C. A setting inside limits written in the code** | A figure a role may set between a floor and a ceiling that are class A. | The range, the present value, and the wait before a change takes effect. |
 | **D. A switch** | A feature or a route turned on or off. The first switch-on waits the long wait; a restart of something already started may be faster where the timelock's fixed list says so. | What each switch stops, and that close-outs and withdrawals have none. |
 
+**A guarantee is only as strong as the code that holds it.** A limit written in a contract that can be replaced is fixed against every setter, but not against a replacement of that contract: a new facet, or the initialiser a cut may run, can write past it. So the table records, for every class A and class C row, **the contract that enforces it**, and the row's class is read together with that contract's own class:
+
+- A limit enforced by a contract no one can replace is class A outright.
+- A limit enforced inside replaceable code is **fixed against every setting and switch, and changeable only by replacing that code** under class B's proposal, long wait and cancel route. The table says exactly that, and the users' page does too. It becomes class A outright on the day the lock step for that code is taken.
+
 ### 5.2 Fixed from the first day
 
+Enforced by contracts that are not upgradeable, so class A outright:
+
 - The position token's core: who holds a position, and the rule that a payout follows the holder.
-- The hard ceilings and floors: the highest fee each fee setting can reach, the shortest wait before any code change, the longest pause before the escape withdrawal opens, the limits of every class C setting.
-- The owner's reach to their own free balance: no role, no pause and no code replacement that takes effect inside the wait can stop an owner withdrawing what no loan or open commitment holds.
-- The vault code switch, the registry and the timelock's own rules: none is upgradeable.
-- The lock steps of section 5.4 themselves.
+- The shortest wait before any code change: the floors in the vault code switch, the registry, the position token and the timelock.
+- The vault code switch, the registry and the timelock's own rules.
+- The owner's pin on their vault's code, within the limits the vault code switch fixes: new vault code cannot reach a pinned vault before those limits allow, so the owner has that time to withdraw their free balance under the code they know.
+- The lock steps of section 5.4 that live in those contracts (steps 3 and 4), and the closing of the cut itself (step 5).
+
+Enforced inside the lending logic or the vault code, so fixed against every setting and changeable only by a code replacement under the long wait, until that code is locked:
+
+- The highest fee each fee setting can reach, and the limits of every other class C setting.
+- The longest pause before the escape withdrawal opens.
+- The rule that no role and no pause can stop an owner withdrawing what no loan or open commitment holds.
+
+**The refactor moves what it can from the second list to the first.** For each limit in the second list the refactor design states whether it can be enforced at a point the lending logic cannot bypass (the vault code the owner has chosen, for anything that leaves a vault; a non-upgradeable limits contract read by that vault code, for a ceiling), and builds it there where it can. A fee ceiling enforced where the fee leaves the payer's vault holds whatever facet computes the fee. What cannot be moved stays in the second list and is stated as such. The security thread reads that list.
 
 ### 5.3 Replaceable under the long wait at launch
 
@@ -179,11 +194,13 @@ Each lock is a one-way step on the chain, with conditions published before launc
 
 | Step | What it closes | Published condition |
 | --- | --- | --- |
-| 1. Narrow a setting | A class C limit moves inward for good (a ceiling down, a floor up). Offered per setting. | Any time; it only tightens. |
-| 2. Retire a switch | A switch that is off can no longer be turned on, or a restriction that is on can no longer be turned off. | When the feature is withdrawn, or the restriction is made permanent. |
+| 1. Narrow a setting | A class C limit moves inward (a ceiling down, a floor up), and no setter can widen it again. Offered per setting. | Any time; it only tightens. |
+| 2. Retire a switch | A switch that is off can no longer be turned on, or a restriction that is on can no longer be turned off, by any setter. | When the feature is withdrawn, or the restriction is made permanent. |
 | 3. Lock the vault code | The vault code switch takes no new version. Vaults keep the versions registered; the owner's pin still chooses among them. | A stated quiet period with no critical fix to vault code after the last audit phase that touches vaults. |
 | 4. Lock the price guard pointer | The registry takes no new price guard. The guard's own sources stay under its own delayed changes and limits. | After the unit of account's guarded change has been exercised or declined for good. |
 | 5. Lock the lending logic | The Diamond's cut is closed. | A stated quiet period after the last phase is live with no critical fix, restarting on each critical fix. |
+
+**Steps 1 and 2 are as strong as where they are recorded** (section 5.1). A narrowing or a retirement recorded in the Diamond's own storage binds every setter at once, but a later cut could still write past it; it is permanent only once step 5 is taken. One recorded in a non-upgradeable contract and enforced at a point the lending logic cannot bypass (section 5.2) is permanent on the day it is taken. The table states which, per setting and per switch, and no published text calls a step 1 or step 2 "for good" before that is true.
 
 Step 5 is whole or nothing, because a facet shares the Diamond's storage. It is therefore the last step, and it waits for the last phase. Two consequences the refactor must weigh, and report on before the structure is fixed:
 
@@ -196,15 +213,16 @@ The quiet period's length and the definition of a critical fix are published wit
 
 - **One file**, `contracts/change-table.json`, with one row per route by which anything can change: the contract, the function, who may call it, what it changes, its class, its wait, its cancel route, and for class C the constants that bound it.
 - **The routes are found by the compiler, not by hand.** A script reads the AST of every contract in the phase manifest and lists: every function whose caller is restricted to a role, an owner or a named contract and that writes storage; every upgrade authorisation; every proxy, beacon or pointer whose target can be set; every `delegatecall` whose target is not fixed; every self-destruct. A route with no row fails the check. A row with no route fails it too.
-- **Class A is checked, not claimed.** For each thing listed as fixed, the script shows there is no writer: no setter, no upgrade route on its contract, no initialiser that can run again. For each class C row it shows the setter refuses a value outside the named constants.
-- **The wait is checked on the chain.** The launch check reads each row's contract on each network and refuses a route whose caller is not the timelock (or the named guardian for a cancel), a wait below the row's, or a current value outside its limits.
+- **Class A is checked, not claimed.** Every class A and class C row names the contract that enforces it. For each thing listed as fixed outright, the script shows there is no writer: no setter, no upgrade route on the enforcing contract, no initialiser that can run again, and no `delegatecall` from it to a target that can change. A row whose enforcing contract is replaceable is refused as class A outright and must carry the "until locked" form of section 5.1. For each class C row it shows the setter refuses a value outside the named constants.
+- **Each route is checked against the caller its row declares.** The script reads the route's actual authorisation from the code (the role, the owner, or the named contract its guard admits) and refuses a row whose declared caller differs. A route restricted to a named contract, such as the position token's mint or the vault code switch's pin request, which only the Diamond may call, is correct when the row names that contract; its own change routes are the rows of the contract that calls it.
+- **The wait is checked on the chain, for governance routes.** A row is a governance route when its declared caller is a role or an owner. For those, the launch check reads the contract on each network and refuses a holder of that role or ownership that is not the timelock (or the named guardian, for a cancel or a pause), a wait below the row's, or a current value outside its limits. For a route whose declared caller is a named contract, it checks that the address held is that contract.
 - The check runs in the pre-deploy gate beside the permissionless-steps check, with fixtures.
 
 The security thread reads the generated list of routes when it is first drafted, before the classes are argued.
 
 ### 5.6 Words for users
 
-The page that states this to users is generated from the file. It says, per part: what can change, who can propose it, how long users have to react, how a user leaves before it takes effect, and the condition under which the part becomes permanent. It never says a part is "immutable" without that sentence, and it never says the platform as a whole is. A locked part says when it was locked, with the transaction.
+The page that states this to users is generated from the file. It says, per part: what can change, who can propose it, how long users have to react, how a user leaves before it takes effect, and the condition under which the part becomes permanent. It never says a part is "immutable" without that sentence, and it never says the platform as a whole is. A limit held inside replaceable code is described as "cannot be changed by any setting; could change only with a code replacement, which waits the long wait", never as fixed for good, until the code that holds it is locked. A locked part says when it was locked, with the transaction.
 
 ## 6. The audit pack
 
