@@ -37,6 +37,7 @@ import {
   PAID_INTEREST_FIELDS,
   REPAID_EDGE_KIND,
   TERM_RANGES,
+  WITHHELD_REASONS,
   lookbackDays,
   ownLoansCurve,
   paidInterestOf,
@@ -323,6 +324,8 @@ export function ruleStatement() {
     rates: NO_CROSS_MEAN,
     interestSources: Object.keys(PAID_INTEREST_FIELDS),
     interestNotYetCounted: ['refinance-payoff', 'swap-to-repay', 'partial-repayment'],
+    // Why a point may be withheld; a withheld point carries one of these.
+    withheldReasons: WITHHELD_REASONS,
     points: CURVE_TERMS.map((days) => ({
       days,
       termRange: TERM_RANGES[days],

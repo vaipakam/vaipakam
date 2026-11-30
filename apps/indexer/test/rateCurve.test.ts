@@ -3,6 +3,7 @@ import {
   CURVE_TERMS,
   OWN_LOANS_RULE,
   capWalletShares,
+  largestWalletShares,
   curveTermFor,
   lookbackDays,
   ownLoansCurve,
@@ -248,6 +249,36 @@ describe('rate curve: weight is interest paid', () => {
 });
 
 describe('rate curve: wallet cap and quantiles', () => {
+  it('withholds a point whose overlapping lender and borrower concentration cannot meet the caps (Codex #4096 r2)', () => {
+    // Eight equal loans: L0 lends to B1-B4, and L1-L4 lend to B0. Five
+    // distinct wallets on each side, yet L0 carries half the lender weight
+    // and B0 half the borrower weight, on disjoint loans: no weights put
+    // both under 20%, since the two shares would have to sum to 100%.
+    const rows: CurveLoanRow[] = [];
+    const pay = new Map<number, bigint>();
+    for (let i = 1; i <= 4; i++) {
+      rows.push(loan({ lender: addr(10), borrower: addr(500 + i) }));
+      rows.push(loan({ lender: addr(10 + i), borrower: addr(500) }));
+    }
+    for (const r of rows) pay.set(r.loan_id, 100n);
+    const f = point(ownLoansCurve(rows, pay, REPAID, NOW), 30);
+    expect([f.lenders, f.borrowers]).toEqual([5, 5]);
+    expect(f.state).toBe('withheld');
+    expect(f.reason).toBe('wallet-cap-not-met');
+    expect([f.p25Bps, f.medianBps, f.p75Bps]).toEqual([null, null, null]);
+  });
+
+  it('reports each side\'s largest share against the final total', () => {
+    const items = [
+      ...[1, 2, 3, 4].map((i) => ({ weight: 1, lender: 'L0', borrower: `B${i}`, rate: 1 })),
+      ...[1, 2, 3, 4].map((i) => ({ weight: 1, lender: `L${i}`, borrower: 'B0', rate: 1 })),
+    ];
+    const out = capWalletShares(items, 2_000);
+    const share = largestWalletShares(out);
+    expect(share.lender + share.borrower).toBeGreaterThan(0.99);
+    expect(Math.max(share.lender, share.borrower)).toBeGreaterThan(0.2);
+  });
+
   it('caps one wallet at 20% of the weight on each side', () => {
     const items = [
       { weight: 100, lender: 'a', borrower: 'x1', rate: 1 },
@@ -281,6 +312,7 @@ describe('rate curve: the pass and the stated rule', () => {
     expect(r.weight).toBe('interest-paid');
     expect(r.points.map((p) => p.lookbackDays)).toEqual([90, 90, 180, 360, 730]);
     expect(r.points[4].termRange).toEqual([271, null]);
+    expect(r.withheldReasons).toEqual(['not-enough-loans', 'history-incomplete', 'wallet-cap-not-met']);
   });
 });
 

@@ -34,6 +34,11 @@
  *      and drops out, which the rule states.
  *   3. Cap: no one wallet carries more than `walletShareCapBps` of the
  *      weight, counted separately on the lender side and the borrower side.
+ *      The two sides share one set of weights, so lowering a wallet on one
+ *      side can raise a wallet on the other; five wallets per side does not
+ *      make both caps reachable. After capping, both sides are checked
+ *      against the final total, and a point where either is still over is
+ *      withheld ("wallet-cap-not-met"), never published as if it met them.
  *   4. Minimum: a point with fewer than `minLenders` distinct lenders or
  *      `minBorrowers` distinct borrowers is withheld ("not enough loans
  *      yet").
@@ -181,10 +186,18 @@ export function paidInterestOf(events: PaidInterestEvent[], asOf: number): Map<n
   return out;
 }
 
-/** Why a point is not shown: too few distinct lenders or borrowers, or the
+/** Why a point is not shown: too few distinct lenders or borrowers; the
  *  pass could not read the point's whole look-back (its loan scan hit the
- *  row cap), so a figure would describe only part of it. */
-export type WithheldReason = 'not-enough-loans' | 'history-incomplete';
+ *  row cap), so a figure would describe only part of it; or no weights
+ *  keep every wallet within the cap on both sides at once. */
+export type WithheldReason = 'not-enough-loans' | 'history-incomplete' | 'wallet-cap-not-met';
+
+/** Every reason a point may be withheld, as stated in the rule. */
+export const WITHHELD_REASONS: readonly WithheldReason[] = Object.freeze([
+  'not-enough-loans',
+  'history-incomplete',
+  'wallet-cap-not-met',
+]);
 
 export interface OwnTermFigure {
   days: CurveTerm;
@@ -288,9 +301,13 @@ export function loanWeight(
  * Cap every wallet's share of the weight at `capBps`, on the lender side
  * and the borrower side separately (rule step 3). A wallet over the cap has
  * its loans scaled down; that lowers the total, so the pass repeats until
- * nothing is over (bounded). A side with fewer wallets than 1/cap cannot
- * satisfy the cap; the minimum-count gate withholds such a point before
- * this runs.
+ * nothing is over, for a bounded number of rounds. It does NOT promise the
+ * caps are met: a side with fewer wallets than 1/cap cannot meet its cap
+ * (the minimum-count gate withholds such a point before this runs), and
+ * when one wallet's loans on one side are another wallet's on the other,
+ * lowering one raises the other and no weights can meet both. The caller
+ * checks the result with {@link meetsWalletCap} and withholds the point
+ * when it fails.
  */
 export function capWalletShares<T extends { weight: number; lender: string; borrower: string }>(
   items: T[],
@@ -318,6 +335,31 @@ export function capWalletShares<T extends { weight: number; lender: string; borr
     if (!changed) break;
   }
   return out;
+}
+
+/** The largest share of the total weight any one wallet carries, per side. */
+export function largestWalletShares(
+  items: { weight: number; lender: string; borrower: string }[],
+): { lender: number; borrower: number } {
+  const total = items.reduce((s, i) => s + i.weight, 0);
+  const largest = (side: 'lender' | 'borrower') => {
+    if (total <= 0) return 0;
+    const byWallet = new Map<string, number>();
+    for (const i of items) byWallet.set(i[side], (byWallet.get(i[side]) ?? 0) + i.weight);
+    return Math.max(0, ...byWallet.values()) / total;
+  };
+  return { lender: largest('lender'), borrower: largest('borrower') };
+}
+
+/** Whether both sides keep every wallet within `capBps` of the final total
+ *  (a relative tolerance for float rounding, nothing more). */
+export function meetsWalletCap(
+  items: { weight: number; lender: string; borrower: string }[],
+  capBps: number,
+): boolean {
+  const limit = (capBps / 10_000) * (1 + 1e-6);
+  const s = largestWalletShares(items);
+  return s.lender <= limit && s.borrower <= limit;
 }
 
 /** The weighted `q` quantile (0..1): the smallest rate at which the
@@ -391,6 +433,16 @@ export function ownLoansCurve(
       };
     }
     const capped = capWalletShares(list, rule.walletShareCapBps);
+    if (!meetsWalletCap(capped, rule.walletShareCapBps)) {
+      return {
+        ...base,
+        state: 'withheld',
+        reason: 'wallet-cap-not-met',
+        p25Bps: null,
+        medianBps: null,
+        p75Bps: null,
+      };
+    }
     return {
       ...base,
       state: 'shown',
