@@ -1,0 +1,172 @@
+/** #4103 — the activity statement page.
+ *
+ *  The statement is built by the indexer from its stored events and prices,
+ *  which the fork tier's anvil (no indexer) cannot stage. So the indexer's
+ *  `/statements/{address}` answer is replaced in the page with the exact shape
+ *  the Worker serves (`apps/indexer/src/statement/route.ts`, pinned by the
+ *  indexer's own `statementRoute.test.ts`).
+ *
+ *  Asserted contract:
+ *  1. The page asks for the connected wallet's statement for the chosen
+ *     period, with the asset and loan filters as given.
+ *  2. A row with a value shows it; a row whose amount no event states shows
+ *     "Not stated" and its reason, never a figure; a derived row shows the
+ *     derived mark; the statement's own marks are listed.
+ *  3. A loan filter shows the per-loan view; the CSV link points at the same
+ *     statement with `format=csv`.
+ *  4. A period over a year is refused on the page, before any request.
+ */
+import type { Page } from '@playwright/test';
+import { test, expect, connectWallet } from '../lib/wallet-fixture';
+import { CHAIN_ID } from '../lib/chain';
+
+const cors = { 'access-control-allow-origin': '*' };
+const USDC = '0x' + 'ee'.repeat(20);
+
+function row(over: Record<string, unknown>) {
+  return {
+    at: Date.parse('2026-03-01T00:00:00Z') / 1000,
+    chainId: CHAIN_ID,
+    block: 10,
+    logIndex: 0,
+    txIndex: 2,
+    txHash: '0x' + '10'.repeat(32),
+    rule: 'LoanInitiated.principal',
+    event: 'LoanInitiated',
+    kind: 'Principal lent',
+    direction: 'out',
+    side: 'lender',
+    loanId: 7,
+    asset: USDC,
+    amount: '1000000000',
+    amountDecimal: '1000',
+    assetDecimals: 6,
+    counterAsset: null,
+    counterAmount: null,
+    fee: null,
+    feeAsset: null,
+    feeReason: null,
+    value: '1000',
+    unit: 'USD',
+    valueReason: null,
+    priceDetail: null,
+    note: null,
+    marks: [],
+    markCodes: [],
+    ...over,
+  };
+}
+
+async function stubStatement(page: Page, seen: URL[]) {
+  await page.route('**/statements/**', (route) => {
+    const url = new URL(route.request().url());
+    seen.push(url);
+    const loan = url.searchParams.get('loan');
+    return route.fulfill({
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        address: url.pathname.split('/').pop(),
+        chainId: CHAIN_ID,
+        from: 0,
+        to: 1,
+        asset: url.searchParams.get('asset'),
+        loan: loan === null ? null : Number(loan),
+        readThroughBlock: 100,
+        rows: [
+          row({}),
+          row({
+            block: 20,
+            rule: 'LoanSettlementBreakdown.interest',
+            kind: 'Interest received',
+            direction: 'in',
+            amount: '6575342',
+            amountDecimal: '6.575342',
+            value: null,
+            valueReason: 'price not trusted at that block',
+            priceDetail: 'StalePriceData',
+            markCodes: ['holder-derived'],
+          }),
+          row({
+            block: 30,
+            rule: 'LoanInitiated.openingFee',
+            kind: 'Opening fee paid',
+            side: 'borrower',
+            amount: null,
+            amountDecimal: null,
+            value: null,
+            valueReason: 'amount not stated',
+            priceDetail: 'The events do not state the opening fee charged on this loan.',
+          }),
+        ],
+        nextAfter: null,
+        totals: [
+          { asset: USDC, direction: 'out', rows: 2, amount: '1000000000', incomplete: true, value: '1000', unit: 'USD', valueIncomplete: true },
+        ],
+        marks: [{ code: 'index-reach', block: 100, text: 'The index has read this network to block 100.' }],
+        loanView:
+          loan === null
+            ? null
+            : {
+                loanId: 7,
+                terms: null,
+                sides: ['lender'],
+                closed: null,
+                sellerClaim: null,
+                heldForLender: [],
+              },
+      }),
+    });
+  });
+}
+
+test('the statement shows values, empty cells with reasons, marks and the downloads', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const seen: URL[] = [];
+  await stubStatement(page, seen);
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To (included)').fill('2026-12-31');
+  await page.getByLabel('Loan (optional)').fill('7');
+  await page.getByRole('button', { name: 'Show statement' }).click();
+
+  await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
+  const asked = seen[seen.length - 1]!;
+  expect(asked.searchParams.get('chainId')).toBe(String(CHAIN_ID));
+  expect(asked.searchParams.get('from')).toBe('2026-01-01');
+  expect(asked.searchParams.get('to')).toBe('2026-12-31');
+  expect(asked.searchParams.get('loan')).toBe('7');
+
+  // A stated value, a value refused with its reason, an amount no event states.
+  await expect(page.getByRole('cell', { name: '1000 USD' })).toBeVisible();
+  await expect(page.getByText(/Price not trusted at that block \(StalePriceData\)/)).toBeVisible();
+  await expect(page.getByText(/^Not stated/)).toBeVisible();
+  await expect(page.getByText(/No event states this amount/)).toBeVisible();
+  // The derived row says so; the statement's own mark is listed.
+  await expect(page.getByText(/^Derived:/)).toHaveCount(1);
+  await expect(page.getByText(/to block 100/)).toBeVisible();
+  // Totals and the per-loan view.
+  await expect(page.getByText('Incomplete', { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Loan #7 in this period' })).toBeVisible();
+  // The CSV is the same statement as a file.
+  const csv = await page.getByRole('link', { name: /Download CSV/ }).getAttribute('href');
+  expect(new URL(csv!).searchParams.get('format')).toBe('csv');
+  expect(new URL(csv!).searchParams.get('loan')).toBe('7');
+});
+
+test('a period over one year is refused before any request', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const seen: URL[] = [];
+  await stubStatement(page, seen);
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To (included)').fill('2027-01-02');
+  await expect(page.getByText(/at most one year/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Show statement' })).toBeDisabled();
+  expect(seen).toHaveLength(0);
+});
