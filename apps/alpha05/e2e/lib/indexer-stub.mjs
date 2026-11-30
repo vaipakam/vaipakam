@@ -1106,6 +1106,33 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if ((url.pathname === '/rates/curve' || url.pathname === '/rates/curve/history') && req.method === 'GET') {
+      // An answer nothing was stored for is the index's own uncomputed
+      // answer: the full rule and every point's range, no figure (the
+      // shared reader, @vaipakam/lib/rateCurveAnswer, refuses anything less).
+      const points = [
+        { days: 7, termRange: [1, 14], lookbackDays: 90 },
+        { days: 30, termRange: [15, 60], lookbackDays: 90 },
+        { days: 90, termRange: [61, 135], lookbackDays: 180 },
+        { days: 180, termRange: [136, 270], lookbackDays: 360 },
+        { days: 365, termRange: [271, null], lookbackDays: 730 },
+      ];
+      const rule = {
+        lookbackMinDays: 90,
+        lookbackTermMultiple: 2,
+        minAgeDays: 3,
+        walletShareCapBps: 2000,
+        minLenders: 5,
+        minBorrowers: 5,
+        loans: 'closed-by-repayment',
+        weight: 'interest-paid',
+        figure: 'weighted-quartiles',
+        provisional: true,
+        excludes: ['open-loans', 'linked-rate-loans', 'one-address-at-opening', 'opening-parties-unknown'],
+        interestSources: ['LoanInterestPaid'],
+        interestNotYetCounted: ['refinance-payoff', 'swap-to-repay', 'partial-repayment'],
+        withheldReasons: ['not-enough-loans', 'history-incomplete', 'wallet-cap-not-met'],
+        points,
+      };
       if (rateCurveStatus !== null) {
         json(res, rateCurveStatus, { error: rateCurveStatus === 429 ? 'rate-limited' : 'unavailable' });
         return;
@@ -1119,11 +1146,11 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/rates/curve/history') {
         const days = Number(url.searchParams.get('days') ?? '30');
         const stored = rateHistories.get(`${chainId}:${asset}:${days}`);
-        json(res, 200, stored ?? { chainId, asset, days, termRange: null, lookbackDays: null, notice: 'observed-averages-not-advice-forecast-or-offer', rule: {}, rows: [] });
+        const point = points.find((p) => p.days === days) ?? points[1];
+        json(res, 200, stored ?? { chainId, asset, days, termRange: point.termRange, lookbackDays: point.lookbackDays, notice: 'observed-averages-not-advice-forecast-or-offer', rule, rows: [] });
         return;
       }
       const stored = rateCurves.get(`${chainId}:${asset}`);
-      const terms = [7, 30, 90, 180, 365];
       json(
         res,
         200,
@@ -1134,11 +1161,11 @@ const server = http.createServer(async (req, res) => {
           computed: false,
           day: null,
           asOf: null,
-          reference: { source: 'outside-rate-reference', terms: terms.map((days) => ({ days, state: 'not-published', valueBps: null, a24Bps: null, a90Bps: null, weightBps: null })) },
+          reference: { source: 'outside-rate-reference', terms: points.map(({ days }) => ({ days, state: 'not-published', valueBps: null, a24Bps: null, a90Bps: null, weightBps: null })) },
           ownLoans: {
             source: 'platform-repaid-loans',
-            rule: {},
-            terms: terms.map((days) => ({ days, termRange: null, lookbackDays: null, state: 'not-computed', reason: null, p25Bps: null, medianBps: null, p75Bps: null, loans: 0, lenders: 0, borrowers: 0 })),
+            rule,
+            terms: points.map((p) => ({ ...p, state: 'not-computed', reason: null, p25Bps: null, medianBps: null, p75Bps: null, loans: 0, lenders: 0, borrowers: 0, leftOut: null })),
           },
         },
       );
