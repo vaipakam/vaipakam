@@ -38,6 +38,10 @@
     "handover": false,
     "_why": "Owner decision for the 2026-11-16 fresh deploy, kept: testnet roles stay admin-owned (no Safe handover on testnets)."
   },
+  "priorDiamonds": {
+    "openState": "orphan",
+    "_why": "Owner decision for the fresh deploy (2026-11-22): the old offers and loans are abandoned. The prior Diamonds keep them on-chain; every off-chain reader moves to the new ones."
+  },
   "terms": {
     "version": 4,
     "_why": "Terms v4 (PR #3784) is set on-chain with the next deploy; the hash is read from apps/www/src/pages/terms/versions.ts."
