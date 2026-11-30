@@ -15,7 +15,7 @@ import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
-import {VaultFlash} from "../../src/vault/VaultFlash.sol";
+import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
@@ -119,9 +119,9 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_VaultCodeAndLedgerUnderSizeLimit() public view {
         _assertUnderLimit(type(VaipakamVaultImplementation).name);
         _assertUnderLimit(type(VaultLedger).name);
-        _assertUnderLimit(type(VaultFlash).name);
-        // The vault's creation code carries the ledger's and the flash
-        // body's (#3748), which it creates.
+        _assertUnderLimit(type(VaultOutsideCalls).name);
+        // The vault's creation code carries the ledger's and the outside
+        // calls' (swap and flash bodies), which it creates.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,

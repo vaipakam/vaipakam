@@ -23,12 +23,11 @@ import {VaultFactoryFacet} from "./facets/VaultFactoryFacet.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {VaultOutflowTypes} from "./vault/VaultOutflowTypes.sol";
 import {ListingEscrow} from "./vault/ListingEscrow.sol";
-import {ISwapAdapter} from "./interfaces/ISwapAdapter.sol";
 import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
-import {VaultFlash} from "./vault/VaultFlash.sol";
+import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -120,9 +119,10 @@ contract VaipakamVaultImplementation is
     ///         (`VaultLedger`). Created with the vault code itself, so the
     ///         two can never be paired wrongly and no deploy can omit it.
     address public immutable LEDGER;
-    /// @notice #3748 — the flash-loan body this vault delegatecalls
-    ///         (`VaultFlash`), created with the vault code like `LEDGER`.
-    address public immutable FLASH;
+    /// @notice The swap and flash-loan bodies this vault delegatecalls
+    ///         (`VaultOutsideCalls`, #3431 / #3748), created with the vault
+    ///         code like `LEDGER`.
+    address public immutable OUTSIDE_CALLS;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -288,7 +288,7 @@ contract VaipakamVaultImplementation is
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
         LEDGER = address(new VaultLedger());
-        FLASH = address(new VaultFlash());
+        OUTSIDE_CALLS = address(new VaultOutsideCalls());
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -778,58 +778,42 @@ contract VaipakamVaultImplementation is
     /**
      * @notice #3431 — sell at most `w.maxIn` of one ERC-20 through an adapter
      *         on the fixed swap interface, in one call, judged by its result.
-     * @dev    Diamond-gated. Refuses an adapter that is not a contract, this
-     *         vault, the Diamond or either asset. Measures this vault's input
-     *         balance and the recipient's output balance around the call, so
-     *         the adapter can take no more than `maxIn` and must deliver at
-     *         least `minOut`; the allowance is opened and closed inside the
-     *         call. Refused while a grant is open or another swap runs.
+     * @dev    Diamond-gated. This entry holds the recipient rule and the
+     *         exclusion (refused while a grant is open, a swap or a flash
+     *         runs) and marks the vault busy for the call. The body
+     *         (`VaultOutsideCalls.swapOut`, by delegatecall, with this
+     *         entry's own signature) refuses an adapter that is not a
+     *         contract, this vault, the Diamond or either asset, and measures
+     *         this vault's input balance and the recipient's output balance
+     *         around the call, so the adapter can take no more than `maxIn`
+     *         and must deliver at least `minOut`; the allowance is opened and
+     *         closed inside the call.
      * @return spent    What the adapter took of `assetIn`.
      * @return received What the recipient's `assetOut` balance rose by.
      */
-    function swapOut(VaultOutflowTypes.SwapOut calldata w)
-        external
-        onlyDiamond
-        returns (uint256 spent, uint256 received)
-    {
+    function swapOut(VaultOutflowTypes.SwapOut calldata w) external onlyDiamond returns (uint256, uint256) {
         _requireIdle();
-        address adapter = w.adapter;
-        if (
-            w.maxIn == 0 || w.assetIn == w.assetOut || adapter.code.length == 0 || adapter == address(this)
-                || adapter == diamond || adapter == w.assetIn || adapter == w.assetOut
-        ) revert SwapOutcomeRefused();
         address to = w.to;
         if (to != address(this) && (to != ownerWallet || _protectedLocked()) && !_isHolderVault(to, w.positionToken)) {
             revert OutflowDestinationRefused(VaultOutflowTypes.OutflowClass.SwapAdapter, to);
         }
-        IERC20 tokenIn = IERC20(w.assetIn);
-        uint256 inBefore = tokenIn.balanceOf(address(this));
-        uint256 outBefore = IERC20(w.assetOut).balanceOf(to);
         _swapping = true;
-        tokenIn.forceApprove(adapter, w.maxIn);
-        ISwapAdapter(adapter).execute(w.assetIn, w.assetOut, w.maxIn, w.minOut, to, w.adapterData);
-        tokenIn.forceApprove(adapter, 0);
+        bytes memory ret = _delegate(OUTSIDE_CALLS, msg.data);
         _swapping = false;
-        uint256 inAfter = tokenIn.balanceOf(address(this));
-        uint256 outAfter = IERC20(w.assetOut).balanceOf(to);
-        if (inAfter > inBefore || outAfter < outBefore) revert SwapOutcomeRefused();
-        spent = inBefore - inAfter;
-        received = outAfter - outBefore;
-        if (spent == 0 || spent > w.maxIn || received < w.minOut) revert SwapOutcomeRefused();
-        emit VaultSwapOut(w.assetIn, w.assetOut, to, adapter, spent, received, w.ref);
+        _return(ret);
     }
 
     // ─── #3748 — lend for one transaction, judged by the outcome ─────────
 
     /// @notice #3748 — this vault lent `amount` of `asset` to `receiver` for
     ///         one transaction and ended it `gained` richer. Logged by the
-    ///         `VaultFlash` body, which declares it byte-identical.
+    ///         `VaultOutsideCalls` body, which declares it byte-identical.
     event VaultFlashOut(address indexed asset, address indexed receiver, uint256 amount, uint256 fee, uint256 gained);
 
     /// @dev A flash call is running on this vault.
     error FlashRunning();
     /// @dev The flash call's receiver, delivery or closing balance was
-    ///      refused (raised by the `VaultFlash` body).
+    ///      refused (raised by the `VaultOutsideCalls` body).
     error FlashOutcomeRefused();
 
     /// @dev #3748 — set for the length of a {flashOut}: no other outflow,
@@ -853,7 +837,7 @@ contract VaipakamVaultImplementation is
      * @dev    Diamond-gated (layer 1 chose the source and its consent). This
      *         entry holds the exclusion: refused while a grant is open, a swap
      *         runs or another flash runs on this vault, and it marks the vault
-     *         busy for the call. The body (`VaultFlash.flashOut`, by delegatecall)
+     *         busy for the call. The body (`VaultOutsideCalls.flashOut`, by delegatecall)
      *         measures the vault's own balance before and after, sends, calls
      *         the vault's own Diamond's `flashContinue()` between the send and
      *         the closing check, and refuses a receiver that is not a
@@ -865,10 +849,15 @@ contract VaipakamVaultImplementation is
     function flashOut(address, uint256, uint256, address) external onlyDiamond returns (uint256) {
         _requireIdle();
         _flashing = true;
-        // The body carries this entry's own signature, so the call is
-        // forwarded as it came and its answer returned as it came.
-        bytes memory ret = _delegate(FLASH, msg.data);
+        // The body (`VaultOutsideCalls.flashOut`) carries this entry's own
+        // signature, so the call and its answer pass through unchanged.
+        bytes memory ret = _delegate(OUTSIDE_CALLS, msg.data);
         _flashing = false;
+        _return(ret);
+    }
+
+    /// @dev End the call returning `ret` as it came from the delegated body.
+    function _return(bytes memory ret) private pure {
         assembly ("memory-safe") {
             return(add(ret, 0x20), mload(ret))
         }
