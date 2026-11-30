@@ -45,6 +45,17 @@ function render(facet, abi) {
   );
 }
 
+/** The file's text, or null when it does not exist. One read, no separate
+ *  existence check, so nothing can change between the check and the read. */
+function readIfPresent(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 function main() {
   const { facets } = JSON.parse(readFileSync(LIST, 'utf8'));
   const want = new Map(facets.map((f) => [`${f}.ts`, render(f, JSON.parse(readFileSync(join(ABIS, `${f}.json`), 'utf8')))]));
@@ -52,7 +63,7 @@ function main() {
   const problems = [];
   for (const [file, text] of want) {
     const path = join(OUT, file);
-    const current = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    const current = readIfPresent(path);
     if (current === text) continue;
     if (check) problems.push(`${file} is ${current === null ? 'missing' : 'stale'}`);
     else {
