@@ -64,7 +64,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
-import { batchedRead } from './batchRead';
+import { batchedRead, settledChunkedRead, settledRead } from './batchRead';
 import { pagedWalk, rotate, walkStart } from './rotate';
 import { fairPairs, pairSpaceFrom, type FairUnit } from './fairPairs';
 import {
@@ -76,7 +76,7 @@ import {
   freshLaneShare,
   type FreshLaneBudget,
 } from './freshLane';
-import { readCutoffMs, runIndex } from './runWindow';
+import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
 import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
@@ -946,64 +946,92 @@ function liftIntent(raw: Record<string, unknown>): LenderIntentSummary {
   };
 }
 
-async function listActiveIntents(
+export async function listActiveIntents(
   ctx: KeeperContext,
-  overBudget: () => boolean,
+  window: RegistryReadWindow,
   run = 0,
 ): Promise<LenderIntentSummary[]> {
-  // Codex #748 r3 — stop paging the registry the moment the per-chain
-  // wall-time budget is spent; a large/slow registry must not delay later
-  // chains in the same cron tick before any borrower scanning starts.
   // #3811 — the feed lists funded lending balances (owner, lending asset);
   // each one's active slots, with what each could lend now, are one more
   // read. A slot that could lend nothing now is left out.
-  const stop = readsOver(ctx, overBudget);
+  //
+  // Every read here goes through the window's one deadline: the registry
+  // pages and the slot reads alike are refused past it and abandoned if still
+  // in flight at it (`settledRead`), so this listing can never spend the
+  // time the previews and sends after it need. Each page of balances has its
+  // slots read (in batched chunks, one request per chunk) before the next
+  // page is listed, so a run the deadline stops keeps the candidates of every
+  // page it reached; later runs reach the rest from their moving start.
   const out: LenderIntentSummary[] = [];
-  // Each page of balances has its slots read before the next page is listed
-  // (#2572 r8/r9, the order `listActiveOffers` keeps). Listing every balance
-  // first and reading slots after left a run whose cutoff passed during the
-  // listing with balances and no slots: the slot loop stopped on the same
-  // check at once, and Auto-lend filled nothing on any run that reached the
-  // cutoff. A page's slots are read whole even if the cutoff passes
-  // meanwhile: it is a bounded read, and stopping inside it would discard the
-  // page the walk already paid for.
+  let unread = 0;
   await walkRegistry(
     ctx,
     'getFundedBalances',
     INTENT_SCAN_PAGE,
     run,
-    stop,
+    window,
     (r) => ({
       owner: r['owner'] as Address,
       lendingAsset: r['lendingAsset'] as Address,
     }),
     async (page) => {
-      for (const b of page) out.push(...(await readBalanceSlots(ctx, b)));
+      const slots = await settledChunkedRead(
+        ctx.client,
+        page,
+        HYDRATE_CHUNK,
+        (b) => ({
+          address: ctx.diamond,
+          abi: MATCHER_ABI,
+          functionName: 'getOwnerAssetSlots' as const,
+          args: [b.owner, b.lendingAsset] as const,
+        }),
+        `matcher chain=${ctx.chainId} getOwnerAssetSlots`,
+        window.deadlineMs,
+        run,
+      );
+      for (const r of slots.values()) {
+        if (r.status !== 'success') {
+          unread += 1;
+          continue;
+        }
+        for (const raw of r.result as readonly Record<string, unknown>[]) {
+          const i = liftIntent(raw);
+          if (i.couldFill > 0n) out.push(i);
+        }
+      }
     },
   );
+  if (unread > 0) {
+    console.log(
+      `[matcher] chain=${ctx.chainId} ${unread} lending balance(s) had their slots unread this run (read deadline or a failed read); later runs read them`,
+    );
+  }
   return out;
 }
 
-/** One funded lending balance's active slots that could lend now (#3811). A
- *  failed read is logged and yields nothing for that balance only. */
-async function readBalanceSlots(
+/** The read window a registry listing runs in: one deadline every read in it
+ *  honours, and the pass's own budget check. */
+export interface RegistryReadWindow {
+  /** No read starts at or past this time, and a read still in flight at it
+   *  is abandoned (`settledRead`). */
+  readonly deadlineMs: number;
+  /** The pass's budget, checked between pages. */
+  readonly overBudget: () => boolean;
+}
+
+/** The window a registry listing that feeds previews and then sends reads
+ *  in (#2572 r8, `runWindow.ts` rule 3): the run's read cutoff, or the pass's
+ *  own end when that is sooner, less the reserve the preview stage after it
+ *  needs ({@link priorStageCutoffMs}). One rule for both registry walks. */
+export function registryReadWindow(
   ctx: KeeperContext,
-  b: { owner: Address; lendingAsset: Address },
-): Promise<LenderIntentSummary[]> {
-  try {
-    const slots = (await ctx.client.readContract({
-      address: ctx.diamond,
-      abi: MATCHER_ABI,
-      functionName: 'getOwnerAssetSlots',
-      args: [b.owner, b.lendingAsset],
-    })) as readonly Record<string, unknown>[];
-    return slots.map(liftIntent).filter((i) => i.couldFill > 0n);
-  } catch (err) {
-    console.error(
-      `[matcher] chain=${ctx.chainId} getOwnerAssetSlots owner=${b.owner} asset=${b.lendingAsset} failed: ${summarizeFailure(err, 200)}`,
-    );
-    return [];
-  }
+  overBudget: () => boolean,
+  passEndMs: number = Number.POSITIVE_INFINITY,
+): RegistryReadWindow {
+  return {
+    deadlineMs: priorStageCutoffMs(Math.min(readCutoffMs(ctx.notAfterMs), passEndMs)),
+    overBudget,
+  };
 }
 
 /** When a read phase that feeds sends must stop: the pass's own budget, or
@@ -1016,33 +1044,37 @@ function readsOver(ctx: KeeperContext, overBudget: () => boolean): () => boolean
 
 /** Read a registry view that returns `[rows, total]` per page: a zero-length
  *  read for the size, then every page from a start that moves each run
- *  (#2572 r8/r9, `runWindow.ts` rule 2), stopping once `stop()` holds. From
+ *  (#2572 r8/r9, `runWindow.ts` rule 2), until the window closes. From
  *  offset 0 every run, a registry the budget cut short left its tail
  *  unreached run after run, and a full first page read only for its size
- *  would do the same to everything after it. `onPage`, when given, consumes
- *  each page before the next is read, so a walk the cutoff stops still
- *  leaves the pages it read consumed. */
+ *  would do the same to everything after it. Each page is read through
+ *  `settledRead`, so none starts past the window's deadline or holds the
+ *  walk past it. `onPage`, when given, consumes each page before the next is
+ *  read, so a walk the window stops still leaves the pages it read consumed. */
 async function walkRegistry<T>(
   ctx: KeeperContext,
   functionName: 'getFundedBalances' | 'getRollableIntentLoans',
   pageSize: bigint,
   run: number,
-  stop: () => boolean,
+  window: RegistryReadWindow,
   lift: (row: Record<string, unknown>) => T,
   onPage?: (page: T[]) => Promise<void>,
 ): Promise<T[]> {
   const out: T[] = [];
+  const closed = () => window.overBudget() || Date.now() >= window.deadlineMs;
   const read = async (offset: bigint, limit: bigint): Promise<bigint | null> => {
+    // A zero limit returns no rows and the registry's size (MetricsFacet).
+    const [r] = await settledRead(
+      ctx.client,
+      [{ address: ctx.diamond, abi: MATCHER_ABI, functionName, args: [offset, limit] }],
+      `matcher chain=${ctx.chainId} ${functionName} offset=${Number(offset)}`,
+      window.deadlineMs,
+    );
     let page: T[];
     let size: bigint;
-    // A zero limit returns no rows and the registry's size (MetricsFacet).
     try {
-      const [rows, total] = (await ctx.client.readContract({
-        address: ctx.diamond,
-        abi: MATCHER_ABI,
-        functionName,
-        args: [offset, limit],
-      })) as readonly [readonly Record<string, unknown>[], bigint];
+      if (r === undefined || r.status !== 'success') throw r?.error ?? new Error('no result');
+      const [rows, total] = r.result as readonly [readonly Record<string, unknown>[], bigint];
       page = rows.map(lift);
       size = total;
     } catch (err) {
@@ -1055,11 +1087,11 @@ async function walkRegistry<T>(
     if (onPage && page.length > 0) await onPage(page);
     return size;
   };
-  if (stop()) return out;
+  if (closed()) return out;
   const total = await read(0n, 0n);
   if (total === null) return out;
   for (const { cursor, limit } of pagedWalk(total, pageSize, run)) {
-    if (stop()) break;
+    if (closed()) break;
     // eslint-disable-next-line no-await-in-loop
     if ((await read(cursor, limit)) === null) break;
   }
@@ -1327,6 +1359,9 @@ export async function runIntentFillPass(
   // #3734 — the run's record of wallets not current on the Terms, shared with
   // the offer match: their commitments are passed over without a preview.
   notCurrent: TermsNotCurrent = new TermsNotCurrent(),
+  // The end of this chain's pass (its wall-time budget), which bounds the
+  // registry reads with the run's own read cutoff ({@link registryReadWindow}).
+  passEndMs = Number.POSITIVE_INFINITY,
   // #625 WI-2c part 2b — returns the cumulative submit count so the tick can
   // thread the SHARED per-tick budget on into the roll pass.
 ): Promise<number> {
@@ -1358,7 +1393,7 @@ export async function runIntentFillPass(
     return submitsUsed;
   }
 
-  const intents = await listActiveIntents(ctx, overBudget, run);
+  const intents = await listActiveIntents(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
   if (intents.length === 0 || borrowers.length === 0) return submitsUsed;
 
   // Codex #748 r1 — CONTINUE the outer tick's RPC/gas budget rather than
@@ -1595,10 +1630,10 @@ export function rollStepFor(loan: RollableIntentLoan, recommitArmed: boolean): '
  */
 async function listRollableLoans(
   ctx: KeeperContext,
-  overBudget: () => boolean,
+  window: RegistryReadWindow,
   run = 0,
 ): Promise<RollableIntentLoan[]> {
-  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, readsOver(ctx, overBudget), liftRollable);
+  return walkRegistry(ctx, 'getRollableIntentLoans', ROLL_SCAN_PAGE, run, window, liftRollable);
 }
 
 /** The `rollIntentLoan` refusals that say the loan settles through its
@@ -1710,6 +1745,7 @@ async function runIntentRollPass(
   submitsUsed: number,
   run = 0,
   recommitArmed = false,
+  passEndMs = Number.POSITIVE_INFINITY,
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
@@ -1718,7 +1754,7 @@ async function runIntentRollPass(
     return;
   }
 
-  const rollable = await listRollableLoans(ctx, overBudget, run);
+  const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
   if (rollable.length === 0) return;
   // #2760 item 3 — a chain whose fee the keeper cannot value gets no rolls at
   // all: say it once and leave the loans to their owners.
@@ -2112,6 +2148,7 @@ async function runOfferMatcherTickForChain(
   // every match, fill and roll before broadcast, so the pass stops looking for
   // more and leaves the book to the next run.
   const tickStart = Date.now();
+  const chainEnd = tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS;
   const overBudget = () =>
     Date.now() - tickStart > PER_CHAIN_WALL_TIME_BUDGET_MS || Date.now() >= ctx.notAfterMs;
 
@@ -2121,7 +2158,7 @@ async function runOfferMatcherTickForChain(
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
-    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed);
+    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd);
     return;
   }
   const { lenders, borrowers } = partitionByBucket(offers);
@@ -2204,6 +2241,7 @@ async function runOfferMatcherTickForChain(
       capacitySpent,
       run,
       notCurrent,
+      chainEnd,
     );
   }
   const termsLine = notCurrent.summary();
@@ -2218,7 +2256,7 @@ async function runOfferMatcherTickForChain(
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed);
+    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd);
   }
 
   if (overBudget()) {

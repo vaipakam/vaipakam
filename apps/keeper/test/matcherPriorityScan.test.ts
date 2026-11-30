@@ -5,6 +5,7 @@
  * a Diamond without the getter.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { multicallFromReads } from './helpers/multicallFromReads';
 import { intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
 import { encodeEventTopics, encodeAbiParameters } from 'viem';
 
@@ -86,6 +87,7 @@ function fakeCtx(opts: {
       return { status: 'success', logs: opts.creditLog?.[o] ? [priorityFillLog(o)] : [] };
     }),
   };
+  Object.assign(client, { multicall: multicallFromReads(client.readContract) });
   const wallet = {
     account: { address: SOLVER, type: 'local' },
     chain: undefined,
