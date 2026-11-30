@@ -212,7 +212,9 @@ describe('statement rows: one test per mapping row', () => {
             ? parties[leg.party.arg]!
             : 'integratorPayout' in leg.party
               ? INTEGRATOR_PAYOUT
-              : leg.party.holder === 'lender'
+              : 'recordBorrower' in leg.party
+                ? BORROWER
+                : leg.party.holder === 'lender'
                 ? LENDER
                 : BORROWER;
         const st = buildStatement(input(wallet, [e, ...companions], loanFor(rule)), VPFI);
@@ -1629,5 +1631,72 @@ describe('statement rows: review round 31 (#4106)', () => {
     expect(sellerPaymentsOf({ ...tx, self: 1 })).toEqual([]);
     // The terminal repayment's own statement takes it.
     expect(sellerPaymentsOf({ ...tx, self: 2 })).toEqual([5]);
+  });
+});
+
+describe('statement rows: round 32, a rental fee is placed with the loan record\'s borrower', () => {
+  const rental = (over: Partial<LoanOpening> = {}) => new Map([[1, opening({ assetType: 1, ...over })]]);
+  const OTHER = '0x' + 'a9'.repeat(20);
+  const fee = () => ev('AutoDailyDeducted', { dayFeeDeducted: '7' }, { block: 200, at: T0 + 2 * DAY, tx: '0x' + '32'.repeat(32) });
+  const feeRows = (wallet: string, events: StatementEvent[], over: Partial<StatementInput> = {}) =>
+    buildStatement(input(wallet, events, { openings: rental(), ...over }), VPFI).rows.filter(
+      (r) => r.rule === 'AutoDailyDeducted.dayFeeDeducted' && r.direction === 'out',
+    );
+
+  it('a borrower token transfer alone leaves the fee with the wallet whose vault paid', () => {
+    // BUYER took the borrower token at block 150; the loan record still names BORROWER.
+    const acqs = [...holders(), { loanId: 1, wallet: BUYER, role: 'borrower' as const, fromAt: T0 + DAY, block: 150, logIndex: 0 }];
+    const e = [fee()];
+    expect(feeRows(BORROWER, e, { acquisitions: acqs }).map((r) => r.amount)).toEqual(['7']);
+    expect(feeRows(BORROWER, e, { acquisitions: acqs })[0]!.markCodes).toEqual([]);
+    expect(feeRows(BUYER, e, { acquisitions: acqs })).toEqual([]);
+  });
+
+  it('an obligation handover and a borrower-side consolidation change the record borrower', () => {
+    const handover = ev('LoanObligationTransferred', { originalBorrower: BORROWER, newBorrower: OTHER, shortfallPaid: '0' }, { block: 120, tx: '0x' + '33'.repeat(32) });
+    expect(feeRows(OTHER, [handover, fee()]).length).toBe(1);
+    expect(feeRows(BORROWER, [handover, fee()]).filter((r) => r.block === 200)).toEqual([]);
+    const consolidated = ev('CollateralConsolidated', { isLenderSide: false, from: BORROWER, to: BUYER, asset: PREPAY, amount: '0' }, { block: 130, tx: '0x' + '34'.repeat(32) });
+    expect(feeRows(BUYER, [consolidated, fee()]).length).toBe(1);
+    expect(feeRows(BORROWER, [consolidated, fee()])).toEqual([]);
+    // A lender-side consolidation leaves the borrower as it was.
+    const lenderSide = ev('CollateralConsolidated', { isLenderSide: true, from: LENDER, to: BUYER, asset: USDC, amount: '0' }, { block: 131, tx: '0x' + '35'.repeat(32) });
+    expect(feeRows(BORROWER, [lenderSide, fee()]).length).toBe(1);
+  });
+
+  it('a rental handover\'s rent is the exiting record borrower\'s, whoever held the token', () => {
+    const acqs = [...holders(), { loanId: 1, wallet: BUYER, role: 'borrower' as const, fromAt: T0 + DAY, block: 150, logIndex: 0 }];
+    const handover = ev('LoanObligationTransferred', { originalBorrower: BUYER, newBorrower: OTHER, shortfallPaid: '0' }, { block: 300, at: T0 + 3 * DAY, tx: '0x' + '36'.repeat(32) });
+    const rent = (w: string) =>
+      buildStatement(input(w, [handover], { openings: rental(), acquisitions: acqs }), VPFI).rows.filter((r) => r.rule === 'LoanObligationTransferred.rent');
+    expect(rent(BORROWER).length).toBe(1);
+    expect(rent(BUYER)).toEqual([]);
+    expect(rent(OTHER)).toEqual([]);
+  });
+
+  it('with no opening borrower, the fee is placed with the token holder and marked as such', () => {
+    const rows = feeRows(BORROWER, [fee()], { openings: rental({ borrower: null }) });
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.markCodes).toContain('holder-derived');
+  });
+});
+
+describe('statement rows: round 32, a seller claim\'s state is read once per loan', () => {
+  it('twenty thousand receipts against one paid claim stay fast and stay correct', () => {
+    const SELLER = '0x' + 'a7'.repeat(20);
+    const events: StatementEvent[] = [
+      ev('SellerInterestClaimRecorded', { seller: SELLER, grossAdded: '10', grossOwed: '10' }, { block: 50, tx: '0x' + '40'.repeat(32) }),
+      ev('SellerInterestPaid', { seller: SELLER, gross: '10' }, { block: 51, tx: '0x' + '41'.repeat(32) }),
+    ];
+    for (let i = 0; i < 20_000; i++) {
+      events.push(ev('LoanInterestPaid', { gross: '1', treasuryShare: '0' }, { block: 100 + i, tx: '0x' + i.toString(16).padStart(64, '0') }));
+    }
+    const started = Date.now();
+    const st = buildStatement(input(LENDER, events), VPFI);
+    expect(Date.now() - started).toBeLessThan(2000);
+    const receipts = st.rows.filter((r) => r.rule === 'LoanInterestPaid.gross' && r.direction === 'in');
+    expect(receipts.length).toBe(20_000);
+    // The claim was paid in full before every receipt: none is marked open.
+    expect(receipts.some((r) => r.markCodes.includes('seller-share-open'))).toBe(false);
   });
 });

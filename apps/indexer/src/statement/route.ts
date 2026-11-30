@@ -56,6 +56,9 @@ const SELLER_HISTORY_KINDS_JSON = JSON.stringify([
     'SellerInterestPaid',
     'SellerInterestClaimClosed',
     'LoanObligationTransferred',
+    // With the handovers, every change of the loan record's borrower: the
+    // wallet a rental's fees leave from (build.ts recordBorrowerAt).
+    'CollateralConsolidated',
     ...SALE_RELEASE_CONTEXT_KINDS,
   ]),
 ]);
@@ -350,10 +353,11 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
 
     // Context from before the period, read only for what the period's events
     // need, so a long history never makes a quiet period too busy:
-    //  - the seller claims (opened, paid, closed) and obligation handovers of
-    //    the loans with an event in the period, so a receipt can say whether a
-    //    claim opened earlier was still open after it, and a sale knows the
-    //    collateral was replaced before it;
+    //  - the seller claims (opened, paid, closed), obligation handovers and
+    //    consolidations of the loans with an event in the period, so a
+    //    receipt can say whether a claim opened earlier was still open after
+    //    it, a sale knows the collateral was replaced before it, and a rental
+    //    fee is placed with the loan record's borrower at the time;
     //  - every registration of the integrators the period's events name, so a
     //    share is placed with the payout account registered when it was paid.
     const historyLoans = new Set<number>();

@@ -463,7 +463,7 @@ interface OpenSellerClaim {
 const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed']);
 /**
  * The events read beside the claim events to tell a seller payment from a
- * release at a sale of interest held for the lender (`isParkedRelease`).
+ * release at a sale of interest held for the lender (`parkedReleaseFlags`).
  */
 const RELEASE_CONTEXT_KINDS = SALE_RELEASE_CONTEXT_KINDS;
 
@@ -493,6 +493,48 @@ function sellerClaimEventsByLoan(events: readonly StatementEvent[]): Map<number,
   }
   for (const list of out.values()) list.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
   return out;
+}
+
+/**
+ * The events that change who a loan record names as its borrower, per loan,
+ * in log order: an obligation handover (its new borrower) and a borrower-side
+ * consolidation (the holder the backing moved to). Built once per list.
+ */
+const borrowerChangeIndexes = new WeakMap<readonly StatementEvent[], Map<number, Array<{ e: StatementEvent; to: string }>>>();
+function borrowerChangesOf(events: readonly StatementEvent[], loanId: number): ReadonlyArray<{ e: StatementEvent; to: string }> {
+  let m = borrowerChangeIndexes.get(events);
+  if (!m) {
+    m = new Map();
+    for (const e of events) {
+      if (e.loanId === null) continue;
+      let to: unknown = null;
+      if (e.kind === 'LoanObligationTransferred') to = e.args.newBorrower;
+      else if (e.kind === 'CollateralConsolidated' && !(e.args.isLenderSide === true || e.args.isLenderSide === 'true')) to = e.args.to;
+      if (!isAddress(to)) continue;
+      const l = m.get(e.loanId);
+      if (l) l.push({ e, to: lc(to) });
+      else m.set(e.loanId, [{ e, to: lc(to) }]);
+    }
+    for (const l of m.values()) l.sort((a, b) => a.e.block - b.e.block || a.e.logIndex - b.e.logIndex);
+    borrowerChangeIndexes.set(events, m);
+  }
+  return m.get(loanId) ?? [];
+}
+
+/**
+ * The wallet the loan record names as borrower just before `ev`: the
+ * opening's borrower, then the last change before the event. Null when the
+ * opening's borrower is not known (the route reads every change for the
+ * loans in the period, over all time, so a known opening is enough).
+ */
+function recordBorrowerAt(events: readonly StatementEvent[], opening: LoanOpening | undefined, loanId: number, ev: StatementEvent): string | null {
+  if (!opening || !isAddress(opening.borrower)) return null;
+  let who = lc(opening.borrower);
+  for (const c of borrowerChangesOf(events, loanId)) {
+    if (c.e.block > ev.block || (c.e.block === ev.block && c.e.logIndex >= ev.logIndex)) break;
+    who = c.to;
+  }
+  return who;
 }
 
 /**
@@ -607,50 +649,95 @@ function deliveredTo(
 }
 
 /**
- * Whether the SellerInterestPaid `e` releases, at a sale, interest the platform
- * held for the lender: no payment against a seller claim, so it is left out of
- * every claim figure. Read against `events` (one loan's, in log order).
+ * For each event of one loan's seller-claim list (`ordered`, in log order),
+ * whether it is a SellerInterestPaid that releases, at a sale, interest the
+ * platform held for the lender: no payment against a seller claim, so it is
+ * left out of every claim figure. Read once per list (each transaction's
+ * events grouped once), never per receipt.
  */
-function isParkedRelease(events: readonly StatementEvent[], e: StatementEvent): boolean {
-  if (e.kind !== 'SellerInterestPaid') return false;
-  const scoped = events.filter((x) => x.txHash === e.txHash && x.loanId === e.loanId);
-  return parkedReleaseAtSale({
-    events: scoped.map((x) => ({ name: x.kind, args: x.args })),
-    self: scoped.findIndex((x) => x.block === e.block && x.logIndex === e.logIndex),
+function parkedReleaseFlags(ordered: readonly StatementEvent[]): boolean[] {
+  const groups = new Map<string, number[]>();
+  ordered.forEach((e, i) => {
+    const k = `${e.txHash}|${e.loanId}`;
+    const g = groups.get(k);
+    if (g) g.push(i);
+    else groups.set(k, [i]);
   });
+  const flags = ordered.map(() => false);
+  for (const g of groups.values()) {
+    if (!g.some((i) => ordered[i]!.kind === 'SellerInterestPaid')) continue;
+    const scoped = g.map((i) => ({ name: ordered[i]!.kind, args: ordered[i]!.args }));
+    g.forEach((i, self) => {
+      if (ordered[i]!.kind === 'SellerInterestPaid') flags[i] = parkedReleaseAtSale({ events: scoped, self });
+    });
+  }
+  return flags;
 }
 
-/** Replays a loan's seller-claim events (in log order) that `upTo` admits. */
-function openSellerClaims(ordered: readonly StatementEvent[], upTo: (e: StatementEvent) => boolean): OpenSellerClaim[] {
-  const claims: OpenSellerClaim[] = [];
-  for (const e of ordered) {
-    if (!SELLER_CLAIM_KINDS.has(e.kind) || !upTo(e)) continue;
-    const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
-    const at = claims.findIndex((c) => c.seller === seller);
-    if (e.kind === 'SellerInterestClaimRecorded') {
-      const last = claims[claims.length - 1];
-      if (last && last.seller === seller) last.owed = toBigInt(e.args.grossOwed);
-      else claims.push({ seller, owed: toBigInt(e.args.grossOwed) });
-    } else if (at >= 0 && e.kind === 'SellerInterestPaid') {
-      if (isParkedRelease(ordered, e)) continue;
-      claims[at]!.owed -= toBigInt(e.args.gross);
-      if (claims[at]!.owed <= 0n) claims.splice(at, 1);
-    } else if (at >= 0) {
-      claims.splice(at, 1);
-    }
+/** Applies one seller-claim event to the open claims, the way the contract keeps them (see openSellerClaims). */
+function applySellerClaimEvent(claims: OpenSellerClaim[], e: StatementEvent, parkedRelease: boolean): void {
+  if (!SELLER_CLAIM_KINDS.has(e.kind)) return;
+  const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
+  const at = claims.findIndex((c) => c.seller === seller);
+  if (e.kind === 'SellerInterestClaimRecorded') {
+    const last = claims[claims.length - 1];
+    if (last && last.seller === seller) last.owed = toBigInt(e.args.grossOwed);
+    else claims.push({ seller, owed: toBigInt(e.args.grossOwed) });
+  } else if (at >= 0 && e.kind === 'SellerInterestPaid') {
+    if (parkedRelease) return;
+    claims[at]!.owed -= toBigInt(e.args.gross);
+    if (claims[at]!.owed <= 0n) claims.splice(at, 1);
+  } else if (at >= 0) {
+    claims.splice(at, 1);
   }
+}
+
+/** Replays a loan's seller-claim events (in log order): the claims still open after all of them. */
+function openSellerClaims(ordered: readonly StatementEvent[]): OpenSellerClaim[] {
+  const parked = parkedReleaseFlags(ordered);
+  const claims: OpenSellerClaim[] = [];
+  ordered.forEach((e, i) => applySellerClaimEvent(claims, e, parked[i]!));
   return claims;
 }
 
 /**
+ * Whether a claim is open after each prefix of a loan's seller-claim list:
+ * entry k answers for the first k events. Built once per list by one replay,
+ * so each receipt is a lookup, not a replay of the loan's history.
+ */
+const claimTimelines = new WeakMap<readonly StatementEvent[], boolean[]>();
+function claimTimeline(ordered: readonly StatementEvent[]): boolean[] {
+  let t = claimTimelines.get(ordered);
+  if (t) return t;
+  const parked = parkedReleaseFlags(ordered);
+  const claims: OpenSellerClaim[] = [];
+  t = [false];
+  ordered.forEach((e, i) => {
+    applySellerClaimEvent(claims, e, parked[i]!);
+    t!.push(claims.length > 0);
+  });
+  claimTimelines.set(ordered, t);
+  return t;
+}
+
+/**
  * Whether a seller claim on the loan is still open once `ev`'s transaction is
- * done, from that loan's own seller-claim events (`ordered`). A loan with none
- * answers at once, so a statement of many receipts stays linear.
+ * done, from that loan's own seller-claim events (`ordered`). The events up
+ * to the end of `ev`'s transaction are a prefix of the list (a transaction's
+ * logs are contiguous in its block), found by a binary search and read from
+ * the loan's timeline. A loan with none answers at once.
  */
 function sellerClaimOpenAfter(ordered: readonly StatementEvent[] | undefined, ev: StatementEvent): boolean {
   if (!ordered || ordered.length === 0) return false;
-  const upTo = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
-  return openSellerClaims(ordered, upTo).length > 0;
+  const admitted = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
+  let lo = 0;
+  let hi = ordered.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (admitted(ordered[mid]!)) lo = mid + 1;
+    else hi = mid;
+  }
+  return claimTimeline(ordered)[lo]!;
 }
 
 /**
@@ -771,10 +858,17 @@ function rowsOf(
       // A companion event of the transaction names who paid: that wallet,
       // never the position holder.
       if (named !== me) continue;
+    } else if ('recordBorrower' in leg.party && loanId !== null && recordBorrowerAt(input.events, opening, loanId, ev) !== null) {
+      // The loan record's borrower, from the events that set it: the wallet
+      // whose vault paid, whoever held the borrower token.
+      if (recordBorrowerAt(input.events, opening, loanId, ev) !== me) continue;
     } else {
       if (loanId === null) continue;
+      // A record borrower the index cannot establish (no opening names it) is
+      // placed with the borrower position's holder, marked as such.
+      const role: LoanSide = 'recordBorrower' in leg.party ? 'borrower' : leg.party.holder;
       const at = 'beforeTx' in leg.party && leg.party.beforeTx ? txStartOf(input.events, ev) : ev;
-      const h = holderAt(input.acquisitions, loanId, leg.party.holder, at);
+      const h = holderAt(input.acquisitions, loanId, role, at);
       if (!h) continue;
       if ('tied' in h) {
         // A tie is stated as a tie, never resolved by a guess.
@@ -980,7 +1074,8 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
   let owed: bigint | null = null;
   let paid = 0n;
   const closes: NonNullable<LoanView['sellerClaim']>['paidAtClose'] = [];
-  for (const e of events) {
+  const parked = parkedReleaseFlags(events);
+  for (const [i, e] of events.entries()) {
     if (e.kind === 'LoanStatusChanged' && closed === null && !OPEN_STATUSES.has(Number(e.args.to))) {
       closed = { status: Number(e.args.to), at: e.blockAt };
     }
@@ -989,7 +1084,7 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     if (e.kind === 'SellerInterestClaimRecorded') owed = (owed ?? 0n) + toBigInt(e.args.grossAdded);
     else if (e.kind === 'SellerInterestPaid') {
       // A release at a sale of interest held for the lender pays no claim.
-      if (!isParkedRelease(events, e)) paid += toBigInt(e.args.gross);
+      if (!parked[i]) paid += toBigInt(e.args.gross);
     }
     else if (e.kind === 'SellerInterestClaimClosed') {
       // Stated as the close states it: in the recovery's asset (the
@@ -1005,7 +1100,7 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
   }
   // A claim paid in full mid-loan is dropped with no close event, and a
   // terminal close ends it whatever it did not pay: open means still owed.
-  const claimOpen = openSellerClaims(sellerClaimEventsByLoan(events).get(loanId) ?? [], () => true).some((c) => c.seller === me);
+  const claimOpen = openSellerClaims(sellerClaimEventsByLoan(events).get(loanId) ?? []).some((c) => c.seller === me);
   return {
     loanId,
     terms: input.openings.get(loanId) ?? null,

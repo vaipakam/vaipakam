@@ -27,6 +27,10 @@
  *    companion event of the same transaction names who paid (a full
  *    repayment may be made by anyone; LoanRepaid names the payer). That
  *    named wallet is the party; the holder only when no companion is there.
+ *  - `{ recordBorrower }`: the amount leaves the vault of the wallet the
+ *    loan record names as borrower (a rental's prepaid amount), which an
+ *    NFT transfer alone does not change. Its history is in the events: the
+ *    opening, then each obligation handover and borrower-side consolidation.
  *
  * Amounts are GROSS: an interest row is the interest the payment was for,
  * and the treasury's share is the row's fee (taken out of it before it
@@ -81,7 +85,17 @@ export type PartyRef =
    * `integratorPayout`, by the last IntegratorSet for it before the event: a
    * share is paid to that account's vault, never to the integrator's id.
    */
-  | { integratorPayout: string };
+  | { integratorPayout: string }
+  /**
+   * The wallet the loan record names as its borrower just before the event:
+   * the one whose vault a rental's prepaid amount sits in, and so the one a
+   * rental fee leaves from, whoever holds the borrower position token. The
+   * opening names it; an obligation handover (its new borrower) and a
+   * borrower-side consolidation (the token's holder it moved to) are the only
+   * steps that change it. Where the opening's borrower is not known, the row
+   * is placed with the borrower position's holder and says so.
+   */
+  | { recordBorrower: true };
 
 /** Where a rule's amount comes from. */
 /** A field less one or more others. */
@@ -1436,9 +1450,10 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'prepay' },
     rentalOnly: true,
     legs: [
-      // The rent comes from the exiting borrower's vault (its prepay), and the
-      // handover may be run by a keeper, which the event names instead.
-      { party: { holder: 'borrower', beforeTx: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      // The rent comes from the exiting borrower's vault (its prepay): the
+      // loan record's borrower before this handover. The handover may be run
+      // by a keeper, so the event's caller is not the payer.
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
@@ -1500,14 +1515,16 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { arg: 'bidder' }, direction: 'in', kind: 'Collateral received', side: null }],
   },
 
-  // A rental's daily fee, from the renter's prepaid amount.
+  // A rental's daily fee, from the renter's prepaid amount, in the vault of
+  // the loan record's borrower (a transfer of the borrower token alone does
+  // not move it).
   {
     id: 'AutoDailyDeducted.dayFeeDeducted',
     event: 'AutoDailyDeducted',
     amount: { arg: 'dayFeeDeducted' },
     asset: { loan: 'prepay' },
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
@@ -1525,7 +1542,7 @@ export const ROW_RULES: readonly RowRule[] = [
     rentalOnly: true,
     when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
@@ -1537,7 +1554,7 @@ export const ROW_RULES: readonly RowRule[] = [
     rentalOnly: true,
     when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Late fee received', side: 'lender' },
     ],
   },
@@ -1549,7 +1566,7 @@ export const ROW_RULES: readonly RowRule[] = [
     rentalOnly: true,
     when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
@@ -1564,7 +1581,7 @@ export const ROW_RULES: readonly RowRule[] = [
     rentalOnly: true,
     when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Late fee received', side: 'lender' },
     ],
   },
@@ -1592,7 +1609,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'prepay' },
     rentalOnly: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower', note: 'The prepaid rent and its buffer are kept at a default.' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower', note: 'The prepaid rent and its buffer are kept at a default.' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
@@ -1605,7 +1622,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'prepay' },
     rentalOnly: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },
