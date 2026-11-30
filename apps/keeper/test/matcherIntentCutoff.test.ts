@@ -111,18 +111,20 @@ describe('listActiveIntents — one read deadline for the walk and the slot read
 
   it('abandons a slot read still in flight at the deadline and keeps what it had', async () => {
     const owners = Array.from({ length: 100 }, (_, i) => owner(i + 1));
-    // The clock runs in real time from 500 ms before the deadline, so the hung
-    // read is cut by it and the chunk after it is then refused.
-    const t0 = performance.now();
-    const clock = () => DEADLINE - 500 + (performance.now() - t0);
+    // The clock is driven by hand: it reaches the deadline while the second
+    // chunk's read is in flight and never answers, so that read is cut at the
+    // deadline and the chunk after it is refused.
+    let clock = DEADLINE - 1_000;
     let slotChunks = 0;
     const c = chain(owners, (calls) => {
       if (calls[0]?.functionName !== 'getOwnerAssetSlots') return;
       slotChunks += 1;
-      if (slotChunks === 2) return new Promise<void>(() => {});
+      if (slotChunks !== 2) return;
+      clock = DEADLINE;
+      return new Promise<void>(() => {});
     });
     const started = performance.now();
-    const intents = await quietly(clock, () =>
+    const intents = await quietly(() => clock, () =>
       listActiveIntents(c.ctx, registryReadWindow(c.ctx, () => false), 0),
     );
     expect(slotChunks, 'the chunk after the cut is not started').toBe(2);
