@@ -91,6 +91,8 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
     [(d) => { d.settings[4].args[1] = '1,2'; }, /each value must be one plain word/],
+    [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
+    [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
   for (const [mutate, re] of cases) {
     const d = real();
@@ -110,7 +112,15 @@ test('the plan runs every phase in order, canonical chain first', () => {
   }
   assert.deepEqual(steps.filter((l) => l.includes(' swap-adapters')), ['step bnb-testnet swap-adapters']);
   assert.ok(steps.every((l) => !/ cf-/.test(l)), 'no Cloudflare phase');
-  assert.equal(steps.filter((l) => l.includes(' contracts ')).every((l) => l.endsWith('--confirm-i-have-multisig-ready --fresh')), true);
+  assert.equal(steps.filter((l) => l.includes(' contracts ')).every((l) => l.endsWith('--confirm-i-have-multisig-ready --fresh --confirm-orphans-prior-onchain-state')), true);
+});
+
+test('leaving the old offers and loans behind is passed on only when the file records it', () => {
+  const d = real();
+  delete d.priorDiamonds;
+  const steps = plan(d).split('\n').filter((l) => l.includes(' contracts '));
+  assert.equal(steps.length, 3);
+  assert.ok(steps.every((l) => !l.includes('--confirm-orphans-prior-onchain-state')));
 });
 
 test('the reward steps run in the guide order: fund, anchor canonical first, arm, clock, launch, relay, mirror launch', () => {
