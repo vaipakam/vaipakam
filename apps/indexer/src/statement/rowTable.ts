@@ -257,31 +257,63 @@ const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as 
  * Returns the places (in `tx.events`) of the covered ones.
  */
 export function coveredInterest(tx: TxScope): Set<number> {
-  const covered = new Set<number>();
+  return new Set(interestPairs(tx).keys());
+}
+
+/**
+ * The pairing behind `coveredInterest`: each covered LoanInterestPaid's
+ * place, mapped to the place of the richer statement that covers it.
+ */
+export function interestPairs(tx: TxScope): Map<number, number> {
+  const covered = new Map<number, number>();
   const lip = tx.events.flatMap((e, i) => (e.name === 'LoanInterestPaid' ? [i] : []));
-  let unpaired = 0;
-  const claimBy = (gross: bigint) => {
+  const unpaired: number[] = [];
+  const claimBy = (by: number, gross: bigint) => {
     const i = lip.find((j) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
-    if (i !== undefined) covered.add(i);
-    else unpaired++;
+    if (i !== undefined) covered.set(i, by);
+    else unpaired.push(by);
   };
-  for (const e of tx.events) {
-    if (e.name === 'LoanSettlementBreakdown') claimBy(num(e.args.interest) + num(e.args.lateFee));
-    else if (e.name === 'InterestPaymentBooked') claimBy(num(e.args.recovered));
+  tx.events.forEach((e, by) => {
+    if (e.name === 'LoanSettlementBreakdown') claimBy(by, num(e.args.interest) + num(e.args.lateFee));
+    else if (e.name === 'InterestPaymentBooked') claimBy(by, num(e.args.recovered));
     else if (
       (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name) ||
       (e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC)
     )
-      unpaired++;
-  }
+      unpaired.push(by);
+  });
   // A richer statement whose figure matched none still covers one: the last
   // uncovered, so a payment is never counted twice.
-  for (; unpaired > 0; unpaired--) {
+  for (const by of unpaired) {
     const i = [...lip].reverse().find((j) => !covered.has(j));
     if (i === undefined) break;
-    covered.add(i);
+    covered.set(i, by);
   }
   return covered;
+}
+
+/**
+ * The seller-claim payments that belong to the payment the event at `self`
+ * states. Every interest payout on a sold loan states its LoanInterestPaid
+ * first and then pays the open seller claims, so a seller payment belongs to
+ * the LoanInterestPaid before it. The event's own payment is that
+ * LoanInterestPaid (the event itself, or the one it covers); an event with
+ * none (an in-kind hand-over) takes the payments no LoanInterestPaid
+ * precedes. Returns their places in `tx.events`. Without `self`, every one.
+ */
+export function sellerPaymentsOf(tx: TxScope): number[] {
+  const isSeller = (n: string) => n === 'SellerInterestPaid' || n === 'SellerInterestClaimClosed';
+  const all = tx.events.flatMap((e, i) => (isSeller(e.name) ? [i] : []));
+  if (tx.self === undefined || tx.self < 0) return all;
+  const self = tx.self;
+  let anchor: number | null = null;
+  if (tx.events[self]?.name === 'LoanInterestPaid') anchor = self;
+  else for (const [lipAt, by] of interestPairs(tx)) if (by === self) anchor = lipAt;
+  const ownerOf = (i: number) => {
+    for (let j = i - 1; j >= 0; j--) if (tx.events[j]!.name === 'LoanInterestPaid') return j;
+    return null;
+  };
+  return all.filter((i) => ownerOf(i) === anchor);
 }
 
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
@@ -443,6 +475,8 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'lateFee' },
     asset: { loan: 'principal' },
     erc20Only: true,
+    // With interest, the treasury share sits on the interest row.
+    when: (a) => num(a.interest) > 0n,
     legs: [
       { party: CLOSE_PAYER, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
       {
@@ -454,6 +488,28 @@ export const ROW_RULES: readonly RowRule[] = [
       },
     ],
   },
+  // With no interest (a partial repayment earlier in the transaction reset
+  // it), the late fee is the only row, and it carries the treasury share.
+  {
+    id: 'LoanSettlementBreakdown.lateFeeOnly',
+    event: 'LoanSettlementBreakdown',
+    amount: { arg: 'lateFee' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    when: (a) => num(a.interest) === 0n,
+    legs: [
+      { party: CLOSE_PAYER, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Late fee received',
+        side: 'lender',
+        fee: { arg: 'treasuryShare' },
+        lessSellers: true,
+      },
+    ],
+  },
+
 
   // A partial repayment's principal; its interest is in LoanInterestPaid.
   {
@@ -926,15 +982,22 @@ export const ROW_RULES: readonly RowRule[] = [
   },
 
   // A position changing hands.
+  // The figure is what reached the outgoing lender, measured; the incoming
+  // lender's slot paid the whole principal outstanding, which a token with a
+  // transfer fee can make larger, and no event states it.
   {
     id: 'InstantTakenOver.principalPaid',
     event: 'InstantTakenOver',
     amount: { arg: 'principalPaid' },
     asset: { loan: 'principal' },
-    legs: [
-      { party: { arg: 'incomingLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' },
-      { party: { arg: 'outgoingLender' }, direction: 'in', kind: 'Lender position sold', side: 'lender' },
-    ],
+    legs: [{ party: { arg: 'outgoingLender' }, direction: 'in', kind: 'Lender position sold', side: 'lender' }],
+  },
+  {
+    id: 'InstantTakenOver.buyerPaid',
+    event: 'InstantTakenOver',
+    amount: { unstated: 'A takeover states what the outgoing lender received, not what the incoming lender paid.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'incomingLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' }],
   },
   {
     id: 'LoanSold.shortfallPaid',
@@ -1138,6 +1201,16 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     when: (a, tx) => isTrue(a.succeeded) && !sameTx(tx, 'InternalMatchExecuted'),
     legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+
+  // A collateral listing made with an offer that sold before the offer was
+  // taken: the proceeds reach the offer maker's vault, and no loan exists.
+  {
+    id: 'OfferSaleProceedsCredited.amount',
+    event: 'OfferSaleProceedsCredited',
+    amount: { arg: 'amount' },
+    asset: { arg: 'principalAsset' },
+    legs: [{ party: { arg: 'borrower' }, direction: 'in', kind: 'Collateral sale proceeds received', side: 'borrower' }],
   },
 
   // Fees.

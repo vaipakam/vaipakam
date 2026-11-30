@@ -102,6 +102,8 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.retrySold': { move: FALLBACK_MOVE.RetryPulled },
   'ClaimRetryExecuted.lender': { succeeded: true },
   'ClaimRetryExecuted.borrower': { succeeded: true },
+  'LoanSettlementBreakdown.lateFee': { interest: '5' },
+  'LoanSettlementBreakdown.lateFeeOnly': { interest: '0' },
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -777,5 +779,51 @@ describe('statement rows: defaults settled with no sale (#4106 round 5 scout)', 
       ev('LoanDefaulted', { riskAndTermsConsentFromBoth: true, newStatus: 2 }, { tx }),
     ];
     expect(buildStatement(input(LENDER, sold)).rows.filter((r) => r.event === 'LoanDefaulted')).toEqual([]);
+  });
+});
+
+describe('statement rows: review round 6 (#4106)', () => {
+  it('takes off each payment only its own seller payments when two payments share a transaction', () => {
+    const tx = '0x' + '61'.repeat(32);
+    const SELLER = '0x' + 'a5'.repeat(20);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('SellerInterestPaid', { seller: SELLER, asset: USDC, gross: '5', net: '5' }, { tx }),
+      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '900' }, { tx }),
+      ev('LoanInterestPaid', { asset: USDC, gross: '50' }, { tx }),
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '50', lateFeePaid: '0' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '900', interest: '50', lateFee: '0', treasuryShare: '0' }, { tx }),
+    ];
+    const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.kind === 'Interest received');
+    expect(got.map((r) => [r.rule, r.amount])).toEqual([
+      ['LoanInterestPaid.gross', '5'],
+      ['LoanSettlementBreakdown.interest', '50'],
+    ]);
+  });
+
+  it('puts the treasury share on the late fee row when the settlement has no interest', () => {
+    const e = [ev('LoanSettlementBreakdown', { principal: '900', interest: '0', lateFee: '10', treasuryShare: '2' })];
+    const late = buildStatement(input(LENDER, e)).rows.filter((r) => r.kind === 'Late fee received');
+    expect(late.map((r) => [r.amount, r.fee, r.note])).toEqual([['10', '2', null]]);
+    const withInterest = [ev('LoanSettlementBreakdown', { principal: '900', interest: '5', lateFee: '10', treasuryShare: '2' })];
+    expect(buildStatement(input(LENDER, withInterest)).rows.map((r) => [r.kind, r.fee])).toEqual([
+      ['Principal returned', null],
+      ['Interest received', '2'],
+      ['Late fee received', null],
+    ]);
+  });
+
+  it('shows the proceeds of a collateral listing sold before its offer was taken', () => {
+    const e = [ev('OfferSaleProceedsCredited', { offerId: '7', borrower: BORROWER, principalAsset: USDC, amount: '321' }, { loanId: null })];
+    expect(buildStatement(input(BORROWER, e)).rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
+      ['Collateral sale proceeds received', 'in', '321', USDC],
+    ]);
+  });
+
+  it('states a takeover buyer’s payment as a gap and the seller’s receipt as measured', () => {
+    const IN = '0x' + 'a6'.repeat(20);
+    const e = [ev('InstantTakenOver', { incomingLender: IN, outgoingLender: LENDER, principalPaid: '900' })];
+    expect(buildStatement(input(LENDER, e)).rows.map((r) => [r.kind, r.amount])).toEqual([['Lender position sold', '900']]);
+    expect(buildStatement(input(IN, e)).rows.map((r) => [r.kind, r.amount])).toEqual([['Lender position bought', null]]);
   });
 });
