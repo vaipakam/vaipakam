@@ -218,9 +218,24 @@ contract InstantMarketTest is InstantMarketBase {
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
         srcs[0] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 0, offerId: 0});
         srcs[1] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 1, offerId: 0});
-        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(_req(2000 ether, 4000 ether, 700, 1200 ether), srcs);
+        // r23 — the preview carries what the first slot draws from the shared
+        // balance into the second slot's quote, so it shows what the borrow
+        // does (it used to show 1,000 + 1,000).
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(2000 ether, 4000 ether, 700, 1200 ether);
+        (InstantMarketFacet.InstantFill[] memory quoted,, uint256 received,,) =
+            InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        assertEq(quoted.length, 2, "preview: both slots");
+        assertEq(quoted[0].amount, 1000 ether, "preview: first slot up to its exposure");
+        assertEq(quoted[1].amount, 200 ether, "preview: second slot only what the balance has left");
+        assertEq(received, 1200 ether, "preview: the balance, not the two rooms");
+
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
 
         assertEq(fills.length, 2, "both slots filled");
+        for (uint256 i; i < 2; ++i) {
+            assertEq(fills[i].amount, quoted[i].amount, "the borrow fills what the preview showed");
+            assertEq(fills[i].collateral, quoted[i].collateral, "with the collateral the preview showed");
+        }
         assertEq(fills[0].amount, 1000 ether, "first slot up to its exposure");
         assertEq(fills[1].amount, 200 ether, "second slot only what the balance had left");
         assertEq(

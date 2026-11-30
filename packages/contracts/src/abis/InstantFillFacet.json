@@ -221,6 +221,11 @@
             "internalType": "bool"
           }
         ]
+      },
+      {
+        "name": "ownerBalanceDrawn",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [

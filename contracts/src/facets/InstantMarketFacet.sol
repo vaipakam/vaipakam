@@ -412,13 +412,20 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         the borrower's, is on another pair or is full). It stops at
     ///         the same number of fills the borrow may make: the market's
     ///         bound, never more than the borrowing's room. Each source is sized by the rule
-    ///         the fill sizes by (`InstantFillFacet.quoteFill`); a source it
-    ///         refuses is reported as skipped with the fill's own error. What
-    ///         it does NOT cover, so the borrow may still differ: the loan
-    ///         checks the match core runs when a fill opens its loan (health
-    ///         factor, loan-to-value, risk access, the counterparty's screens,
-    ///         the ageing and price-move rules); a fill they refuse is skipped
-    ///         by the borrow and the rest proceed. Nor whether a named
+    ///         the fill sizes by (`InstantFillFacet.quoteFill`), in order,
+    ///         after what the sources before it would take: what is still
+    ///         wanted, the collateral still offered, and what earlier slots of
+    ///         the same owner would draw from that owner's lending balance. A
+    ///         source it refuses is reported as skipped with the fill's own
+    ///         error. What it does NOT cover, so the borrow may still differ:
+    ///         the loan checks the match core runs when a fill opens its loan
+    ///         (health factor, loan-to-value, risk access, the counterparty's
+    ///         screens, the ageing and price-move rules); a fill they refuse
+    ///         is skipped by the borrow and the rest proceed. Those checks
+    ///         also see what earlier fills of the same borrow did, which the
+    ///         preview does not run: each loan adds to the collateral pledged
+    ///         in the asset, which can lower the new-loan loan-to-value cap a
+    ///         later fill is held to. Nor whether a named
     ///         borrowing's settings can run on each new loan (a fill they
     ///         cannot fails the borrow with that refusal). Nor the deadline
     ///         and the pause. The borrow refuses a total below `req.minTotal`
@@ -456,15 +463,17 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         uint256 nFills;
         uint256 nSkips;
         InstantFillFacet.FillRequest memory fr = _fillRequest(req, borrower);
+        BalanceDraws memory draws = _newDraws(sources.length);
         for (uint256 i; i < sources.length && fr.remaining > 0 && nFills < maxFills; ++i) {
             fr.source = sources[i];
-            try InstantFillFacet(address(this)).quoteFill(fr) returns (
+            try InstantFillFacet(address(this)).quoteFill(fr, _drawnBy(draws, sources[i])) returns (
                 uint256 amount, uint256 rateBps, uint256 collateral
             ) {
                 fills[nFills++] =
                     InstantFill({sourceIndex: i, loanId: 0, amount: amount, rateBps: rateBps, collateral: collateral});
                 fr.remaining -= amount;
                 fr.collRemaining -= collateral;
+                _recordDraw(draws, sources[i], amount);
             } catch (bytes memory reason) {
                 skipped[nSkips++] = InstantSkip({sourceIndex: i, reason: reason});
             }
@@ -479,6 +488,55 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     }
 
     // ─── Internals ────────────────────────────────────────────────────────
+
+    /// @dev What the preview's earlier quotes would draw from each slot
+    ///      owner's lending balance in the borrow's asset. A fill draws that
+    ///      balance when it opens its loan, and the next slot of the same
+    ///      owner is sized from what is left, so the preview carries the
+    ///      draws from one quote to the next. It is the one figure a fill
+    ///      changes that a later source's sizing reads: a slot's own live
+    ///      principal and an offer's filled amount belong to one source, and
+    ///      a source appears once ({_requireDistinctSources}).
+    struct BalanceDraws {
+        address[] owners;
+        uint256[] drawn;
+        uint256 n;
+    }
+
+    function _newDraws(uint256 len) private pure returns (BalanceDraws memory d) {
+        d.owners = new address[](len);
+        d.drawn = new uint256[](len);
+    }
+
+    /// @dev What earlier quotes would draw from `src`'s owner (zero for an
+    ///      offer source, which does not draw a lending balance).
+    function _drawnBy(BalanceDraws memory d, InstantFillFacet.InstantSource calldata src)
+        private
+        pure
+        returns (uint256)
+    {
+        if (src.kind != 0) return 0;
+        for (uint256 j; j < d.n; ++j) {
+            if (d.owners[j] == src.owner) return d.drawn[j];
+        }
+        return 0;
+    }
+
+    /// @dev Add a quoted slot fill's `amount` to its owner's draws.
+    function _recordDraw(BalanceDraws memory d, InstantFillFacet.InstantSource calldata src, uint256 amount)
+        private
+        pure
+    {
+        if (src.kind != 0) return;
+        for (uint256 j; j < d.n; ++j) {
+            if (d.owners[j] == src.owner) {
+                d.drawn[j] += amount;
+                return;
+            }
+        }
+        d.owners[d.n] = src.owner;
+        d.drawn[d.n++] = amount;
+    }
 
     /// @dev Each source at most once: a slot source is its owner and slot, an
     ///      offer source its offer id (the fields a source of the other kind
