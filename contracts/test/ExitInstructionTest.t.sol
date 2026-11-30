@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
@@ -670,6 +671,59 @@ contract ExitInstructionTest is SetupTest {
         vm.prank(runner);
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
         assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+    }
+
+    /// @dev Past the due date, inside grace, the partial route takes the late
+    ///      fee on the principal it retires out of the same proceeds, so the
+    ///      sizing must count it: 1,000 principal against 1,280 collateral,
+    ///      opening limit 70%, tolerance 1%, a route delivering its floor.
+    ///      Sized as if all proceeds after interest retired principal, the
+    ///      loan lands just above the limit and the route refuses the sale.
+    function _reduceAfterDueDate(uint256 lateBy) internal {
+        _unitLoanOf(18, 18, 7000, 1_000, 1_280);
+        // Set while healthy (collateral at 1.10), then the price falls to par.
+        _price(address(collateralAsset), 1.1e8);
+        _set(REDUCE, 1.1e18, 1.15e18, 100, false);
+        LibVaipakam.Loan memory l = _loan();
+        vm.warp(uint256(l.startTime) + uint256(l.durationDays) * 1 days + lateBy);
+        _price(address(collateralAsset), 1e8);
+        LibTestCalmPair.checkpoint(address(diamond), address(collateralAsset), address(principalAsset));
+        uint256 feeBps = LibVaipakam.lateFeeBpsAt(uint256(l.startTime) + uint256(l.durationDays) * 1 days, block.timestamp);
+        assertGt(feeBps, 0, "fixture: the late fee runs");
+
+        ExitInstructionFacet.ExitPreview memory pv = _x().previewExit(LOAN);
+        assertEq(pv.skip, 0, "due");
+        assertEq(pv.form, REDUCE, "a partial sale carries it");
+        adapter1.setOutputMultiplierBps(9900);
+        vm.recordLogs();
+        vm.prank(runner);
+        _x().runReduce(LOAN, _routes(1), type(uint64).max);
+        LibVaipakam.Loan memory after_ = _loan();
+        assertEq(uint256(after_.status), uint256(LibVaipakam.LoanStatus.Active), "stays open");
+        assertEq(after_.collateralAmount, l.collateralAmount - pv.collateralToSell, "sold the planned amount");
+        assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+
+        // The route charged the late fee on the principal it retired.
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = keccak256("PartialRepayLateFee(uint256,uint256,uint256,uint256)");
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length > 0 && logs[i].topics[0] == topic) {
+                (uint256 retired, uint256 fee,) = abi.decode(logs[i].data, (uint256, uint256, uint256));
+                assertEq(retired, l.principal - after_.principal, "the retired principal");
+                assertEq(fee, (retired * feeBps) / 10_000, "fee on the retired principal");
+                seen = true;
+            }
+        }
+        assertTrue(seen, "late fee stated");
+    }
+
+    function test_7_reduceAfterDueDate_countsTheLateFee() public {
+        _reduceAfterDueDate(1 hours); // 1% on the first day
+    }
+
+    function test_7_reduceAfterDueDate_secondDay() public {
+        _reduceAfterDueDate(1 days + 1 hours);
     }
 
     function test_7_reduceRefusedWithoutPartialRepay() public {

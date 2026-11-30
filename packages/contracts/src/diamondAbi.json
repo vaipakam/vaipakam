@@ -1128,7 +1128,7 @@
 {"type":"error","name":"InternalMatchOnlyBand","inputs":[{"name":"currentLtvBps","type":"uint256","internalType":"uint256"},{"name":"windowCeilingBps","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"InvalidLoan","inputs":[]},
 {"type":"error","name":"InvalidPartialFraction","inputs":[{"name":"fractionBps","type":"uint256","internalType":"uint256"},{"name":"capBps","type":"uint256","internalType":"uint256"}]},
-{"type":"error","name":"PartialAfterMaturity","inputs":[{"name":"endTime","type":"uint256","internalType":"uint256"},{"name":"nowTs","type":"uint256","internalType":"uint256"}]},
+{"type":"error","name":"PartialAfterGrace","inputs":[{"name":"graceEnd","type":"uint256","internalType":"uint256"},{"name":"nowTs","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"PartialFullyClosedUseFull","inputs":[]},
 {"type":"error","name":"PartialLeavesDust","inputs":[{"name":"residualDebt","type":"uint256","internalType":"uint256"},{"name":"residualCollateral","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"PartialMustCoverInterest","inputs":[{"name":"repaid","type":"uint256","internalType":"uint256"},{"name":"interestDue","type":"uint256","internalType":"uint256"}]},
