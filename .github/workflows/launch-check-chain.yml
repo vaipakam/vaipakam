@@ -12,6 +12,14 @@ on:
         description: "The chain's folder name under contracts/deployments/."
         required: true
         type: string
+    # Named rather than inherited, so the caller hands over only these.
+    secrets:
+      LAUNCH_CHECK_RPC_URLS:
+        required: false
+      TG_OPS_BOT_TOKEN:
+        required: false
+      TG_OPS_CHAT_ID:
+        required: false
 
 permissions:
   contents: read

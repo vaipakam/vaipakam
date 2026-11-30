@@ -88,4 +88,7 @@ jobs:
     uses: ./.github/workflows/launch-check-chain.yml
     with:
       slug: ${{ matrix.slug }}
-    secrets: inherit
+    secrets:
+      LAUNCH_CHECK_RPC_URLS: ${{ secrets.LAUNCH_CHECK_RPC_URLS }}
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}
