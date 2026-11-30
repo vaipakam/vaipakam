@@ -7,7 +7,7 @@
  * asset lends from. Read at one block, with that block's time, so an end
  * date is judged as of the read.
  */
-import type { PublicClient } from 'viem';
+import { getAddress, type PublicClient } from 'viem';
 import { readIntentGates, type IntentSummary } from '../offers/intents';
 import { BALANCE, fillPosture, INTENT_VIEW, type FillPosture } from './autoLend';
 
@@ -32,11 +32,14 @@ export interface MyAutoLendRead {
   /** #3811 — the wallet's lending balance per lending asset (lower-case
    *  address), the money set aside and not lent. */
   balances: ReadonlyMap<string, bigint>;
+  /** How many running settings lend each asset's balance (lower-case
+   *  address), as the protocol counts them with the balance. */
+  activeSlots: ReadonlyMap<string, bigint>;
 }
 
 export async function readMyAutoLend(c: PublicClient, diamond: Hex, owner: Hex): Promise<MyAutoLendRead> {
   const block = await c.getBlock({ blockTag: 'latest' });
-  const [[rows, total], gates, balances] = await Promise.all([
+  const [[rows, total], gates, { balances, activeSlots }] = await Promise.all([
     c.readContract({
       address: diamond,
       abi: INTENT_VIEW,
@@ -47,7 +50,7 @@ export async function readMyAutoLend(c: PublicClient, diamond: Hex, owner: Hex):
     readIntentGates(c, diamond, block.number),
     readOwnerLendingBalances(c, diamond, owner, block.number),
   ]);
-  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, at: block.timestamp, posture: fillPosture(gates), balances };
+  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, at: block.timestamp, posture: fillPosture(gates), balances, activeSlots };
 }
 
 /** Pages one call reads of the wallet's lending assets. */
@@ -59,20 +62,52 @@ export const MY_BALANCE_PAGES = 20;
  * the list is read to its end or not at all: past the page bound the read
  * throws and the section offers a retry instead of showing 0.
  */
-export async function readOwnerLendingBalances(c: PublicClient, diamond: Hex, owner: Hex, blockNumber: bigint): Promise<ReadonlyMap<string, bigint>> {
+export async function readOwnerLendingBalances(
+  c: PublicClient,
+  diamond: Hex,
+  owner: Hex,
+  blockNumber: bigint,
+): Promise<{ balances: ReadonlyMap<string, bigint>; activeSlots: ReadonlyMap<string, bigint> }> {
   const out = new Map<string, bigint>();
+  const slots = new Map<string, bigint>();
   for (let page = 0; page < MY_BALANCE_PAGES; page++) {
-    const [assets, amounts, , total] = (await c.readContract({
+    const [assets, amounts, active, total] = (await c.readContract({
       address: diamond,
       abi: BALANCE,
       functionName: 'getOwnerLendingAssets',
       args: [owner, BigInt(page * MY_AUTOLEND_LIMIT), BigInt(MY_AUTOLEND_LIMIT)],
       blockNumber,
     })) as readonly [readonly Hex[], readonly bigint[], readonly bigint[], bigint];
-    assets.forEach((a, k) => out.set(a.toLowerCase(), amounts[k]!));
-    if (BigInt((page + 1) * MY_AUTOLEND_LIMIT) >= total) return out;
+    assets.forEach((a, k) => {
+      out.set(a.toLowerCase(), amounts[k]!);
+      slots.set(a.toLowerCase(), active[k]!);
+    });
+    if (BigInt((page + 1) * MY_AUTOLEND_LIMIT) >= total) return { balances: out, activeSlots: slots };
   }
   throw new Error('the lending balance list is longer than one read covers');
+}
+
+/** #4096 — money set aside in an asset none of the listed settings lends:
+ *  the last setting on it was stopped with the money kept set aside (the
+ *  protocol then drops the setting from the wallet's list), or its settings
+ *  are past the ones one read lists. */
+export interface BalanceOnly {
+  lendingAsset: Hex;
+  balance: bigint;
+  /** Running settings the protocol counts on the asset: 0 means nothing
+   *  lends it; above 0, they are not among those listed. */
+  activeSlots: bigint;
+}
+
+/** Every positive balance whose asset no listed setting names, largest
+ *  first, so money set aside is never left off the screen. */
+export function balanceOnly(rows: readonly MyAutoLend[], balances: ReadonlyMap<string, bigint>, activeSlots: ReadonlyMap<string, bigint>): BalanceOnly[] {
+  const listed = new Set(rows.map((r) => r.intent.lendingAsset.toLowerCase()));
+  const out: BalanceOnly[] = [];
+  for (const [k, balance] of balances) {
+    if (balance > 0n && !listed.has(k)) out.push({ lendingAsset: getAddress(k), balance, activeSlots: activeSlots.get(k) ?? 0n });
+  }
+  return out.sort((a, b) => (a.balance === b.balance ? (a.lendingAsset < b.lendingAsset ? -1 : 1) : a.balance > b.balance ? -1 : 1));
 }
 
 /** Where one instruction stands: lending; ended (active, but its end date

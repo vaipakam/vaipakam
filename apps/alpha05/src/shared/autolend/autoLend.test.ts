@@ -24,7 +24,7 @@ import {
   type SetupFacts,
 } from './autoLend';
 import { autoLendOption } from './lendChoice';
-import { autoLendState, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
+import { autoLendState, balanceOnly, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
 
 type Hex = `0x${string}`;
 const USDC = '0x1111111111111111111111111111111111111111' as Hex;
@@ -396,5 +396,25 @@ describe('the Auto-lend cards on Positions', () => {
   it('shows a balance in an asset with no listed setting as waiting and idle', () => {
     const balances = new Map([[ME.toLowerCase(), 50n]]);
     expect(shareLentByAsset([], NOW, balances)).toEqual([{ lendingAsset: ME.toLowerCase(), lent: 0n, waiting: 50n, idle: 50n, shareBps: 0, settings: 0 }]);
+  });
+
+  it('gives every positive balance no listed setting names its own entry, so it is never hidden (#4096)', () => {
+    const balances = new Map([
+      [USDC.toLowerCase(), 800n],
+      [WETH.toLowerCase(), 5n],
+      [ME.toLowerCase(), 70n],
+      ['0x5555555555555555555555555555555555555555', 0n],
+    ]);
+    const active = new Map([
+      [WETH.toLowerCase(), 0n],
+      [ME.toLowerCase(), 2n],
+    ]);
+    // The last USDC setting is stopped but still listed, so USDC has its card.
+    expect(balanceOnly([row({}, false)], balances, active)).toEqual([
+      { lendingAsset: ME, balance: 70n, activeSlots: 2n },
+      { lendingAsset: WETH, balance: 5n, activeSlots: 0n },
+    ]);
+    // With nothing listed (the last setting stopped, money kept set aside).
+    expect(balanceOnly([], balances, active).map((b) => b.lendingAsset)).toEqual([USDC, ME, WETH]);
   });
 });

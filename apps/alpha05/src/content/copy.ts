@@ -5926,6 +5926,13 @@ export const copy = {
     cardNoUntil: B('No end date'),
     cardProRata: B('Also lends to borrowers who pay only for the time borrowed'),
     cardEndedNote: A('No new loan can fit before its end date. Its waiting money stays set aside in your vault until you take it back or set a new date.'),
+    // #4096 — money left set aside in an asset no listed setting lends.
+    balanceTitle: B('{{lend}} set aside'),
+    balanceState: B('Set aside, not lending'),
+    balanceStateUnlisted: B('Set aside; the settings that lend it are not among those listed here'),
+    balanceAmount: B('Your Auto-lend balance: {{amount}}'),
+    balanceNote: A('No Auto-lend setting listed here lends this money, so it waits in your own vault until you take it back or start an Auto-lend on {{lend}} again.'),
+    balanceGoneNote: B('Nothing is left set aside in this asset, so this leaves the list once you close this.'),
     cardGoneNote: B('This Auto-lend is stopped with nothing set aside, so it leaves this list once you close this.'),
     cardStoppedNote: A('Stopped: nothing new is lent. Money still set aside stays in your vault until you take it back.'),
     changeTitle: B('Change Auto-lend'),
@@ -6006,6 +6013,8 @@ export const copy = {
     mRowTo: B('Paid to'),
     mToWallet: B('Your wallet, at once'),
     mLoseStopKeeps: A('The {{amount}} not lent stays set aside in your vault. You can take it back later.'),
+    mWhatBalance: B('Money set aside in {{lend}}, with no Auto-lend setting lending it'),
+    mLoseBalanceOnly: A('This takes back only money set aside and not lent. It changes no Auto-lend setting, and loans already made run on: each is on its own loan page under Positions, and is repaid to you as usual.'),
     mLoseLent: A('{{amount}} is counted against your most at once, and this step does not reach it. Each loan counts in full until its repayment is claimed or lent again, even after part is repaid.'),
   },
   accept: {
