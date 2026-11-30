@@ -12369,7 +12369,29 @@ library LibVaipakam {
         returns (uint256 fee)
     {
         Loan storage loan = storageSlot().loans[loanId];
-        return (loan.principal * lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp)) / 10000; // Basis points
+        return lateFeeOnPrincipal(loan, loan.principal, asOfTimestamp);
+    }
+
+    /// @dev The late-fee rate `loan` owes at `asOfTimestamp`, in BPS of the
+    ///      principal it is charged on: {lateFeeBpsAt} measured from the
+    ///      loan's own late-fee start ({LibLoanClock.lateFeeStart}). The one
+    ///      reading of the schedule for an ERC-20 loan; every late fee below
+    ///      is this rate on some principal.
+    function loanLateFeeBpsAt(Loan storage loan, uint256 asOfTimestamp) internal view returns (uint256) {
+        return lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp);
+    }
+
+    /// @dev The late fee on `principalAmount` of `loan`'s principal at
+    ///      `asOfTimestamp` ({loanLateFeeBpsAt}, rounded down). The whole
+    ///      principal for a full settlement ({calculateLateFeeAt}); the part a
+    ///      partial repayment retires after the due date, so retiring the
+    ///      principal in parts never escapes the fee the whole would owe.
+    function lateFeeOnPrincipal(Loan storage loan, uint256 principalAmount, uint256 asOfTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        return (principalAmount * loanLateFeeBpsAt(loan, asOfTimestamp)) / BASIS_POINTS;
     }
 
     /// @dev The late-fee schedule, in BPS of the principal the fee is based

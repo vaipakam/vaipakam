@@ -11,8 +11,11 @@ from #3810.
 The matcher's fee is no longer taken out of the lender's proceeds. It is
 paid on top, out of the collateral that pays each side, so the lender
 ranks first and receives the whole of what the match clears. Each leg of
-a match is sized so the paying collateral covers both the leg and its
-fee.
+a match is sized against the whole value of the paying collateral, and
+the fee takes only what that collateral has left after the leg. Where
+the collateral covers the debt but not the debt plus the fee, or the loan
+is under water, the fee shrinks, to nothing if need be, before the lender
+loses anything, and the match's event states the fee actually taken.
 
 A loan whose collateral the match uses up, without clearing everything it
 owed, now closes in that match instead of being left open with nothing

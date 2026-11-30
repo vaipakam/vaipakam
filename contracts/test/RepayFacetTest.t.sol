@@ -25,6 +25,7 @@ import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
@@ -929,6 +930,42 @@ contract RepayFacetTest is Test {
         ERC20Mock(mockERC20).mint(who, amount);
         vm.prank(who);
         ERC20Mock(mockERC20).approve(address(diamond), amount);
+    }
+
+    /// Wave 2 review P2-b — a part repayment after the due date pays the late
+    /// fee on the principal it retires, by the one late-fee rule. Retiring all
+    /// but one unit of the principal used to skip the fee the whole would owe.
+    /// The payer pays the same interest the whole would, 999 of the 1000, and
+    /// the fee on 999 (14 at 1.5%) of the whole's 15.
+    function test_partAfterDueDate_paysLateFeeOnRetiredPrincipal() public {
+        helperOfferLoan(); // loanId 1, ERC20 principal 1000, 30 days, allowsPartialRepay
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(1);
+        uint256 maturity = l.startTime + l.durationDays * 1 days;
+        vm.warp(maturity + 1 days + 1); // one whole day late: 1% + 0.5% = 150 bps
+        uint256 wholeDue = RepayFacet(address(diamond)).calculateRepaymentAmount(1);
+        address friend = _payer("friend", 10_000);
+
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit RepayFacet.PartialRepayLateFee(1, 999, 14, maturity);
+        vm.prank(friend);
+        RepayFacet(address(diamond)).repayPartial(1, 999);
+
+        uint256 spent = 10_000 - IERC20(mockERC20).balanceOf(friend);
+        assertEq(spent, wholeDue - 1 - 1, "interest + 999 + the late fee on 999");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(1).principal, 1, "1 left");
+    }
+
+    /// Inside the term a part repayment charges no late fee and states none.
+    function test_partInsideTerm_noLateFee() public {
+        helperOfferLoan();
+        address friend = _payer("friend", 10_000);
+        vm.recordLogs();
+        vm.prank(friend);
+        RepayFacet(address(diamond)).repayPartial(1, 500);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != RepayFacet.PartialRepayLateFee.selector, "no late fee event");
+        }
     }
 
     function _flag(address who) internal {
