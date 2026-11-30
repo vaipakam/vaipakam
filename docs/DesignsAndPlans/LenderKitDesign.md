@@ -261,3 +261,7 @@ Build the statement first, then the screen and the page when the lending balance
 3. Whether any interest payment event lacks the treasury share, which events the statement lists as deliberately left out, and the measured cost of the price read at ingest.
 4. The period and thresholds of the "slots like this one" read, where the slot history's own do not fit.
 5. For the term floor: the term a takeover's admission reads the floor at (the remaining term or the base term), confirmed against the takeover's code before the rule is written.
+
+## 17. Recorded after the index build (2026-11-30)
+
+The statement's build found money movements that no event states in full: the treasury's share on some interest payments, the lender's take in several terminal events, the opening fee per loan, the price of a direct or listed sale, the principal returned by a full swap-to-repay, and the payer and recipient on many settlement events. Ruling: these are closed in the refactor's event pass (#4107). Until then the statement leaves the cell empty with its reason and computes nothing. One stated divergence from section 6 follows from it: where an event names only the loan, the index derives the party from the position record at that event. Each such row is marked as derived, and a tie inside one block is marked as a tie and not resolved by a guess.
