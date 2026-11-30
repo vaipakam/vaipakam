@@ -94,6 +94,20 @@ library LibMarketLedger {
     ///         (`LibLendingBalance.requireRoomForSlot`).
     error LedgerClosingDaysFull(address owner, address lendingAsset);
 
+    /// @dev The most one slot adds to its lender's open room: unused
+    ///      exposure above it is recorded as this. It is the cap {syncLender}
+    ///      puts on a lending balance, so a lender's share of Available (the
+    ///      lesser of balance and open room) and every step of its schedule
+    ///      come out the same as from the uncapped rooms: while a capped
+    ///      slot's room is in the open room, the room is at least every
+    ///      balance it is compared with. And because each slot's share is at
+    ///      most 2^128 - 1, the sum of any number of them that can exist
+    ///      fits a day's `uint192` exactly (it would take 2^64 slots to
+    ///      overflow), so the room recorded for a day is the true sum, and
+    ///      taking a slot's share out when its window closes or it changes
+    ///      leaves exactly the others.
+    uint256 internal constant SLOT_ROOM_CAP = type(uint128).max;
+
     /// @dev Today's UTC day number. Days are numbered from 1 (day 1 =
     ///      1970-01-01 UTC), so 0 can mean "no lend-until time" in a record
     ///      and "never touched" in a counter.
@@ -116,8 +130,9 @@ library LibMarketLedger {
 
     /// @dev What a slot adds to its lender's open room now: its unused
     ///      exposure, zero when below its smallest fill, when inactive or
-    ///      when past its fill window. `day` is the UTC day its window closes
-    ///      (0 = none, or no room).
+    ///      when past its fill window, and at most {SLOT_ROOM_CAP} (an
+    ///      unlimited slot reads as that). `day` is the UTC day its window
+    ///      closes (0 = none, or no room).
     function slotRoom(LibVaipakam.LenderIntent storage intent, uint256 live)
         internal
         view
@@ -129,7 +144,7 @@ library LibMarketLedger {
         uint256 exposure = intent.maxExposure;
         uint256 r = exposure > live ? exposure - live : 0;
         if (r == 0 || r < intent.minFillAmount) return (0, 0);
-        room = r > type(uint192).max ? type(uint192).max : uint192(r);
+        room = uint192(r > SLOT_ROOM_CAP ? SLOT_ROOM_CAP : r);
     }
 
     /// @dev What a slot could lend now: the lesser of its room and its
@@ -348,11 +363,11 @@ library LibMarketLedger {
             LibVaipakam.LedgerDay storage d = r.closing[i];
             if (d.day != day) continue;
             if (add) {
-                // Saturating: a slot's room is capped at uint192 max, so two
-                // unlimited slots closing the same day must not overflow
-                // here (this runs inside repayments and defaults).
-                uint256 sum = uint256(d.amount) + amount;
-                d.amount = sum > type(uint192).max ? type(uint192).max : uint192(sum);
+                // Exact: each slot's share is at most {SLOT_ROOM_CAP}, so the
+                // sum never reaches the field's limit (this runs inside
+                // repayments and defaults, so it must not revert, and a
+                // saturated sum could not be taken apart again).
+                d.amount += amount;
             } else if (d.amount > amount) {
                 d.amount -= amount;
             } else {

@@ -263,7 +263,10 @@ contract MarketLedgerFacet {
     ///         {getMarketLedger}.
     /// @return room      Its unused exposure while active and inside its fill
     ///         window, zero below its smallest fill: its part of its owner's
-    ///         open room.
+    ///         open room. At most 2^128 - 1: a slot with no exposure limit
+    ///         (or more unused exposure than that) reads as 2^128 - 1, the
+    ///         same cap a lending balance gets, so the lender's figures and
+    ///         their sums stay exact.
     /// @return couldFill What it could lend now: the lesser of `room` and its
     ///         owner's lending balance, zero below its smallest fill. The
     ///         owner's other slots draw on the same balance, and the first

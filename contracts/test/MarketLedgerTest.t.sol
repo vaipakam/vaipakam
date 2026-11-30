@@ -343,6 +343,44 @@ contract MarketLedgerExpiryTest is MarketLedgerBase {
         assertEq(_available(), 1000 ether, "rolling agrees with the read");
     }
 
+    /// @dev r24 — two slots with no exposure limit closing on the same day:
+    ///      each adds the capped room once, the day's sum is exact, so when
+    ///      the day passes the open room and Available fall to the undated
+    ///      slot alone (a saturated sum used to leave the full room behind).
+    ///      Taking one of them out before the day leaves exactly the other.
+    function test_twoUnlimitedSlotsClosingTheSameDay_leaveExactly() public {
+        _fund(100 * PRINCIPAL);
+        uint64 until = uint64(vm.getBlockTimestamp() + 10 days);
+        _setUntil(0, type(uint256).max, until);
+        _setUntil(1, type(uint256).max, until);
+        _set(mockCollateralERC20, 2, 1000 ether, false); // no lend-until
+        uint256 cap = LibMarketLedger.SLOT_ROOM_CAP;
+        (uint256 room0,,) = MarketLedgerFacet(address(diamond)).getSlotLedger(lender, mockERC20, mockCollateralERC20, 0);
+        assertEq(room0, cap, "an unlimited slot reads as the cap");
+        (, uint256 openRoom,,) = MarketLedgerFacet(address(diamond)).getLenderLedger(lender, mockERC20);
+        assertEq(openRoom, 2 * cap + 1000 ether, "the open room is the exact sum");
+        assertEq(_available(), 100 * PRINCIPAL, "the balance binds");
+
+        // Take one unlimited slot out before its day: exactly the other stays.
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 1);
+        (, openRoom,,) = MarketLedgerFacet(address(diamond)).getLenderLedger(lender, mockERC20);
+        assertEq(openRoom, cap + 1000 ether, "cancelling one leaves the other's share");
+        _setUntil(1, type(uint256).max, until);
+
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        uint256 share;
+        (, openRoom,, share) = MarketLedgerFacet(address(diamond)).getLenderLedger(lender, mockERC20);
+        assertEq(openRoom, 1000 ether, "both unlimited slots leave on their day");
+        assertEq(share, 1000 ether, "the lender's share is the undated room");
+        assertEq(_available(), 1000 ether, "Available follows with no write");
+        _rollAll();
+        assertEq(_available(), 1000 ether, "rolled total agrees");
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).cancelLenderIntent(mockERC20, mockCollateralERC20, 2);
+        assertEq(_available(), 0, "nothing is left behind once the last slot goes");
+    }
+
     /// @dev A balance smaller than the room: the dated slot's closing lowers
     ///      Available only by what the balance loses.
     function test_expiryLowersOnlyWhatTheBalanceLoses() public {

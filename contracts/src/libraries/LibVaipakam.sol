@@ -1674,8 +1674,9 @@ library LibVaipakam {
 
     /// @dev #3811 — what one Auto-lend slot last added to its lender's open
     ///      room, and the UTC day its fill window closes (0 = none). A
-    ///      slot's room is capped at `type(uint192).max`, so no sum of rooms
-    ///      can overflow.
+    ///      slot's room is capped at `LibMarketLedger.SLOT_ROOM_CAP`
+    ///      (2^128 - 1), so every sum of rooms, overall and per closing
+    ///      day, is exact.
     struct SlotRoomRecord {
         uint192 room;
         uint64 day;
