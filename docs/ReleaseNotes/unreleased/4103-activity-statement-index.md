@@ -63,3 +63,5 @@ The twenty-third pass ties a parked treasury share to its own settlement. When o
 The twenty-fourth pass keeps a long statement linear: whether the wallet is a replaced account is found once per statement, and a parked share reads only its own transaction's events.
 
 The twenty-fifth pass gives the seller-claim replay every event that ends a payment, from the one list the payment rules use, in the builder and in the history the route reads. A reserve payment before a sale in the same transaction is no longer joined to the sale's release of held interest, so that release can no longer close a claim still owed.
+
+The twenty-sixth pass pairs each settlement with its own payment's interest only. Two payments in one transaction can carry the same interest (a partial repayment, a lender sale, then a full repayment), and the full repayment's breakdown no longer takes the earlier payment's interest, so the outgoing lender keeps its receipt and the buyer is not shown it twice. The holder of each loan side is also read from an index built once per statement, so a statement over many loans stays linear.

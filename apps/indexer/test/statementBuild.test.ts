@@ -20,7 +20,7 @@ import {
   type StatementInput,
   type StoredPrice,
 } from '../src/statement/build';
-import { FALLBACK_MOVE, ROW_RULES, holderNamedRules, type AmountRef, type RowRule } from '../src/statement/rowTable';
+import { FALLBACK_MOVE, ROW_RULES, holderNamedRules, interestPairs, type AmountRef, type RowRule } from '../src/statement/rowTable';
 
 const CHAIN = 84532;
 const USDC = '0x' + 'ee'.repeat(20);
@@ -413,7 +413,8 @@ describe('statement rows: scenarios', () => {
 
   it('does not show LoanInterestPaid twice beside a richer statement of the same payment', () => {
     const tx = '0x06';
-    const events = [repay({}, { tx }), ev('LoanInterestPaid', { gross: '50000', asset: USDC }, { tx })];
+    // The contract states the payment's LoanInterestPaid first, then its breakdown.
+    const events = [ev('LoanInterestPaid', { gross: '50000', asset: USDC }, { tx }), repay({}, { tx })];
     const rows = buildStatement(input(LENDER, events)).rows;
     expect(rows.filter((r) => r.kind === 'Interest received').length).toBe(1);
   });
@@ -981,6 +982,20 @@ describe('statement rows: review round 9 (#4106)', () => {
     expect(cost.map((r) => [r.direction, r.amount])).toEqual([['out', '60']]);
   });
 
+  it('builds a statement over many loans in linear time', () => {
+    const N = 10_000;
+    const many = Array.from({ length: N }, (_, i) =>
+      ev('LoanInterestPaid', { gross: '10' }, { loanId: i + 1, block: 100 + i, tx: '0x' + i.toString(16).padStart(64, '0') }),
+    );
+    const acquisitions = Array.from({ length: N }, (_, i) => [
+      { loanId: i + 1, wallet: LENDER, role: 'lender' as const, fromAt: T0, block: 10, logIndex: 0 },
+      { loanId: i + 1, wallet: BORROWER, role: 'borrower' as const, fromAt: T0, block: 10, logIndex: 0 },
+    ]).flat();
+    const t = Date.now();
+    expect(buildStatement(input(LENDER, many, { acquisitions })).rows).toHaveLength(N);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
   it('builds a statement of many receipts with no seller claims in linear time', () => {
     const many = Array.from({ length: 20_000 }, (_, i) =>
       ev('LoanInterestPaid', { gross: '10' }, { block: 100 + i, tx: '0x' + i.toString(16).padStart(64, '0') }),
@@ -1190,6 +1205,24 @@ describe('statement rows: parked interest released at a sale (#4106 follow-up)',
       ev('LoanSaleCompleted', {}, { tx: sale, block: 50 }),
     ];
     expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '0', paidAtClose: [], open: true });
+  });
+});
+
+describe('statement rows: review round 26 (#4106)', () => {
+  it('pairs each richer statement with its own payment’s interest when two payments carry the same gross', () => {
+    // A partial repayment of 10 interest, a lender sale, then a full repayment of 10 interest.
+    const tx = {
+      events: [
+        { name: 'LoanInterestPaid', args: { gross: '10' } },
+        { name: 'PartialRepaid', args: {} },
+        { name: 'LoanSold', args: {} },
+        { name: 'LoanInterestPaid', args: { gross: '10' } },
+        { name: 'LoanSettlementBreakdown', args: { interest: '10', lateFee: '0' } },
+        { name: 'LoanRepaid', args: {} },
+      ],
+    };
+    // The breakdown covers the second LoanInterestPaid, never the partial repayment's.
+    expect([...interestPairs(tx).entries()]).toEqual([[3, 4]]);
   });
 });
 

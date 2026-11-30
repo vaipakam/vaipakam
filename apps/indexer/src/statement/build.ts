@@ -268,8 +268,25 @@ type Holder = { wallet: string; exact: boolean } | { tied: string[] } | null;
  * Two wallets taking the side in the same second are a tie either way (see
  * below).
  */
+const acquisitionIndexes = new WeakMap<readonly Acquisition[], Map<string, Acquisition[]>>();
+/** `acqs` grouped by loan and side, built once per list, so each holder read stays bounded by its own side's history. */
+function acquisitionsOf(acqs: readonly Acquisition[], loanId: number, role: LoanSide): readonly Acquisition[] {
+  let m = acquisitionIndexes.get(acqs);
+  if (!m) {
+    m = new Map<string, Acquisition[]>();
+    for (const a of acqs) {
+      const k = `${a.loanId}|${a.role}`;
+      const l = m.get(k);
+      if (l) l.push(a);
+      else m.set(k, [a]);
+    }
+    acquisitionIndexes.set(acqs, m);
+  }
+  return m.get(`${loanId}|${role}`) ?? [];
+}
+
 export function holderAt(acqs: readonly Acquisition[], loanId: number, role: LoanSide, ev: StatementEvent): Holder {
-  const mine = acqs.filter((a) => a.loanId === loanId && a.role === role);
+  const mine = acquisitionsOf(acqs, loanId, role);
   if (mine.length === 0) return null;
   const before = (a: Acquisition): 'yes' | 'no' | 'maybe' => {
     if (a.block !== null && a.logIndex !== null) {

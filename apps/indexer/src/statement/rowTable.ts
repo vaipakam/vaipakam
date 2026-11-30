@@ -376,7 +376,10 @@ const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as 
  *    interest emits none and so covers none: an earlier payment's event in
  *    the transaction stays that payment's own.
  *    A richer statement whose figure matches none covers the last uncovered
- *    one before it, so one payment is never counted twice.
+ *    one before it in its own payment, so one payment is never counted twice;
+ *  - every match, by figure or not, stays inside the statement's own payment
+ *    (after the previous payment's end, before the statement), so two
+ *    payments of the same gross in one transaction keep their own events.
  *
  * Returns the places (in `tx.events`) of the covered ones.
  */
@@ -398,9 +401,14 @@ export function interestPairs(tx: TxScope): Map<number, number> {
     // A payment of no interest emits no LoanInterestPaid, so it claims none:
     // an earlier payment's event in the same transaction stays its own.
     if (gross === 0n) return;
-    const i = lip.find((j) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
+    // Only inside its own payment: after the previous payment's end and
+    // before the statement (each payment states its LoanInterestPaid first).
+    // Two payments in one transaction can carry the same gross, so a match
+    // by amount alone could take the other payment's event.
+    const from = statementPaymentStart(tx, by);
+    const i = lip.find((j) => j >= from && j < by && !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
     if (i !== undefined) covered.set(i, by);
-    else unpaired.push({ by, from: 0 });
+    else unpaired.push({ by, from });
   };
   tx.events.forEach((e, by) => {
     if (e.name === 'LoanSettlementBreakdown') claimBy(by, num(e.args.interest) + num(e.args.lateFee));
@@ -497,6 +505,20 @@ function ownInterestEventOf(tx: TxScope, at: number): number | null {
 function paymentStart(tx: TxScope, at: number): number {
   for (let i = at - 1; i >= 0; i--) if (INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) return i + 1;
   return 0;
+}
+
+/**
+ * Where the payment a richer statement at `at` closes starts. A payment
+ * states itself in more than one closing event (a repayment's
+ * LoanSettlementBreakdown and LoanRepaid), so the closing events right
+ * before the statement, with nothing between them, are that same payment's
+ * and are stepped over; the payment starts after the previous payment's end
+ * beyond them.
+ */
+function statementPaymentStart(tx: TxScope, at: number): number {
+  let i = at - 1;
+  while (i >= 0 && INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) i--;
+  return paymentStart(tx, i + 1);
 }
 
 /**
