@@ -101,6 +101,19 @@ describe('RatesView', () => {
     expect(out).toContain('could not read this point’s whole look-back');
   });
 
+  it('says a point is withheld because too few separate wallets lent or borrowed, not by the bare reason code', () => {
+    const out = html(
+      ready(
+        curve((a) => {
+          const t = a.ownLoans.terms.find((x) => x.days === 7)!;
+          Object.assign(t, { reason: 'wallet-cap-not-met', loans: 6, lenders: 1, borrowers: 2 });
+        }),
+      ),
+    );
+    expect(out).toContain('too few separate lenders or borrowers');
+    expect(out).not.toContain('wallet-cap-not-met)');
+  });
+
   it('states the rule from the index answer, not a copy kept in the app', () => {
     const out = html(ready(curve()));
     expect(out).toContain('How this is computed');

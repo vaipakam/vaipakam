@@ -29,6 +29,10 @@ const DAY = 86_400;
 export const REFERENCE_NOT_PUBLISHED = 'not-published';
 /** The own-loans withheld reason that means "not enough loans yet". */
 export const NOT_ENOUGH_LOANS = 'not-enough-loans';
+/** The own-loans withheld reason that means no lender or borrower could be
+ *  kept under the rule's per-wallet share (a fifth of the weight on each side): the loans come from too few
+ *  separate wallets. */
+export const WALLET_CAP_NOT_MET = 'wallet-cap-not-met';
 /** The terms the index publishes, and so the ones the history accepts. */
 export const CURVE_TERMS = [7, 30, 90, 180, 365] as const;
 /** The history windows the index accepts. */

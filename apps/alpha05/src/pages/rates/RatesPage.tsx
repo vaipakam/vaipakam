@@ -9,6 +9,7 @@ import {
   DEFAULT_HISTORY_RANGE,
   HISTORY_RANGES,
   NOT_ENOUGH_LOANS,
+  WALLET_CAP_NOT_MET,
   REFERENCE_NOT_PUBLISHED,
   bpsPercent,
   readRateCurve,
@@ -442,6 +443,7 @@ function withheldWhy(f: OwnFigure, text: Text, format: Format): string {
   if (f.state === 'not-computed') return text('rates.notComputedWhy');
   if (f.reason === NOT_ENOUGH_LOANS) return text('rates.withheldLoans');
   if (f.reason === 'history-incomplete') return text('rates.withheldHistory');
+  if (f.reason === WALLET_CAP_NOT_MET) return text('rates.withheldWalletCap');
   return format('rates.withheldOther', { reason: f.reason ?? text('rates.noReason') });
 }
 
