@@ -309,19 +309,23 @@ export function holderAt(acqs: readonly Acquisition[], loanId: number, role: Loa
 }
 
 /**
- * Whether the platform had recorded `wallet` as a replaced (retired)
- * protected account at or before `ev`: a ProtectionApplied naming it with
- * `retired` set. The replacement itself happens in the account's vault, which
- * the index does not read, so it may precede this record.
+ * When the platform first recorded `wallet` as a replaced (retired)
+ * protected account: the earliest ProtectionApplied naming it with `retired`
+ * set, or null. The replacement itself happens in the account's vault, which
+ * the index does not read, so it may precede this record. Found once per
+ * statement, so each row asks only whether it comes at or after that point.
  */
-function replacedBy(events: readonly StatementEvent[], wallet: string, ev: StatementEvent): boolean {
-  return events.some(
-    (e) =>
-      e.kind === 'ProtectionApplied' &&
-      (e.args.retired === true || e.args.retired === 'true') &&
-      lc(String(e.args.account ?? '')) === wallet &&
-      (e.block < ev.block || (e.block === ev.block && e.logIndex <= ev.logIndex)),
-  );
+function firstRetirement(events: readonly StatementEvent[], wallet: string): { block: number; logIndex: number } | null {
+  let first: { block: number; logIndex: number } | null = null;
+  for (const e of events) {
+    if (e.kind !== 'ProtectionApplied') continue;
+    if (!(e.args.retired === true || e.args.retired === 'true')) continue;
+    if (lc(String(e.args.account ?? '')) !== wallet) continue;
+    if (!first || e.block < first.block || (e.block === first.block && e.logIndex < first.logIndex)) {
+      first = { block: e.block, logIndex: e.logIndex };
+    }
+  }
+  return first;
 }
 
 /** The first wallet a companion event of the transaction names, in the order the rule lists them. */
@@ -484,6 +488,23 @@ function txStartOf(events: readonly StatementEvent[], ev: StatementEvent): State
   return { ...ev, logIndex: first - 1 };
 }
 
+const NO_MARKS: readonly LoanMark[] = [];
+const txIndexes = new WeakMap<readonly { txHash: string }[], Map<string, { txHash: string }[]>>();
+/** `list` grouped by transaction, built once per list. */
+function byTx<T extends { txHash: string }>(list: readonly T[]): Map<string, T[]> {
+  let m = txIndexes.get(list) as Map<string, T[]> | undefined;
+  if (!m) {
+    m = new Map<string, T[]>();
+    for (const x of list) {
+      const l = m.get(x.txHash);
+      if (l) l.push(x);
+      else m.set(x.txHash, [x]);
+    }
+    txIndexes.set(list, m);
+  }
+  return m;
+}
+
 /**
  * The treasury share parked for the settlement `ev`: the TreasuryShareParked
  * events of its transaction from the payer its `ref.owner` field names, in
@@ -507,11 +528,15 @@ function parkedShareBefore(
   if (!isAddress(owner) || !isAddress(asset)) return 0n;
   const before = (e: { txHash: string; block: number; logIndex: number }) =>
     e.txHash === ev.txHash && e.block === ev.block && e.logIndex < ev.logIndex;
-  const inTx = events.filter(before);
+  // Only this transaction's events are read (indexed once per statement), so
+  // a statement of many sales stays linear.
+  const inTx = (byTx(events).get(ev.txHash) ?? []).filter(before);
   // The loans' events this statement does not state (another wallet's loan
   // repaid in the same transaction) are read from the marks, so the boundary
   // never depends on which loans the wallet is party to.
-  const otherLoan = [...inTx, ...marks.filter(before)].filter((e) => e.loanId !== null && e.loanId !== ev.loanId);
+  const otherLoan = [...inTx, ...(byTx(marks).get(ev.txHash) ?? []).filter(before)].filter(
+    (e) => e.loanId !== null && e.loanId !== ev.loanId,
+  );
   const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind).map((e) => e.logIndex), ...otherLoan.map((e) => e.logIndex));
   let sum = 0n;
   const counted = new Set<number>();
@@ -592,6 +617,9 @@ function integratorPayoutAt(events: readonly StatementEvent[], integrator: unkno
 /** Builds the statement. `vpfi` is the platform token on the network. */
 export function buildStatement(input: StatementInput, vpfi?: string): Statement {
   const me = lc(input.wallet);
+  const retiredAt = firstRetirement(input.events, me);
+  const accountReplaced = (ev: StatementEvent) =>
+    retiredAt !== null && (retiredAt.block < ev.block || (retiredAt.block === ev.block && retiredAt.logIndex <= ev.logIndex));
   const rows: StatementRow[] = [];
   const marks = new Map<MarkCode, StatementMark>();
   // The transaction scope: events of the same transaction on the same loan, in log order.
@@ -637,7 +665,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       if (rule.rentalOnly && opening && opening.assetType === 0) continue;
       const replaced = loanId !== null && replacedBefore(replacements.get(loanId), ev);
-      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents, replaced)) {
+      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents, replaced, accountReplaced(ev))) {
         row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
       }
@@ -658,6 +686,8 @@ function rowsOf(
   vpfi: string | undefined,
   claimEvents: ReadonlyMap<number, StatementEvent[]>,
   replaced: boolean,
+  /** The wallet was a retired protected account at this event (see firstRetirement). */
+  accountReplaced: boolean,
 ): StatementRow[] {
   const out: StatementRow[] = [];
   let baseAmount = readAmount(rule.amount, ev.args, opening, replaced);
@@ -666,7 +696,7 @@ function rowsOf(
     baseAmount = own === null ? null : baseAmount - own;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
-  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? [], ev, rule.parkedTreasuryShare) : 0n;
+  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? NO_MARKS, ev, rule.parkedTreasuryShare) : 0n;
   if (baseAmount !== null) baseAmount += parked;
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);
@@ -702,7 +732,7 @@ function rowsOf(
       }
       // Placed by holding alone on an account a replacement had retired: its
       // replacement wallet acts for it and the index cannot name that wallet.
-      if (replacedBy(input.events, me, ev)) {
+      if (accountReplaced) {
         rowMarks.push(MARK_ACCOUNT_REPLACED);
         rowCodes.push('account-replaced');
       }
