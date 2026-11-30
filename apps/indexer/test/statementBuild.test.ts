@@ -20,7 +20,7 @@ import {
   type StatementInput,
   type StoredPrice,
 } from '../src/statement/build';
-import { FALLBACK_MOVE, ROW_RULES, holderNamedRules, interestPairs, type AmountRef, type RowRule } from '../src/statement/rowTable';
+import { FALLBACK_MOVE, ROW_RULES, holderNamedRules, interestPairs, sellerPaymentsOf, type AmountRef, type RowRule } from '../src/statement/rowTable';
 
 const CHAIN = 84532;
 const USDC = '0x' + 'ee'.repeat(20);
@@ -1477,5 +1477,44 @@ describe('statement rows: review round 22 (#4106)', () => {
     const st = buildStatement(input(BORROWER, named));
     expect(st.rows.every((r) => !r.markCodes.includes('account-replaced'))).toBe(true);
     expect(buildStatement(input(BORROWER, [...before, retire, ...after])).marks.map((m) => m.code)).toContain('account-replaced');
+  });
+});
+
+describe('statement rows: review round 28 (#4106)', () => {
+  it('takes a terminal seller-claim close batched after a repayment off that repayment’s receipt', () => {
+    const tx = '0x' + '7f'.repeat(32);
+    const recorded = ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '20', grossOwed: '20', openClaims: '1' }, { block: 50 });
+    // Contract order: the interest, the breakdown, the repayment; then the
+    // seller's claim splits the lender claim row the repayment wrote.
+    const repay = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '100' }, { tx, block: 120 }),
+      ev('LoanSettlementBreakdown', { principal: '1000', interest: '100', lateFee: '0', treasuryShare: '5' }, { tx, block: 120 }),
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '100', lateFeePaid: '0' }, { tx, block: 120 }),
+    ];
+    const close = ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '19', asset: USDC, paid: '19', credited: '19', fullyPaid: true }, { tx, block: 120 });
+    const rows = buildStatement(input(LENDER, [recorded, ...repay, close])).rows.filter((r) => r.direction === 'in');
+    expect(rows.map((r) => [r.kind, r.amount, r.fee])).toEqual([
+      ['Principal returned', '1000', null],
+      ['Interest received', '81', '5'],
+    ]);
+    expect(rows.every((r) => !r.markCodes.includes('seller-share-open'))).toBe(true);
+    // Claimed in a later transaction instead: the receipt is marked, not reduced.
+    const later = ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '19', asset: USDC, paid: '19', credited: '19', fullyPaid: true }, { tx: '0x' + '80'.repeat(32), block: 130 });
+    const open = buildStatement(input(LENDER, [recorded, ...repay, later])).rows.find((r) => r.kind === 'Interest received')!;
+    expect([open.amount, open.markCodes.includes('seller-share-open')]).toEqual(['100', true]);
+  });
+
+  it('gives a close after an interest-paying settlement to that settlement only, never to an earlier hand-over', () => {
+    const tx = {
+      events: [
+        { name: 'FallbackCustodyMoved', args: {} },
+        { name: 'LoanInterestPaid', args: { gross: '100' } },
+        { name: 'LoanSettlementBreakdown', args: { interest: '100', lateFee: '0' } },
+        { name: 'LoanRepaid', args: {} },
+        { name: 'SellerInterestClaimClosed', args: {} },
+      ],
+    };
+    expect(sellerPaymentsOf({ ...tx, self: 2 })).toEqual([4]);
+    expect(sellerPaymentsOf({ ...tx, self: 0 })).toEqual([]);
   });
 });

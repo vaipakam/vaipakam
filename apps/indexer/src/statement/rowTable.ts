@@ -461,12 +461,38 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
       }
     }
   }
-  return all.filter(
-    (i) =>
-      // A release at a sale of interest held for the lender pays no claim,
-      // so it is never taken off any payment.
-      !parkedReleaseAtSale({ events: tx.events, self: i }) && i >= from && ownInterestEventOf(tx, i) === anchor,
-  );
+  return all.filter((i) => {
+    // A release at a sale of interest held for the lender pays no claim,
+    // so it is never taken off any payment.
+    if (parkedReleaseAtSale({ events: tx.events, self: i })) return false;
+    const own = ownInterestEventOf(tx, i);
+    if (own !== null) return own === anchor;
+    // A terminal close after a settlement that paid interest splits that
+    // settlement's recovery: it is that payment's, and no other event's.
+    const settled = closedSettlementOf(tx, i);
+    if (settled !== undefined && settled !== null) return settled === anchor;
+    return anchor === null && i >= from;
+  });
+}
+
+/**
+ * The settlement whose recovery the terminal seller-claim close at `at`
+ * splits, when that settlement is earlier in the same transaction: the
+ * terminal split runs on the lender claim row the last settlement before it
+ * wrote, so a close batched after a repayment reduces that repayment's
+ * receipt. Returned as that settlement's LoanInterestPaid place (null when it
+ * paid no interest); undefined when `at` is no such close (not a close, or no
+ * settlement ends before it in the transaction).
+ */
+function closedSettlementOf(tx: TxScope, at: number): number | null | undefined {
+  if (tx.events[at]?.name !== 'SellerInterestClaimClosed') return undefined;
+  const end = paymentStart(tx, at) - 1;
+  if (end < 0) return undefined;
+  // A settlement states itself in adjacent closing events (a repayment's
+  // LoanSettlementBreakdown and LoanRepaid): its interest is before the first.
+  let first = end;
+  while (first > 0 && INTEREST_PAYMENT_ENDS.has(tx.events[first - 1]!.name)) first--;
+  return ownInterestEventOf(tx, first);
 }
 
 /**
