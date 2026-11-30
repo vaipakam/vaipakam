@@ -8,6 +8,7 @@ import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibSettingsLoosening} from "../libraries/LibSettingsLoosening.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {ExitInstructionFacet} from "./ExitInstructionFacet.sol";
@@ -171,7 +172,7 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
         LibStandingInstructions.promoteExit(s, b, br);
         uint64 v = LibBorrowing.bumpVersion(br);
         uint32 delay = _delayOf(owner);
-        if (delay != 0 && _loosens(br.exitLive, next)) {
+        if (delay != 0 && LibSettingsLoosening.exitLoosens(br.exitLive, next)) {
             // A loosening waits the delay, and is refused while the owner's
             // vault is locked (`queueExitChange`): a lock holds the
             // settings where they are. A tightening applies at once below.
@@ -272,19 +273,6 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
             if (cfg.targetHf < tMin || cfg.targetHf > tMax) revert ExitTargetOutOfBounds(cfg.targetHf, tMin, tMax);
             n.targetHf = cfg.targetHf;
         }
-    }
-
-    /// @dev One rule for the protected delay (design §4.1): a change waits
-    ///      when it can cause more collateral to be sold, or sold at a worse
-    ///      price. From nothing, every setting does.
-    function _loosens(LibVaipakam.ExitSettings memory cur, LibVaipakam.ExitSettings memory next)
-        private
-        pure
-        returns (bool)
-    {
-        return cur.form == LibVaipakam.EXIT_FORM_NONE || next.form != cur.form || next.levelHf > cur.levelHf
-            || next.targetHf > cur.targetHf || next.toleranceBps > cur.toleranceBps
-            || (next.actInFastMarket && !cur.actInFastMarket);
     }
 
     /// @dev The owner's protected delay, 0 when protected mode does not

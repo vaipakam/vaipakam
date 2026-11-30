@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibSettingsLoosening} from "../libraries/LibSettingsLoosening.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -28,9 +29,9 @@ import {ExitInstructionFacet} from "./ExitInstructionFacet.sol";
  *         call, or {openBorrowing}. Here the owner also:
  *         - gathers another loan of theirs on the pair into it ({gather}).
  *           The borrowing's settings must be able to run on the loan. On a
- *           protected account a gather into a borrowing with an exit
- *           instruction waits the account's delay, since the instruction may
- *           sell that loan's collateral ({completeGather}, {cancelGather});
+ *           protected account a gather that loosens anything for that loan
+ *           (a sale instruction, or higher renewal limits) waits the
+ *           account's delay ({completeGather}, {cancelGather});
  *         - separates a loan out of it ({separate}), immediately.
  *
  *         A loan stops counting by itself when it closes or its borrower token
@@ -105,8 +106,12 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
     /// @notice Gather `loanId` (the owner's, on the borrowing's pair) into
     ///         `borrowingId`. The borrowing's settings must be able to run on
     ///         it. Immediate, unless the owner is a protected account and the
-    ///         borrowing carries an exit instruction: then it waits the
-    ///         account's delay and joins on {completeGather}.
+    ///         gather loosens anything for this loan that a direct change
+    ///         would wait for (a sale instruction switched on, sooner or at a
+    ///         worse price; renewal limits switched on or a higher highest
+    ///         rate), compared with the settings the loan has now: then it
+    ///         waits the account's delay and joins on {completeGather}. A
+    ///         gather that only tightens is immediate.
     /// @dev    A loan counting in another borrowing leaves it on joining
     ///         (that borrowing's reserves stay where they are).
     function gather(uint256 borrowingId, uint256 loanId) external nonReentrant {
@@ -118,8 +123,11 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         _requireCarriable(borrowingId, loanId);
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
         uint32 delay = LibProtectedAccount.governs(c) ? c.delay : 0;
-        bool exitSet = br.exitLive.form != LibVaipakam.EXIT_FORM_NONE || br.exitPendingAt != 0;
-        if (delay != 0 && exitSet) {
+        // The loan comes under this borrowing's settings, so the gather is
+        // checked as the change it is for that loan: against the settings
+        // it has now (its current borrowing's, or none), one rule with the
+        // direct change (`LibSettingsLoosening`).
+        if (delay != 0 && LibSettingsLoosening.gatherLoosens(s, LibBorrowing.current(s, loanId), borrowingId)) {
             // A lock holds what the owner's borrowings act on: no gather
             // waits out a delay under it (and a lock cancels the ones
             // waiting, `ProtectedAccountFacet`).

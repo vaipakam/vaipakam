@@ -18,6 +18,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -1091,6 +1092,107 @@ contract ExitInstructionTest is SetupTest {
         vm.prank(borrowerEoa);
         BorrowingFacet(address(diamond)).gather(b, LOAN2);
         assertEq(BorrowingFacet(address(diamond)).getPendingGather(LOAN2).borrowingId, b);
+    }
+
+    // ─── 11c — a gather waits exactly when it loosens for that loan ──
+    //
+    // The loan gathered is compared with the settings it has now (its own
+    // borrowing's, or none): any loosening a direct change would wait for
+    // makes the gather wait, whether or not the destination carries an
+    // exit instruction, and a gather that only tightens is immediate.
+
+    /// @dev Renewal limits on `loanId`'s borrowing (opened at first use).
+    function _caps(uint256 loanId, uint16 maxRateBps) internal {
+        vm.prank(borrowerEoa);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
+            0, loanId, true, 0, maxRateBps, uint64(vm.getBlockTimestamp() + 365 days), 0
+        );
+    }
+
+    /// @dev An exit instruction on `loanId`'s borrowing, in force once the
+    ///      protected delay has passed.
+    function _exitOn(uint256 loanId, uint16 tol) internal {
+        vm.prank(borrowerEoa);
+        _xs().setExitInstruction(0, loanId, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, tol, LEVEL, 0));
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+    }
+
+    /// @dev Gather LOAN2 into LOAN's borrowing and report whether it waits.
+    function _gatherWaits() internal returns (bool) {
+        uint256 b = _b();
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+        uint256 pendingTo = BorrowingFacet(address(diamond)).getPendingGather(LOAN2).borrowingId;
+        if (pendingTo == 0) assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), b, "joined at once");
+        else assertEq(pendingTo, b, "waits to join this borrowing");
+        return pendingTo != 0;
+    }
+
+    function _twoLoansProtected() internal {
+        _scaffold(true);
+        _scaffoldSecond();
+        _protect();
+    }
+
+    function test_11c_gather_higherHighestRate_waits_noExitInstruction() public {
+        _twoLoansProtected();
+        _caps(LOAN2, 500);
+        uint256 own = BorrowingFacet(address(diamond)).borrowingOf(LOAN2);
+        _caps(LOAN, 2000);
+        assertEq(_view().live.form, 0, "the destination carries no exit instruction");
+        assertTrue(_gatherWaits(), "5% to 20% highest rate waits");
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), own, "the loan keeps its old limits meanwhile");
+    }
+
+    function test_11c_gather_renewalSwitchedOn_waits() public {
+        _twoLoansProtected();
+        _caps(LOAN, 500);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), 0, "the loan counts in no borrowing");
+        assertTrue(_gatherWaits(), "renewal limits switched on for the loan wait");
+    }
+
+    function test_11c_gather_looserExit_waits() public {
+        _twoLoansProtected();
+        _exitOn(LOAN2, 90);
+        _exitOn(LOAN, 100);
+        assertTrue(_gatherWaits(), "a wider tolerance waits");
+    }
+
+    function test_11c_gather_waitingExitChangeThatLoosens_waits() public {
+        _twoLoansProtected();
+        _exitOn(LOAN2, 100);
+        _exitOn(LOAN, 100);
+        // A loosening on the destination waits its own delay; the gathered
+        // loan would come under it when it applies.
+        vm.prank(borrowerEoa);
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 200, LEVEL, 0));
+        assertTrue(_view().pendingAt != 0, "the loosening waits");
+        assertTrue(_gatherWaits(), "a gather under a waiting loosening waits");
+    }
+
+    function test_11c_gather_onlyTightens_immediate() public {
+        _twoLoansProtected();
+        _caps(LOAN2, 2000);
+        _exitOn(LOAN2, 100);
+        _caps(LOAN, 500);
+        _exitOn(LOAN, 90);
+        assertFalse(_gatherWaits(), "a lower highest rate and a narrower tolerance apply at once");
+    }
+
+    function test_11c_gather_sameSettings_immediate() public {
+        _twoLoansProtected();
+        _caps(LOAN2, 500);
+        _exitOn(LOAN2, 100);
+        _caps(LOAN, 500);
+        _exitOn(LOAN, 100);
+        assertFalse(_gatherWaits(), "nothing loosens");
+    }
+
+    function test_11c_gather_unprotected_loosening_immediate() public {
+        _scaffold(true);
+        _scaffoldSecond();
+        _caps(LOAN, 2000);
+        assertFalse(_gatherWaits(), "no protected delay, no wait");
     }
 
     // ─── 12 — a flagged holder ───────────────────────────────────────
