@@ -2780,3 +2780,16 @@ a.item-row:hover {
   display: grid;
   gap: var(--space-2);
 }
+
+/* #4103 — the activity statement's table: the day-table frame, with the
+   description cells left-aligned and wrapping so a row's marks and notes
+   stay readable on a phone. */
+.st-table th,
+.st-table td {
+  text-align: left;
+}
+
+.st-table td {
+  white-space: normal;
+  min-width: 12ch;
+}

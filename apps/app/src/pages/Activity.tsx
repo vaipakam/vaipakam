@@ -469,6 +469,10 @@ export function Activity() {
     <div>
       <h1 className="page-title">{copy.activity.title}</h1>
       <p className="page-lede">{copy.activity.lede}</p>
+      {/* #4103 — the statement: the same history as payments and receipts, with values and downloads. */}
+      <p>
+        <Link to="/statement">{copy.statement.activityLink}</Link>
+      </p>
 
       {!isConnected ? (
         <EmptyState
