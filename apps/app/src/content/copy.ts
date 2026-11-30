@@ -8502,6 +8502,8 @@ const copySource = {
       indexReach: tmpl('The index has read this network to block {{block}}. Events after it are not in this statement yet.', ['block']),
       participantsIncomplete: 'The index is still recording which wallets older events name. Events that name this wallet but no loan it held may be missing.',
       unreadCoverage: tmpl('Unread events are recorded from block {{block}}. An unread event before it would not be marked here.', ['block']),
+      accountReplaced:
+        'Replaced account: this account had been replaced by then, and its replacement wallet acts for it and pays from its own wallet where a step takes the caller’s payment. The index does not record which wallet that is, so this row may be that wallet’s. The replacement may also have been made before the platform recorded it.',
     },
     refusals: {
       badAddress: 'This wallet address is not valid.',

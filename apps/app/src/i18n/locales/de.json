@@ -4362,7 +4362,8 @@
         "sellerShareOpen": "Ein Verkäuferanspruch eines früheren Inhabers dieses Kredits war nach dieser Zahlung noch offen: Ein Teil dieses Betrags geht an diesen Inhaber, wenn der Anspruch später bezahlt wird, und steht in dessen eigenen Zeilen.",
         "indexReach": "Der Index hat dieses Netzwerk bis Block {{block}} gelesen. Spätere Ereignisse sind noch nicht in diesem Kontoauszug.",
         "participantsIncomplete": "Der Index erfasst noch, welche Wallets ältere Ereignisse nennen. Ereignisse, die diese Wallet, aber kein von ihr gehaltenes Darlehen nennen, können fehlen.",
-        "unreadCoverage": "Ungelesene Ereignisse werden ab Block {{block}} erfasst. Ein ungelesenes Ereignis davor würde hier nicht markiert."
+        "unreadCoverage": "Ungelesene Ereignisse werden ab Block {{block}} erfasst. Ein ungelesenes Ereignis davor würde hier nicht markiert.",
+        "accountReplaced": "Ersetztes Konto: Dieses Konto war zu diesem Zeitpunkt bereits ersetzt. Seine Ersatz-Wallet handelt dafür und zahlt aus ihrer eigenen Wallet, wenn ein Schritt die Zahlung vom Aufrufer nimmt. Der Index erfasst nicht, welche Wallet das ist, daher kann diese Zeile zu dieser Wallet gehören. Die Ersetzung kann auch erfolgt sein, bevor die Plattform sie erfasst hat."
       },
       "refusals": {
         "badAddress": "Diese Wallet-Adresse ist ungültig.",

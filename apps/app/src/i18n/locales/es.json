@@ -4362,7 +4362,8 @@
         "sellerShareOpen": "La reclamación de vendedor de un titular anterior de este préstamo seguía abierta después de este pago: parte de este importe irá a ese titular cuando se pague la reclamación, y figura en sus propias filas.",
         "indexReach": "El índice ha leído esta red hasta el bloque {{block}}. Los eventos posteriores aún no están en este extracto.",
         "participantsIncomplete": "El índice todavía está registrando qué carteras nombran los eventos antiguos. Pueden faltar eventos que nombran esta cartera pero ningún préstamo que tuviera.",
-        "unreadCoverage": "Los eventos no leídos se registran desde el bloque {{block}}. Un evento no leído anterior no se marcaría aquí."
+        "unreadCoverage": "Los eventos no leídos se registran desde el bloque {{block}}. Un evento no leído anterior no se marcaría aquí.",
+        "accountReplaced": "Cuenta sustituida: esta cuenta ya había sido sustituida, y su cartera de sustitución actúa por ella y paga desde su propia cartera cuando un paso cobra al que lo ejecuta. El índice no registra qué cartera es, así que esta fila puede ser de esa cartera. La sustitución también pudo hacerse antes de que la plataforma la registrara."
       },
       "refusals": {
         "badAddress": "Esta dirección de cartera no es válida.",

@@ -22,7 +22,8 @@ export type StatementMarkCode =
   | 'seller-share-open'
   | 'index-reach'
   | 'participants-incomplete'
-  | 'unread-coverage';
+  | 'unread-coverage'
+  | 'account-replaced';
 
 export const MARK_CODES: readonly StatementMarkCode[] = [
   'holder-derived',
@@ -32,6 +33,7 @@ export const MARK_CODES: readonly StatementMarkCode[] = [
   'index-reach',
   'participants-incomplete',
   'unread-coverage',
+  'account-replaced',
 ];
 
 /** Why a value (or an amount) is empty. */
@@ -476,6 +478,7 @@ export const MARK_KEYS: Readonly<Record<StatementMarkCode, string>> = {
   'index-reach': 'indexReach',
   'participants-incomplete': 'participantsIncomplete',
   'unread-coverage': 'unreadCoverage',
+  'account-replaced': 'accountReplaced',
 };
 
 /** Each refusal to its copy key. */
