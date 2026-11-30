@@ -121,3 +121,32 @@ describe('statement row table coverage', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+/**
+ * #4106 round 15 root review: a receipt states what ARRIVED. Where an event
+ * states both what was sent and what the recipient's vault measured, every
+ * incoming row reads the measured figure, or declares the shortfall it says
+ * on the row (`shortDelivery`), or is listed here with its reason. Four rounds
+ * found a debit read as a receipt one event at a time; this decides it for
+ * every event at once.
+ */
+describe('statement row table: receipts read the measured figure', () => {
+  const MEASURED = new Set(['credited', 'delivered', 'received', 'arrived', 'amountReceived']);
+  const ACCEPTED: Record<string, string> = {};
+  const inputs = new Map(
+    (DIAMOND_ABI_VIEM as ReadonlyArray<{ type: string; name?: string; inputs?: ReadonlyArray<{ name: string; type: string }> }>)
+      .filter((x) => x.type === 'event' && x.name)
+      .map((e) => [e.name!, e.inputs ?? []] as const),
+  );
+  it('every incoming row of an event with a measured figure reads it or says the shortfall', () => {
+    const wrong: string[] = [];
+    for (const rule of ROW_RULES) {
+      const measured = (inputs.get(rule.event) ?? []).filter((i) => MEASURED.has(i.name) && i.type.startsWith('uint')).map((i) => i.name);
+      if (measured.length === 0 || !rule.legs.some((l) => l.direction === 'in')) continue;
+      const readsMeasured = 'arg' in rule.amount && measured.includes(rule.amount.arg);
+      if (readsMeasured || rule.shortDelivery || 'unstated' in rule.amount || ACCEPTED[rule.id]) continue;
+      wrong.push(`${rule.id} reads ${JSON.stringify(rule.amount)}; the event measures ${measured.join(', ')}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+});
