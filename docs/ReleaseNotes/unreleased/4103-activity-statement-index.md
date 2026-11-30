@@ -30,6 +30,8 @@ A tenth pass credits a move into a protected account's vault to that account rat
 
 An eleventh pass finds a protected account's redirected payment even though the vault move that sent it is filed under other wallets. It also stops reusing the opening's collateral count for a later sale once that count may have changed: an ERC-721 is still one token, an ERC-1155 count holds only until a borrower handover replaces it, and an ERC-20 collateral sold later shows an unknown amount.
 
+A twelfth pass pairs events of one transaction by their order in its log rather than by matching figures. A redirected payment is paired with its own vault move only, so an equal payment beside it in the same transaction keeps its row. A handover's payment deducts only its own interest, never interest from an earlier payment in the same transaction; where that cannot be told apart, the amount is left unknown. A seller's payout at a loan's close is stated as what actually reached the seller's vault.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.

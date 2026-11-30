@@ -1015,3 +1015,48 @@ describe('statement rows: review round 11 (#4106)', () => {
     expect(sold({ collateralAssetType: 1, collateralAmount: '0', collateralQuantity: '0' }, [handover, sale])?.amount).toBe('1');
   });
 });
+
+describe('statement rows: review round 12 (#4106)', () => {
+  const PROTECTED = '0x' + 'a7'.repeat(20);
+  const PAYEE = '0x' + 'a8'.repeat(20);
+  const VAULT = '0x' + 'a9'.repeat(20);
+
+  it('pairs a redirected credit with its own outflow, never with an equal payment beside it', () => {
+    const tx = '0x' + '2'.repeat(64);
+    const out = (to: string) =>
+      ev('VaultOutflow', { owner: LENDER, vault: '0x' + 'aa'.repeat(20), asset: USDC, tokenId: '0', amount: '10', delivered: '10', to, class_: 16, reason: 0, ref: '0' }, { tx, loanId: null });
+    // An ordinary payment, then the redirected one (its credit, then its
+    // outflow), created in log order.
+    const ordinary = out(PAYEE);
+    const credit = ev('PaymentCreditedToVault', { account: PROTECTED, asset: USDC, tokenId: '0', amount: '10', received: '10' }, { tx, loanId: null });
+    const events = [ordinary, credit, out(VAULT)];
+    const payee = buildStatement(input(PAYEE, events)).rows;
+    expect(payee.map((r) => [r.kind, r.amount])).toEqual([['Received from another wallet’s vault', '10']]);
+    const prot = buildStatement(input(PROTECTED, events)).rows;
+    expect(prot.map((r) => [r.kind, r.amount])).toEqual([['Received from another wallet’s vault', '10']]);
+    // The redirected outflow's vault gets no row of its own.
+    expect(buildStatement(input(VAULT, events)).rows).toEqual([]);
+  });
+
+  it('states a terminal seller payout as what reached the seller’s vault', () => {
+    const closed = ev('SellerInterestClaimClosed', { loanId: '1', seller: BUYER, grossOwed: '110', netOwed: '100', asset: USDC, paid: '100', credited: '90', fullyPaid: false });
+    const row = buildStatement(input(BUYER, [closed])).rows.find((r) => r.kind === 'Seller interest received')!;
+    expect(row.amount).toBe('90');
+  });
+
+  it('takes off a handover only its own interest, never an earlier payment’s in the same transaction', () => {
+    const tx = '0x' + '3'.repeat(64);
+    // Created in log order.
+    const partialInterest = ev('LoanInterestPaid', { loanId: '1', asset: USDC, gross: '10' }, { tx });
+    const partial = ev('PartialRepaid', { loanId: '1', amountRepaid: '100', newPrincipal: '900', accruedInterest: '0' }, { tx });
+    const ownInterest = ev('LoanInterestPaid', { loanId: '1', asset: USDC, gross: '4' }, { tx });
+    const handover = ev('LoanObligationTransferred', { loanId: '1', originalBorrower: BORROWER, newBorrower: BUYER, shortfallPaid: '15', newCollateralAmount: '0' }, { tx });
+    const amountOf = (events: StatementEvent[]) =>
+      buildStatement(input(BORROWER, events)).rows.find((r) => r.kind === 'Handover shortfall paid')?.amount;
+    expect(amountOf([partialInterest, partial, handover])).toBe('15');
+    // With its own interest stated, that is taken off.
+    expect(amountOf([partialInterest, partial, ownInterest, handover])).toBe('11');
+    // Two statements with no payment end between them: no figure is guessed.
+    expect(amountOf([partialInterest, ownInterest, handover])).toBeNull();
+  });
+});

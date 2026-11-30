@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -525,10 +525,10 @@ function rowsOf(
 ): StatementRow[] {
   const out: StatementRow[] = [];
   let baseAmount = readAmount(rule.amount, ev.args, opening, replaced);
-  if (baseAmount !== null && rule.lessSameTx) {
-    const { event, arg } = rule.lessSameTx;
-    for (const e of tx.events) if (e.name === event) baseAmount -= toBigInt(e.args[arg]);
-    if (baseAmount < 0n) baseAmount = null;
+  if (baseAmount !== null && rule.lessOwnInterest) {
+    const own = ownInterestOf(tx);
+    baseAmount = own === null ? null : baseAmount - own;
+    if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);

@@ -152,12 +152,13 @@ export interface RowRule {
    */
   loanArg?: string;
   /**
-   * The event's figure also holds a part a companion event in the same
-   * transaction states on its own (a handover's payment holds the interest
-   * its LoanInterestPaid states): that part is taken off this rule's amount,
-   * so the money is counted once.
+   * The event's figure also holds the interest its own payment states in a
+   * LoanInterestPaid (a handover's payment holds the accrued interest): that
+   * part is taken off this rule's amount, so the money is counted once. Only
+   * the payment's OWN statement is taken (see `ownInterestOf`), never an
+   * earlier payment's in the same transaction.
    */
-  lessSameTx?: { event: string; arg: string };
+  lessOwnInterest?: true;
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
   /** Only for a rental (a loan whose principal is a token, not an ERC-20). */
@@ -238,12 +239,35 @@ const outflowToAnotherWallet = (a: Args): boolean => {
 
 /**
  * A payment to a protected account's wallet is credited to that account's
- * vault instead: the VaultOutflow then names the vault as `to`, and the
- * same transaction's PaymentCreditedToVault names the account and what its
- * vault received. The two are paired by asset and amount.
+ * vault instead: the vault move books the credit (PaymentCreditedToVault,
+ * naming the account and what its vault received) and then states itself
+ * (VaultOutflow, naming the vault as `to`). So a credit belongs to the FIRST
+ * VaultOutflow after it in the transaction, one to one, and only when the
+ * two agree on asset and amount; two equal payments in one transaction are
+ * never confused, because each credit has exactly one outflow after it.
  */
 const creditedFor = (outflow: Args, credit: Args): boolean =>
   lower(credit.asset) === lower(outflow.asset) && num(credit.amount) === num(outflow.amount);
+
+/** The place of the VaultOutflow the credit at `at` belongs to, or -1. */
+function outflowOfCredit(tx: TxScope, at: number): number {
+  for (let j = at + 1; j < tx.events.length; j++) {
+    const e = tx.events[j]!;
+    if (e.name !== 'VaultOutflow') continue;
+    return creditedFor(e.args, tx.events[at]!.args) ? j : -1;
+  }
+  return -1;
+}
+
+/** The place of the PaymentCreditedToVault that belongs to the VaultOutflow at `at`, or -1. */
+function creditOfOutflow(tx: TxScope, at: number): number {
+  for (let i = at - 1; i >= 0; i--) {
+    const e = tx.events[i]!;
+    if (e.name === 'VaultOutflow') return -1;
+    if (e.name === 'PaymentCreditedToVault') return outflowOfCredit(tx, i) === at ? i : -1;
+  }
+  return -1;
+}
 
 /**
  * The events that state a terminal settlement's lender proceeds as ONE
@@ -358,6 +382,44 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
     return null;
   };
   return all.filter((i) => ownerOf(i) === anchor);
+}
+
+/**
+ * The events that end a payment of a loan's interest: each payment states its
+ * LoanInterestPaid first and then its own event. A LoanInterestPaid after the
+ * last of these before `self` is therefore the payment `self` states.
+ */
+const INTEREST_PAYMENT_ENDS = new Set<string>([
+  'PartialRepaid',
+  'LoanRepaid',
+  'LoanSettlementBreakdown',
+  'InterestPaymentBooked',
+  'LoanPreclosedDirect',
+  'LoanObligationTransferred',
+  'SwapToRepayPartialExecuted',
+  'SwapToRepayIntentFilled',
+  'ForcedSaleSettled',
+  ...ONE_FIGURE_SETTLEMENTS,
+]);
+
+/**
+ * The interest the payment stated by the event at `self` paid, from its own
+ * LoanInterestPaid: those after the previous payment's end in the
+ * transaction. 0 when it paid none (a payment of no interest emits none);
+ * null when more than one is there, so no figure is guessed.
+ */
+export function ownInterestOf(tx: TxScope): bigint | null {
+  if (tx.self === undefined || tx.self < 0) return null;
+  let from = 0;
+  for (let i = tx.self - 1; i >= 0; i--) {
+    if (INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) {
+      from = i + 1;
+      break;
+    }
+  }
+  const own = tx.events.slice(from, tx.self).filter((e) => e.name === 'LoanInterestPaid');
+  if (own.length > 1) return null;
+  return own.length === 1 ? num(own[0]!.args.gross) : 0n;
 }
 
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
@@ -712,7 +774,9 @@ export const ROW_RULES: readonly RowRule[] = [
   {
     id: 'SellerInterestClaimClosed.paid',
     event: 'SellerInterestClaimClosed',
-    amount: { arg: 'paid' },
+    // What reached the seller's vault, measured: a token that charges on
+    // transfer delivers less than left the recovery.
+    amount: { arg: 'credited' },
     asset: { arg: 'asset' },
     legs: [
       {
@@ -720,7 +784,7 @@ export const ROW_RULES: readonly RowRule[] = [
         direction: 'in',
         kind: 'Seller interest received',
         side: 'lender',
-        note: 'Paid at the loan’s close, net of the treasury share, in the asset the close recovered.',
+        note: 'Paid at the loan’s close, net of the treasury share, in the asset the close recovered, as the seller’s vault received it.',
       },
     ],
   },
@@ -1026,7 +1090,7 @@ export const ROW_RULES: readonly RowRule[] = [
     id: 'SwapToRepayPartialExecuted.surplus',
     event: 'SwapToRepayPartialExecuted',
     amount: { diff: { from: 'principalOut', less: 'partialPrincipal' } },
-    lessSameTx: { event: 'LoanInterestPaid', arg: 'gross' },
+    lessOwnInterest: true,
     asset: { loan: 'principal' },
     legs: [
       {
@@ -1086,7 +1150,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     // The event's figure is the accrued interest plus the shortfall; the
     // interest is stated by the same transaction's LoanInterestPaid.
-    lessSameTx: { event: 'LoanInterestPaid', arg: 'gross' },
+    lessOwnInterest: true,
     legs: [
       { party: { arg: 'originalBorrower' }, direction: 'out', kind: 'Handover shortfall paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Handover shortfall received', side: 'lender' },
@@ -1423,7 +1487,7 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'delivered' },
     asset: { arg: 'asset' },
     // A redirected payment's receipt is the PaymentCreditedToVault row below.
-    when: (a, tx) => outflowToAnotherWallet(a) && !tx.events.some((e) => e.name === 'PaymentCreditedToVault' && creditedFor(a, e.args)),
+    when: (a, tx) => outflowToAnotherWallet(a) && (tx.self === undefined || creditOfOutflow(tx, tx.self) < 0),
     legs: [{ party: { arg: 'to' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
   },
   {
@@ -1433,7 +1497,11 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { arg: 'asset' },
     // Only a credit of a move stated by VaultOutflow.sent: a loan payout
     // credited the same way is already stated by its settlement.
-    when: (a, tx) => tx.events.some((e) => e.name === 'VaultOutflow' && outflowToAnotherWallet(e.args) && creditedFor(e.args, a)),
+    when: (_a, tx) => {
+      if (tx.self === undefined || tx.self < 0) return false;
+      const j = outflowOfCredit(tx, tx.self);
+      return j >= 0 && outflowToAnotherWallet(tx.events[j]!.args);
+    },
     legs: [{ party: { arg: 'account' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
   },
   {

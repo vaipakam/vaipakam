@@ -192,15 +192,16 @@ describe('GET /statements/{address}', () => {
     const { env, event } = setup();
     const PROTECTED = '0x' + 'a4'.repeat(20);
     const VAULT = '0x' + 'a5'.repeat(20);
-    event({
-      block: 400, at: T0 + 50 * DAY, tx: '0x60', kind: 'VaultOutflow', loanId: null,
-      args: { owner: BORROWER, vault: '0x' + 'a6'.repeat(20), asset: USDC, tokenId: '0', amount: '500', delivered: '500', to: VAULT, class_: 16, reason: 0, ref: '0' },
-      wallets: [BORROWER, VAULT],
-    });
+    // The vault move books the credit, then states itself.
     event({
       block: 400, at: T0 + 50 * DAY, tx: '0x60', kind: 'PaymentCreditedToVault', loanId: null,
       args: { account: PROTECTED, asset: USDC, tokenId: '0', amount: '500', received: '500' },
       wallets: [PROTECTED],
+    });
+    event({
+      block: 400, at: T0 + 50 * DAY, tx: '0x60', kind: 'VaultOutflow', loanId: null,
+      args: { owner: BORROWER, vault: '0x' + 'a6'.repeat(20), asset: USDC, tokenId: '0', amount: '500', delivered: '500', to: VAULT, class_: 16, reason: 0, ref: '0' },
+      wallets: [BORROWER, VAULT],
     });
     const body = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`, PROTECTED)).json()) as { rows: Row[] };
     expect(body.rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Received from another wallet’s vault', 'in', '500']]);
