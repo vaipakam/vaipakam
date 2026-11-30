@@ -8,7 +8,7 @@
  * apostrophe, so opening the file never runs anything. Amounts are never
  * negative, so no figure is altered by that guard.
  */
-import type { Statement, StatementRow } from './build';
+import type { Statement, StatementMark, StatementRow } from './build';
 
 /** Network names and explorers for the networks the platform runs on. */
 const NETWORKS: Readonly<Record<number, { name: string; explorer: string }>> = {
@@ -102,10 +102,19 @@ export function csvLine(r: StatementRow): string {
 }
 
 /**
- * The statement's CSV, as a stream of chunks: the header line, then the rows.
- * A plain table, so an import tool reads it as one; the statement's own marks
- * (the index's reach, an unread event) are per row in `marks`, and whole in
- * the JSON and the response's `X-Statement-Marks` header.
+ * One line for a statement-level mark (the index's reach, an unread event, a
+ * range the index never read): its text in `note`, its code in `marks`, every
+ * other cell empty, so a CSV read without the JSON still says what it lacks.
+ */
+export function csvMarkLine(m: StatementMark): string {
+  return CSV_COLUMNS.map((c) => csvCell(c === 'kind' ? 'Statement mark' : c === 'note' ? m.text : c === 'marks' ? m.code : null)).join(',');
+}
+
+/**
+ * The statement's CSV, as a stream of chunks: the header line, the rows, then
+ * one line per statement-level mark (also whole in the JSON and counted in the
+ * response's `X-Statement-Marks` header). An empty statement still carries its
+ * mark lines.
  */
 export function csvStream(st: Statement): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
@@ -119,6 +128,7 @@ export function csvStream(st: Statement): ReadableStream<Uint8Array> {
         return;
       }
       if (i >= st.rows.length) {
+        if (st.marks.length > 0) controller.enqueue(enc.encode(st.marks.map(csvMarkLine).join('\r\n') + '\r\n'));
         controller.close();
         return;
       }

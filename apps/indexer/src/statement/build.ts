@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { rulesFor, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, rulesFor, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -145,7 +145,14 @@ export interface StatementRow {
 }
 
 /** What a mark says, as a code: the app words it in the reader's language. */
-export type MarkCode = 'holder-derived' | 'holder-uncertain' | 'unread-event' | 'index-reach' | 'participants-incomplete' | 'unread-coverage';
+export type MarkCode =
+  | 'holder-derived'
+  | 'holder-uncertain'
+  | 'unread-event'
+  | 'seller-share-open'
+  | 'index-reach'
+  | 'participants-incomplete'
+  | 'unread-coverage';
 
 /** A statement-level mark: its code, the block it names where it names one, and its text. */
 export interface StatementMark {
@@ -180,6 +187,8 @@ export const MARK_HOLDER_DERIVED =
 export const MARK_HOLDER_UNCERTAIN =
   'The position changed hands in the same block as this event; this wallet may not have held it at the event.';
 export const MARK_UNDECODED = 'An event in this transaction could not be read by the index; this row may be incomplete.';
+export const MARK_SELLER_SHARE_OPEN =
+  'An earlier holder’s seller claim on this loan was still open after this payment: part of this amount goes to that holder when the claim is paid later, stated in their own rows.';
 export const FEE_UNSTATED = "The events of this route do not state the treasury's share.";
 
 /** The receipts whose route states no treasury share. */
@@ -188,7 +197,6 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanPartiallyLiquidated.interestRepaid',
   'ForcedSaleSettled.lenderPaid',
   'LiquidationDiscounted.totalDebt',
-  'OwedAtInternalMatchRecorded.lenderProceeds',
   'BackstopAbsorbedLoan.cashPaid',
 ]);
 
@@ -263,6 +271,7 @@ function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined
   if ('arg' in ref) return args[ref.arg] === undefined ? null : toBigInt(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
   if ('unstated' in ref) return null;
+  if ('diff' in ref) return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
   return opening?.collateralAmount ? toBigInt(opening.collateralAmount) : null;
 }
 
@@ -295,6 +304,32 @@ function sellerPayments(tx: TxScope): { gross: bigint; fee: bigint } {
   return { gross, fee };
 }
 
+/** A loan id field: a positive whole number, else none (a match's third loan is 0 in a two-way match). */
+function loanIdArg(v: unknown): number | null {
+  const n = toBigInt(v);
+  return n > 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
+}
+
+/**
+ * Whether a seller claim on `loanId` is still open once `ev`'s transaction is
+ * done: a claim opens with SellerInterestClaimRecorded and ends with
+ * SellerInterestClaimClosed. The route loads these events for the wallet's
+ * loans over all time, so a claim opened before the period is seen.
+ */
+export function sellerClaimOpenAfter(events: readonly StatementEvent[], loanId: number, ev: StatementEvent): boolean {
+  const open = new Set<string>();
+  const upTo = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
+  const ordered = events
+    .filter((e) => e.loanId === loanId && (e.kind === 'SellerInterestClaimRecorded' || e.kind === 'SellerInterestClaimClosed') && upTo(e))
+    .sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+  for (const e of ordered) {
+    const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
+    if (e.kind === 'SellerInterestClaimRecorded') open.add(seller);
+    else open.delete(seller);
+  }
+  return open.size > 0;
+}
+
 /** Builds the statement. `vpfi` is the platform token on the network. */
 export function buildStatement(input: StatementInput, vpfi?: string): Statement {
   const me = lc(input.wallet);
@@ -302,10 +337,18 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
   const marks = new Map<MarkCode, StatementMark>();
   // The transaction scope: events of the same transaction on the same loan, in log order.
   const scopes = new Map<string, StatementEvent[]>();
-  const scopeKey = (e: StatementEvent) => `${e.txHash}|${e.loanId ?? ''}`;
+  const scopeKey = (txHash: string, loanId: number | null) => `${txHash}|${loanId ?? ''}`;
   for (const e of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
-    const k = scopeKey(e);
-    scopes.set(k, [...(scopes.get(k) ?? []), e]);
+    // An event that settles several loans belongs to each one's scope.
+    const loans = new Set<number | null>([e.loanId]);
+    for (const f of LOAN_ARGS_BY_EVENT.get(e.kind) ?? []) {
+      const id = loanIdArg(e.args[f]);
+      if (id !== null) loans.add(id);
+    }
+    for (const id of loans) {
+      const k = scopeKey(e.txHash, id);
+      scopes.set(k, [...(scopes.get(k) ?? []), e]);
+    }
   }
   const seen = new Set<string>();
   for (const ev of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
@@ -313,15 +356,19 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
     if (seen.has(evKey)) continue;
     seen.add(evKey);
     if (ev.blockAt < input.from || ev.blockAt >= input.to) continue;
-    if (input.loanId !== undefined && ev.loanId !== input.loanId) continue;
     const rules = rulesFor(ev.kind);
     if (rules.length === 0) continue;
-    const tx: TxScope = { events: (scopes.get(scopeKey(ev)) ?? [ev]).map((e) => ({ name: e.kind, args: e.args })) };
-    const opening = ev.loanId === null ? undefined : input.openings.get(ev.loanId);
     for (const rule of rules) {
+      // The loan the rule's rows concern: the one the event is filed under,
+      // or, for an event settling several, the one the rule names.
+      const loanId = rule.loanArg ? loanIdArg(ev.args[rule.loanArg]) : ev.loanId;
+      if (rule.loanArg && loanId === null) continue;
+      if (input.loanId !== undefined && loanId !== input.loanId) continue;
+      const tx: TxScope = { events: (scopes.get(scopeKey(ev.txHash, loanId)) ?? [ev]).map((e) => ({ name: e.kind, args: e.args })) };
+      const opening = loanId === null ? undefined : input.openings.get(loanId);
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
-      for (const row of rowsOf(rule, ev, tx, opening, input, me, vpfi)) {
+      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi)) {
         row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
       }
@@ -334,6 +381,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
 function rowsOf(
   rule: RowRule,
   ev: StatementEvent,
+  loanId: number | null,
   tx: TxScope,
   opening: LoanOpening | undefined,
   input: StatementInput,
@@ -353,8 +401,8 @@ function rowsOf(
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;
     } else {
-      if (ev.loanId === null) continue;
-      const h = holderAt(input.acquisitions, ev.loanId, leg.party.holder, ev);
+      if (loanId === null) continue;
+      const h = holderAt(input.acquisitions, loanId, leg.party.holder, ev);
       if (!h) continue;
       if ('tied' in h) {
         // A tie is stated as a tie, never resolved by a guess.
@@ -375,6 +423,12 @@ function rowsOf(
     let amount = baseAmount;
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
     let note = leg.note ?? null;
+    if (leg.lessSellers && loanId !== null && sellerClaimOpenAfter(input.events, loanId, ev)) {
+      // What the same payment did not settle stays owed to the seller and is
+      // paid later out of this receipt; no figure is computed for it.
+      rowMarks.push(MARK_SELLER_SHARE_OPEN);
+      rowCodes.push('seller-share-open');
+    }
     if (leg.lessSellers && amount !== null) {
       const s = sellerPayments(tx);
       if (s.gross > 0n) {
@@ -426,7 +480,7 @@ function rowsOf(
       kind: leg.kind,
       direction: leg.direction,
       side: leg.side,
-      loanId: ev.loanId,
+      loanId,
       asset,
       amount: amount === null ? null : amount.toString(),
       amountDecimal: amount !== null && assetDecimals !== null ? toDecimal(amount, assetDecimals) : null,
@@ -481,8 +535,9 @@ export interface LoanView {
   closed: { status: number; at: number } | null;
   /** The wallet's seller claim on the loan at the period end: gross owed and paid, from events. */
   sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
-  /** Payments held for the lender side and not yet claimed at the period end. */
-  heldForLender: Array<{ asset: string; amount: string }>;
+  // No held-for-lender balance: it moves on paths that emit no event of their
+  // own (a sale's funding, a seller-claim payout, a consolidation), so it
+  // cannot be stated from events. The loan page reads it from the chain.
 }
 
 /** LoanStatus values a loan stays open in (Active, FallbackPending); any other status edge closes it. */
@@ -499,7 +554,6 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
   let owed: bigint | null = null;
   let paid = 0n;
   let claimOpen = false;
-  const held = new Map<string, bigint>();
   for (const e of events) {
     if (e.kind === 'LoanStatusChanged' && closed === null && !OPEN_STATUSES.has(Number(e.args.to))) {
       closed = { status: Number(e.args.to), at: e.blockAt };
@@ -515,12 +569,6 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
       paid += toBigInt(e.args.paid);
       // A close settles the claim for good: what it did not pay is not owed any more.
       claimOpen = false;
-    } else if (e.kind === 'LenderPaymentHeld' && isAddress(e.args.asset)) {
-      const a = lc(e.args.asset);
-      held.set(a, (held.get(a) ?? 0n) + toBigInt(e.args.amount));
-    } else if (e.kind === 'HeldForLenderClaimed' && isAddress(e.args.asset)) {
-      const a = lc(e.args.asset);
-      held.set(a, (held.get(a) ?? 0n) - toBigInt(e.args.amount));
     }
   }
   return {
@@ -529,8 +577,5 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     sides,
     closed,
     sellerClaim: owed === null ? null : { grossOwed: owed.toString(), grossPaid: paid.toString(), open: claimOpen },
-    heldForLender: sides.includes('lender')
-      ? [...held.entries()].filter(([, v]) => v > 0n).map(([asset, v]) => ({ asset, amount: v.toString() }))
-      : [],
   };
 }

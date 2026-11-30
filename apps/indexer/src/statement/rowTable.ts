@@ -57,6 +57,8 @@ export type AmountRef =
   | { sum: readonly string[] }
   /** The loan's collateral amount as its opening stated it. */
   | { loan: 'collateralAmount' }
+  /** The difference of two fields (`from` - `less`). */
+  | { diff: { from: string; less: string } }
   /**
    * Money moved but no event states how much: a NAMED GAP. The row is shown
    * with an empty amount and this reason, and the totals it feeds are marked
@@ -118,6 +120,13 @@ export interface RowRule {
   /** The counter-asset: what came in the amount's place, or what the amount bought. */
   counter?: { asset: AssetRef; amount?: AmountRef };
   legs: readonly RowLeg[];
+  /**
+   * The loan the rule's rows concern, named by a field of the event, for an
+   * event that settles several loans at once (an internal match). Without
+   * it the rows concern the loan the event is filed under. A zero names no
+   * loan, and the rule makes no row.
+   */
+  loanArg?: string;
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
   /** The rule applies only when this holds for the event and its transaction. */
@@ -165,7 +174,7 @@ const ONE_FIGURE_SETTLEMENTS = [
   'LiquidationDiscounted',
   'CollateralSaleProceedsSplit',
   'BackstopAbsorbedLoan',
-  'OwedAtInternalMatchRecorded',
+  'InternalMatchExecuted',
   'RefinancePayoffSettled',
 ] as const;
 
@@ -178,6 +187,95 @@ const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as 
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
 
 // ─── The table ─────────────────────────────────────────────────────────────
+
+/**
+ * An internal match settles two or three loans in one event. Each loan's own
+ * leg (its notional, less the matcher's incentive) is paid to its lender side
+ * and clears that much of its debt; each loan's collateral pays the NEXT
+ * loan's leg (two-way: A pays B's leg and B pays A's; three-way: A pays C's,
+ * B pays A's, C pays B's), in that loan's principal asset. The incentive goes
+ * to the matcher. Every figure is the event's own; the match takes no
+ * treasury share.
+ */
+function internalMatchRules(): RowRule[] {
+  const twoWay = (a: Args) => num(a.loanIdC) === 0n;
+  const threeWay = (a: Args) => num(a.loanIdC) !== 0n;
+  const rules: RowRule[] = [];
+  for (const x of ['A', 'B', 'C'] as const) {
+    const loanArg = `loanId${x}`;
+    const when = x === 'C' ? threeWay : undefined;
+    rules.push(
+      {
+        id: `InternalMatchExecuted.proceeds${x}`,
+        event: 'InternalMatchExecuted',
+        loanArg,
+        amount: { diff: { from: `notional${x}`, less: `incentivePaid${x}` } },
+        asset: { loan: 'principal' },
+        erc20Only: true,
+        when,
+        legs: [
+          {
+            party: { holder: 'lender' },
+            direction: 'in',
+            kind: 'Internal match proceeds received',
+            side: 'lender',
+            lessSellers: true,
+            note: PROCEEDS_NOTE,
+          },
+        ],
+      },
+      {
+        id: `InternalMatchExecuted.debt${x}`,
+        event: 'InternalMatchExecuted',
+        loanArg,
+        amount: { arg: `notional${x}` },
+        asset: { loan: 'principal' },
+        erc20Only: true,
+        when,
+        legs: [
+          {
+            party: { holder: 'borrower' },
+            direction: 'out',
+            kind: 'Debt settled by internal match',
+            side: 'borrower',
+            note: 'Paid with this loan’s collateral, stated in its own row.',
+          },
+        ],
+      },
+      {
+        id: `InternalMatchExecuted.incentive${x}`,
+        event: 'InternalMatchExecuted',
+        loanArg,
+        amount: { arg: `incentivePaid${x}` },
+        asset: { loan: 'principal' },
+        erc20Only: true,
+        when,
+        legs: [{ party: { arg: 'matcher' }, direction: 'in', kind: 'Match incentive received', side: null }],
+      },
+    );
+  }
+  // The collateral each loan handed over: the next loan's leg.
+  const consumed: Array<[string, string, (a: Args) => boolean]> = [
+    ['A', 'notionalB', twoWay],
+    ['B', 'notionalA', twoWay],
+    ['A', 'notionalC', threeWay],
+    ['B', 'notionalA', threeWay],
+    ['C', 'notionalB', threeWay],
+  ];
+  for (const [x, field, when] of consumed) {
+    rules.push({
+      id: `InternalMatchExecuted.collateral${x}.${when === twoWay ? 'twoWay' : 'threeWay'}`,
+      event: 'InternalMatchExecuted',
+      loanArg: `loanId${x}`,
+      amount: { arg: field },
+      asset: { loan: 'collateral' },
+      erc20Only: true,
+      when,
+      legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over (match)', side: 'borrower' }],
+    });
+  }
+  return rules;
+}
 
 export const ROW_RULES: readonly RowRule[] = [
   // Opening.
@@ -510,23 +608,18 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'amount' },
     asset: { arg: 'asset' },
     counter: { asset: { loan: 'principal' } },
-    when: (a) => [FALLBACK_MOVE.ToLender, FALLBACK_MOVE.MatchToLender].includes(Number(a.move) as 2 | 7),
+    // A plain hand-over: `counterparty` is the stored lender, which is the
+    // custody record's owner and not always the token's current holder, so
+    // the receiving party is the lender token's holder at this event.
+    when: (a) => Number(a.move) === FALLBACK_MOVE.ToLender,
     legs: [
       { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
-      { party: { arg: 'counterparty' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
     ],
   },
-  {
-    id: 'FallbackCustodyMoved.toMatcher',
-    event: 'FallbackCustodyMoved',
-    amount: { arg: 'amount' },
-    asset: { arg: 'asset' },
-    when: (a) => Number(a.move) === FALLBACK_MOVE.MatchToMatcher,
-    legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
-      { party: { arg: 'counterparty' }, direction: 'in', kind: 'Collateral received (match)', side: null },
-    ],
-  },
+  // The match moves (MatchToLender, MatchToMatcher) make no row here: the
+  // match's money, the fallback collateral it consumed included, is stated
+  // once, by InternalMatchExecuted (see internalMatchRules).
   {
     id: 'FallbackCustodyMoved.toTreasuryOrBackstop',
     event: 'FallbackCustodyMoved',
@@ -550,37 +643,7 @@ export const ROW_RULES: readonly RowRule[] = [
       },
     ],
   },
-  {
-    id: 'OwedAtInternalMatchRecorded.lenderProceeds',
-    event: 'OwedAtInternalMatchRecorded',
-    amount: { arg: 'lenderProceeds' },
-    asset: { arg: 'asset' },
-    legs: [
-      {
-        party: { holder: 'lender' },
-        direction: 'in',
-        kind: 'Liquidation or default proceeds received',
-        side: 'lender',
-        lessSellers: true,
-        note: PROCEEDS_NOTE,
-      },
-    ],
-  },
-  {
-    id: 'OwedAtInternalMatchRecorded.debt',
-    event: 'OwedAtInternalMatchRecorded',
-    amount: { sum: ['principal', 'interest', 'lateFee'] },
-    asset: { arg: 'asset' },
-    legs: [
-      {
-        party: { holder: 'borrower' },
-        direction: 'out',
-        kind: 'Debt settled by internal match',
-        side: 'borrower',
-        note: PROCEEDS_NOTE,
-      },
-    ],
-  },
+  ...internalMatchRules(),
 
   // A collateral sale through a listing (either listing type).
   {
@@ -633,9 +696,11 @@ export const ROW_RULES: readonly RowRule[] = [
 
   // A refinance pays the old loan off (filed under the OLD loan).
   {
-    id: 'RefinancePayoffSettled.payoff',
+    id: 'RefinancePayoffSettled.payoffPaid',
     event: 'RefinancePayoffSettled',
-    amount: { sum: ['newLenderToOldLender', 'borrowerToOldLender'] },
+    // The borrower's side is the whole payoff: what reached the old lender
+    // and the treasury's cut, which is stated as the row's fee.
+    amount: { sum: ['newLenderToOldLender', 'borrowerToOldLender', 'borrowerToTreasury'] },
     asset: { arg: 'asset' },
     legs: [
       {
@@ -646,6 +711,14 @@ export const ROW_RULES: readonly RowRule[] = [
         fee: { arg: 'borrowerToTreasury' },
         note: `${PROCEEDS_NOTE} The new loan's principal paid part of it.`,
       },
+    ],
+  },
+  {
+    id: 'RefinancePayoffSettled.payoffReceived',
+    event: 'RefinancePayoffSettled',
+    amount: { sum: ['newLenderToOldLender', 'borrowerToOldLender'] },
+    asset: { arg: 'asset' },
+    legs: [
       {
         party: { holder: 'lender' },
         direction: 'in',
@@ -888,11 +961,11 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
   ForcedSaleFallbackDeferred: 'A sale that did not happen; moves nothing.',
   OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
+  OwedAtInternalMatchRecorded: 'A closed loan’s running total of its match steps; each step is stated by InternalMatchExecuted.',
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
   OffsetCompleted: 'The close of an offset; the amounts are stated by the settlement events of the same transaction.',
-  InternalMatchExecuted: 'A match; the amounts, the matcher’s incentive included, are stated by OwedAtInternalMatchRecorded and FallbackCustodyMoved.',
   RefinancePayoffPulled: 'The wallet’s share of a payoff stated in full by RefinancePayoffSettled.',
   OffsetOfferCreated: 'An offer; moves nothing until accepted.',
   LoanSaleOfferLinked: 'A listing; moves nothing.',
@@ -981,6 +1054,21 @@ const RULES_BY_EVENT: ReadonlyMap<string, readonly RowRule[]> = (() => {
 export const MAPPED_EVENTS: ReadonlySet<string> = new Set(ROW_RULES.map((r) => r.event));
 
 /** The rules whose party, on some leg, is the position holder rather than a party the event names. */
+/**
+ * The loan fields of an event that settles several loans (from the rules'
+ * `loanArg`): the event belongs to each named loan's transaction scope.
+ */
+export const LOAN_ARGS_BY_EVENT: ReadonlyMap<string, readonly string[]> = (() => {
+  const m = new Map<string, string[]>();
+  for (const r of ROW_RULES) {
+    if (!r.loanArg) continue;
+    const list = m.get(r.event) ?? [];
+    if (!list.includes(r.loanArg)) list.push(r.loanArg);
+    m.set(r.event, list);
+  }
+  return m;
+})();
+
 export function holderNamedRules(): string[] {
   return ROW_RULES.filter((r) => r.legs.some((l) => 'holder' in l.party)).map((r) => r.id);
 }

@@ -7,6 +7,7 @@ import {
   FEE_UNSTATED,
   MARK_HOLDER_DERIVED,
   MARK_HOLDER_UNCERTAIN,
+  MARK_SELLER_SHARE_OPEN,
   MARK_UNDECODED,
   buildLoanView,
   buildStatement,
@@ -85,6 +86,7 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ForcedSaleSettled.lenderPaid': { kind: 2 },
   'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender },
+  'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
   'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
   'IntegratorShareSettled.amount': { delivered: true },
@@ -101,7 +103,18 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
     if (!ref) return;
     if ('arg' in ref && args[ref.arg] === undefined) args[ref.arg] = String((n += 111));
     if ('sum' in ref) for (const f of ref.sum) if (args[f] === undefined) args[f] = String((n += 111));
+    if ('diff' in ref) {
+      if (args[ref.diff.from] === undefined) args[ref.diff.from] = String((n += 111));
+      if (args[ref.diff.less] === undefined) args[ref.diff.less] = '13';
+    }
   };
+  // An event settling several loans: the rule's loan is the fixture's loan 1,
+  // and a two-way match names no third loan.
+  if (rule.loanArg) {
+    args[rule.loanArg] = '1';
+    if (rule.id.endsWith('.twoWay')) args.loanIdC = '0';
+    if (rule.id.endsWith('.threeWay') && rule.loanArg !== 'loanIdC') args.loanIdC = '2';
+  }
   setAmount(rule.amount);
   setAmount(rule.counter?.amount);
   for (const a of [rule.asset, rule.counter?.asset]) if (a && typeof a === 'object' && 'arg' in a && args[a.arg] === undefined) args[a.arg] = USDC;
@@ -128,6 +141,7 @@ function expectedAmount(rule: RowRule, args: Record<string, unknown>): string | 
   if ('unstated' in ref) return null;
   if ('arg' in ref) return String(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + BigInt(String(args[f])), 0n).toString();
+  if ('diff' in ref) return (BigInt(String(args[ref.diff.from])) - BigInt(String(args[ref.diff.less]))).toString();
   return '5000';
 }
 
@@ -299,6 +313,8 @@ describe('statement rows: scenarios', () => {
     const closed = buildLoanView(input(LENDER, events), 1);
     expect(closed.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '88', open: false });
     expect(open.terms?.interestRateBps).toBe(500);
+    // The held balance moves on paths with no event of their own, so the view states none.
+    expect('heldForLender' in closed).toBe(false);
   });
 
   it('states the opening fee as a row with no amount, and its total as incomplete', () => {
@@ -390,5 +406,104 @@ describe('statement arithmetic', () => {
     const at = (logIndex: number) => ({ ...ev('X', {}, { block: 100, at: T0 + DAY }), logIndex });
     expect(holderAt(acq, 1, 'lender', at(4))).toEqual({ wallet: LENDER, exact: true });
     expect(holderAt(acq, 1, 'lender', at(6))).toEqual({ wallet: BUYER, exact: true });
+  });
+});
+
+describe('statement rows: review round 1 (#4106)', () => {
+  const OTHER_L = '0x' + 'b1'.repeat(20);
+  const OTHER_B = '0x' + 'b2'.repeat(20);
+  const MATCHER = '0x' + 'b3'.repeat(20);
+  const twoLoans = (): Partial<StatementInput> => ({
+    acquisitions: [
+      ...holders(),
+      { loanId: 2, wallet: OTHER_L, role: 'lender', fromAt: T0, block: 10, logIndex: 1 },
+      { loanId: 2, wallet: OTHER_B, role: 'borrower', fromAt: T0, block: 10, logIndex: 1 },
+    ],
+    // Loan 2 lends WETH against USDC: each loan's collateral is the other's principal.
+    openings: new Map([
+      [1, opening()],
+      [2, opening({ principalAsset: WETH, collateralAsset: USDC, lender: OTHER_L, borrower: OTHER_B })],
+    ]),
+  });
+  const match = (fallbackMoves = false) => {
+    const tx = '0x' + '9'.repeat(64);
+    const out: StatementEvent[] = [];
+    if (fallbackMoves) {
+      out.push(ev('FallbackCustodyMoved', { loanId: '2', asset: USDC, amount: '990', move: FALLBACK_MOVE.MatchToLender, counterparty: LENDER }, { tx, loanId: 2 }));
+      out.push(ev('FallbackCustodyMoved', { loanId: '2', asset: USDC, amount: '10', move: FALLBACK_MOVE.MatchToMatcher, counterparty: MATCHER }, { tx, loanId: 2 }));
+    }
+    out.push(
+      ev(
+        'InternalMatchExecuted',
+        { loanIdA: '1', loanIdB: '2', loanIdC: '0', matcher: MATCHER, notionalA: '1000', notionalB: '40', notionalC: '0', incentivePaidA: '10', incentivePaidB: '1', incentivePaidC: '0' },
+        { tx, loanId: 1 },
+      ),
+    );
+    return out;
+  };
+
+  it('states an internal match per loan, from the one event, for every party', () => {
+    const rows = (w: string, events = match()) =>
+      buildStatement(input(w, events, twoLoans())).rows.map((r) => [r.loanId, r.kind, r.direction, r.asset, r.amount]);
+    // Loan 1's lender is paid its leg less the matcher's incentive; its borrower's debt is cleared by the leg
+    // and its collateral pays loan 2's leg.
+    expect(rows(LENDER)).toEqual([[1, 'Internal match proceeds received', 'in', USDC, '990']]);
+    expect(rows(BORROWER)).toEqual([
+      [1, 'Debt settled by internal match', 'out', USDC, '1000'],
+      [1, 'Collateral handed over (match)', 'out', WETH, '40'],
+    ]);
+    // Loan 2, filed under loan 1, is stated for its own holders.
+    expect(rows(OTHER_L)).toEqual([[2, 'Internal match proceeds received', 'in', WETH, '39']]);
+    expect(rows(OTHER_B)).toEqual([
+      [2, 'Debt settled by internal match', 'out', WETH, '40'],
+      [2, 'Collateral handed over (match)', 'out', USDC, '1000'],
+    ]);
+    expect(rows(MATCHER)).toEqual([
+      [1, 'Match incentive received', 'in', USDC, '10'],
+      [2, 'Match incentive received', 'in', WETH, '1'],
+    ]);
+    // A loan filter keeps the other loan's rows out.
+    expect(buildStatement(input(BORROWER, match(), { ...twoLoans(), loanId: 2 })).rows).toEqual([]);
+  });
+
+  it('does not state a fallback match twice: the custody moves of a match make no row', () => {
+    const rows = (w: string) => buildStatement(input(w, match(true), twoLoans())).rows.map((r) => [r.kind, r.amount]);
+    expect(rows(LENDER)).toEqual([['Internal match proceeds received', '990']]);
+    expect(rows(MATCHER)).toEqual([
+      ['Match incentive received', '10'],
+      ['Match incentive received', '1'],
+    ]);
+    expect(rows(OTHER_B).filter(([k]) => k === 'Collateral handed over (match)' || k === 'Collateral handed over')).toEqual([
+      ['Collateral handed over (match)', '1000'],
+    ]);
+  });
+
+  it('gives a plain fallback hand-over to the lender token holder, not to the stored lender the event names', () => {
+    const e = ev('FallbackCustodyMoved', { asset: WETH, amount: '5', move: FALLBACK_MOVE.ToLender, counterparty: LENDER });
+    const moved: Acquisition[] = [...holders(), { loanId: 1, wallet: BUYER, role: 'lender', fromAt: T0 + 1, block: 50, logIndex: 0 }];
+    expect(buildStatement(input(LENDER, [e], { acquisitions: moved })).rows).toEqual([]);
+    const row = buildStatement(input(BUYER, [e], { acquisitions: moved })).rows[0]!;
+    expect(row).toMatchObject({ kind: 'Collateral received instead', direction: 'in', amount: '5', markCodes: ['holder-derived'] });
+  });
+
+  it('states a refinance payoff paid as the whole payoff, the treasury cut as its fee', () => {
+    const e = ev('RefinancePayoffSettled', { asset: USDC, newLenderToOldLender: '900', borrowerToOldLender: '100', borrowerToTreasury: '4' });
+    expect(buildStatement(input(BORROWER, [e])).rows.map((r) => [r.direction, r.amount, r.fee])).toEqual([['out', '1004', '4']]);
+    expect(buildStatement(input(LENDER, [e])).rows.map((r) => [r.direction, r.amount, r.fee])).toEqual([['in', '1000', null]]);
+  });
+
+  it('marks a receipt whose seller claim stays open after it, and only while it is open', () => {
+    const recorded = ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '30', grossOwed: '30', openClaims: '1' }, { at: T0 - DAY, block: 50 });
+    const repayTx = '0x' + '7'.repeat(64);
+    const repayEv = ev('LoanSettlementBreakdown', { principal: '1000', interest: '50', lateFee: '0', treasuryShare: '1' }, { tx: repayTx, block: 120 });
+    // The claim was opened before the period: still open after the repayment.
+    const open = buildStatement(input(LENDER, [recorded, repayEv])).rows.find((r) => r.kind === 'Interest received')!;
+    expect(open.markCodes).toEqual(['holder-derived', 'seller-share-open']);
+    expect(open.marks).toContain(MARK_SELLER_SHARE_OPEN);
+    expect(buildStatement(input(LENDER, [recorded, repayEv])).totals.every((t) => t.incomplete)).toBe(true);
+    // Closed in the same transaction: nothing left open, no mark.
+    const closedSameTx = ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx: repayTx, block: 120 });
+    const done = buildStatement(input(LENDER, [recorded, repayEv, closedSameTx])).rows.find((r) => r.kind === 'Interest received')!;
+    expect(done.markCodes).toEqual(['holder-derived']);
   });
 });

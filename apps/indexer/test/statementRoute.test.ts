@@ -137,8 +137,15 @@ describe('GET /statements/{address}', () => {
     expect(res.headers.get('Content-Type')).toContain('text/csv');
     const lines = (await res.text()).trim().split('\r\n');
     expect(lines[0]).toBe(CSV_COLUMNS.join(','));
-    expect(lines.length).toBe(j.rows.length + 1);
-    lines.slice(1).forEach((line, i) => {
+    // The rows, then one line per statement mark, so the CSV alone says what it lacks.
+    const jm = (await (await get(env, qs)).json()) as { marks: Array<{ code: string; text: string }> };
+    expect(lines.length).toBe(j.rows.length + 1 + jm.marks.length);
+    lines.slice(1 + j.rows.length).forEach((line, i) => {
+      expect(line).toContain(csvCell('Statement mark'));
+      expect(line).toContain(csvCell(jm.marks[i]!.text));
+      expect(line).toContain(csvCell(jm.marks[i]!.code));
+    });
+    lines.slice(1, 1 + j.rows.length).forEach((line, i) => {
       const r = j.rows[i]!;
       expect(line).toContain(csvCell(r.amount));
       expect(line).toContain(csvCell(r.kind));
@@ -157,6 +164,28 @@ describe('GET /statements/{address}', () => {
     const byLoan = (await (await get(env, `${base}&loan=1`)).json()) as { rows: Row[]; loanView: Row };
     expect(byLoan.rows.length).toBe(3);
     expect(byLoan.loanView).toMatchObject({ loanId: 1, sides: ['lender'] });
+  });
+
+  it('states the marks of an empty statement in its CSV', async () => {
+    const { env } = setup();
+    const res = await get(env, `chainId=${CHAIN}&from=2025-03-01&to=2025-06-01&format=csv`);
+    const lines = (await res.text()).trim().split('\r\n');
+    // No rows: the header, then the marks (here the period before the index read anything).
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.slice(1).every((l) => l.includes(csvCell('Statement mark')))).toBe(true);
+    expect(lines.some((l) => l.includes(csvCell('unread-coverage')))).toBe(true);
+  });
+
+  it('marks unread coverage against the period asked for, not against the wallet’s first event', async () => {
+    const { env } = setup();
+    // The period starts before the index's first block, though the wallet's first event is after it.
+    const early = (await (await get(env, `chainId=${CHAIN}&from=2026-02-01&to=2026-12-31`)).json()) as { marks: Array<{ code: string }> };
+    expect(early.marks.map((m) => m.code)).toContain('unread-coverage');
+    const inside = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`)).json()) as { marks: Array<{ code: string }> };
+    expect(inside.marks.map((m) => m.code)).not.toContain('unread-coverage');
+    // A loan view reads from the loan's opening, which the index covers.
+    const loan = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31&loan=1`)).json()) as { marks: Array<{ code: string }> };
+    expect(loan.marks.map((m) => m.code)).not.toContain('unread-coverage');
   });
 
   it('pages by event, with the whole period’s totals on every page', async () => {

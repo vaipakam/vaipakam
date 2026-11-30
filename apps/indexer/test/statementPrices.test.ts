@@ -12,6 +12,7 @@ import {
   PRICE_READ_ATTEMPTS,
   blockPriceAssets,
   fillStatementPrices,
+  loansNeeded,
   loanAssetsFromDetails,
   recordBlockPrices,
   unitSymbol,
@@ -61,6 +62,17 @@ describe('statement prices: what a block records', () => {
       undefined,
     );
     expect(assets).toEqual([WETH, USDC].sort());
+  });
+
+  it('reads each loan of an internal match by the field that names it', () => {
+    const PEPE = '0x' + 'ab'.repeat(20);
+    const args = { loanIdA: 7n, loanIdB: 8n, loanIdC: 0n };
+    expect(loansNeeded([{ eventName: 'InternalMatchExecuted', args }]).sort()).toEqual(['7', '8']);
+    const loans = new Map([
+      ['7', { principal: USDC, collateral: WETH }],
+      ['8', { principal: WETH, collateral: PEPE }],
+    ]);
+    expect(blockPriceAssets([{ eventName: 'InternalMatchExecuted', args }], loans, undefined)).toEqual([USDC, WETH, PEPE].sort());
   });
 
   it('leaves out an asset it cannot resolve rather than guessing', () => {

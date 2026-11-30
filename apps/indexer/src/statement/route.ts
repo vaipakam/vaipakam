@@ -211,6 +211,14 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
   if (notServed) return notServed;
   // The per-loan view needs the loan's events before the period too.
   const eventsFrom = p.loanId !== undefined ? 0 : p.from;
+  // A loan filter narrows the wallet's own events BEFORE the busy-period
+  // limit, so a wallet busy elsewhere still gets its one loan's statement.
+  const namedLoanFilter =
+    p.loanId !== undefined
+      ? ` AND (e.loan_id = ? OR (e.loan_id IS NULL AND json_valid(e.args_json)
+               AND CAST(json_extract(e.args_json, '$.loanId') AS INTEGER) = ?))`
+      : '';
+  const namedLoanBinds = p.loanId !== undefined ? [p.loanId, p.loanId] : [];
   try {
     const [cursorRes, loansRes, namedRes, partStateRes, coverageRes, newestRes] = await env.DB.batch([
       env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(p.chainId, CURSOR_KIND),
@@ -224,11 +232,13 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
              ON e.chain_id = p.chain_id AND e.block_number = p.block_number AND e.log_index = p.log_index
            LEFT JOIN chain_event_log c
              ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
-          WHERE p.chain_id = ? AND p.wallet = ? AND e.block_at >= ? AND e.block_at < ?
+          WHERE p.chain_id = ? AND p.wallet = ? AND e.block_at >= ? AND e.block_at < ?${namedLoanFilter}
           LIMIT ?`,
-      ).bind(p.chainId, p.address, eventsFrom, p.to, MAX_EVENTS + 1),
+      ).bind(p.chainId, p.address, eventsFrom, p.to, ...namedLoanBinds, MAX_EVENTS + 1),
       env.DB.prepare(`SELECT done FROM activity_participants_state WHERE chain_id = ?`).bind(p.chainId),
-      env.DB.prepare(`SELECT MIN(block_number) AS first_block FROM chain_event_log WHERE chain_id = ?`).bind(p.chainId),
+      env.DB.prepare(
+        `SELECT block_number AS first_block, block_at AS first_at FROM chain_event_log WHERE chain_id = ? ORDER BY block_number ASC LIMIT 1`,
+      ).bind(p.chainId),
       env.DB.prepare(
         `SELECT block_at FROM chain_event_log WHERE chain_id = ? ORDER BY block_number DESC LIMIT 1`,
       ).bind(p.chainId),
@@ -242,7 +252,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     }
     const loansJson = JSON.stringify([...loanIds]);
 
-    const [scopedRes, payloadRes, openingRes, acqRes] = await env.DB.batch([
+    const [scopedRes, payloadRes, openingRes, acqRes, sellerRes, matchRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
@@ -274,8 +284,38 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
            FROM loan_participants
           WHERE chain_id = ? AND loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
       ).bind(p.chainId, loansJson),
+      // The loans' seller claims from the beginning, so a receipt can say
+      // whether a claim opened before the period was still open after it.
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_loan
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestClaimClosed')
+            AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, loansJson, p.to, MAX_EVENTS + 1),
+      // An internal match is filed under its first loan; one that names a
+      // wallet's loan second or third is found by those fields.
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_kind
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.kind = 'InternalMatchExecuted' AND json_valid(e.args_json)
+            AND (CAST(json_extract(e.args_json, '$.loanIdB') AS INTEGER) IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+              OR CAST(json_extract(e.args_json, '$.loanIdC') AS INTEGER) IN (SELECT CAST(value AS INTEGER) FROM json_each(?)))
+            AND e.block_at >= ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, loansJson, loansJson, eventsFrom, p.to, MAX_EVENTS + 1),
     ]);
-    const loanEvents = [...(scopedRes!.results as EventRow[]), ...(payloadRes!.results as EventRow[])];
+    const loanEvents = [
+      ...(scopedRes!.results as EventRow[]),
+      ...(payloadRes!.results as EventRow[]),
+      ...(sellerRes!.results as EventRow[]),
+      ...(matchRes!.results as EventRow[]),
+    ];
     if (loanEvents.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     const byKey = new Map<string, StatementEvent>();
     for (const e of [...named, ...loanEvents.map(toEvent).filter((x): x is StatementEvent => x !== null)]) {
@@ -364,7 +404,9 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     // The statement's own reach.
     const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
     const participantsDone = (partStateRes!.results[0] as { done?: number } | undefined)?.done === 1;
-    const coverage = (coverageRes!.results[0] as { first_block?: number | null } | undefined)?.first_block ?? null;
+    const coverageRow = coverageRes!.results[0] as { first_block?: number | null; first_at?: number | null } | undefined;
+    const coverage = coverageRow?.first_block ?? null;
+    const coverageAt = coverageRow?.first_at ?? null;
     const marks: StatementMark[] = [...st.marks];
     // The newest block the index recorded bounds what it can state: a period
     // ending after it is stated only up to it.
@@ -373,8 +415,13 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       marks.push({ code: 'index-reach', block: readThrough, text: MARK_INDEX_REACH(readThrough ?? 0) });
     }
     if (!participantsDone) marks.push({ code: 'participants-incomplete', block: null, text: MARK_PARTICIPANTS_INCOMPLETE });
-    const firstEventBlock = events[0]?.block ?? null;
-    if (coverage === null || (firstEventBlock !== null && firstEventBlock < coverage)) {
+    // Measured against the period asked for (from its start, or from the
+    // loan's opening for a loan view, else from the beginning), not against
+    // the wallet's first event:
+    // an event in a range the full log never read is absent, not early.
+    const openedAt = p.loanId !== undefined ? openings.get(p.loanId)?.openedAt ?? null : null;
+    const readFrom = p.loanId !== undefined ? (openedAt !== null ? Math.min(p.from, openedAt) : 0) : p.from;
+    if (coverage === null || coverageAt === null || readFrom < coverageAt) {
       const block = coverage ?? readThrough ?? 0;
       marks.push({ code: 'unread-coverage', block, text: MARK_UNREAD_COVERAGE(block) });
     }

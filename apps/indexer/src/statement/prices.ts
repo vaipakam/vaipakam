@@ -65,8 +65,8 @@ export function loanAssetsFromDetails(args: Args): LoanAssets {
 }
 
 /** The loan id an event names, as a decimal string, or null. */
-function loanIdOf(args: Args): string | null {
-  const v = args.loanId;
+function loanIdOf(args: Args, field = 'loanId'): string | null {
+  const v = args[field];
   if (v === undefined || v === null) return null;
   try {
     return BigInt(String(v)).toString();
@@ -88,7 +88,7 @@ export function blockPriceAssets(
   vpfi: string | undefined,
 ): string[] {
   const out = new Set<string>();
-  const resolve = (ref: AssetRef, args: Args) => {
+  const resolve = (ref: AssetRef, args: Args, loanField: string | undefined) => {
     if (ref === 'vpfi') {
       if (vpfi && isAddress(vpfi)) out.add(lower(vpfi));
       return;
@@ -98,12 +98,13 @@ export function blockPriceAssets(
       if (isAddress(v) && lower(v) !== ZERO) out.add(lower(v));
       return;
     }
-    const id = loanIdOf(args);
-    const a = id === null ? undefined : loans.get(id)?.[ref.loan];
+    // A rule for an event settling several loans names its loan's field.
+    const id = loanIdOf(args, loanField);
+    const a = id === null || id === '0' ? undefined : loans.get(id)?.[ref.loan];
     if (a) out.add(a);
   };
   for (const log of logs) {
-    for (const rule of rulesFor(log.eventName)) resolve(rule.asset, log.args);
+    for (const rule of rulesFor(log.eventName)) resolve(rule.asset, log.args, rule.loanArg);
   }
   return [...out].sort();
 }
@@ -112,9 +113,11 @@ export function blockPriceAssets(
 export function loansNeeded(logs: ReadonlyArray<{ eventName: string; args: Args }>): string[] {
   const out = new Set<string>();
   for (const log of logs) {
-    const needs = rulesFor(log.eventName).some((r) => r.asset !== 'vpfi' && 'loan' in r.asset);
-    const id = needs ? loanIdOf(log.args) : null;
-    if (id !== null) out.add(id);
+    for (const r of rulesFor(log.eventName)) {
+      if (r.asset === 'vpfi' || !('loan' in r.asset)) continue;
+      const id = loanIdOf(log.args, r.loanArg);
+      if (id !== null && id !== '0') out.add(id);
+    }
   }
   return [...out];
 }
