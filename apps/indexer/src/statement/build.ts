@@ -433,6 +433,16 @@ function sellerClaimEventsByLoan(events: readonly StatementEvent[]): Map<number,
 }
 
 /**
+ * A point just before `ev`'s transaction: its block, before the first log of
+ * the transaction the statement has, so a side handed on in the transaction
+ * is still with its holder from before it.
+ */
+function txStartOf(events: readonly StatementEvent[], ev: StatementEvent): StatementEvent {
+  const first = events.reduce((m, e) => (e.txHash === ev.txHash && e.block === ev.block && e.logIndex < m ? e.logIndex : m), ev.logIndex);
+  return { ...ev, logIndex: first - 1 };
+}
+
+/**
  * The treasury share parked for the settlement `ev`: the TreasuryShareParked
  * events of its transaction from the payer its `ref.owner` field names, in
  * its `ref.asset` field's asset, after the previous event of the same kind as
@@ -619,7 +629,8 @@ function rowsOf(
       if (named !== me) continue;
     } else {
       if (loanId === null) continue;
-      const h = holderAt(input.acquisitions, loanId, leg.party.holder, ev);
+      const at = 'beforeTx' in leg.party && leg.party.beforeTx ? txStartOf(input.events, ev) : ev;
+      const h = holderAt(input.acquisitions, loanId, leg.party.holder, at);
       if (!h) continue;
       if ('tied' in h) {
         // A tie is stated as a tie, never resolved by a guess.
@@ -647,11 +658,11 @@ function rowsOf(
       rowMarks.push(MARK_SELLER_SHARE_OPEN);
       rowCodes.push('seller-share-open');
     }
-    let sellersGross = 0n;
+    let sellersNet = 0n;
     if (leg.lessSellers && amount !== null) {
       const s = sellerPayments(tx, asset);
       if (s.gross > 0n) {
-        sellersGross = s.gross;
+        sellersNet = s.gross - s.fee;
         amount -= s.gross;
         if (fee !== null) fee -= s.fee;
         note = [note, 'Less what the same payment paid to earlier holders’ seller claims, stated in their own rows.']
@@ -661,8 +672,11 @@ function rowsOf(
     }
     if (rule.shortDelivery && leg.direction === 'in') {
       const ref = rule.shortDelivery.net;
-      const net = (typeof ref === 'string' ? toBigInt(ev.args[ref]) : diffOf(ref.diff, ev.args)) - sellersGross;
-      const received = toBigInt(ev.args[rule.shortDelivery.received]);
+      // The event's measured figure includes what reached the seller claims
+      // (net of their fee), so that is taken off both sides: what remains is
+      // this holder's due and receipt.
+      const net = (typeof ref === 'string' ? toBigInt(ev.args[ref]) : diffOf(ref.diff, ev.args)) - sellersNet;
+      const received = toBigInt(ev.args[rule.shortDelivery.received]) - sellersNet;
       if (received < net) {
         note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
           .filter(Boolean)

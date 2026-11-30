@@ -54,7 +54,12 @@ export type Args = Record<string, unknown>;
 /** Who a leg's party is. */
 export type PartyRef =
   | { arg: string }
-  | { holder: LoanSide }
+  /**
+   * The holder of the loan's `holder` side at the event. With `beforeTx`, the
+   * holder when the event's transaction began: for a step that pays from the
+   * side's vault and hands the side on in the same transaction.
+   */
+  | { holder: LoanSide; beforeTx?: true }
   /**
    * The wallet a companion event of the same transaction names as the one
    * that paid (a repayment may be made by anyone, and its LoanRepaid names
@@ -1245,7 +1250,9 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'prepay' },
     rentalOnly: true,
     legs: [
-      { party: { arg: 'originalBorrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      // The rent comes from the exiting borrower's vault (its prepay), and the
+      // handover may be run by a keeper, which the event names instead.
+      { party: { holder: 'borrower', beforeTx: true }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
     ],
   },

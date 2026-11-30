@@ -1257,3 +1257,37 @@ describe('statement rows: review round 18 (#4106)', () => {
     }
   });
 });
+
+describe('statement rows: review round 19 (#4106)', () => {
+  it('compares a booked payment’s delivery on the holder’s own figures when seller claims were paid', () => {
+    const tx = '0x' + '77'.repeat(32);
+    const SELLER = '0x' + 'a7'.repeat(20);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '100' }, { tx }),
+      ev('SellerInterestPaid', { seller: SELLER, asset: USDC, gross: '20', net: '19', credited: '19' }, { tx }),
+      ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '100', recovered: '100', lenderPaid: '90', treasuryPaid: '5', settled: '100' }, { tx }),
+    ];
+    const row = buildStatement(input(LENDER, events)).rows.find((r) => r.rule === 'InterestPaymentBooked.recovered' && r.direction === 'in');
+    expect(row!.note).toContain('received 71 of the 76 due after the fee');
+  });
+
+  it('charges a rental handover’s rent to the borrower holder from before the handover, not to a keeper that ran it', () => {
+    const tx = '0x' + '78'.repeat(32);
+    const KEEPER = '0x' + 'ee'.repeat(20);
+    const NEW = '0x' + 'd2'.repeat(20);
+    const h = ev('LoanObligationTransferred', { originalBorrower: KEEPER, newBorrower: NEW, shortfallPaid: '0' }, { tx, block: 300 });
+    const acqs: Acquisition[] = [
+      { loanId: 1, wallet: LENDER, role: 'lender', fromAt: T0, block: 10, logIndex: 0 },
+      { loanId: 1, wallet: BORROWER, role: 'borrower', fromAt: T0, block: 10, logIndex: 0 },
+      // The new borrower takes the side earlier in the same transaction.
+      { loanId: 1, wallet: NEW, role: 'borrower', fromAt: h.blockAt, block: 300, logIndex: h.logIndex - 1 },
+    ];
+    const pre = ev('VaultOutflow', {}, { tx, block: 300 });
+    pre.logIndex = h.logIndex - 2;
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]), acquisitions: acqs };
+    const rent = (w: string) => buildStatement(input(w, [pre, h], rental)).rows.filter((r) => r.rule === 'LoanObligationTransferred.rent' && r.direction === 'out');
+    expect(rent(BORROWER)).toHaveLength(1);
+    expect(rent(KEEPER)).toHaveLength(0);
+    expect(rent(NEW)).toHaveLength(0);
+  });
+});

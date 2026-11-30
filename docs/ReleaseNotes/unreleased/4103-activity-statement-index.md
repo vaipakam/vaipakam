@@ -44,6 +44,8 @@ A seventeenth pass keeps a payment made earlier in the same transaction apart fr
 
 An eighteenth pass says on the row when booked interest reached the lender short (a token that charges on transfer). It also shows the principal a full swap-to-repay paid off as an outgoing row for the borrower, with the amount marked not stated.
 
+A nineteenth pass compares a booked payment's delivery on the current lender's own figures when seller claims were paid from it. The rent of a rental handover is now charged to the borrower who held the position before the handover, whose prepay paid it, even when a keeper ran the handover.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.
