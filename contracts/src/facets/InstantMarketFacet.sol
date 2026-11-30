@@ -408,15 +408,20 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         before asking for one.
     /// @dev    Reverts with the request-level refusal {borrowInstant} raises
     ///         (the market switch, consent, the borrower's screens, the
-    ///         request's shape, the pair). Each source is sized by the rule
+    ///         request's shape, the pair, and a named borrowing that is not
+    ///         the borrower's, is on another pair or is full). It stops at
+    ///         the same number of fills the borrow may make: the market's
+    ///         bound, never more than the borrowing's room. Each source is sized by the rule
     ///         the fill sizes by (`InstantFillFacet.quoteFill`); a source it
     ///         refuses is reported as skipped with the fill's own error. What
     ///         it does NOT cover, so the borrow may still differ: the loan
     ///         checks the match core runs when a fill opens its loan (health
     ///         factor, loan-to-value, risk access, the counterparty's screens,
     ///         the ageing and price-move rules); a fill they refuse is skipped
-    ///         by the borrow and the rest proceed. Nor the deadline and the
-    ///         pause. The borrow refuses a total below `req.minTotal`
+    ///         by the borrow and the rest proceed. Nor whether a named
+    ///         borrowing's settings can run on each new loan (a fill they
+    ///         cannot fails the borrow with that refusal). Nor the deadline
+    ///         and the pause. The borrow refuses a total below `req.minTotal`
     ///         ({InstantBelowLeast}); `received` is the total to compare.
     /// @return fills      The sources that would fill, in order, with the
     ///                    principal, price and collateral each would take
@@ -445,7 +450,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, borrower);
-        uint256 maxFills = _maxFills(s.instantCfg);
+        uint256 maxFills = _fillRoom(s, req, borrower);
         fills = new InstantFill[](sources.length);
         skipped = new InstantSkip[](sources.length);
         uint256 nFills;
@@ -572,30 +577,41 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         fromWallet = need - fromVault;
     }
 
-    /// @dev The bound in force: governance's setting, never above this
-    ///      network's limit (a setting made before a refresh that raised the
-    ///      measured cost is read down to the new limit).
     /// @dev The borrowing an instant borrow's loans join and the most fills
-    ///      it may make: the named borrowing (the borrower's own, on this
-    ///      pair, pruned first so only counted loans take room), or one opened
-    ///      now; never more fills than its list has room for.
+    ///      it may make: the named borrowing (its room checked by
+    ///      {_fillRoom}, then pruned so its stored list holds only the loans
+    ///      that count), or one opened now.
     function _borrowingFor(LibVaipakam.Storage storage s, InstantBorrowRequest calldata req, address borrower)
         private
         returns (uint256 b, uint256 maxFills)
     {
+        maxFills = _fillRoom(s, req, borrower);
+        b = req.borrowingId;
+        if (b == 0) b = LibBorrowing.open(s, borrower, req.lendingAsset, req.collateralAsset);
+        else LibBorrowing.prune(s, b);
+    }
+
+    /// @dev The one room rule {borrowInstant} and {previewBorrowInstant}
+    ///      share, read without writing: the market's fill bound, never more
+    ///      than the borrowing's list has room for. A named borrowing must be
+    ///      `borrower`'s own, on the request's pair, and not already full;
+    ///      only the loans that count in it now take room (the ones a prune
+    ///      would keep). A new borrowing has the whole cap.
+    function _fillRoom(LibVaipakam.Storage storage s, InstantBorrowRequest calldata req, address borrower)
+        private
+        view
+        returns (uint256 maxFills)
+    {
         maxFills = _maxFills(s.instantCfg);
         uint256 room = LibBorrowing.cap(s);
-        b = req.borrowingId;
-        if (b == 0) {
-            b = LibBorrowing.open(s, borrower, req.lendingAsset, req.collateralAsset);
-        } else {
+        uint256 b = req.borrowingId;
+        if (b != 0) {
             LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(s, b);
             if (br.owner != borrower) revert LibBorrowing.BorrowingNotOwner(b, borrower);
             if (br.lendingAsset != req.lendingAsset || br.collateralAsset != req.collateralAsset) {
                 revert LibBorrowing.BorrowingPairMismatch(b, 0);
             }
-            LibBorrowing.prune(s, b);
-            uint256 n = br.loans.length;
+            uint256 n = LibBorrowing.countedCount(s, b);
             if (n >= room) revert LibBorrowing.BorrowingFull(b, room);
             room -= n;
         }
@@ -614,6 +630,9 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         LibFacet.crossFacetStaticCall(abi.encodeCall(ExitInstructionFacet.requireExitCarriable, (b, loanId)), bytes4(0));
     }
 
+    /// @dev The bound in force: governance's setting, never above this
+    ///      network's limit (a setting made before a refresh that raised the
+    ///      measured cost is read down to the new limit).
     function _maxFills(LibVaipakam.InstantMarketConfig storage c) private view returns (uint8) {
         uint256 limit = _fillLimit();
         // forge-lint: disable-next-line(unsafe-typecast)
