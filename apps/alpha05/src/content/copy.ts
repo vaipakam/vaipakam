@@ -7598,6 +7598,7 @@ export const copy = {
     notComputedWhy: B('The index has not computed this point yet, so no figure is shown.'),
     withheldLoans: B('Too few loans meet the rule here, so no figure is shown.'),
     withheldHistory: B('The index could not read this point’s whole look-back, so no figure is shown.'),
+    withheldWalletCap: A('The loans here come from too few separate lenders or borrowers: one of them would carry more than a fifth of the weight, so no figure is shown.'),
     withheldOther: B('Withheld by the rule ({{reason}}), so no figure is shown.'),
     noReason: B('no reason given'),
     termDay: B('{{days}} day'),
