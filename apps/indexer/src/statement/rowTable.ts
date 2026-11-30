@@ -61,7 +61,13 @@ export type PartyRef =
    * who). Only where no such event is in the transaction is the party the
    * holder of `holder`'s side, derived as for `{ holder }`.
    */
-  | { namedBy: ReadonlyArray<{ event: string; arg: string }>; holder: LoanSide };
+  | { namedBy: ReadonlyArray<{ event: string; arg: string }>; holder: LoanSide }
+  /**
+   * The payout account registered for the integrator the event names in
+   * `integratorPayout`, by the last IntegratorSet for it before the event: a
+   * share is paid to that account's vault, never to the integrator's id.
+   */
+  | { integratorPayout: string };
 
 /** Where a rule's amount comes from. */
 /** A field less one or more others. */
@@ -159,6 +165,12 @@ export interface RowRule {
    * earlier payment's in the same transaction.
    */
   lessOwnInterest?: true;
+  /**
+   * The event states what was due after the fee (`net`) and what the
+   * recipient's vault received (`received`): a shortfall between them (a
+   * token that charges on transfer) is said on the row.
+   */
+  shortDelivery?: { net: string; received: string };
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
   /** Only for a rental (a loan whose principal is a token, not an ERC-20). */
@@ -420,6 +432,23 @@ export function ownInterestOf(tx: TxScope): bigint | null {
   const own = tx.events.slice(from, tx.self).filter((e) => e.name === 'LoanInterestPaid');
   if (own.length > 1) return null;
   return own.length === 1 ? num(own[0]!.args.gross) : 0n;
+}
+
+/** The events that state a sale of a loan's lender position. */
+const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
+
+/**
+ * Whether the SellerInterestPaid at `self` releases, at a sale, interest the
+ * loan paid earlier and the platform held for the lender (a share parked for
+ * a frozen holder, or a handover's credit). The sale pays it before it states
+ * itself, and no LoanInterestPaid precedes it: it is no new payment by the
+ * loan, so the interest was already stated when it was paid.
+ */
+export function parkedReleaseAtSale(tx: TxScope): boolean {
+  if (tx.self === undefined || tx.self < 0) return false;
+  for (let i = 0; i < tx.self; i++) if (tx.events[i]!.name === 'LoanInterestPaid') return false;
+  for (let j = tx.self + 1; j < tx.events.length; j++) if (LENDER_SALES.has(tx.events[j]!.name)) return true;
+  return false;
 }
 
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
@@ -761,6 +790,10 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'SellerInterestPaid',
     amount: { arg: 'gross' },
     asset: { arg: 'asset' },
+    // Not the release, at a sale, of interest the loan already paid and the
+    // platform held for the lender: that interest was stated when it was paid.
+    when: (_a, tx) => !parkedReleaseAtSale(tx),
+    shortDelivery: { net: 'net', received: 'credited' },
     legs: [
       {
         party: { arg: 'seller' },
@@ -1458,7 +1491,7 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'amount' },
     asset: { arg: 'asset' },
     when: (a) => a.delivered === true || a.delivered === 'true',
-    legs: [{ party: { arg: 'integrator' }, direction: 'in', kind: 'Integrator share received', side: null }],
+    legs: [{ party: { integratorPayout: 'integrator' }, direction: 'in', kind: 'Integrator share received', side: null }],
   },
   {
     id: 'ReferralShareSettled.share',

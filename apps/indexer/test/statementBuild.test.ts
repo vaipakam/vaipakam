@@ -98,6 +98,8 @@ const loanFor = (rule: RowRule): Partial<StatementInput> => {
 };
 
 /** Arguments that make a rule's `when` hold (the rules without one need none). */
+const INTEGRATOR_ID = '0x' + 'f3'.repeat(20);
+const INTEGRATOR_PAYOUT = '0x' + 'f4'.repeat(20);
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ForcedSaleSettled.lenderPaid': { kind: 2 },
   'ForcedSaleSettled.debtPaid': { kind: 2 },
@@ -105,7 +107,7 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
   'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
-  'IntegratorShareSettled.amount': { delivered: true },
+  'IntegratorShareSettled.amount': { delivered: true, integrator: INTEGRATOR_ID },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
   'FallbackCustodyMoved.retrySold': { move: FALLBACK_MOVE.RetryPulled },
@@ -120,6 +122,10 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
 
 /** Same-transaction companions a rule's `when` needs (the rules without one need none). */
 const COMPANIONS: Record<string, () => StatementEvent[]> = {
+  // A share is paid to the payout account registered before it (an earlier block).
+  'IntegratorShareSettled.amount': () => [
+    ev('IntegratorSet', { integrator: INTEGRATOR_ID, payout: INTEGRATOR_PAYOUT, rateBps: 10 }, { block: 99, loanId: null }),
+  ],
   'PaymentCreditedToVault.fromAnotherWallet': () => [
     ev('VaultOutflow', { owner: BUYER, asset: USDC, amount: '500', delivered: '500', to: '0x' + 'f2'.repeat(20), class_: 16 }),
   ],
@@ -187,7 +193,14 @@ describe('statement rows: one test per mapping row', () => {
       const e = ev(rule.event, args);
       const companions = COMPANIONS[rule.id]?.() ?? [];
       for (const leg of rule.legs) {
-        const wallet = 'arg' in leg.party ? parties[leg.party.arg]! : leg.party.holder === 'lender' ? LENDER : BORROWER;
+        const wallet =
+          'arg' in leg.party
+            ? parties[leg.party.arg]!
+            : 'integratorPayout' in leg.party
+              ? INTEGRATOR_PAYOUT
+              : leg.party.holder === 'lender'
+                ? LENDER
+                : BORROWER;
         const st = buildStatement(input(wallet, [e, ...companions], loanFor(rule)), VPFI);
         const row = st.rows.find((r) => r.rule === rule.id && r.kind === leg.kind && r.direction === leg.direction);
         expect(row, `${rule.id} / ${leg.kind} for ${wallet}`).toBeDefined();
@@ -1058,5 +1071,43 @@ describe('statement rows: review round 12 (#4106)', () => {
     expect(amountOf([partialInterest, partial, ownInterest, handover])).toBe('11');
     // Two statements with no payment end between them: no figure is guessed.
     expect(amountOf([partialInterest, ownInterest, handover])).toBeNull();
+  });
+});
+
+describe('statement rows: review round 13 (#4106)', () => {
+  it('states no new receipt for held interest a sale releases to the seller', () => {
+    const tx = '0x' + '4'.repeat(64);
+    const release = ev('SellerInterestPaid', { loanId: '1', seller: LENDER, asset: USDC, gross: '10', net: '9', credited: '9' }, { tx });
+    const sold = ev('LoanSold', { loanId: '1' }, { tx });
+    expect(buildStatement(input(LENDER, [release, sold])).rows.filter((r) => r.kind === 'Seller interest received')).toEqual([]);
+    // An ordinary seller payment follows the loan's own interest statement.
+    const tx2 = '0x' + '5'.repeat(64);
+    const lip = ev('LoanInterestPaid', { loanId: '1', asset: USDC, gross: '10' }, { tx: tx2, block: 120 });
+    const paid = ev('SellerInterestPaid', { loanId: '1', seller: BUYER, asset: USDC, gross: '10', net: '9', credited: '9' }, { tx: tx2, block: 120 });
+    expect(buildStatement(input(BUYER, [lip, paid])).rows.filter((r) => r.kind === 'Seller interest received').map((r) => r.amount)).toEqual(['10']);
+  });
+
+  it('says on the row when a seller payment reached the vault short', () => {
+    const lip = ev('LoanInterestPaid', { loanId: '1', asset: USDC, gross: '100' });
+    const paid = ev('SellerInterestPaid', { loanId: '1', seller: BUYER, asset: USDC, gross: '100', net: '95', credited: '90' });
+    const row = buildStatement(input(BUYER, [lip, paid])).rows.find((r) => r.kind === 'Seller interest received')!;
+    expect(row.amount).toBe('100');
+    expect(row.fee).toBe('5');
+    expect(row.note).toContain('received 90 of the 95');
+  });
+
+  it('places an integrator share with the payout account registered when it was paid', () => {
+    const ID = '0x' + 'c1'.repeat(20);
+    const A = '0x' + 'c2'.repeat(20);
+    const B = '0x' + 'c3'.repeat(20);
+    const setA = ev('IntegratorSet', { integrator: ID, payout: A, rateBps: 10 }, { block: 90, loanId: null });
+    const shareA = ev('IntegratorShareSettled', { integrator: ID, asset: USDC, amount: '25', delivered: true }, { block: 95 });
+    const setB = ev('IntegratorSet', { integrator: ID, payout: B, rateBps: 10 }, { block: 96, loanId: null });
+    const shareB = ev('IntegratorShareSettled', { integrator: ID, asset: USDC, amount: '30', delivered: true }, { block: 97 });
+    const events = [setA, shareA, setB, shareB];
+    const amounts = (w: string) => buildStatement(input(w, events)).rows.filter((r) => r.kind === 'Integrator share received').map((r) => r.amount);
+    expect(amounts(A)).toEqual(['25']);
+    expect(amounts(B)).toEqual(['30']);
+    expect(amounts(ID)).toEqual([]);
   });
 });

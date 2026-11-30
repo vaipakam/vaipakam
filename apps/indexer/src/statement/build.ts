@@ -453,6 +453,23 @@ function sellerClaimOpenAfter(ordered: readonly StatementEvent[] | undefined, ev
   return openSellerClaims(ordered, upTo).length > 0;
 }
 
+/**
+ * The payout account registered for `integrator` when `ev` was paid: the
+ * last IntegratorSet for it before the event. None when no registration is
+ * known.
+ */
+function integratorPayoutAt(events: readonly StatementEvent[], integrator: unknown, ev: StatementEvent): string | null {
+  if (!isAddress(integrator)) return null;
+  const id = lc(integrator);
+  let last: StatementEvent | null = null;
+  for (const e of events) {
+    if (e.kind !== 'IntegratorSet' || !isAddress(e.args.integrator) || lc(e.args.integrator) !== id) continue;
+    if (e.block > ev.block || (e.block === ev.block && e.logIndex >= ev.logIndex)) continue;
+    if (!last || e.block > last.block || (e.block === last.block && e.logIndex > last.logIndex)) last = e;
+  }
+  return last && isAddress(last.args.payout) ? lc(last.args.payout) : null;
+}
+
 /** Builds the statement. `vpfi` is the platform token on the network. */
 export function buildStatement(input: StatementInput, vpfi?: string): Statement {
   const me = lc(input.wallet);
@@ -541,6 +558,8 @@ function rowsOf(
     if ('arg' in leg.party) {
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;
+    } else if ('integratorPayout' in leg.party) {
+      if (integratorPayoutAt(input.events, ev.args[leg.party.integratorPayout], ev) !== me) continue;
     } else if (named !== null) {
       // A companion event of the transaction names who paid: that wallet,
       // never the position holder.
@@ -568,6 +587,15 @@ function rowsOf(
     let amount = baseAmount;
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
     let note = leg.note ?? null;
+    if (rule.shortDelivery) {
+      const net = toBigInt(ev.args[rule.shortDelivery.net]);
+      const received = toBigInt(ev.args[rule.shortDelivery.received]);
+      if (received < net) {
+        note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
+          .filter(Boolean)
+          .join(' ');
+      }
+    }
     if (leg.lessSellers && loanId !== null && sellerClaimOpenAfter(claimEvents.get(loanId), ev)) {
       // What the same payment did not settle stays owed to the seller and is
       // paid later out of this receipt; no figure is computed for it.

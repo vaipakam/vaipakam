@@ -207,6 +207,35 @@ describe('GET /statements/{address}', () => {
     expect(body.rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Received from another wallet’s vault', 'in', '500']]);
   });
 
+  it('finds an integrator share for the registered payout account, which the share does not name', async () => {
+    const { env, event } = setup();
+    const ID = '0x' + 'c1'.repeat(20);
+    const PAYOUT = '0x' + 'c2'.repeat(20);
+    // A registration is governance's act: filed under no party.
+    event({ block: 500, at: T0 + 60 * DAY, tx: '0x70', kind: 'IntegratorSet', loanId: null, args: { integrator: ID, payout: PAYOUT, rateBps: 10, oldName: '', newName: 'x' } });
+    event({
+      block: 501, at: T0 + 61 * DAY, tx: '0x71', kind: 'IntegratorShareSettled', loanId: 1,
+      args: { loanId: '1', integrator: ID, asset: USDC, offerId: '1', amount: '25', delivered: true, refusal: 0 },
+      wallets: [ID],
+    });
+    const body = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`, PAYOUT)).json()) as { rows: Row[] };
+    expect(body.rows.map((r) => [r.kind, r.amount])).toEqual([['Integrator share received', '25']]);
+    const forId = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`, ID)).json()) as { rows: Row[] };
+    expect(forId.rows).toEqual([]);
+  });
+
+  it('reads no history for a quiet period, however long the history is', async () => {
+    const { env, insert } = setup();
+    for (let i = 0; i < 20_001; i++) {
+      insert('activity_events', {
+        chain_id: CHAIN, block_number: 1_000 + i, log_index: 0, tx_hash: '0xa' + i.toString(16), kind: 'SellerInterestPaid', loan_id: 1,
+        args_json: JSON.stringify({ loanId: '1', seller: ME, asset: USDC, gross: '1', net: '1', credited: '1' }), block_at: T0 + DAY,
+      });
+    }
+    const res = await get(env, `chainId=${CHAIN}&from=2026-11-01&to=2026-11-02`);
+    expect(res.status).toBe(200);
+  }, 30_000);
+
   it('states the marks of an empty statement in its CSV', async () => {
     const { env } = setup();
     const res = await get(env, `chainId=${CHAIN}&from=2025-03-01&to=2025-06-01&format=csv`);

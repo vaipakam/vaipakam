@@ -228,7 +228,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
   // the filtered loan second or third is found by those fields.
   const namedLoanBinds = p.loanId !== undefined ? [p.loanId, p.loanId, p.loanId, p.loanId] : [];
   try {
-    const [cursorRes, loansRes, namedRes, partStateRes, coverageRes, newestRes] = await env.DB.batch([
+    const [cursorRes, loansRes, namedRes, partStateRes, coverageRes, newestRes, payoutOfRes] = await env.DB.batch([
       env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(p.chainId, CURSOR_KIND),
       env.DB.prepare(
         `SELECT DISTINCT loan_id FROM loan_participants INDEXED BY idx_loan_participants_wallet WHERE chain_id = ? AND wallet = ?`,
@@ -250,6 +250,15 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       env.DB.prepare(
         `SELECT block_at FROM chain_event_log WHERE chain_id = ? ORDER BY block_number DESC LIMIT 1`,
       ).bind(p.chainId),
+      // The integrators this wallet was ever registered as the payout account
+      // of: a registration is governance's act, so it is not filed under the
+      // wallet, and their shares are filed under the integrator.
+      env.DB.prepare(
+        `SELECT DISTINCT lower(json_extract(args_json, '$.integrator')) AS integrator
+           FROM activity_events INDEXED BY idx_activity_chain_kind
+          WHERE chain_id = ? AND kind = 'IntegratorSet' AND json_valid(args_json)
+            AND lower(json_extract(args_json, '$.payout')) = ? AND block_at < ?`,
+      ).bind(p.chainId, p.address, p.to),
     ]);
     const named = (namedRes!.results as EventRow[]).map(toEvent).filter((e): e is StatementEvent => e !== null);
     if (named.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
@@ -276,7 +285,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     const companionBlocksJson = JSON.stringify([...new Set(companionTxs.map((e) => e.block))]);
     const companionTxsJson = JSON.stringify([...new Set(companionTxs.map((e) => e.txHash))]);
 
-    const [scopedRes, payloadRes, openingRes, acqRes, sellerRes, matchRes, companionRes] = await env.DB.batch([
+    const [scopedRes, payloadRes, openingRes, acqRes, matchRes, companionRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
@@ -308,20 +317,6 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
            FROM loan_participants
           WHERE chain_id = ? AND loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
       ).bind(p.chainId, loansJson),
-      // The loans' seller claims from the beginning (opened, paid, closed),
-      // so a receipt can say whether a claim opened before the period was
-      // still open after it; and their obligation handovers, so a sale in the
-      // period knows the collateral was replaced before it.
-      env.DB.prepare(
-        `SELECT ${EVENT_COLUMNS}
-           FROM activity_events e INDEXED BY idx_activity_chain_loan
-           LEFT JOIN chain_event_log c
-             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
-          WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred')
-            AND e.block_at < ?
-          LIMIT ?`,
-      ).bind(p.chainId, loansJson, p.to, MAX_EVENTS + 1),
       // An internal match is filed under its first loan; one that names a
       // wallet's loan second or third is found by those fields.
       env.DB.prepare(
@@ -346,16 +341,80 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
           LIMIT ?`,
       ).bind(p.chainId, companionBlocksJson, companionTxsJson, MAX_EVENTS + 1),
     ]);
-    const loanEvents = [
+    const periodRows = [
       ...(scopedRes!.results as EventRow[]),
       ...(payloadRes!.results as EventRow[]),
-      ...(sellerRes!.results as EventRow[]),
       ...(matchRes!.results as EventRow[]),
       ...(companionRes!.results as EventRow[]),
     ];
-    if (loanEvents.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    if (periodRows.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    const periodEvents = [...named, ...periodRows.map(toEvent).filter((x): x is StatementEvent => x !== null)];
+
+    // Context from before the period, read only for what the period's events
+    // need, so a long history never makes a quiet period too busy:
+    //  - the seller claims (opened, paid, closed) and obligation handovers of
+    //    the loans with an event in the period, so a receipt can say whether a
+    //    claim opened earlier was still open after it, and a sale knows the
+    //    collateral was replaced before it;
+    //  - every registration of the integrators the period's events name, so a
+    //    share is placed with the payout account registered when it was paid.
+    const historyLoans = new Set<number>();
+    const integrators = new Set<string>(
+      (payoutOfRes!.results as Array<{ integrator: string | null }>).flatMap((r) => (r.integrator ? [r.integrator] : [])),
+    );
+    for (const e of periodEvents) {
+      if (e.blockAt < p.from) continue;
+      if (e.loanId !== null && loanIds.has(e.loanId)) historyLoans.add(e.loanId);
+      for (const f of LOAN_ARGS_BY_EVENT.get(e.kind) ?? []) {
+        const id = int(e.args[f]);
+        if (id !== null && loanIds.has(id)) historyLoans.add(id);
+      }
+      if ((e.kind === 'IntegratorShareSettled' || e.kind === 'IntegratorSet') && typeof e.args.integrator === 'string') {
+        integrators.add(e.args.integrator.toLowerCase());
+      }
+    }
+    const [sellerRes, integratorRes, integratorShareRes] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_loan
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred')
+            AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, JSON.stringify([...historyLoans]), eventsFrom, MAX_EVENTS + 1),
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_kind
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.kind = 'IntegratorSet' AND json_valid(e.args_json)
+            AND lower(json_extract(e.args_json, '$.integrator')) IN (SELECT value FROM json_each(?))
+            AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, JSON.stringify([...integrators]), p.to, MAX_EVENTS + 1),
+      // The shares paid in the period to the integrators whose payout account
+      // this wallet was: filed under the integrator, not under the payee.
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_kind
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.kind = 'IntegratorShareSettled' AND json_valid(e.args_json)
+            AND lower(json_extract(e.args_json, '$.integrator')) IN (SELECT value FROM json_each(?))
+            AND e.block_at >= ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, JSON.stringify([...integrators]), eventsFrom, p.to, MAX_EVENTS + 1),
+    ]);
+    const historyRows = [
+      ...(sellerRes!.results as EventRow[]),
+      ...(integratorRes!.results as EventRow[]),
+      ...(integratorShareRes!.results as EventRow[]),
+    ];
+    if (historyRows.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     const byKey = new Map<string, StatementEvent>();
-    for (const e of [...named, ...loanEvents.map(toEvent).filter((x): x is StatementEvent => x !== null)]) {
+    for (const e of [...periodEvents, ...historyRows.map(toEvent).filter((x): x is StatementEvent => x !== null)]) {
       byKey.set(`${e.block}|${e.logIndex}`, e);
     }
     const events = [...byKey.values()].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
