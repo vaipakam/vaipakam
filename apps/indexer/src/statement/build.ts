@@ -641,27 +641,30 @@ function rowsOf(
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
     if (fee !== null) fee += parked;
     let note = leg.note ?? null;
-    if (rule.shortDelivery) {
-      const net = toBigInt(ev.args[rule.shortDelivery.net]);
-      const received = toBigInt(ev.args[rule.shortDelivery.received]);
-      if (received < net) {
-        note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
-          .filter(Boolean)
-          .join(' ');
-      }
-    }
     if (leg.lessSellers && loanId !== null && sellerClaimOpenAfter(claimEvents.get(loanId), ev)) {
       // What the same payment did not settle stays owed to the seller and is
       // paid later out of this receipt; no figure is computed for it.
       rowMarks.push(MARK_SELLER_SHARE_OPEN);
       rowCodes.push('seller-share-open');
     }
+    let sellersGross = 0n;
     if (leg.lessSellers && amount !== null) {
       const s = sellerPayments(tx, asset);
       if (s.gross > 0n) {
+        sellersGross = s.gross;
         amount -= s.gross;
         if (fee !== null) fee -= s.fee;
         note = [note, 'Less what the same payment paid to earlier holders’ seller claims, stated in their own rows.']
+          .filter(Boolean)
+          .join(' ');
+      }
+    }
+    if (rule.shortDelivery && leg.direction === 'in') {
+      const ref = rule.shortDelivery.net;
+      const net = (typeof ref === 'string' ? toBigInt(ev.args[ref]) : diffOf(ref.diff, ev.args)) - sellersGross;
+      const received = toBigInt(ev.args[rule.shortDelivery.received]);
+      if (received < net) {
+        note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
           .filter(Boolean)
           .join(' ');
       }

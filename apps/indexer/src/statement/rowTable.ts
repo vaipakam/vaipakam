@@ -168,11 +168,13 @@ export interface RowRule {
    */
   lessOwnInterest?: true;
   /**
-   * The event states what was due after the fee (`net`) and what the
-   * recipient's vault received (`received`): a shortfall between them (a
-   * token that charges on transfer) is said on the row.
+   * The event states what was due after the fee (`net`, a field or a
+   * difference of fields) and what the recipient's vault received
+   * (`received`): a shortfall between them (a token that charges on
+   * transfer) is said on the receiving row. On a leg that takes off seller
+   * payments, what was due is less those payments too.
    */
-  shortDelivery?: { net: string; received: string };
+  shortDelivery?: { net: string | { diff: Diff }; received: string };
   /**
    * The event states only the treasury share that reached the treasury: a
    * share the treasury refused waits, parked, in the payer's own vault and is
@@ -711,6 +713,8 @@ export const ROW_RULES: readonly RowRule[] = [
         lessSellers: true,
       },
     ],
+    // What reached the lender holder is measured (`lenderPaid`).
+    shortDelivery: { net: { diff: { from: 'recovered', less: 'treasuryPaid' } }, received: 'lenderPaid' },
   },
 
   // The one per-payment interest statement, for the routes with no richer one.
@@ -1184,9 +1188,12 @@ export const ROW_RULES: readonly RowRule[] = [
   {
     id: 'SwapToRepayIntentFilled.lenderReceipt',
     event: 'SwapToRepayIntentFilled',
-    amount: { unstated: 'A filled swap-to-repay order does not state what the lender received beyond its interest.' },
+    amount: { unstated: 'A filled swap-to-repay order does not state the principal it repaid, or what the lender received beyond its interest.' },
     asset: { loan: 'principal' },
-    legs: [{ party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' }],
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid by collateral swap', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' },
+    ],
   },
 
   // A position changing hands.
@@ -1266,9 +1273,12 @@ export const ROW_RULES: readonly RowRule[] = [
   {
     id: 'SwapToRepayExecuted.lenderReceipt',
     event: 'SwapToRepayExecuted',
-    amount: { unstated: 'A full swap-to-repay does not state what the lender received, or its split.' },
+    amount: { unstated: 'A full swap-to-repay does not state the principal it repaid, what the lender received, or its split.' },
     asset: { loan: 'principal' },
-    legs: [{ party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' }],
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid by collateral swap', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' },
+    ],
   },
   {
     id: 'PrepayListingMatched.offerValue',

@@ -1236,3 +1236,24 @@ describe('statement rows: review round 17 (#4106)', () => {
     ]);
   });
 });
+
+describe('statement rows: review round 18 (#4106)', () => {
+  it('says the shortfall when a booked interest payment reached the lender short', () => {
+    const e = [ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '100', recovered: '100', lenderPaid: '90', treasuryPaid: '5', settled: '100' })];
+    const row = buildStatement(input(LENDER, e)).rows.find((r) => r.rule === 'InterestPaymentBooked.recovered' && r.direction === 'in');
+    expect([row!.amount, row!.fee]).toEqual(['100', '5']);
+    expect(row!.note).toContain('received 90 of the 95 due after the fee');
+    const full = [ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '100', recovered: '100', lenderPaid: '95', treasuryPaid: '5', settled: '100' })];
+    expect(buildStatement(input(LENDER, full)).rows.find((r) => r.direction === 'in')!.note).toBeNull();
+    // The borrower's side carries no delivery note.
+    expect(buildStatement(input(BORROWER, e)).rows.find((r) => r.direction === 'out')!.note).toBeNull();
+  });
+
+  it('states the principal a full swap-to-repay repaid as an outgoing gap for the borrower', () => {
+    for (const kind of ['SwapToRepayExecuted', 'SwapToRepayIntentFilled']) {
+      const e = [ev(kind, { borrower: BORROWER, collateralIn: '5', principalOut: '110', consumed: '5', delivered: '110' })];
+      const rows = buildStatement(input(BORROWER, e), VPFI).rows.filter((r) => r.kind === 'Principal repaid by collateral swap');
+      expect(rows.map((r) => [r.direction, r.amount, r.valueReason])).toEqual([['out', null, 'amount not stated']]);
+    }
+  });
+});
