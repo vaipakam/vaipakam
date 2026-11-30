@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -306,7 +306,7 @@ function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined
   if ('arg' in ref) return args[ref.arg] === undefined ? null : toBigInt(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
   if ('unstated' in ref) return null;
-  if ('diff' in ref) return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
+  if ('diff' in ref) return diffOf(ref.diff, args);
   return collateralUnits(opening);
 }
 
@@ -334,7 +334,7 @@ function readAsset(ref: AssetRef, args: Args, opening: LoanOpening | undefined, 
 function readFee(ref: FeeRef, args: Args): bigint {
   if ('arg' in ref) return toBigInt(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
-  return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
+  return diffOf(ref.diff, args);
 }
 
 /**
@@ -383,16 +383,24 @@ const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerIntere
  * SellerInterestClaimClosed. The route loads these events for the wallet's
  * loans over all time, so a claim opened before the period is seen.
  */
-function openSellerClaims(
-  events: readonly StatementEvent[],
-  loanId: number,
-  upTo: (e: StatementEvent) => boolean,
-): OpenSellerClaim[] {
+/** Each loan's seller-claim events, in log order: one pass, read by every leg. */
+function sellerClaimEventsByLoan(events: readonly StatementEvent[]): Map<number, StatementEvent[]> {
+  const out = new Map<number, StatementEvent[]>();
+  for (const e of events) {
+    if (e.loanId === null || !SELLER_CLAIM_KINDS.has(e.kind)) continue;
+    const list = out.get(e.loanId);
+    if (list) list.push(e);
+    else out.set(e.loanId, [e]);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+  return out;
+}
+
+/** Replays a loan's seller-claim events (in log order) that `upTo` admits. */
+function openSellerClaims(ordered: readonly StatementEvent[], upTo: (e: StatementEvent) => boolean): OpenSellerClaim[] {
   const claims: OpenSellerClaim[] = [];
-  const ordered = events
-    .filter((e) => e.loanId === loanId && SELLER_CLAIM_KINDS.has(e.kind) && upTo(e))
-    .sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
   for (const e of ordered) {
+    if (!upTo(e)) continue;
     const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
     const at = claims.findIndex((c) => c.seller === seller);
     if (e.kind === 'SellerInterestClaimRecorded') {
@@ -409,10 +417,15 @@ function openSellerClaims(
   return claims;
 }
 
-/** Whether a seller claim on `loanId` is still open once `ev`'s transaction is done. */
-export function sellerClaimOpenAfter(events: readonly StatementEvent[], loanId: number, ev: StatementEvent): boolean {
+/**
+ * Whether a seller claim on the loan is still open once `ev`'s transaction is
+ * done, from that loan's own seller-claim events (`ordered`). A loan with none
+ * answers at once, so a statement of many receipts stays linear.
+ */
+function sellerClaimOpenAfter(ordered: readonly StatementEvent[] | undefined, ev: StatementEvent): boolean {
+  if (!ordered || ordered.length === 0) return false;
   const upTo = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
-  return openSellerClaims(events, loanId, upTo).length > 0;
+  return openSellerClaims(ordered, upTo).length > 0;
 }
 
 /** Builds the statement. `vpfi` is the platform token on the network. */
@@ -432,9 +445,12 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
     }
     for (const id of loans) {
       const k = scopeKey(e.txHash, id);
-      scopes.set(k, [...(scopes.get(k) ?? []), e]);
+      const list = scopes.get(k);
+      if (list) list.push(e);
+      else scopes.set(k, [e]);
     }
   }
+  const claimEvents = sellerClaimEventsByLoan(input.events);
   const seen = new Set<string>();
   for (const ev of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
     const evKey = `${ev.block}|${ev.logIndex}`;
@@ -458,7 +474,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       if (rule.rentalOnly && opening && opening.assetType === 0) continue;
-      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi)) {
+      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents)) {
         row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
       }
@@ -477,6 +493,7 @@ function rowsOf(
   input: StatementInput,
   me: string,
   vpfi: string | undefined,
+  claimEvents: ReadonlyMap<number, StatementEvent[]>,
 ): StatementRow[] {
   const out: StatementRow[] = [];
   let baseAmount = readAmount(rule.amount, ev.args, opening);
@@ -523,7 +540,7 @@ function rowsOf(
     let amount = baseAmount;
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
     let note = leg.note ?? null;
-    if (leg.lessSellers && loanId !== null && sellerClaimOpenAfter(input.events, loanId, ev)) {
+    if (leg.lessSellers && loanId !== null && sellerClaimOpenAfter(claimEvents.get(loanId), ev)) {
       // What the same payment did not settle stays owed to the seller and is
       // paid later out of this receipt; no figure is computed for it.
       rowMarks.push(MARK_SELLER_SHARE_OPEN);
@@ -693,7 +710,7 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
   }
   // A claim paid in full mid-loan is dropped with no close event, and a
   // terminal close ends it whatever it did not pay: open means still owed.
-  const claimOpen = openSellerClaims(events, loanId, () => true).some((c) => c.seller === me);
+  const claimOpen = openSellerClaims(sellerClaimEventsByLoan(events).get(loanId) ?? [], () => true).some((c) => c.seller === me);
   return {
     loanId,
     terms: input.openings.get(loanId) ?? null,

@@ -64,6 +64,12 @@ export type PartyRef =
   | { namedBy: ReadonlyArray<{ event: string; arg: string }>; holder: LoanSide };
 
 /** Where a rule's amount comes from. */
+/** A field less one or more others. */
+export interface Diff {
+  from: string;
+  less: string | readonly string[];
+}
+
 export type AmountRef =
   | { arg: string }
   /** The sum of several fields. */
@@ -73,8 +79,8 @@ export type AmountRef =
    * (one token for an ERC-721, the token count for an ERC-1155).
    */
   | { loan: 'collateralAmount' }
-  /** The difference of two fields (`from` - `less`). */
-  | { diff: { from: string; less: string } }
+  /** A field less one or more others (`from` - each of `less`). */
+  | { diff: Diff }
   /**
    * Money moved but no event states how much: a NAMED GAP. The row is shown
    * with an empty amount and this reason, and the totals it feeds are marked
@@ -100,7 +106,7 @@ export type FeeRef =
   /** The sum of several fields of the same event. */
   | { sum: readonly string[] }
   /** The difference of two fields of the same event (`from` - `less`). */
-  | { diff: { from: string; less: string } };
+  | { diff: Diff };
 
 export interface RowLeg {
   party: PartyRef;
@@ -160,6 +166,13 @@ export interface RowRule {
   when?: (args: Args, tx: TxScope) => boolean;
 }
 
+/** `from` less each of `less`, from an event's fields. */
+export function diffOf(d: Diff, args: Args): bigint {
+  const less = typeof d.less === 'string' ? [d.less] : d.less;
+  return less.reduce((v, f) => v - num(args[f]), num(args[d.from]));
+}
+
+
 // ─── Helpers the rules share ───────────────────────────────────────────────
 
 const sameTx = (tx: TxScope, ...names: string[]) => tx.events.some((e) => names.includes(e.name));
@@ -203,6 +216,22 @@ export const FALLBACK_MOVE = {
 const REWARD_SANCTIONS_HELD = 3;
 /** LibReferral.Outcome.Paid. */
 const REFERRAL_PAID = 0;
+/** VaultOutflowTypes.OutflowClass members the statement reads from VaultOutflow. */
+const OUTFLOW_OWNER_ALLOWLISTED = 1;
+const OUTFLOW_RECOVERY = 16;
+
+/**
+ * Whether a VaultOutflow moved the owner's money to ANOTHER wallet: a
+ * protected account's recovery move, or an owner withdrawal to an allowlisted
+ * address that is not the owner's own. Every other class pays a loan or fee
+ * leg its own settlement event states, or the owner's own wallet.
+ */
+const outflowToAnotherWallet = (a: Args): boolean => {
+  const c = Number(a.class_);
+  const to = typeof a.to === 'string' ? a.to.toLowerCase() : '';
+  const owner = typeof a.owner === 'string' ? a.owner.toLowerCase() : '';
+  return c === OUTFLOW_RECOVERY || (c === OUTFLOW_OWNER_ALLOWLISTED && to !== '' && to !== owner);
+};
 
 /**
  * The events that state a terminal settlement's lender proceeds as ONE
@@ -625,6 +654,22 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'collateral' },
     counter: { asset: { loan: 'principal' }, amount: { arg: 'proceeds' } },
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    // The sale proceeds less the debt they repaid is exactly the handling fee
+    // and the liquidator's bonus, both charged before the repayment.
+    id: 'LoanPartiallyLiquidated.saleCosts',
+    event: 'LoanPartiallyLiquidated',
+    amount: { diff: { from: 'proceeds', less: ['principalRepaid', 'interestRepaid'] } },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Sale handling fee and keeper bonus paid',
+        side: 'borrower',
+      },
+    ],
   },
   {
     // The liquidator is paid a bonus out of the sale proceeds; the event
@@ -1339,6 +1384,34 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { arg: 'inviter' }, direction: 'in', kind: 'Referral share received', side: null }],
   },
 
+  // Money a wallet's vault sent to a DIFFERENT wallet at the owner's or the
+  // account's recovery instruction: one VaultOutflow per asset, stating what
+  // left the vault and what arrived (a token charging on transfer makes them
+  // differ). A move between a wallet and its own vault is not a row.
+  {
+    id: 'VaultOutflow.sent',
+    event: 'VaultOutflow',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => outflowToAnotherWallet(a),
+    legs: [{ party: { arg: 'owner' }, direction: 'out', kind: 'Sent from the vault to another wallet', side: null }],
+  },
+  {
+    id: 'VaultOutflow.received',
+    event: 'VaultOutflow',
+    amount: { arg: 'delivered' },
+    asset: { arg: 'asset' },
+    when: (a) => outflowToAnotherWallet(a),
+    legs: [{ party: { arg: 'to' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
+  },
+  {
+    id: 'PerkPurchased.vpfiSpent',
+    event: 'PerkPurchased',
+    amount: { arg: 'vpfiSpent' },
+    asset: 'vpfi',
+    legs: [{ party: { arg: 'buyer' }, direction: 'out', kind: 'Perk paid in VPFI', side: null }],
+  },
+
   // Rewards that reached the wallet or its vault.
   {
     id: 'InteractionRewardsClaimed.amount',
@@ -1472,6 +1545,93 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RewardSanctionsHeldApart: 'A reward set apart, not delivered; a later claim that delivers it is a row.',
   RewardSanctionsHeldReleased: 'A release whose delivery is stated by InteractionRewardsClaimed.',
   RewardSanctionsWindowRecorded: 'A screening record; moves nothing.',
+  RewardEntryRepointRefused: 'Which wallet a reward entry stays with; moves nothing.',
+  RewardEntrySplitAtTransfer: 'How a reward entry divides between two wallets; moves nothing.',
+  StagingClaimantForfeited: 'A reward forfeited, not delivered to the user.',
+  // The wallet's own vault and holdings: a move between a wallet and its own
+  // vault, or inside the vault, is not a row. A move to another wallet is
+  // stated by VaultOutflow.
+  VaultDeposited: 'A deposit from the wallet into its own vault.',
+  VaultWithdrawRequested: 'A withdrawal request; what left the vault is stated by VaultOutflow.',
+  EscapeWithdrawal: 'A withdrawal from the wallet’s own vault to the wallet.',
+  VPFIDepositedToVault: 'VPFI moved from the wallet into its own vault.',
+  VPFIWithdrawnFromVault: 'VPFI moved from the wallet’s own vault to the wallet.',
+  VaultVpfiDebited: 'The VPFI side of a vault movement stated by VaultOutflow or by its settlement.',
+  VaultGrantSettled: 'What a sale or fill took through an allowance; its own events state the amounts.',
+  AccountClawedBack: 'Its per-asset moves are stated by the VaultOutflow events of the same transaction.',
+  RecoveredBalanceSwept: 'Its per-asset moves are stated by the VaultOutflow events of the same transaction.',
+  PayoutQueued: 'A queued withdrawal; what left the vault is stated by VaultOutflow when it is released.',
+  PayoutReleased: 'A released withdrawal; what left the vault is stated by VaultOutflow.',
+  PayoutCancelled: 'A queued withdrawal cancelled; nothing left the vault.',
+  PayoutCosigned: 'A co-signature; moves nothing.',
+  PayoutHeldInVault: 'A payout kept in the account’s own vault; the payment is stated by its settlement.',
+  PaymentCreditedToVault: 'Where a payment already stated by its settlement landed.',
+  TreasuryShareParked: 'A treasury share already stated as a fee, waiting in the payer’s own vault.',
+  TreasuryShareReleased: 'A treasury share already stated as a fee, leaving the payer’s own vault.',
+  ReadyMoved: 'A move inside the wallet’s own vault.',
+  ReadyTopUpRequested: 'A move inside the wallet’s own vault.',
+  ReadyTopUpCancelled: 'A move inside the wallet’s own vault cancelled.',
+  ReadyIdlePeriodChangeRequested: 'A setting; moves nothing.',
+  ReadyIdlePeriodSet: 'A setting; moves nothing.',
+  ReadyUntilSet: 'A setting; moves nothing.',
+  UntrackedAdopted: 'A balance already in the vault recorded; nothing moved.',
+  UntrackedDisowned: 'A balance in the vault disowned; nothing moved.',
+  UserVaultCreated: 'A vault created; moves nothing.',
+  LenderIntentFunded: 'Money set aside inside the lender’s own vault.',
+  LenderIntentCapitalWithdrawn: 'Money released from the lender’s own vault to the wallet.',
+  InstantBorrowed: 'Opens the loans whose LoanInitiated states the amounts; its collateral comes from the borrower’s own holdings.',
+  PerkCreditConsumed: 'A perk unit used; the VPFI was stated when the perk was bought.',
+  // Position tokens: holders are read from the acquisition history.
+  Transfer: 'A position token moving; the statement reads holders from the position history, and the token is not money.',
+  Approval: 'A token approval; moves nothing.',
+  ApprovalForAll: 'A token approval; moves nothing.',
+  NFTMinted: 'A position token minted for a loan or offer whose events state the amounts.',
+  // Offers and listings: nothing moves until a fill, whose events state it.
+  OfferCreated: 'An offer; moves nothing until accepted.',
+  OfferCreatedDetails: 'An offer’s terms; moves nothing until accepted.',
+  OfferModified: 'An offer changed; moves nothing until accepted.',
+  OfferCanceled: 'An offer cancelled; its assets stay in the creator’s own vault.',
+  OfferCanceledDetails: 'An offer cancelled; its assets stay in the creator’s own vault.',
+  OfferConsumedBySale: 'An offer used by a sale whose events state the amounts.',
+  OfferKeeperEnabled: 'A setting; moves nothing.',
+  OfferPriceGuardSet: 'A setting; moves nothing.',
+  CollectionOfferCreated: 'An offer; moves nothing until filled.',
+  SignedOfferCancelled: 'A signed offer cancelled; moves nothing.',
+  SignedOfferCancelFloorRaised: 'Signed offers cancelled; moves nothing.',
+  SignedOfferNonceBurned: 'A signed offer cancelled; moves nothing.',
+  PostParallelSaleListing: 'A listing; moves nothing.',
+  ParallelSaleLockReleased: 'A listing removed; moves nothing.',
+  PrepaySaleOfferSynced: 'A check; moves nothing.',
+  LenderIntentSet: 'A standing instruction; moves nothing.',
+  LenderIntentCancelled: 'A standing instruction cancelled; moves nothing.',
+  LenderIntentIntegratorNamed: 'A setting; moves nothing.',
+  LenderIntentPrioritySet: 'A setting; moves nothing.',
+  LenderIntentRateTermsSet: 'A setting; moves nothing.',
+  InstantSlotSet: 'A setting; moves nothing.',
+  // Consents and settings.
+  AutoLendConsentChanged: 'A consent; moves nothing.',
+  AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',
+  CosignRequirementSet: 'A setting; moves nothing.',
+  DefaultAutoRefinanceCapsChanged: 'A setting; moves nothing.',
+  IlliquidPairConsentSet: 'A consent; moves nothing.',
+  IntentCalmCheckSet: 'A setting; moves nothing.',
+  InviterBound: 'A referral link; moves nothing.',
+  KeeperAccessUpdated: 'A setting; moves nothing.',
+  KeeperActionsUpdated: 'A setting; moves nothing.',
+  KeeperRevoked: 'A setting; moves nothing.',
+  MidTierPairAckSet: 'A consent; moves nothing.',
+  NotificationFeeConsentSet: 'A consent; the fee is stated by NotificationFeeBilled.',
+  ProtectNftsSet: 'A setting; moves nothing.',
+  ProtectionApplied: 'A setting; moves nothing.',
+  RefinancePayoffPermitCleared: 'A permit removed; moves nothing.',
+  RefinancePayoffPermitSet: 'A permit; the payoff is stated by RefinancePayoffSettled.',
+  RiskStrictModeSet: 'A setting; moves nothing.',
+  SettingChangeApplied: 'A setting; moves nothing.',
+  SettingChangeCancelled: 'A setting; moves nothing.',
+  SettingChangeRequested: 'A setting; moves nothing.',
+  TermsAccepted: 'An acceptance of the Terms; moves nothing.',
+  VPFIDiscountConsentChanged: 'A consent; moves nothing.',
+  VaultRiskTierSet: 'A setting; moves nothing.',
 };
 
 /** The rules of one event. */

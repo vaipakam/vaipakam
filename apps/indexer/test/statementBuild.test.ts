@@ -104,6 +104,8 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ClaimRetryExecuted.borrower': { succeeded: true },
   'LoanSettlementBreakdown.lateFee': { interest: '5' },
   'LoanSettlementBreakdown.lateFeeOnly': { interest: '0' },
+  'VaultOutflow.sent': { class_: 16 },
+  'VaultOutflow.received': { class_: 16 },
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -117,7 +119,7 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
     if ('sum' in ref) for (const f of ref.sum) if (args[f] === undefined) args[f] = String((n += 111));
     if ('diff' in ref) {
       if (args[ref.diff.from] === undefined) args[ref.diff.from] = String((n += 111));
-      if (args[ref.diff.less] === undefined) args[ref.diff.less] = '13';
+      for (const f of typeof ref.diff.less === 'string' ? [ref.diff.less] : ref.diff.less) if (args[f] === undefined) args[f] = '13';
     }
   };
   // An event settling several loans: the rule's loan is the fixture's loan 1,
@@ -140,7 +142,8 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
       if ('arg' in l.fee && args[l.fee.arg] === undefined) args[l.fee.arg] = '7';
       if ('sum' in l.fee) for (const f of l.fee.sum) if (args[f] === undefined) args[f] = '3';
       if ('diff' in l.fee) {
-        if (args[l.fee.diff.less] === undefined) args[l.fee.diff.less] = String(Number(args[l.fee.diff.from] ?? 1000) - 9);
+        for (const f of typeof l.fee.diff.less === 'string' ? [l.fee.diff.less] : l.fee.diff.less)
+          if (args[f] === undefined) args[f] = String(Number(args[l.fee.diff.from] ?? 1000) - 9);
       }
     }
   });
@@ -153,7 +156,10 @@ function expectedAmount(rule: RowRule, args: Record<string, unknown>): string | 
   if ('unstated' in ref) return null;
   if ('arg' in ref) return String(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + BigInt(String(args[f])), 0n).toString();
-  if ('diff' in ref) return (BigInt(String(args[ref.diff.from])) - BigInt(String(args[ref.diff.less]))).toString();
+  if ('diff' in ref) {
+    const less = typeof ref.diff.less === 'string' ? [ref.diff.less] : ref.diff.less;
+    return less.reduce((v, f) => v - BigInt(String(args[f])), BigInt(String(args[ref.diff.from]))).toString();
+  }
   return '5000';
 }
 
@@ -903,5 +909,42 @@ describe('statement rows: review round 8 (#4106)', () => {
       paidInOtherAssets: [{ asset: WETH, amount: '40000000000000000' }],
       open: false,
     });
+  });
+});
+
+describe('statement rows: review round 9 (#4106)', () => {
+  const RECOVERY = '0x' + 'a9'.repeat(20);
+  const outflow = (class_: number, to: string, over: Record<string, unknown> = {}) =>
+    ev('VaultOutflow', { owner: LENDER, vault: '0x' + 'f1'.repeat(20), asset: USDC, tokenId: '0', amount: '100', delivered: '98', to, class_, reason: 0, ref: '0', ...over }, { loanId: null });
+
+  it('states a recovery move on both wallets, each with its own figure', () => {
+    const e = outflow(16, RECOVERY);
+    const sent = buildStatement(input(LENDER, [e])).rows;
+    expect(sent.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([['Sent from the vault to another wallet', 'out', '100', USDC]]);
+    const got = buildStatement(input(RECOVERY, [e])).rows;
+    expect(got.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Received from another wallet’s vault', 'in', '98']]);
+  });
+
+  it('states an allowlisted withdrawal to another wallet, never one to the owner’s own', () => {
+    expect(buildStatement(input(LENDER, [outflow(1, BUYER)])).rows.map((r) => r.amount)).toEqual(['100']);
+    expect(buildStatement(input(LENDER, [outflow(1, LENDER)])).rows).toEqual([]);
+    // An owner withdrawal to the wallet and a loan payout are not rows here.
+    expect(buildStatement(input(LENDER, [outflow(0, LENDER)])).rows).toEqual([]);
+    expect(buildStatement(input(LENDER, [outflow(3, BUYER)])).rows).toEqual([]);
+  });
+
+  it('lists a partial liquidation’s handling fee and bonus as the borrower’s sale cost', () => {
+    const e = ev('LoanPartiallyLiquidated', { liquidator: BUYER, fractionBps: '2000', swappedCollateral: '1', proceeds: '600', principalRepaid: '500', interestRepaid: '40', hfAfter: '0' });
+    const cost = buildStatement(input(BORROWER, [e])).rows.filter((r) => r.kind === 'Sale handling fee and keeper bonus paid');
+    expect(cost.map((r) => [r.direction, r.amount])).toEqual([['out', '60']]);
+  });
+
+  it('builds a statement of many receipts with no seller claims in linear time', () => {
+    const many = Array.from({ length: 20_000 }, (_, i) =>
+      ev('LoanInterestPaid', { gross: '10' }, { block: 100 + i, tx: '0x' + i.toString(16).padStart(64, '0') }),
+    );
+    const t = Date.now();
+    expect(buildStatement(input(LENDER, many)).rows).toHaveLength(20_000);
+    expect(Date.now() - t).toBeLessThan(2000);
   });
 });

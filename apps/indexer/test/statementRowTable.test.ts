@@ -3,7 +3,8 @@
  * every event that can move a user's money: every event filed under a loan
  * (the shared reference rule, `@vaipakam/lib/activityRefs`), every event
  * naming a loan in its payload, and every event the contracts tag as a loan
- * mutation, a claim mutation or a reward claim. Each one is a row rule or
+ * mutation, a claim mutation or a reward claim, and every event a wallet's
+ * statement loads by wallet (its actor or a listed party). Each one is a row rule or
  * listed as left out with its reason, never both, and neither table names
  * an event the compiled ABI no longer has.
  */
@@ -12,7 +13,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { refScopedKinds } from '@vaipakam/lib/activityRefs';
+import { participantKinds } from '@vaipakam/lib/activityParticipants';
+import { actorAttributedKinds } from '@vaipakam/lib/activityActor';
 import { LEFT_OUT, MAPPED_EVENTS, ROW_RULES } from '../src/statement/rowTable';
+import { POSITION_NFT_EVENTS } from '../src/positionNft';
 
 const CONTRACTS_SRC = join(__dirname, '../../../contracts/src');
 const TAGGED = new Set(['state-change/loan-mutation', 'state-change/claim-mutation', 'state-change/reward-claim']);
@@ -41,7 +45,9 @@ function taggedEvents(): Set<string> {
 const abiEvents = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string; inputs?: readonly { name?: string }[] }[]).filter(
   (e) => e.type === 'event',
 );
-const ABI_NAMES = new Set(abiEvents.map((e) => e.name!));
+// The position token's own ERC-721 events, which the indexer decodes beside
+// the Diamond's and files under wallets.
+const ABI_NAMES = new Set([...abiEvents.map((e) => e.name!), ...POSITION_NFT_EVENTS.map((e) => e.name)]);
 const LOAN_REF = /loanid/i;
 
 /** Every event the statement must decide on. */
@@ -59,6 +65,11 @@ function eventsRequiringDecision(): Set<string> {
     if (e && (e.inputs ?? []).some((i) => LOAN_REF.test(i.name ?? ''))) out.add(n);
   }
   for (const n of taggedEvents()) out.add(n);
+  // Every event a wallet's statement can load: filed under a wallet as its
+  // actor or naming it as a party. The route reads these by wallet, so each
+  // one is a row or a stated reason it is not, never silently dropped.
+  for (const n of participantKinds()) out.add(n);
+  for (const n of actorAttributedKinds()) out.add(n);
   return out;
 }
 
@@ -86,8 +97,8 @@ describe('statement row table coverage', () => {
       if (typeof o.arg === 'string') return [o.arg];
       if (Array.isArray(o.sum)) return o.sum as string[];
       if (o.diff && typeof o.diff === 'object') {
-        const d = o.diff as { from: string; less: string };
-        return [d.from, d.less];
+        const d = o.diff as { from: string; less: string | string[] };
+        return [d.from, ...(Array.isArray(d.less) ? d.less : [d.less])];
       }
       return [];
     };
