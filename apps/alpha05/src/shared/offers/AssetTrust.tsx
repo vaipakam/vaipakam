@@ -13,20 +13,21 @@ import { WhyLink } from '../help/WhyLink';
 import { useAssetStandard } from '../nft/useStandard';
 import { useChainRead } from '../reads/chainRead';
 import { worldKey } from '../reads/identityKey';
-import { IndexerUnavailable } from '../reads/world/indexerClient';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { assetName, type TokenMetaMap } from '../reads/tokens';
-import { formatUtc } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { useNow } from '../ui/useNow';
 import { IssuerPowersLine } from './IssuerPowersLine';
+import type { AssetClass } from './assets';
+import { freshRankings, MAX_LIQUIDITY_TIER, readLiquidityTrust, shownSources, tierSize } from './liquidityTrust';
+import { readNumeraireSymbol } from '../reads/numeraire';
+import { formatBps, formatUtc } from '../ui/format';
 import {
   classifyAsset,
-  listStatuses,
   rankTier,
   readAssetRankings,
   readPriced,
   searchRanked,
-  type AssetRankings,
   type RankTier,
   type RankingSource,
 } from './trust';
@@ -63,39 +64,6 @@ const TIER_KEY: Record<RankTier, CopyKey> = {
   top500: 'trust.tierTop500',
 };
 
-/** Which of the two lists, by its place, never by the provider's name. */
-const LIST_KEY: Record<RankingSource, CopyKey> = { cg: 'trust.listOne', cp: 'trust.listTwo' };
-
-/** The date of every list a statement rests on, each with any later
- *  failed refresh, and any list left out because it was never read. */
-function AgeLines({ rankings }: { rankings: AssetRankings }) {
-  const { format, text } = useCopy();
-  return (
-    <>
-      {listStatuses(rankings).map((l) => {
-        const list = text(LIST_KEY[l.source]);
-        if (l.kind === 'unread')
-          return (
-            <Notice key={l.source} tone="warn" tier="A">
-              {format('trust.listUnread', { list, failed: formatUtc(l.failedAt) })}
-            </Notice>
-          );
-        if (l.failedAt !== null)
-          return (
-            <Notice key={l.source} tone="warn" tier="A">
-              {format('trust.refreshFailed', { list, date: formatUtc(l.asOf), failed: formatUtc(l.failedAt) })}
-            </Notice>
-          );
-        return (
-          <p key={l.source} className="tier-b">
-            {format('trust.asOf', { list, date: formatUtc(l.asOf) })}
-          </p>
-        );
-      })}
-    </>
-  );
-}
-
 /** The trust line for a chosen ERC-20 (an NFT collection has none yet). */
 export function AssetTrustLine({ asset, chain, meta, testToken }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null; testToken: boolean }) {
   const std = useAssetStandard(asset);
@@ -109,106 +77,144 @@ export function AssetTrustLine({ asset, chain, meta, testToken }: { asset: Hex; 
 }
 
 function TrustFor({ asset, chain, meta, testToken }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null; testToken: boolean }) {
-  const { text, format } = useCopy();
-  const { rankings, failed, error, reading } = useAssetRankings(chain);
-  const priced = useChainRead(['priced', chain.diamondAddress, asset.toLowerCase()], (c) => readPriced(c, chain.diamondAddress, asset));
-  // The token's own name, cleaned by the shared rule before it is compared
-  // or shown (a deployer-written string; '' when nothing usable is left).
-  const tokenName = useChainRead(['tokenName', asset.toLowerCase()], (c) => c.readContract({ address: asset, abi: erc20Abi, functionName: 'name' }).then((n) => cleanTokenLabel(n, 'name')), {
-    immutable: true,
-  });
+  const { format } = useCopy();
   const name = assetName(asset, meta);
-  const why = (summaryKey: CopyKey, vars: Record<string, string>) => <WhyLink summaryKey={summaryKey} detailKey="trust.why" vars={vars} />;
   const wrap = (kind: string, body: ReactNode) => (
     <div className="asset-trust" data-testid="asset-trust" data-trust={kind}>
       {body}
     </div>
   );
+  if (testToken) return wrap('test', <WhyLink summaryKey="trust.test" detailKey="trust.why" vars={{ asset: name }} />);
+  return wrap(
+    'tier',
+    <>
+      <TierBadge asset={asset} chain={chain} name={name} />
+      {chain.testnet && <p className="tier-b">{format('trust.testNetwork', { chain: chain.name })}</p>}
+      <RankExtra asset={asset} chain={chain} meta={meta} name={name} />
+    </>,
+  );
+}
 
-  if (testToken) return wrap('test', why('trust.test', { asset: name }));
-  if (failed || rankings === null) {
-    if (reading) return wrap('reading', <p className="tier-b">{text('trust.reading')}</p>);
-    const reason = error instanceof IndexerUnavailable ? error.message : error ? (error as Error).message : text('trust.noIndex');
-    return wrap(
-      'failed',
+/** What tier 0 says, by the asset class: only an illiquid token is worth
+ *  nothing; a distrusted price states no value at all. */
+const TIER_NONE_LINE = { liquid: 'trust.tierNoneLiquidLine', illiquid: 'trust.tierNoneLine', distrusted: 'trust.tierNoneDistrustedLine' } as const satisfies Record<AssetClass, CopyKey>;
+
+/** #4077: the badge, from the protocol's own liquidity and confidence tiers. */
+function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; name: string }) {
+  const { text, format } = useCopy();
+  const diamond = chain.diamondAddress;
+  const read = useChainRead(['liquidityTrust', diamond, asset.toLowerCase()], (c) => readLiquidityTrust(c, diamond, asset));
+  const unit = useChainRead(['numeraireSymbol', diamond], (c) => readNumeraireSymbol(c, diamond));
+  if (read.state === 'reading') return <p className="tier-b">{text('trust.tierReading')}</p>;
+  // A refresh that failed after an earlier answer keeps that answer cached;
+  // the badge is then not shown as current, but stated as unread.
+  const t = read.state === 'ready' && read.error === null ? read.data : null;
+  if (t === null)
+    return (
       <Notice tone="warn" tier="A">
-        {format('trust.failed', { asset: name, reason })}
-      </Notice>,
+        {format('trust.tierFailed', { asset: name, reason: read.error ?? '' })}
+      </Notice>
     );
-  }
-  const symbol = meta?.[asset.toLowerCase()]?.symbol ?? null;
+  const vars = {
+    asset: name,
+    tier: String(t.tier),
+    max: String(MAX_LIQUIDITY_TIER),
+    size: `${tierSize(t).toLocaleString('en-US')} ${unit.state === 'ready' && unit.data ? unit.data : text('home.exposureUnit')}`,
+    slippage: `${formatBps(BigInt(t.slippageBps))}%`,
+    confidence: String(t.confidence),
+    effective: String(t.effective),
+  };
+  // A network whose tier-based loan limits are off says so beside the tier.
+  const tiersOffNotice = t.tiersEnabled ? null : (
+    <p className="tier-b" data-testid="trust-tiers-off">
+      {text('trust.tiersOff')}
+    </p>
+  );
+  if (t.tier === 0)
+    return (
+      <div data-testid="trust-tier" data-tier="0" data-class={t.assetClass} data-tiers-enabled={t.tiersEnabled}>
+        <p>
+          <span className="badge trust-badge" data-tier="none">
+            {text('trust.tierNone')}
+          </span>
+        </p>
+        <Notice tone="warn" tier="A">
+          {format(TIER_NONE_LINE[t.assetClass], vars)}
+        </Notice>
+        {tiersOffNotice}
+        <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
+      </div>
+    );
+  return (
+    <div data-testid="trust-tier" data-tier={t.tier} data-effective={t.effective} data-tiers-enabled={t.tiersEnabled}>
+      <p>
+        <span className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
+          {format('trust.tierBadge', vars)}
+        </span>
+      </p>
+      <p className="tier-b">{format('trust.tierLine', vars)}</p>
+      <p className="tier-b">{format(t.effective < t.tier ? 'trust.confidenceLower' : 'trust.confidenceSame', vars)}</p>
+      {tiersOffNotice}
+      <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
+    </div>
+  );
+}
+
+/** #4077: outside market-size rankings, an optional extra. Shown only where
+ *  a source's list is stored and fresh; otherwise nothing is said about rank,
+ *  and a list that cannot be read is no warning. */
+function RankExtra({ asset, chain, meta, name }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null; name: string }) {
+  const { text, format } = useCopy();
+  const { rankings } = useAssetRankings(chain);
+  // Freshness is judged against a clock that moves on while the line stays
+  // open, so a list that passes the age limit drops out without a reload.
+  const now = Math.floor(useNow(60_000) / 1000);
+  const priced = useChainRead(['priced', chain.diamondAddress, asset.toLowerCase()], (c) => readPriced(c, chain.diamondAddress, asset));
+  // The token's own name, cleaned by the shared rule before it is compared
+  // (a deployer-written string; '' when nothing usable is left).
+  const tokenName = useChainRead(['tokenName', asset.toLowerCase()], (c) => c.readContract({ address: asset, abi: erc20Abi, functionName: 'name' }).then((n) => cleanTokenLabel(n, 'name')), {
+    immutable: true,
+  });
+  if (rankings === null) return null;
+  const fresh = freshRankings(rankings, now);
+  if (fresh === null) return null;
+  const own = fresh.byAddress.get(asset.toLowerCase()) ?? {};
+  const sources = shownSources(fresh.sources, now);
   const t = classifyAsset({
     address: asset,
-    rankings,
+    rankings: fresh,
     testnet: chain.testnet,
-    testToken,
+    testToken: false,
     priced: priced.state === 'ready' ? priced.data : null,
-    symbol,
+    symbol: meta?.[asset.toLowerCase()]?.symbol ?? null,
     name: tokenName.state === 'ready' && tokenName.data ? tokenName.data : null,
   });
-  switch (t.kind) {
-    case 'test':
-      return wrap('test', why('trust.test', { asset: name }));
-    case 'testNetwork':
-      return wrap('testNetwork', why('trust.testNetwork', { chain: chain.name }));
-    case 'noList':
-      return wrap(
-        'noList',
-        <Notice tone="warn" tier="A">
-          {format('trust.noList', { asset: name, chain: chain.name })}
-        </Notice>,
-      );
-    case 'ranked':
-      return wrap(
-        t.tier,
-        <>
-          <p>
-            <span className="badge trust-badge" data-tier={t.tier}>
-              {text(TIER_KEY[t.tier])}
-            </span>
-          </p>
-          {why(t.tier === 'blueChip' ? 'trust.blueChip' : 'trust.ranked', {
-            asset: name,
-            rank: String(t.best.rank),
-            chain: chain.name,
-            tier: text(TIER_KEY[t.tier]),
-          })}
-          {t.tier !== 'blueChip' && t.best.rank <= 20 && priced.state === 'failed' && <p className="tier-b">{text('trust.pricedUnread')}</p>}
-          <AgeLines rankings={rankings} />
-        </>,
-      );
-    case 'unverified':
-      return wrap(
-        'unverified',
-        <>
-          <Notice tone="danger" tier="A">
-            {format('trust.unverified', { symbol: t.best.symbol, chain: chain.name, address: asset, other: t.other.address })}
-          </Notice>
-          <AgeLines rankings={rankings} />
-        </>,
-      );
-    case 'copy':
-      return wrap(
-        'copy',
-        <>
-          <Notice tone="danger" tier="A">
-            {format('trust.copy', { asset: name, ranked: `${t.of.symbol} (${t.of.name})`, rank: String(t.of.rank), address: t.of.address })}
-          </Notice>
-          <AgeLines rankings={rankings} />
-        </>,
-      );
-    case 'unranked':
-      return wrap(
-        'unranked',
-        <>
-          <Notice tone="warn" tier="A">
-            {format('trust.unranked', { asset: name, chain: chain.name })}
-          </Notice>
-          <AgeLines rankings={rankings} />
-        </>,
-      );
-  }
+  const lines = sources.filter((s) => own[s] !== undefined);
+  return (
+    <div data-testid="trust-rank">
+      {lines.map((s) => (
+        <p key={s} className="tier-b" data-testid="trust-rank-line" data-source={s}>
+          {format('trust.rankLine', { asset: name, rank: String(own[s]!.rank), chain: chain.name, date: formatUtc(fresh.sources[s].listFetchedAt!) })}{' '}
+          {text(ATTRIBUTION_KEY[s])}
+        </p>
+      ))}
+      {t.kind === 'unverified' && (
+        <Notice tone="danger" tier="A">
+          {format('trust.unverified', { symbol: t.best.symbol, chain: chain.name, address: asset, other: t.other.address })}
+        </Notice>
+      )}
+      {t.kind === 'copy' && (
+        <Notice tone="danger" tier="A">
+          {format('trust.copy', { asset: name, ranked: `${t.of.symbol} (${t.of.name})`, rank: String(t.of.rank), address: t.of.address })}
+        </Notice>
+      )}
+      {(t.kind === 'unverified' || t.kind === 'copy') && sources.map((s) => <p key={s} className="tier-b">{text(ATTRIBUTION_KEY[s])}</p>)}
+    </div>
+  );
 }
+
+/** The attribution each source asks for where its rank is shown. */
+const ATTRIBUTION_KEY: Record<RankingSource, CopyKey> = { cg: 'trust.attributionCg', cp: 'trust.attributionCp' };
 
 /** Ranked tokens matching what the reader typed, best rank first, each with
  *  its full address; a suggested token matching by symbol follows with its

@@ -104,29 +104,29 @@ By contrast, **aggregated periodic distributions** create one
 realization event per cycle, with a clean cost basis at distribution
 time. Founders can plan tax timing.
 
-#### C. Operational fragility — the V3-fork DEX "Chef Nomi" case study
+#### C. Operational fragility — a forked swap venue's developer fund
 
 This is the textbook cautionary tale and the closest direct precedent
 for what the original T-056 sketch proposes.
 
-**Background**: V3-fork DEX launched in August 2020 as a fork of
-Uniswap V2. Its initial design included a `developerFund` that
-**automatically received 10% of all SUSHI emissions** at every
+**Background**: A swap venue launched in August 2020 as a fork of
+another. Its initial design included a `developerFund` that
+**automatically received 10% of all token emissions** at every
 inflation event. The fund's recipient address was hardcoded.
 
 **The incident**: On September 5, 2020 — three weeks after launch —
-the pseudonymous founder "Chef Nomi" withdrew the entire
-developerFund balance (~13.7 million SUSHI worth ~$14 million at
-the time) to a personal address, sold ~38,000 ETH worth of SUSHI on
+its pseudonymous founder withdrew the entire
+developerFund balance (~13.7 million tokens worth ~$14 million at
+the time) to a personal address, sold ~38,000 ETH worth of the token on
 the open market, crashing the price.
 
 **The fallout**:
 - Community uproar.
-- SUSHI price dropped ~70% in 24h.
+- The token's price dropped ~70% in 24h.
 - Trust in the project nearly killed.
-- FTX's Sam Bankman-Fried (then a SUSHI holder) coordinated a
-  governance handover from Chef Nomi to a 9-of-12 multisig.
-- Six days later, Chef Nomi tweeted an apology and returned the
+- A large holder coordinated a
+  governance handover from the founder to a 9-of-12 multisig.
+- Six days later, the founder apologised publicly and returned the
   $14 million.
 - The protocol redesigned the dev fund to multisig / DAO control.
 
@@ -136,7 +136,7 @@ operational fragility that's not worth the marginal benefit. The
 pattern itself — not the specific actor — is what fails.
 
 Vaipakam's proposed `.env`-configured founder address is
-structurally identical to V3-fork DEX's `developerFund`. Same risk
+structurally identical to that forked swap venue's `developerFund`. Same risk
 profile.
 
 #### D. Sanctions surface
@@ -189,21 +189,21 @@ revenue**.
 
 | Protocol | Founder/team allocation | Vesting | Per-tx auto-route to founders? |
 |---|---|---|---|
-| Uniswap (UNI) | 21.5% team + 17.8% investors | 4 years | No |
-| Major DeFi Protocol A | Team allocation upfront | 4 years | No |
-| a major DeFi protocol (MKR) | Genesis governance token to founders | Multi-year | No (Foundation dissolved 2021) |
-| major DeFi Protocol B | 30% shareholders + 3% employees + 2% early users | 2-5 years | No |
-| a major DeFi protocol (COMP) | 24% founders + 22.25% investors | 4 years | No |
-| Synthetix (SNX) | Team / advisors at genesis | Vested | No (SCCP-approved budget) |
-| a yield aggregator (YFI) | 0% founder originally; later 6,666 YFI for treasury+team via gov vote | n/a / multi-year | No |
-| dYdX | Employees + investors + community | Multi-year | No (v4 fees → validators / stakers) |
-| 1inch | 18% team + 21% investors | 4 years | No |
-| a liquid-staking protocol | Team + investors at genesis | Multi-year | No |
-| Balancer (BAL) | Founders + devs + investors + advisors | Multi-year | No |
-| Convex (CVX) | 3.3% team + 9.7% investors | 1-3 years | No |
-| GMX | 30% founders & team | Vested | No (fees → GMX stakers + GLP LPs) |
-| a yield protocol | 16% team + 7% advisors | Vested | No |
-| a stablecoin protocol | Founders at genesis | Vested | No |
+| Swap venue A | 21.5% team + 17.8% investors | 4 years | No |
+| Pooled lender A | Team allocation upfront | 4 years | No |
+| A stablecoin issuer | Genesis governance token to founders | Multi-year | No (Foundation dissolved 2021) |
+| A second stablecoin protocol | 30% shareholders + 3% employees + 2% early users | 2-5 years | No |
+| Pooled lender B | 24% founders + 22.25% investors | 4 years | No |
+| A derivatives platform | Team / advisors at genesis | Vested | No (governance-approved budget) |
+| A yield aggregator | 0% founder originally; later a token grant for treasury+team via gov vote | n/a / multi-year | No |
+| Perpetuals venue A | Employees + investors + community | Multi-year | No (v4 fees → validators / stakers) |
+| A swap aggregator | 18% team + 21% investors | 4 years | No |
+| A liquid-staking protocol | Team + investors at genesis | Multi-year | No |
+| Swap venue B | Founders + devs + investors + advisors | Multi-year | No |
+| A yield platform | 3.3% team + 9.7% investors | 1-3 years | No |
+| Perpetuals venue B | 30% founders & team | Vested | No (fees → token stakers and liquidity providers) |
+| A yield protocol | 16% team + 7% advisors | Vested | No |
+| A third stablecoin protocol | Founders at genesis | Vested | No |
 
 **Zero out of fifteen** auto-route operating fees to a hardcoded
 founder address. The pattern is universal.
@@ -217,11 +217,11 @@ genesis allocation), not to a specific insider class.
 
 | Protocol | Per-tx auto-route | Recipient |
 |---|---|---|
-| Curve | 50% of swap fees | veCRV stakers (anyone with locked CRV) |
-| GMX | 30% of trading fees | GMX stakers; remaining 70% to GLP LPs |
-| V3-fork DEX xSUSHI | 0.05% of every swap | xSUSHI stakers |
-| a liquid-staking protocol | 10% of staking yield | 5% to node operators + 5% to DAO treasury |
-| a major DeFi protocol | Surplus DAI | governance token burn (deflationary, all holders benefit) |
+| A vote-lock swap venue | 50% of swap fees | holders who lock its token |
+| Perpetuals venue B | 30% of trading fees | its token stakers; remaining 70% to liquidity providers |
+| A forked swap venue | 0.05% of every swap | holders who stake its token |
+| A liquid-staking protocol | 10% of staking yield | 5% to node operators + 5% to DAO treasury |
+| A stablecoin issuer | Surplus stablecoin | governance token burn (deflationary, all holders benefit) |
 
 The legal distinction is meaningful:
 
@@ -246,19 +246,19 @@ is **discretionary governance grants**, not auto-routing.
 
 Examples:
 
-- **a major DeFi protocol Companies** (the dev team formerly called a major DeFi protocol Labs):
-  receives a per-quarter operating budget approved by AAVE
+- **Pooled lender A's development company**:
+  receives a per-quarter operating budget approved by its token holders
   governance. Each budget is a forum proposal with deliverables
   and scope.
-- **a yield aggregator yTeam** + strategist payouts: per-strategy and per-team
-  payouts approved by YFI governance. 5% management fee + 2%
+- **A yield aggregator's team** and strategist payouts: per-strategy and per-team
+  payouts approved by its governance. 5% management fee + 2%
   performance fee → treasury → discretionary distribution.
-- **BGD Labs** (a major DeFi protocol-aligned engineering firm): funded via
-  multi-month engagement proposals voted on by AAVE governance.
-- **Synthetix Foundation** (now dissolved, succeeded by
-  spartanCouncil + grants council): operating budget historically
-  approved via SCCP (Synthetix Configuration Change Proposal).
-- **Maker Foundation** (dissolved 2021): replaced by core unit
+- **An engineering firm aligned with pooled lender A**: funded via
+  multi-month engagement proposals voted on by its governance.
+- **One derivatives platform's foundation** (now dissolved, succeeded by
+  elected councils): operating budget historically
+  approved via its configuration change proposal.
+- **A stablecoin issuer's foundation** (dissolved 2021): replaced by core unit
   budgets approved per-quarter by governance token governance.
 
 The defining feature is **discretion**. Governance retains the
@@ -356,7 +356,7 @@ For ongoing development / operations / business work post-launch:
   ETH / WBTC / VPFI), and the destination multisig.
 - Governance votes; if approved, the timelock executes the
   treasury transfer to the team's operating multisig.
-- Modeled directly on a major DeFi protocol Companies / a yield aggregator yTeam / BGD Labs.
+- Modeled directly on the governance-grant examples in section 3.
 
 This is the **only** ongoing compensation route coupled to
 operating revenue. It's discretionary, transparent, and

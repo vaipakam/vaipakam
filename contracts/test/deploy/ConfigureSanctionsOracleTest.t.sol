@@ -64,6 +64,10 @@ contract ConfigureSanctionsOracleTest is Test {
         admin = vm.addr(adminKey);
         vm.setEnv("ADMIN_PRIVATE_KEY", vm.toString(adminKey));
         vm.setEnv("DEPLOYER_PRIVATE_KEY", vm.toString(deployerKey));
+        // #3891: a key with no stated address takes the operator .env's address,
+        // which Signers refuses as a mismatch. State both, as a real .env does.
+        vm.setEnv("ADMIN_ADDRESS", vm.toString(vm.addr(adminKey)));
+        vm.setEnv("DEPLOYER_ADDRESS", vm.toString(vm.addr(deployerKey)));
     }
 
     /// @dev A fresh script on `chainId` whose artifact (under a scratch root)

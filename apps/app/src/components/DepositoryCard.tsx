@@ -58,6 +58,8 @@ import { assertErc20BalanceLive } from '../contracts/preflights';
 import { recoverHref } from '../lib/recoverPrefill';
 import { assetLabel } from '../lib/recoverAsset';
 import { DisownUntracked } from './DisownUntracked';
+import { FirstDepositProtectionOffer } from './ProtectionOffer';
+import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
 
 const NFT_APPROVAL_ABI = [
@@ -268,6 +270,10 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   // A deposit is offered only once protection is read, so the card can say
   // whose the deposited asset becomes.
   const canDeposit = ready && protectionKnown && !retiredSelf;
+  // #4064: the protection read names the wallet's vault on the network this
+  // card writes to; none yet means the next deposit creates it, so it is the
+  // first deposit and carries the protection offer.
+  const firstDeposit = protectionKnown && protection.data?.vault === null;
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -496,6 +502,11 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       {withdrawal.kind === 'queueFull' ? <p className="banner banner-warn">{d.queueFullNote}</p> : null}
       {withdrawal.kind === 'unread' && !protection.isLoading ? <p className="muted">{d.protectionUnknown}</p> : null}
       {protectionKnown && !escapeKnown ? <p className="muted">{d.escapeUnknown}</p> : null}
+      {/* #4064: the deposit that creates the vault carries the protection
+          offer, once protection is read as off. */}
+      {!managed && !retiredSelf && protectionKnown && offerProtectionAtDeposit({ isFirstDeposit: firstDeposit, protectionOn: protectedOn }) ? (
+        <FirstDepositProtectionOffer />
+      ) : null}
       <div className="cluster">
         {!managed ? (
           <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => run(deposit)}>

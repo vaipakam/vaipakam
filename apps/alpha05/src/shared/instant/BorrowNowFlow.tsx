@@ -357,7 +357,12 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         ready: consented && blocker === null && review.risk === null,
         node: (
           <div className="accept-gate">
-            <SourceChoiceLines choice={review.choice} />
+            <SourceChoiceLines
+              choice={review.choice}
+              maxFills={review.maxFills}
+              amount={review.terms.amount}
+              show={(v) => tokenAmount(v, review.terms.lending, meta, format)}
+            />
             {blocker !== null && (
               <Notice tone={review.state.kind === 'needs-approval' ? 'warn' : 'danger'} tier="A">
                 {blocker}
@@ -512,9 +517,13 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
 /** BorrowingDesign §12: how many lenders the chosen list uses and the rate
  *  across them, beside what the other order would change. Estimated from
  *  the read, and said so; the plan above is the protocol's own answer. */
-function SourceChoiceLines({ choice }: { choice: SourceChoice | undefined }) {
+function SourceChoiceLines({ choice, maxFills, amount, show }: { choice: SourceChoice | undefined; maxFills: number; amount: bigint; show: (v: bigint) => string }) {
   const { text, format } = useCopy();
   if (!choice) return null;
+  const chosen = choice.chosen;
+  // #4067: the fill bound is stated, and where the lenders it allows cover
+  // less than the borrow, the estimate says how much, not that it all fills.
+  const short = chosen !== null && chosen.covered < amount && chosen.lenders >= maxFills;
   const line = (e: SourceEstimate) => ({ lenders: String(e.lenders), low: formatBps(e.lowBps), high: formatBps(e.highBps), across: formatBps(e.acrossBps) });
   const other = choice.other;
   return (
@@ -525,6 +534,14 @@ function SourceChoiceLines({ choice }: { choice: SourceChoice | undefined }) {
           {other.order.kind === 'fewest-lenders'
             ? format('borrowNow.choiceOtherFewest', { ...line(other.estimate), spread: formatBps(other.order.spreadBps) })
             : format('borrowNow.choiceOtherBest', line(other.estimate))}
+        </p>
+      )}
+      <p className="tier-b" data-testid="borrownow-fill-limit" data-max-fills={maxFills}>
+        {format('borrowNow.fillLimit', { count: String(maxFills) })}
+      </p>
+      {short && (
+        <p className="tier-b" data-testid="borrownow-fill-limit-short">
+          {format('borrowNow.fillLimitCovers', { count: String(maxFills), covered: show(chosen.covered), amount: show(amount) })}
         </p>
       )}
       <p className="tier-b">{text('borrowNow.choiceEstimate')}</p>

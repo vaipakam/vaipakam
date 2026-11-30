@@ -105,7 +105,7 @@ the two runtimes is less uniform, and nothing here needs the saving.
 
 ### 3.3 Recipients and key custody
 
-- **Two recipients from the start**: a primary key and an escrow key, held
+- **Two recipients from the start**: a primary key and a reserve key, held
   apart. Losing every private key makes every archive permanently unreadable;
   two copies is the minimum that is not a single point of failure.
 - The **public** keys are committed to the repository
@@ -415,7 +415,7 @@ for it.
 
 Once a quarter, the operator downloads the newest archive of **every tier that
 holds one** (daily, monthly and yearly), runs `decrypt-archive.mjs` on each
-with every private key that archive was written to (primary and escrow), and
+with every private key that archive was written to (primary and reserve), and
 records the outcome per tier and per key on the tracking issue. Each tier is
 encrypted on its own (§5.3), so a daily that decrypts says nothing about a
 monthly or a yearly. The drill also runs on each tier's **first archive after

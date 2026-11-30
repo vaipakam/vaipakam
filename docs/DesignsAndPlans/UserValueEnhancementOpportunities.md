@@ -20,7 +20,7 @@ insurance framing) and the retail permissionless posture.
 ### The question
 
 Vaipakam quotes a **fixed rate for a fixed term**, unlike the variable
-(utilization-driven) rates of Aave / Compound / Spark. How do we make that
+(utilization-driven) rates of pooled lenders A, B and C. How do we make that
 fixed-rate promise *more valuable* — and how do we encourage users to stick to
 their agreements so the promise actually holds?
 
@@ -118,7 +118,7 @@ usage-earned (interaction-reward-shaped), not issuer yield, so they fit the
    review that removed the staking APR before it goes anywhere.
 4. **Sell the certainty in the UI.** At accept time, show the borrower
    "your rate is locked: on a variable-rate venue this position's rate could
-   have ranged X–Y% over the last 90 days" (from public Aave/Compound rate
+   have ranged X–Y% over the last 90 days" (from the pooled lenders' public rate
    history, advisory only). Users can't value rate certainty they can't see.
 
 **Recommendation:** adopt 1, 2, 4; hold 3 for legal review. None of these
@@ -134,11 +134,11 @@ multiplier bound.
 ### The question
 
 NFT values are highly volatile — is a floor-price oracle path actually
-reliable? And do NFTfi / BendDAO / Arcade use such oracles?
+reliable? And do the established NFT lending platforms use such oracles?
 
 ### What the market actually does (researched 2026-07-13)
 
-- **NFTfi and Arcade do NOT use price oracles.** Both are peer-to-peer:
+- **The two largest peer-to-peer NFT lenders do NOT use price oracles.** Both are peer-to-peer:
   the lender appraises the NFT themselves (floor prices, project averages,
   third-party valuations like NFTBank are *advisory inputs to the human*),
   negotiates terms directly, and on default simply receives the NFT. There is
@@ -146,8 +146,8 @@ reliable? And do NFTfi / BendDAO / Arcade use such oracles?
   This is **the same model Vaipakam already ships**: NFT collateral is valued
   at $0 by the protocol, both parties explicitly consent, and default
   transfers the collateral in kind.
-- **BendDAO (peer-to-pool) is the counterexample that used an oracle** — an
-  off-chain aggregator pulling OpenSea/LooksRare floor prices through a filter
+- **One peer-to-pool NFT lender is the counterexample that used an oracle** — an
+  off-chain aggregator pulling marketplace floor prices through a filter
   algorithm plus a TWAP (~6h) to smooth manipulation, feeding
   oracle-triggered auctions. Its **August 2022 crisis** is the canonical
   failure case: floor prices slumped, oracle-triggered liquidations found no
@@ -164,19 +164,17 @@ reliable? And do NFTfi / BendDAO / Arcade use such oracles?
 
 Sources:
 [Chainlink NFT floor-price feed addresses (deprecation notice)](https://docs.chain.link/data-feeds/nft-floor-price/addresses),
-[BendDAO liquidation FAQ](https://github.com/BendDAO/bend-gitbook-portal/blob/main/faq/liquidation.md),
-[MixBytes BendDAO protocol overview](https://mixbytes.io/blog/benddao-protocol-overview),
-[CoinDesk — What is NFT lending](https://www.coindesk.com/learn/what-is-nft-lending),
-[Fenbushi — NFT financialization overview](https://fenbushi.vc/2024/01/24/an-overview-of-nft-financialization/),
-[coincrunch — BendDAO liquidation crisis](https://www.coincrunch.news/p/blue-chip-nft-bayc-liquidation-benddao).
+that lender's own liquidation FAQ and a public protocol overview of it,
+two public overviews of NFT lending,
+and press coverage of that lender's liquidation crisis.
 
 ### Revised recommendation (supersedes the earlier "floor-oracle LTV" idea)
 
 The earlier suggestion to give NFT collateral a nonzero protocol LTV via a
 floor oracle is **downgraded**. Vaipakam's current consent-based $0-LTV model
-is not a gap — it is the surviving industry model (NFTfi/Arcade-shaped), and
+is not a gap — it is the surviving industry model (the peer-to-peer NFT lenders), and
 the oracle-LTV alternative both lost its best data source (Chainlink feed
-deprecation) and carries a demonstrated death-spiral failure mode (BendDAO).
+deprecation) and carries a demonstrated death-spiral failure mode (the peer-to-pool lender above).
 Vaipakam is additionally P2P with in-kind default transfer, so it does not
 even need an oracle to clear defaults the way a pool does.
 
@@ -185,14 +183,14 @@ What we adopt instead:
 1. **Advisory valuation in the UI, never in the trust path.** Show floor /
    trait / recent-sale context (marketplace APIs, aggregators) next to
    NFT-collateral offers so the *human lender* can appraise faster — exactly
-   the NFTfi-style role for pricing data. If every data source is down, the
+   the peer-to-peer role for pricing data. If every data source is down, the
    offer flow is unaffected; nothing on-chain reads it.
 2. **Keep protocol LTV for NFTs at $0.** No oracle-triggered HF or
    liquidation for NFT collateral in Phase 1 or 2.
 3. **Revisit only behind strict preconditions** (a future design doc, not a
    commitment): a protocol-LTV path for a small allowlisted blue-chip set
    would require ≥2 independent, manipulation-resistant valuation sources
-   with a long TWAP, a severe haircut (BendDAO's post-crisis 70% threshold is
+   with a long TWAP, a severe haircut (that lender's post-crisis 70% threshold is
    the *ceiling* of what stressed reality supported — we would start far
    below), per-collection caps, and an explicit answer to "who buys at floor
    in a crash." Absent all of that, the answer stays no.
@@ -435,17 +433,17 @@ The combination is genuinely differentiated — no major venue offers all three
 of: **(a)** fixed-term fixed-rate, **(b)** permissionless asset listing across
 ERC-20 *and* NFTs, **(c)** P2P isolation:
 
-- Aave / Compound gate listings behind governance because a single bad asset
+- The pooled lenders gate listings behind governance because a single bad asset
   poisons the **shared pool** — losses socialize. Vaipakam has no shared pool:
   every loan is a bilateral cell between two consenting parties, so the blast
   radius of a worthless or malicious token is exactly one loan whose parties
   chose it. **Isolation is the license for permissionlessness.** This is the
   argument to lead with in positioning: "any token, because your loan is only
   yours."
-- Morpho Blue is the closest spirit (permissionless market creation) but is
+- An isolated-market lender is the closest spirit (permissionless market creation) but is
   ERC-20-only, oracle-per-market, and pool-shaped per market. Vaipakam extends
   the permissionless idea to NFTs and to oracle-less consent-based terms.
-- NFTfi / Arcade cover the NFT half but have no ERC-20 long-tail story.
+- The peer-to-peer NFT lenders cover the NFT half but have no ERC-20 long-tail story.
 
 The fail-closed liquid/illiquid split already in the spec is the right risk
 spine for this ethos: assets that pass the slippage-at-floor probe get

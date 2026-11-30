@@ -147,7 +147,7 @@ Documented this decision in the user feedback memory.
   for this card).
 - **Borrower NFT-rental can't `setOfferCollateral`.** That shape
   vaults prepay in `prepayAsset`, not collateral in `collateralAsset`,
-  so a collateral-only mutation has no escrow movement to settle.
+  so a collateral-only mutation has no set-aside movement to settle.
   Allowing a no-op storage write would diverge the offer's stated
   collateralAmount from what the matching path expects — clean
   revert (`CollateralMutationUnsupportedForShape`) is the right

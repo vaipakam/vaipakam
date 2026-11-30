@@ -320,18 +320,21 @@ const copySource = {
     matchesUnscreenedTail:
       'More matching offers exist beyond the ones checked here. They are not recommended without a security check. The Offer Book lists them all and marks those the security check warns about.',
     matchesOfferBookLink: 'Open the Offer Book',
-    // CoinGecko reputation soft-signal (#1036 fallback layer) — only
-    // on networks with market data; never a block, never a gate.
-    reputationListedTop: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}}, ranked #{{rank}} by market size. Check that this matches the token you meant.`,
-      ['name', 'symbolSuffix', 'rank'],
+    // #4077 — the platform's own liquidity tier for a pasted token, then an
+    // optional outside rank, named by its source. Facts only: a missing
+    // rank is never a warning.
+    tierIlliquid:
+      'Liquidity tier 0 of 3: the platform’s own on-chain measure finds too little depth in this token’s pools to reach tier 1. Higher is deeper.',
+    tierLine: tmpl(
+      'Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.',
+      ['tier'],
     ),
-    reputationListedDeep: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}} — outside the top 200 by market size. Smaller tokens move harder and disappear faster; double-check the project.`,
-      ['name', 'symbolSuffix'],
+    tierHeld: tmpl(
+      'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
+      ['measured', 'confirmed'],
     ),
-    reputationUnlisted:
-      'No market listing found for this address — the wider market doesn’t know this token. That alone doesn’t make it bad, but verify the contract address with the project before dealing in it.',
+    tierUnread: 'We couldn’t read this token’s liquidity tier just now.',
+    rankLine: tmpl('Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}.', ['rank', 'source', 'date']),
   },
   signing: {
     intro: tmpl(
@@ -3181,6 +3184,27 @@ const copySource = {
     withdrawHeld: 'The account is locked or its queue is full, so nothing was paid: the amount stayed in your vault. Withdraw it again once the account can queue a payout.',
     queueFullNote: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
     nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to deposit.',
+  },
+
+  // #4064 — the protection offer on a vault's first deposit, and the one
+  // later reminder on /vault. Facts only: protection is a choice (VLT-460),
+  // it needs a recovery address that signs for itself, and with it on a
+  // withdrawal to a wallet waits the account's delay. The three-signer fast
+  // route to Ready is not on chain yet, so it is not named here.
+  protectOffer: {
+    title: 'Protect this account?',
+    lead: 'This is your first deposit. Protection is your choice: you can switch it on now, later, or never.',
+    off: 'As things are, what you deposit can be withdrawn to your wallet or used at once.',
+    on: 'With protection on, what you deposit would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
+    recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
+    setUp: 'Set up now',
+    later: 'Remind me later',
+    // {{unit}} is the numeraire's symbol, or `unitNoSymbol` when unread.
+    laterNote: tmpl('Nothing changed. You will be reminded once, if this vault reaches 1,000 {{unit}}.', ['unit']),
+    reminder: tmpl('This vault is worth at least 1,000 {{unit}} and protection is off. This reminder shows once; protection stays your choice.', ['unit']),
+    hide: 'Hide',
+    unitNoSymbol: 'in the protocol’s reference currency',
   },
 
   protection: {
@@ -7715,6 +7739,15 @@ const copySource = {
   common: {
     back: 'Back',
     tryAgain: 'Try again',
+    // #3922 — shown beside a failure that came from the app's own services
+    // (the indexer or the agent), and nowhere else.
+    serviceReference: tmpl('Reference {{reference}}. Quote it if you contact support.', ['reference']),
+    // #3922 — a failed read says when there is no reference to quote,
+    // rather than leaving it blank.
+    readNoAnswer: 'The indexer did not answer, so there is no reference for this read.',
+    readNoReference: 'The indexer answered with an error but gave no reference for this read.',
+    chainReadFailed: 'The network read failed; there is no reference for it.',
+    chainReadAlsoFailed: 'The network read failed too; there is no reference for it.',
     waitingForWallet: 'Waiting for wallet…',
     // Fallback chain label when a chain id has no known name (offer-row,
     // rental prepay). "#42" style, so the number reads as an id.

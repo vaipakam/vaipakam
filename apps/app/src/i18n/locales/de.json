@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} passende Angebote sind ausgeblendet, weil eine unabhängige Sicherheitsprüfung einen ihrer Token als gefährlich markiert hat.",
       "matchesUnscreenedTail": "Es gibt weitere passende Angebote über die hier geprüften hinaus. Ohne Sicherheitsprüfung werden sie nicht empfohlen. Das Angebotsbuch listet sie alle und markiert die, vor denen die Sicherheitsprüfung warnt.",
       "matchesOfferBookLink": "Angebotsbuch öffnen",
-      "reputationListedTop": "Marktlisting gefunden: {{name}}{{symbolSuffix}}, Rang #{{rank}} nach Marktgröße. Prüfen Sie, ob dies dem gemeinten Token entspricht.",
-      "reputationListedDeep": "Marktlisting gefunden: {{name}}{{symbolSuffix}} — außerhalb der Top 200 nach Marktgröße. Kleinere Token bewegen sich schwerer und verschwinden schneller; prüfen Sie das Projekt erneut.",
-      "reputationUnlisted": "Für diese Adresse wurde kein Markteintrag gefunden — der breitere Markt kennt dieses Token nicht. Das macht es nicht automatisch schlecht, aber prüfen Sie die Vertragsadresse beim Projekt, bevor Sie damit handeln."
+      "tierIlliquid": "Liquiditätsstufe 0 von 3: Die eigene On-Chain-Messung der Plattform findet in den Pools dieses Tokens zu wenig Tiefe für Stufe 1. Höher ist tiefer.",
+      "tierLine": "Liquiditätsstufe {{tier}} von 3: das eigene On-Chain-Maß der Plattform dafür, wie viel dieses Tokens ihre Pools aufnehmen können. Höher heißt tiefer.",
+      "tierHeld": "Seine Pools messen Stufe {{measured}}, aber die Vertrauensobergrenze der Plattform für diesen Token ist Stufe {{confirmed}}, daher gilt die niedrigere Stufe.",
+      "tierUnread": "Wir konnten die Liquiditätsstufe dieses Tokens gerade nicht lesen.",
+      "rankLine": "Platz {{rank}} nach Marktgröße in der {{source}}-Liste vom {{date}}. Daten von {{source}}."
     },
     "signing": {
       "intro_zero": "Sie bestätigen {{count}} Mal in Ihrer Wallet, in dieser Reihenfolge:",
@@ -3277,7 +3279,12 @@
       "networkFallback": "Netzwerk #{{id}}",
       "unknown": "unbekannt",
       "amountTooPrecise": "{{symbol}} lässt sich nicht so fein aufteilen – verwenden Sie höchstens {{decimals}} Nachkommastellen.",
-      "amountBelowOfferFloor": "Das kleinste Angebot, das das Protokoll in diesem Token annimmt, beträgt {{min}} {{symbol}}. Gib mindestens diesen Betrag ein."
+      "amountBelowOfferFloor": "Das kleinste Angebot, das das Protokoll in diesem Token annimmt, beträgt {{min}} {{symbol}}. Gib mindestens diesen Betrag ein.",
+      "serviceReference": "Referenz {{reference}}. Geben Sie sie an, wenn Sie den Support kontaktieren.",
+      "readNoAnswer": "Der Indexer hat nicht geantwortet, daher gibt es für diesen Abruf keine Referenz.",
+      "readNoReference": "Der Indexer hat mit einem Fehler geantwortet, aber keine Referenz für diesen Abruf angegeben.",
+      "chainReadFailed": "Der Abruf aus dem Netzwerk ist fehlgeschlagen; dafür gibt es keine Referenz.",
+      "chainReadAlsoFailed": "Auch der Abruf aus dem Netzwerk ist fehlgeschlagen; dafür gibt es keine Referenz."
     },
     "stepNav": {
       "progressAria": "Fortschritt",
@@ -4001,6 +4008,20 @@
       "withdrawHeld": "Das Konto ist gesperrt oder seine Warteschlange ist voll, daher wurde nichts ausgezahlt: Der Betrag ist in deinem Vault geblieben. Hebe ihn erneut ab, sobald das Konto eine Auszahlung einreihen kann.",
       "queueFullNote": "Dieses Konto hat 16 wartende Auszahlungen und Übertragungen, das Maximum. Bis eine ausgezahlt oder abgebrochen ist, kann keine neue Abhebung eingereiht werden.",
       "nftNotHeld": "Diese Wallet hält diesen Token nicht (oder nicht in dieser Menge), daher gibt es nichts einzuzahlen."
+    },
+    "protectOffer": {
+      "title": "Dieses Konto schützen?",
+      "lead": "Dies ist Ihre erste Einzahlung. Der Schutz ist Ihre Entscheidung: Sie können ihn jetzt, später oder nie einschalten.",
+      "off": "So wie es jetzt ist, kann das Eingezahlte sofort an Ihre Wallet abgehoben oder verwendet werden.",
+      "on": "Mit eingeschaltetem Schutz wäre das Eingezahlte Ihr geschütztes Guthaben: Eine Abhebung an eine Wallet wartet Ihre Schutzverzögerung ab. Ihr verfügbares Guthaben wäre null.",
+      "ready": "Ihr verfügbares Guthaben ist das, was Ihre eigenen Schritte auf der Plattform sofort ausgeben dürfen. Sie füllen es direkt aus Ihrer Wallet sofort auf oder aus dem geschützten Guthaben nach der Verzögerung. Es zahlt nie an eine Wallet.",
+      "recovery": "Der Schutz braucht eine Wiederherstellungsadresse, die Sie mit der eigenen Signatur dieser Adresse festlegen.",
+      "setUp": "Jetzt einrichten",
+      "later": "Später erinnern",
+      "laterNote": "Nichts wurde geändert. Sie werden einmal erinnert, wenn dieser Vault 1.000 {{unit}} erreicht.",
+      "reminder": "Dieser Vault ist mindestens 1.000 {{unit}} wert und der Schutz ist aus. Diese Erinnerung erscheint nur einmal; der Schutz bleibt Ihre Entscheidung.",
+      "hide": "Ausblenden",
+      "unitNoSymbol": "in der Referenzwährung des Protokolls"
     },
     "protection": {
       "title": "Vault-Schutz",

@@ -36,7 +36,6 @@ import {
   type BorrowNowTerms,
   type Candidate,
   type InstantSource,
-  type SourceChoice,
 } from './borrowNow';
 
 type Hex = `0x${string}`;
@@ -53,7 +52,7 @@ const OFFER_PAGE = 20;
  *  Auto-lend list up to its view cap, the pair's first offers), so
  *  `complete` is false when either list is longer than what was read: the
  *  review then never says no lender can take the borrow. */
-export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ sources: InstantSource[]; complete: boolean; choice: SourceChoice }> {
+export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ sources: InstantSource[]; complete: boolean; found: Candidate[] }> {
   const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
   const slots = slotCandidates(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps, intents.balances);
   let unread = 0;
@@ -70,7 +69,7 @@ export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTer
   const found = [...consented, ...fromOffers].filter((x): x is Candidate => x !== null);
   if (found.length === 0 && unread > 0) throw new Error(`${unread} borrow source(s) could not be read`);
   const complete = BigInt(intents.scanned) >= intents.total && BigInt(offers.ids.length) >= offers.total;
-  return { sources: orderSources(found, t.order).map((x) => x.source), complete, choice: sourceChoice(found, t.amount, t.order, spreadForOther(t)) };
+  return { sources: orderSources(found, t.order).map((x) => x.source), complete, found };
 }
 
 /** The spread the other order is estimated at: the borrower's own when
@@ -128,7 +127,10 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       () => null,
     ),
   ]);
-  const { sources, complete: searchComplete, choice } = found;
+  const { sources, complete: searchComplete } = found;
+  // The estimate stops where the protocol's fill bound stops (#4067), so it
+  // never shows more covered than one transaction can fill.
+  const choice = sourceChoice(found.found, t.amount, t.order, spreadForOther(t), config.maxFills);
   const fromVault = free < t.collateralOffered ? free : t.collateralOffered;
   const walletPart = t.collateralOffered - fromVault;
   const approvalNeeded = walletPart > 0n && allowance < walletPart;
@@ -138,7 +140,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each

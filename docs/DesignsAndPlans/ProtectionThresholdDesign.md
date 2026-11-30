@@ -32,7 +32,7 @@ does not classify Liquid is worth 0, a liquid one is priced by `OracleFacet.getA
 - **Tracked, not raw balance.** The tracked holding (`LibVaipakam.trackedHolding`,
   `LibVaipakam.sol:12690-12696`) is what the protocol put in and has not taken out. Tokens sent to
   the vault outside the protocol are not counted until adopted, and adoption is gated (section 3).
-- **Liened amounts count.** Collateral under a loan's lien and principal escrowed for an open
+- **Liened amounts count.** Collateral under a loan's lien and principal set aside for an open
   offer are still in the vault and still the owner's exposure, so they are counted.
 - **Lender side: outstanding loans do NOT count.** Settled here, for three reasons.
   1. Once lent, the principal has left the lender's vault. What the lender holds is a position NFT,

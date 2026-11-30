@@ -395,32 +395,19 @@ then deploy.
    >   §2 depends on to about a day — deleting the genuine versions you
    >   are about to go looking for (#1450 r28).
    >
-   >   **ENUMERATE THE KEYS FIRST — there is more than one write key, and
-   >   "the two replacement keys" is not the whole job while #1977 is
-   >   open.** `vaipakam-offchain-data-archive`, the un-retired predecessor
-   >   Worker, holds its OWN `writeFiles` key and its own copy of
-   >   `BACKUP_ENCRYPTION_KEY`. Rotating only the warm Worker's pair leaves
-   >   that key valid, so the attacker can keep uploading new archive
-   >   versions **after the procedure believes the window is closed** —
-   >   which is the one outcome this step exists to prevent. List every
+   >   **ENUMERATE THE KEYS FIRST, and account for every one.** List every
    >   application key on the account (`b2 key list`, or the console's App
-   >   Keys page) and account for each one before you delete anything;
-   >   `docs/ops/CloudflareCronSlots.md` names which Workers exist, and
-   >   #1977 tracks the retirement that will make this a single pair again.
+   >   Keys page) before you delete anything. The predecessor Worker,
+   >   `vaipakam-offchain-data-archive`, was deleted on 2026-10-28 and its
+   >   bucket on 2026-11-29 (#1977), so the warm Worker should be the only
+   >   holder of a write key. A key you cannot place, including any left
+   >   over from the predecessor, is a finding: delete it and issue no
+   >   replacement.
    >
    >   Then create replacement scoped keys **only for Workers running in the
    >   NEW account** — the same capability sets (write-only: `listBuckets` +
    >   `writeFiles`; read-only: `listBuckets` + `listFiles` + `readFiles`) —
    >   and delete **every** old key you enumerated.
-   >
-   >   **`vaipakam-offchain-data-archive` gets NO replacement key in this
-   >   branch.** Revoke its key and stop. It has no source in this
-   >   repository, so it can only be running in the account you are
-   >   escaping — and issuing it fresh `writeFiles` credentials puts a
-   >   working write key inside the compromised account, where the same
-   >   attacker who took Workers Edit can read it and resume poisoning the
-   >   archive bucket the moment you finish revoking the old one. That
-   >   defeats the rotate-first containment this whole step exists for.
    >
    >   An earlier revision of this line said its replacement was "needed
    >   only if that Worker is still running", which reads as a condition to
@@ -962,106 +949,20 @@ then deploy.
 > reused shell it may still hold a stale value and list the wrong bucket.
 >
 > ```bash
-> # Use the FIRST line. Uncomment the second only as the fallback described
-> # below. Do NOT pick by "whichever lists your date" — both Workers are
-> # scheduled, so that rule no longer discriminates. What each bucket
-> # actually holds is established by the listing, never by this comment.
-> B2_BUCKET=vaipakam-offchain-data-warm      # supported path — start here
-> # B2_BUCKET=vaipakam-offchain-data-archive # fallback, and for older nights
+> B2_BUCKET=vaipakam-offchain-data-warm
 > ```
 >
-> **The backup service was renamed and a bucket cannot be renamed**, so the
-> replacement was created new and the old `vaipakam-offchain-data-archive`
-> stays live until the replacement has completed a run.
+> **This is the only archive bucket.** The backup service was renamed, and a
+> bucket cannot be renamed, so the replacement was created new. Its
+> predecessor Worker was deleted on 2026-10-28 (#1977) and the predecessor's
+> bucket, `vaipakam-offchain-data-archive`, on 2026-11-29, after the warm
+> bucket had held every night from 2026-10-20. There is no fallback bucket:
+> if the warm bucket does not list your date, or lists it and the object
+> fails verification (checksum, length or decryption), that is an incident
+> finding, and the restore moves to an older night of the same bucket.
 >
-> **Both Workers are still SCHEDULED, on the same minute** — verified
-> against the account 2026-08-27 (#1977). The old Worker was never retired:
-> it is armed on `17 3 * * *` exactly as the replacement is, with its own B2
-> credentials and its own copy of `BACKUP_ENCRYPTION_KEY`.
->
-> **Scheduled is not the same as uploaded.** The account check reads trigger
-> configuration; it says nothing about whether a given night's object exists.
-> A run can be armed and still produce nothing — the replacement's own
-> preflight aborts the invocation when a secret is missing. So do not assume
-> either bucket holds a particular night: **the listing is what establishes
-> which archives exist**, and it is the only thing that does.
->
-> What the account state does establish is that the old rule is dead. An
-> earlier version of this box said "the two never both hold a given night, so
-> whichever lists your date is the one to restore from"; with both Workers
-> scheduled, that no longer discriminates, whatever each bucket turns out to
-> contain.
->
-> While both are armed. **The two SELECTION rules — prefer, and fall back —
-> are for an ordinary restore only**; after a compromise use the box that
-> follows this one, and read the carve-out under the fallback bullet first.
-> The last two bullets apply on BOTH paths, and the credentials one applies
-> most sharply on the compromise path — it is the bullet that tells you the
-> next box is reasoning about one attacker-writable bucket when there are
-> two. An earlier revision of this sentence disclaimed "the rules below" as
-> a block, which voided that warning on the only path it was written for.
->
-> - **Prefer `vaipakam-offchain-data-warm`** — the replacement is the
->   supported path, and its Worker is the one whose source is in this
->   repository (`ops/offchain-data-warm`). The old Worker's source is not
->   in the tree at all, so nothing here describes what it writes today.
-> - **Fall back to `vaipakam-offchain-data-archive`** if the warm bucket
->   does not list your date **or lists it and the object fails
->   verification** — checksum, length or decryption. Both are fallback
->   conditions, and both are findings for the incident record. An earlier
->   revision allowed only the missing-listing case, which would have sent a
->   restore backwards through the warm bucket's older nights while an
->   independently written copy of the night you actually want sat in the
->   other bucket — **if one was written**. Both Workers being scheduled is
->   why such a copy *may* exist; it is not evidence that it does, and this
->   sentence previously said it was. **List the archive bucket for your date
->   and verify the object before treating this as a fallback at all**: a
->   run can be armed and still upload nothing, which the box above states
->   and this bullet contradicted. If the archive bucket does not list your
->   date either, you have two failed sources and an incident finding, not a
->   fallback.
->
->   **After a compromise, this trigger is suspended — but the other bucket is
->   not off-limits.** The distinction is what you are reacting to:
->
->   - **A verification failure is NOT a reason to reach for the other
->     bucket.** That is the reflex the next box exists to forbid, wearing a
->     different hat: the old Worker holds a `writeFiles` key and its own copy
->     of `BACKUP_ENCRYPTION_KEY`, so an object it serves can verify perfectly
->     and still be theirs. "This one failed, try the other" selects on
->     verifiability, and verification proves integrity, not provenance.
->   - **A copy whose OWN version timestamp predates the compromise window is
->     a legitimate candidate, from either bucket.** That is not the reflex —
->     it is the next box's step 2 applied to a second set of versions, and
->     the rule there is already "every object uploaded at or after the
->     boundary is attacker-controlled", which says nothing about which bucket
->     it sits in. Capture its file ID from a `--versions` listing and
->     download by ID, exactly as you would in the warm bucket.
->
->   So: a corrupt pre-window warm object does not force you backwards through
->   older nights if the archive bucket independently wrote that same night and
->   that copy is itself pre-window. Refusing it would trade a night of data
->   for no security gain — the object is admissible on the *same* test the
->   warm one passed. An earlier revision of this carve-out forbade the other
->   bucket outright, which read the "suspend the fallback" rule as "the other
->   bucket is untrusted"; those are different claims, and only the first is
->   true.
->
->   This carve-out was missing when the verification-failure condition was
->   first added, and the omission has a shape worth naming: the fallback was
->   written against the ordinary path, where the other bucket is a spare
->   copy, and never re-read against the adversarial path three paragraphs
->   below, where the same bucket is an attacker's write target. One
->   sentence, two paths, opposite meanings.
-> - **An empty listing in ONE bucket is still not "no backups exist"** —
->   that part stands. Re-run against the other before concluding anything.
-> - The compromise reasoning further down assumes ONE holder of a
->   `writeFiles` B2 key and one copy of the encryption key. **There are
->   two.** Treat the old Worker's credentials as in scope for any
->   rotation.
->
-> Delete this box once the old bucket is retired: at that point there is one
-> answer, and offering a choice becomes a hazard of its own.
+> **An empty listing is still not "no backups exist".** Check the bucket
+> name, the key's capabilities and the prefix before concluding anything.
 
 > ⚠️ **AFTER A COMPROMISE, "most recent that verifies" IS THE ATTACK.**
 > Skip to the selection rules below before running anything in this
@@ -1086,25 +987,10 @@ then deploy.
 >
 > So for a compromise, select by **time, not by recency**:
 >
-> 0. **There are TWO write-capable buckets, not one**, while #1977 is open —
->    see the box above. Steps 1, 2 and 4 apply to both: two `writeFiles` keys
->    to rotate, one compromise window governing both, and two sets of
->    versions to list — a forgery can sit in either.
->
->    Two things here do **not** simply double, and assuming they do is the
->    trap:
->
->    - **Step 5's retention numbers describe the WARM bucket only.** They
->      were read off `vaipakam-offchain-data-warm`; the old Worker's source
->      is not in this repository, and nothing here has ever established the
->      archive bucket's lifecycle rules. Its version-retention reach is
->      **unknown** — read it off that bucket with `b2_list_buckets` before
->      relying on a pre-window version having survived there, and do not
->      carry the ~29-day daily figure across. A bucket nobody configured
->      from this tree may retain for a day.
->    - **The ordinary-restore fallback is SUSPENDED, not doubled** — that is
->      the box above's carve-out, and the one rule here that inverts rather
->      than widening.
+> 0. **There is ONE write-capable bucket**, `vaipakam-offchain-data-warm`.
+>    The predecessor Worker was deleted on 2026-10-28 and its bucket,
+>    `vaipakam-offchain-data-archive`, on 2026-11-29 (#1977), so there is
+>    no second set of versions to list and no fallback bucket to reach for.
 > 1. **Rotate the B2 keys first** (§1 step 6) so nothing new can land
 >    mid-restore.
 > 2. **Establish the earliest possible compromise time** — first unexplained
@@ -1473,8 +1359,10 @@ For each table:
    archives), `telegram_links`, `support_tickets`,
    `loan_orphans` (absent from pre-#2197 archives), `signed_offers`
    (absent from pre-#1481 archives), `failed_tx`, `failed_tx_cursor`
-   and `failed_tx_range` (absent from pre-#3918 archives), and
-   `service_build_history` (absent from pre-#3921 archives).
+   and `failed_tx_range` (absent from pre-#3918 archives),
+   `service_build_history` (absent from pre-#3921 archives), and
+   `service_errors` and `service_error_hours` (absent from pre-#3922
+   archives).
 
    > **The failed transaction record is restored, not replayed** (#3918).
    > `failed_tx` holds each failed transaction with its error and the
@@ -2364,20 +2252,19 @@ is committed-but-not-live, so the check exits non-zero on the restore's own
 incompleteness and reads as a failure of the thing it is confirming.
 
 Skip it and a successful restore ends with
-[`CloudflareCronSlots.md`](CloudflareCronSlots.md) still listing a live
-`vaipakam-offchain-data-archive` that exists only in the abandoned account —
-the authority then over-states occupancy and misdirects the next deploy, which
-is #1977 again by a different route.
+[`CloudflareCronSlots.md`](CloudflareCronSlots.md) describing the abandoned
+account rather than the fresh one, and the authority then misdirects the next
+deploy.
 
-1. Remove the `vaipakam-offchain-data-archive` row: on the fresh account that
-   Worker does not exist, and it has no source in this repository to restore
-   it from.
+1. Remove the row of any Worker the fresh account does not run. (The
+   predecessor `vaipakam-offchain-data-archive` row is already gone: that
+   Worker was deleted on 2026-10-28, #1977.)
 2. Re-derive **all three summary lines** — "Live right now", the `Committed`
    label, **and "Genuinely spare"** — from the rows that remain, and refresh
    the `Verified:` stamp.
 
    **The spare line is the one this step used to omit, and omitting it fails
-   the very next command** (Codex #1978 r42). Dropping the archive row
+   the very next command** (Codex #1978 r42). Dropping a row
    lowers committed by one, so spare must rise by one; `checkSummary`
    derives spare as `5 − committed` and rejects the stale value, so step
    3's `--live` exits non-zero and the reconciliation cannot complete. The three lines are one
