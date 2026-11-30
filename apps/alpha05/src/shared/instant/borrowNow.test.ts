@@ -15,6 +15,7 @@ import {
   MAX_SOURCES,
   offerCandidate,
   orderSources,
+  replayFills,
   BEST_RATE,
   estimateFills,
   sourceChoice,
@@ -85,9 +86,10 @@ const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, 
 // Every slot here consents, so the two steps run back to back.
 const slotCandidates = (xs: IntentSummary[], l: Hex, c: Hex, at: bigint, b: Hex, term: number, max: bigint, balances?: Map<string, bigint>) =>
   allocateSlots(eligibleSlots(xs, l, c, at, b, term, max), balances);
-// The list the protocol is handed: in the chosen order, the shared balance
-// taken in that order. Only the source and room matter to these tests.
-const handed = (cs: Candidate[], order: SourceOrder = BEST_RATE) => orderSources(cs, order).map((x) => ({ slot: x.source.slot, room: x.room }));
+// The fills the protocol would make from the list it is handed, replayed in
+// the chosen order up to `amount`. Only the slot and amount matter here.
+const handed = (cs: Candidate[], order: SourceOrder = BEST_RATE, amount = 1000n) =>
+  replayFills(orderSources(cs, order), amount).map((f) => ({ slot: f.candidate.source.slot, room: f.amount }));
 
 describe('eligibleSlots + allocateSlots', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
@@ -137,7 +139,7 @@ describe('allocateSlots against the amount wanted', () => {
     const cheapBigMin = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 100n });
     const dearSmallMin = intent({ slot: 1, minRateBps: 600n, couldFill: 100n, minFillAmount: 1n });
     const balances = new Map([[balanceKey(L1, USDC), 100n]]);
-    expect(handed(allocateSlots([cheapBigMin, dearSmallMin], balances, 50n))).toEqual([{ slot: 1, room: 50n }]);
+    expect(handed(allocateSlots([cheapBigMin, dearSmallMin], balances, 50n), BEST_RATE, 50n)).toEqual([{ slot: 1, room: 50n }]);
   });
   it('caps each room at the request, leaving the rest of the balance to the next slot', () => {
     const a = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 1n });
@@ -183,6 +185,39 @@ describe('the shared balance follows the chosen order (#4096 r24)', () => {
     const bigMin = intent({ slot: 0, minRateBps: 500n, couldFill: 600n, maxExposure: 600n, minFillAmount: 500n });
     const xs = allocateSlots([bigMin, B], balances, 1000n);
     expect(handed(xs, fewest)).toEqual([{ slot: 1, room: 1000n }]);
+  });
+});
+
+describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
+  // 100 wanted. X's slot lends 50; Y has a balance of 100 over two slots, the
+  // first with a smallest fill of 100, the second of 1.
+  const X: Hex = '0x00000000000000000000000000000000000000f6';
+  const x = intent({ owner: X, slot: 0, minRateBps: 500n, couldFill: 50n, maxExposure: 50n, minFillAmount: 1n });
+  const y1 = intent({ slot: 1, minRateBps: 510n, couldFill: 100n, maxExposure: 100n, minFillAmount: 100n });
+  const y2 = intent({ slot: 2, minRateBps: 520n, couldFill: 100n, maxExposure: 100n, minFillAmount: 1n });
+  const balances = new Map([
+    [balanceKey(X, USDC), 50n],
+    [balanceKey(L1, USDC), 100n],
+  ]);
+  const cands = allocateSlots([x, y1, y2], balances, 100n);
+  it('keeps every slot in the list, so a sibling is there when one is refused', () => {
+    expect(orderSources(cands).map((c) => c.source.slot)).toEqual([0, 1, 2]);
+  });
+  it('skips the slot whose smallest fill no longer fits what is left, and fills the rest from its sibling', () => {
+    const fills = replayFills(orderSources(cands), 100n);
+    expect(fills.map((f) => [f.candidate.source.owner, f.candidate.source.slot, f.amount])).toEqual([
+      [X, 0, 50n],
+      [L1, 2, 50n],
+    ]);
+    expect(estimateFills(orderSources(cands), 100n)).toMatchObject({ lenders: 2, covered: 100n, acrossBps: 510n });
+  });
+  it('draws an owner’s balance only by a fill that is made', () => {
+    // With 100 wanted and X absent, slot 1 takes the whole balance and slot 2 is not reached.
+    const yOnly = allocateSlots([y1, y2], balances, 100n);
+    expect(handed(yOnly, BEST_RATE, 100n)).toEqual([{ slot: 1, room: 100n }]);
+  });
+  it('counts only fills that are made against the fill bound', () => {
+    expect(replayFills(orderSources(cands), 100n, 1)).toHaveLength(1);
   });
 });
 
