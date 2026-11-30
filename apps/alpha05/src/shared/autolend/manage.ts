@@ -182,6 +182,9 @@ export function manageCall(d: ManageDraft, account: Hex) {
  *  whether this pair and slot was stopped (never, when no setting is named). */
 export interface ManageLogs {
   funded: bigint | null;
+  /** The part of `funded` that came from the wallet (the rest was already
+   *  free in the vault). */
+  fromWallet: bigint | null;
   withdrawn: bigint | null;
   stopped: boolean;
 }
@@ -190,11 +193,14 @@ export function manageLogs(logs: readonly Log[], diamond: Hex, account: Hex, len
   const same = (a: unknown, b: Hex) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const events = parseEventLogs({ abi: [...INTENT, ...BALANCE], logs: mine as Log[], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
-  const out: ManageLogs = { funded: null, withdrawn: null, stopped: false };
+  const out: ManageLogs = { funded: null, fromWallet: null, withdrawn: null, stopped: false };
   for (const e of events) {
     const a = e.args;
     if (!same(a.owner, account) || !same(a.lendingAsset, lending)) continue;
-    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') out.funded = (out.funded ?? 0n) + a.amount;
+    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') {
+      out.funded = (out.funded ?? 0n) + a.amount;
+      if (typeof a.fromWallet === 'bigint') out.fromWallet = (out.fromWallet ?? 0n) + a.fromWallet;
+    }
     if (e.eventName === 'LendingBalanceWithdrawn' && typeof a.amount === 'bigint') out.withdrawn = (out.withdrawn ?? 0n) + a.amount;
     if (e.eventName === 'LenderIntentCancelled' && pair !== null && same(a.collateralAsset, pair.collateral) && Number(a.slot) === pair.slot) out.stopped = true;
   }

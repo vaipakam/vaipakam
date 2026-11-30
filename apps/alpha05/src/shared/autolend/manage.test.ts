@@ -142,10 +142,10 @@ describe('manageLogs', () => {
       added(ME, WETH, 888n),
       cancelled(ME, 1),
     ];
-    expect(manageLogs(logs, DIAMOND, ME, USDC, PAIR)).toEqual({ funded: 100n, withdrawn: 40n, stopped: true });
-    expect(manageLogs([], DIAMOND, ME, USDC, PAIR)).toEqual({ funded: null, withdrawn: null, stopped: false });
+    expect(manageLogs(logs, DIAMOND, ME, USDC, PAIR)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: true });
+    expect(manageLogs([], DIAMOND, ME, USDC, PAIR)).toEqual({ funded: null, fromWallet: null, withdrawn: null, stopped: false });
     // With no setting named, no stop is read from the logs.
-    expect(manageLogs(logs, DIAMOND, ME, USDC, null)).toEqual({ funded: 100n, withdrawn: 40n, stopped: false });
+    expect(manageLogs(logs, DIAMOND, ME, USDC, null)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: false });
   });
 });
 

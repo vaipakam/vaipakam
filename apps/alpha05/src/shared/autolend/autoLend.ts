@@ -545,10 +545,23 @@ export function fillPosture(gates: Record<IntentGate, boolean | null>): FillPost
 }
 
 /** What a setup's own logs record: the terms set on this pair and slot, and
- *  the amount added to this wallet's lending balance in the asset (#3811). */
+ *  the amount added to this wallet's lending balance in the asset (#3811),
+ *  with the part of it that came from the wallet (the rest was already free
+ *  in the vault, so no token moved for it). */
 export interface SetupLogs {
   set: boolean;
   funded: bigint | null;
+  fromWallet: bigint | null;
+}
+
+/** The amount an addition is measured as having set aside: the recorded
+ *  addition, when the part the event says came from the wallet is exactly
+ *  what the token's own Transfer logs show moving into the vault; else 0. A
+ *  part drawn from money already free in the vault moves no token, so the
+ *  Transfer total is checked against the wallet part only. */
+export function fundingMeasured(funded: bigint | null, fromWallet: bigint | null, into: bigint): bigint {
+  if (funded === null || fromWallet === null) return 0n;
+  return fromWallet === into ? funded : 0n;
 }
 
 export function setupLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): SetupLogs {
@@ -557,13 +570,17 @@ export function setupLogs(logs: readonly Log[], diamond: Hex, account: Hex, lend
   const events = parseEventLogs({ abi: [...INTENT, ...BALANCE], logs: mine as Log[], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
   let set = false;
   let funded: bigint | null = null;
+  let fromWallet: bigint | null = null;
   for (const e of events) {
     const a = e.args;
     if (!same(a.owner, account) || !same(a.lendingAsset, lending)) continue;
     if (e.eventName === 'LenderIntentSet' && same(a.collateralAsset, collateral) && Number(a.slot) === slot) set = true;
-    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') funded = (funded ?? 0n) + a.amount;
+    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') {
+      funded = (funded ?? 0n) + a.amount;
+      if (typeof a.fromWallet === 'bigint') fromWallet = (fromWallet ?? 0n) + a.fromWallet;
+    }
   }
-  return { set, funded };
+  return { set, funded, fromWallet };
 }
 
 /** #3624 — every network switch the setup depends on, in one place, so the

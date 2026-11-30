@@ -7,6 +7,7 @@ import {
   DEFAULT_AUTOLEND_INPUT,
   earliestLendUntil,
   fillPosture,
+  fundingMeasured,
   inputFromIntent,
   BALANCE,
   INTENT,
@@ -312,10 +313,32 @@ describe('what a setup’s logs record', () => {
       {
         set: true,
         funded: 700n,
+        fromWallet: 700n,
       },
     );
     const other = '0x9999999999999999999999999999999999999999' as Hex;
-    expect(setupLogs([log('LenderIntentSet', other, setData)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: null });
+    expect(setupLogs([log('LenderIntentSet', other, setData)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: null, fromWallet: null });
+  });
+
+  it('keeps the part of an addition that came from the wallet apart from the whole', () => {
+    // 100 added, 40 of it already free in the vault: 60 came from the wallet.
+    const part = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [100n, 60n, 100n]);
+    expect(setupLogs([added(ME, USDC, part)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: 100n, fromWallet: 60n });
+  });
+});
+
+describe('fundingMeasured', () => {
+  it('measures the whole addition when the wallet part matches the tokens that moved into the vault', () => {
+    expect(fundingMeasured(100n, 60n, 60n)).toBe(100n);
+    expect(fundingMeasured(100n, 100n, 100n)).toBe(100n);
+    // All of it was already free in the vault: no token moved.
+    expect(fundingMeasured(100n, 0n, 0n)).toBe(100n);
+  });
+
+  it('measures nothing when the wallet part and the moved tokens disagree, or nothing was recorded', () => {
+    expect(fundingMeasured(100n, 60n, 100n)).toBe(0n);
+    expect(fundingMeasured(100n, 60n, 0n)).toBe(0n);
+    expect(fundingMeasured(null, null, 60n)).toBe(0n);
   });
 });
 

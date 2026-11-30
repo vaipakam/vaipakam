@@ -27,6 +27,7 @@ import { Notice } from '../ui/Notice';
 import { WhyLink } from '../help/WhyLink';
 import { manageCall, manageLogs, type ManageDraft, type ManageKind, type ManagePair } from './manage';
 import { manageBlockers, manageKey, manageReceipt, manageRouteChanged, readManageReview, type ManageReview } from './manageReview';
+import { fundingMeasured } from './autoLend';
 
 type Hex = `0x${string}`;
 
@@ -213,16 +214,19 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       }
       if (d.kind === 'add') {
         const label = format('autoLend.legFunded', { amount: amt(d.amount) });
-        // What moved into the vault, from the token's own Transfer logs, and
-        // what the protocol recorded as set aside, must both be the amount.
+        // What the protocol recorded as set aside must be the amount, and the
+        // part it says came from the wallet must be what the token's own
+        // Transfer logs show moving into the vault (money already free in
+        // the vault moves no token).
         const into = vault === null ? null : moved(receipt.logs, lending, account, vault);
         if (into === null) legs.push({ status: 'unknown', label, reason: text('accept.vaultUnknown') });
         else {
-          const lv = legVerdict(logs.funded === into ? into : 0n, d.amount);
+          const measured = fundingMeasured(logs.funded, logs.fromWallet, into);
+          const lv = legVerdict(measured, d.amount);
           legs.push(
             lv === 'done'
               ? { status: 'done', label }
-              : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(lending, into), expected: exact(lending, d.amount) }) },
+              : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(lending, measured), expected: exact(lending, d.amount) }) },
           );
         }
       } else if (d.amount > 0n) {
