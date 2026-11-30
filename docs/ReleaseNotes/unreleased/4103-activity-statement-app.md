@@ -9,3 +9,5 @@ With a loan chosen, the page also shows that loan in the period: the wallet's si
 Every kind of row the index names has its own words, in all ten languages, as do the page's other words. Closes #4103.
 
 The first page of a statement is now its snapshot. A network reconnect no longer reads it again behind the further pages already shown, and any fresh read of it starts the further pages over, so the totals and the rows always come from the same read.
+
+Every "Show statement" is now a fresh read, including one that switches back to a statement shown earlier, and a file still being prepared for a statement that has since been replaced is dropped with the button set back.

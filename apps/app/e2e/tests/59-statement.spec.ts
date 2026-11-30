@@ -20,6 +20,8 @@
  *  6. The first page is the statement's snapshot: a network reconnect does
  *     not read it again behind the continuation pages already shown, so the
  *     totals and the rows always come from one read.
+ *  7. Every "Show statement" is a fresh read, including one that switches
+ *     back to a statement shown earlier.
  */
 import type { Page } from '@playwright/test';
 import { test, expect, connectWallet } from '../lib/wallet-fixture';
@@ -270,4 +272,27 @@ test('a reconnect does not refresh the first page behind the pages already shown
   await page.waitForTimeout(1_000);
   expect(firstReads).toHaveLength(1);
   await expect(page.getByText('Interest received')).toBeVisible();
+});
+
+test('switching back to a statement shown earlier reads it again', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const seen: URL[] = [];
+  await stubStatement(page, seen);
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  const showButton = page.getByRole('button', { name: 'Show statement' });
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To (included)').fill('2026-12-31');
+  await showButton.click();
+  await expect.poll(() => seen.length, { timeout: 30_000 }).toBe(1);
+  await page.getByLabel('Loan (optional)').fill('7');
+  await showButton.click();
+  await expect.poll(() => seen.length, { timeout: 30_000 }).toBe(2);
+  // Back to the first statement: read again, not answered from a cache.
+  await page.getByLabel('Loan (optional)').fill('');
+  await showButton.click();
+  await expect.poll(() => seen.length, { timeout: 30_000 }).toBe(3);
+  expect(seen[2]!.searchParams.get('loan')).toBeNull();
+  await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
 });

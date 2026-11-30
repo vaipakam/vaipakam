@@ -262,6 +262,10 @@ export function Statement() {
   const [asset, setAsset] = useState('');
   const [loan, setLoan] = useState('');
   const [query, setQuery] = useState<StatementQuery | null>(null);
+  // Each "Show statement" is its own read: the count is part of the query's
+  // key, so a statement asked for again (the same one, or one shown earlier
+  // and switched back to) is always read fresh, never answered from a cache.
+  const [readNo, setReadNo] = useState(0);
   const [pages, setPages] = useState<StatementPage[]>([]);
   const [visible, setVisible] = useState(ROWS_PER_VIEW);
   const [jsonState, setJsonState] = useState<'idle' | 'busy' | 'failed' | 'partial'>('idle');
@@ -296,9 +300,10 @@ export function Statement() {
   // when the reader asks (Show again), never on a reconnect or a remount, and
   // any refresh of it starts the continuation over below.
   const first = useQuery({
-    queryKey: ['statement', query],
+    queryKey: ['statement', query, readNo],
     enabled: query !== null,
     staleTime: Infinity,
+    gcTime: 0,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
     refetchOnMount: false,
@@ -316,6 +321,7 @@ export function Statement() {
     setVisible(ROWS_PER_VIEW);
     setMoreBusy(false);
     setMoreFailed(false);
+    setJsonState('idle');
   }
   useEffect(() => {
     generation.current += 1;
@@ -341,10 +347,8 @@ export function Statement() {
       asset: asset.trim() || undefined,
       loan: loan.trim() ? Number(loan.trim()) : undefined,
     };
-    // The same statement asked for again (after a failure, say) is read
-    // again, not answered from what was kept.
-    if (query !== null && JSON.stringify(query) === JSON.stringify(next)) void first.refetch();
-    else setQuery(next);
+    setQuery(next);
+    setReadNo((n) => n + 1);
   };
 
   const showMore = async () => {
@@ -372,6 +376,8 @@ export function Statement() {
     const gen = generation.current;
     setJsonState('busy');
     const r = await fetchWholeStatement(query);
+    // A file for a statement no longer shown is dropped; whatever replaced
+    // that statement has already set the button back.
     if (gen !== generation.current) return;
     if (!r.ok) {
       setJsonState('failed');
