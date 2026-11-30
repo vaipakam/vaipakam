@@ -114,7 +114,7 @@ export interface StatementLoanView {
     interestRateBps: number | null;
     durationDays: number | null;
     dueTimestamp: number | null;
-    openedAt: number;
+    openedAt: number | null;
   } | null;
   sides: string[];
   closed: { status: number; at: number } | null;
@@ -268,6 +268,27 @@ function isTotal(v: unknown): v is StatementTotal {
   );
 }
 
+
+/** The per-loan view, every nested field checked, so a malformed one never reaches the page. */
+export function isLoanView(v: unknown): v is StatementLoanView {
+  if (!isObj(v) || typeof v.loanId !== 'number') return false;
+  if (!Array.isArray(v.sides) || !v.sides.every((x) => typeof x === 'string')) return false;
+  if (v.closed !== null && !(isObj(v.closed) && typeof v.closed.status === 'number' && typeof v.closed.at === 'number')) return false;
+  if (
+    v.sellerClaim !== null &&
+    !(isObj(v.sellerClaim) && typeof v.sellerClaim.grossOwed === 'string' && typeof v.sellerClaim.grossPaid === 'string' && typeof v.sellerClaim.open === 'boolean')
+  ) {
+    return false;
+  }
+  if (v.terms !== null) {
+    const t = v.terms;
+    if (!isObj(t)) return false;
+    if (!isStrOrNull(t.principalAsset) || !isStrOrNull(t.collateralAsset) || !isStrOrNull(t.collateralAmount)) return false;
+    if (!isNumOrNull(t.interestRateBps) || !isNumOrNull(t.durationDays) || !isNumOrNull(t.dueTimestamp) || !isNumOrNull(t.openedAt)) return false;
+  }
+  return true;
+}
+
 /**
  * The answer, checked: a body of any other shape reads as unavailable rather
  * than as a statement with missing rows. An unknown mark code or row kind is
@@ -279,7 +300,7 @@ export function readStatementPage(raw: unknown): StatementPage | null {
   if (!Array.isArray(raw.totals) || !raw.totals.every(isTotal)) return null;
   if (!Array.isArray(raw.marks) || !raw.marks.every((m) => isObj(m) && typeof m.code === 'string' && typeof m.text === 'string')) return null;
   if (!isStrOrNull(raw.nextAfter) || typeof raw.chainId !== 'number' || typeof raw.from !== 'number' || typeof raw.to !== 'number') return null;
-  if (raw.loanView !== null && raw.loanView !== undefined && !(isObj(raw.loanView) && typeof raw.loanView.loanId === 'number' && Array.isArray(raw.loanView.sides))) return null;
+  if (raw.loanView !== null && raw.loanView !== undefined && !isLoanView(raw.loanView)) return null;
   return {
     ...(raw as unknown as StatementPage),
     loanView: (raw.loanView as StatementLoanView | null | undefined) ?? null,

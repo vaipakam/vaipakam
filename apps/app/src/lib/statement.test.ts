@@ -117,6 +117,20 @@ describe('the statement request and answer', () => {
     expect(readStatementPage(page({ marks: 'none' }))).toBeNull();
   });
 
+  it('checks the per-loan view down to its nested fields', () => {
+    const view = { loanId: 7, sides: ['lender'], closed: null, sellerClaim: null, terms: null };
+    expect(readStatementPage(page({ loanView: view }))?.loanView).toEqual(view);
+    for (const bad of [
+      { loanId: 7, sides: [] },
+      { ...view, closed: { status: 'repaid', at: 1 } },
+      { ...view, sellerClaim: { grossOwed: 1, grossPaid: '0', open: true } },
+      { ...view, terms: { principalAsset: 5 } },
+      { ...view, sides: [1] },
+    ]) {
+      expect(readStatementPage(page({ loanView: bad }))).toBeNull();
+    }
+  });
+
   it('joins pages: rows appended, the whole period’s totals and marks kept', () => {
     const a = readStatementPage(page({ nextAfter: '10:0' })) as StatementPage;
     const b = readStatementPage(page({ rows: [row({ block: 11 })], nextAfter: null })) as StatementPage;

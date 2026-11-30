@@ -4284,6 +4284,8 @@
       "downloadFailed": "파일을 준비하지 못했습니다. 다시 시도해 주세요.",
       "jsonPartial": "파일에는 이 기간의 앞부분만 들어 있습니다. 전체를 받으려면 더 짧은 기간을 선택하세요.",
       "downloadNote": "다운로드에는 표와 같은 행과 수치가 들어 있으며, 빈 칸마다 이유가 적혀 있습니다.",
+      "baseUnitsOf": "{{token}}의 기본 단위 {{units}}(토큰 정보 미확인)",
+      "baseUnits": "기본 단위 {{units}}(자산 불명)",
       "kinds": {
         "collateralBought": "담보 매입",
         "collateralHandedOver": "담보 인도",

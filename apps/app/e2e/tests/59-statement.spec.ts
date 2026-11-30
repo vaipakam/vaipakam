@@ -15,6 +15,8 @@
  *  3. A loan filter shows the per-loan view; the CSV link points at the same
  *     statement with `format=csv`.
  *  4. A period over a year is refused on the page, before any request.
+ *  5. Asking again for the same statement after a failed read reads it
+ *     again, rather than showing the kept failure.
  */
 import type { Page } from '@playwright/test';
 import { test, expect, connectWallet } from '../lib/wallet-fixture';
@@ -57,10 +59,11 @@ function row(over: Record<string, unknown>) {
   };
 }
 
-async function stubStatement(page: Page, seen: URL[]) {
+async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
   await page.route('**/statements/**', (route) => {
     const url = new URL(route.request().url());
     seen.push(url);
+    if (seen.length <= failFirst) return route.fulfill({ status: 503, headers: cors, body: 'unavailable' });
     const loan = url.searchParams.get('loan');
     return route.fulfill({
       status: 200,
@@ -168,4 +171,23 @@ test('a period over one year is refused before any request', async ({ launchWall
   await expect(page.getByText(/at most one year/)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Show statement' })).toBeDisabled();
   expect(seen).toHaveLength(0);
+});
+
+test('asking again for the same statement after a failure reads it again', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const seen: URL[] = [];
+  await stubStatement(page, seen, 1);
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To (included)').fill('2026-12-31');
+  const showButton = page.getByRole('button', { name: 'Show statement' });
+  await showButton.click();
+  await expect.poll(() => seen.length, { timeout: 30_000 }).toBe(1);
+  await expect(page.getByText('Principal lent')).toHaveCount(0);
+  // Same inputs, asked again: a second read, and this time the rows.
+  await showButton.click();
+  await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
+  expect(seen.length).toBe(2);
 });

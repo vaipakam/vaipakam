@@ -4284,6 +4284,8 @@
       "downloadFailed": "无法准备文件，请重试。",
       "jsonPartial": "文件只包含此期间的前一部分。请选择更短的期间以获取全部内容。",
       "downloadNote": "下载内容与表格中的行和数字相同，并为每个空单元格说明原因。",
+      "baseUnitsOf": "{{token}} 的 {{units}} 个基本单位（未读取代币信息）",
+      "baseUnits": "{{units}} 个基本单位（资产未知）",
       "kinds": {
         "collateralBought": "购入抵押品",
         "collateralHandedOver": "交出抵押品",

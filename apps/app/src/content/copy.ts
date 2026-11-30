@@ -8422,6 +8422,8 @@ const copySource = {
     downloadFailed: 'The file could not be prepared. Please try again.',
     jsonPartial: 'The file holds only the first part of this period. Choose a shorter period to have all of it.',
     downloadNote: 'The downloads hold the same rows and figures as the table, with the reason for every empty cell.',
+    baseUnitsOf: tmpl('{{units}} base units of {{token}} (token details not read)', ['units', 'token']),
+    baseUnits: tmpl('{{units}} base units (asset unknown)', ['units']),
     kinds: {
       collateralBought: 'Collateral bought',
       collateralHandedOver: 'Collateral handed over',

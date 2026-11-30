@@ -4284,6 +4284,8 @@
       "downloadFailed": "ファイルを準備できませんでした。もう一度お試しください。",
       "jsonPartial": "このファイルには期間の最初の部分のみが含まれています。すべてを含めるには、より短い期間を選んでください。",
       "downloadNote": "ダウンロードには表と同じ行と数値が含まれ、空欄のセルにはそれぞれ理由が記載されます。",
+      "baseUnitsOf": "{{token}} の基本単位で {{units}}（トークン情報は未読込）",
+      "baseUnits": "基本単位で {{units}}（資産不明）",
       "kinds": {
         "collateralBought": "担保を購入",
         "collateralHandedOver": "担保を引き渡し",

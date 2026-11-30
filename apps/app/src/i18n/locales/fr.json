@@ -4284,6 +4284,8 @@
       "downloadFailed": "Le fichier n’a pas pu être préparé. Veuillez réessayer.",
       "jsonPartial": "Le fichier ne contient que la première partie de cette période. Choisissez une période plus courte pour l’avoir en entier.",
       "downloadNote": "Les téléchargements contiennent les mêmes lignes et chiffres que le tableau, avec la raison de chaque cellule vide.",
+      "baseUnitsOf": "{{units}} unités de base de {{token}} (détails du jeton non lus)",
+      "baseUnits": "{{units}} unités de base (actif inconnu)",
       "kinds": {
         "collateralBought": "Garantie achetée",
         "collateralHandedOver": "Garantie remise",

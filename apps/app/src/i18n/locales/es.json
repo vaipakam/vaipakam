@@ -4284,6 +4284,8 @@
       "downloadFailed": "No se pudo preparar el archivo. Inténtalo de nuevo.",
       "jsonPartial": "El archivo contiene solo la primera parte de este periodo. Elige un periodo más corto para tenerlo completo.",
       "downloadNote": "Las descargas contienen las mismas filas y cifras que la tabla, con el motivo de cada celda vacía.",
+      "baseUnitsOf": "{{units}} unidades base de {{token}} (datos del token no leídos)",
+      "baseUnits": "{{units}} unidades base (activo desconocido)",
       "kinds": {
         "collateralBought": "Garantía comprada",
         "collateralHandedOver": "Garantía entregada",

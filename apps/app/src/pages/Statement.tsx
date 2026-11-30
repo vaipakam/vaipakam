@@ -10,7 +10,7 @@
  * This page computes no figure. Every amount, value and total is the
  * indexer's; the page only words the codes it sends.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, ExternalLink, FileText, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -65,10 +65,19 @@ const whole = (u: string, decimals: number) => (/^\d+$/.test(u) ? formatUnits(Bi
 
 const utc = (at: number) => new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
 
-/** A token amount in base units, with the token's symbol and decimals read from the chain. */
+/** A short form of an address, for a token whose details were not read. */
+const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/**
+ * A token amount in base units, with the token's symbol and decimals read
+ * from the chain. Until they are read (or when they cannot be), the figure is
+ * labelled as base units of that token, never shown as if it were whole units.
+ */
 function TokenAmount({ asset, units }: { asset: string | null; units: string }) {
   const meta = useTokenMeta(asset ?? undefined);
-  if (!meta.data) return <>{units}</>;
+  if (!meta.data) {
+    return asset ? <span title={asset}>{copy.statement.baseUnitsOf(units, shortAddress(asset))}</span> : <>{copy.statement.baseUnits(units)}</>;
+  }
   return (
     <>
       {whole(units, meta.data.decimals)} {meta.data.symbol}
@@ -231,10 +240,17 @@ export function Statement() {
   const [pages, setPages] = useState<StatementPage[]>([]);
   const [visible, setVisible] = useState(ROWS_PER_VIEW);
   const [jsonState, setJsonState] = useState<'idle' | 'busy' | 'failed' | 'partial'>('idle');
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
 
   const periodRefusal = checkPeriod(period);
   const assetBad = asset.trim() !== '' && !ADDRESS_RE.test(asset.trim());
   const loanBad = loan.trim() !== '' && !/^\d{1,18}$/.test(loan.trim());
+
+  // Each statement asked for is one generation: a page or file still in
+  // flight from an earlier one is dropped when it arrives, never joined to
+  // the statement now shown.
+  const generation = useRef(0);
 
   // A different wallet or network is a different statement: drop the old one.
   const identity = `${address ?? ''}|${readChain.chainId}`;
@@ -243,7 +259,12 @@ export function Statement() {
     setSeenIdentity(identity);
     setQuery(null);
     setPages([]);
+    setMoreBusy(false);
+    setJsonState('idle');
   }
+  useEffect(() => {
+    generation.current += 1;
+  }, [identity]);
 
   const first = useQuery({
     queryKey: ['statement', query],
@@ -257,22 +278,25 @@ export function Statement() {
     return joinPages([first.data.page, ...pages]);
   }, [first.data, pages]);
 
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [moreFailed, setMoreFailed] = useState(false);
-
   const show = () => {
     if (!address || periodRefusal || assetBad || loanBad) return;
     setPages([]);
     setVisible(ROWS_PER_VIEW);
     setJsonState('idle');
     setMoreFailed(false);
-    setQuery({
+    setMoreBusy(false);
+    generation.current += 1;
+    const next: StatementQuery = {
       chainId: readChain.chainId,
       address,
       period,
       asset: asset.trim() || undefined,
       loan: loan.trim() ? Number(loan.trim()) : undefined,
-    });
+    };
+    // The same statement asked for again (after a failure, say) is read
+    // again, not answered from what was kept.
+    if (query !== null && JSON.stringify(query) === JSON.stringify(next)) void first.refetch();
+    else setQuery(next);
   };
 
   const showMore = async () => {
@@ -282,8 +306,10 @@ export function Statement() {
       return;
     }
     if (statement.nextAfter === null) return;
+    const gen = generation.current;
     setMoreBusy(true);
     const r = await fetchStatementPage(query, statement.nextAfter);
+    if (gen !== generation.current) return;
     setMoreBusy(false);
     if (!r.ok) {
       setMoreFailed(true);
@@ -295,8 +321,10 @@ export function Statement() {
 
   const downloadWholeJson = async () => {
     if (!query) return;
+    const gen = generation.current;
     setJsonState('busy');
     const r = await fetchWholeStatement(query);
+    if (gen !== generation.current) return;
     if (!r.ok) {
       setJsonState('failed');
       return;

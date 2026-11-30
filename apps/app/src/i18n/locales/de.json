@@ -4284,6 +4284,8 @@
       "downloadFailed": "Die Datei konnte nicht vorbereitet werden. Bitte versuchen Sie es noch einmal.",
       "jsonPartial": "Die Datei enthält nur den ersten Teil dieses Zeitraums. Wählen Sie einen kürzeren Zeitraum, um alles zu erhalten.",
       "downloadNote": "Die Downloads enthalten dieselben Zeilen und Zahlen wie die Tabelle, mit dem Grund für jede leere Zelle.",
+      "baseUnitsOf": "{{units}} Basiseinheiten von {{token}} (Token-Angaben nicht gelesen)",
+      "baseUnits": "{{units}} Basiseinheiten (Vermögenswert unbekannt)",
       "kinds": {
         "collateralBought": "Sicherheit gekauft",
         "collateralHandedOver": "Sicherheit übergeben",
