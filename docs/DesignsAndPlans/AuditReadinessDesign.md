@@ -256,6 +256,30 @@ Estimates on 2026-11-30, each with what it depends on. They are published in the
 
 The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
 
+### 7.1 Funding applications on the timeline
+
+Which programmes are applied to, and their terms, are in the owner's private record (register row C5). The pack and this design carry only the order and the rules, so the same text serves every application.
+
+| Step | When | Depends on |
+| --- | --- | --- |
+| First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | Once the scope table and the four dates above are in the pack | Register rows C1 and C4 |
+| A programme that pays part of the first review and starts about a month after approval | Early to mid February 2027, so it is in force by the review's start | The scope close to final; the firm on that programme's list |
+| A subsidy that pays a share of the review fee | When the scope is frozen | The freeze; the firm on that subsidy's list |
+| A programme that can cover later phases, where it is closed today | Its next opening, aimed at phases 1a and 1b | The phase 1 review under way |
+| Partner discounts | The fallback | None |
+
+Rules, the same for every application:
+
+- Every application states all other funding applied for or received.
+- No cost is claimed twice. Where two programmes reduce the same fee, each is asked in writing whether it combines with the other; if they do not, the larger is taken.
+- A firm is engaged only if it is on the list of every programme that is to pay toward its fee.
+- No term may restrict the platform on any other network. A programme that asks for that is declined.
+- Line counts and dates in an application are the pack's, at a named commit.
+
+### 7.2 Networks
+
+The launch set is six mainnet networks: Ethereum, Base, Polygon, Arbitrum, Optimism and BNB Chain (the sixth by owner decision on 2026-11-30). The contract code is the same on every one, so the scope table and its line counts do not depend on the network count. What differs per network is configuration, which the launch check reads: the price sources, whether a sequencer setting exists, the sale routes, the token lane to Base. The pack lists the networks and states that difference in one paragraph.
+
 ## 8. Tests
 
 1. The line-count script: a fixture tree with known counts; a file in no phase fails; a file in two fails.
