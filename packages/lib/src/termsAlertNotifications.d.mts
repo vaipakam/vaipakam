@@ -44,6 +44,14 @@ export interface LoanOpenedTermsData {
   collateralAsset?: string;
   assetType?: number;
   collateralAssetType?: number;
+  /** NFT leg only: the lent NFT's token id, and its quantity (ERC-1155). */
+  tokenId?: string;
+  quantity?: string;
+  /** NFT rental only: the token `principal` (the daily fee) is paid in. */
+  prepayAsset?: string;
+  /** NFT collateral only: its token id and quantity (ERC-1155). */
+  collateralTokenId?: string;
+  collateralQuantity?: string;
   rateBps?: number;
   durationDays?: number;
   dueAt?: number;

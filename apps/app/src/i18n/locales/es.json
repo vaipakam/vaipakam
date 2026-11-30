@@ -510,6 +510,13 @@
         "warnOther": "Se registró una advertencia que esta versión no conoce (indicador {{bit}}).",
         "editNotStated": "Esta edición no indica los activos ni el plazo, así que sus importes no se muestran aquí.",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}} n.º {{tokenId}}",
+        "nftQuantity": "{{nft}}, cantidad {{count}}",
+        "nftQuantityNotStated": "{{nft}}, cantidad no indicada",
+        "rented": "Alquilado: {{nft}}",
+        "dailyFee": "Tarifa diaria: {{value}}",
+        "dailyFeeRange": "Tarifa diaria: de {{min}} a {{max}}",
+        "dailyFeeNotStated": "Este evento no indica el token en que se paga la tarifa diaria, así que la tarifa no se muestra aquí.",
         "notYou": "¿No fuiste tú? Revisa tu cuenta en Ajustes ahora."
       },
       "protection": {

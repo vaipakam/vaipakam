@@ -15,7 +15,7 @@ import {
   type NotifSourceLog,
 } from '../src/notifications';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
-import { planTermsAlertNotifications } from '@vaipakam/lib/termsAlertNotifications';
+import { loanOpenedTermsData, planTermsAlertNotifications } from '@vaipakam/lib/termsAlertNotifications';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { notifiedFloor, notifiedFrontier, planNotifiedWatermark, replayNotificationsFromArchive, reviveArchiveArgs } from '../src/notifications';
 
@@ -783,6 +783,55 @@ describe('#3719 — terms and protection rows', () => {
         warnings: 2,
       });
     }
+  });
+
+  it('an NFT rental keeps the rented NFT, its quantity and the payment token of its daily fee', () => {
+    const NFT = '0x0000000000000000000000000000000000000Ab4';
+    const bag = loanOpenedTermsData(
+      { principal: 1_000_000n, collateralAmount: 0n },
+      {
+        details: {
+          principalAsset: NFT,
+          assetType: 2,
+          tokenId: 42n,
+          quantity: 3n,
+          prepayAsset: USDC,
+          collateralAssetType: 1,
+          collateralAsset: WETH,
+          collateralTokenId: 9n,
+          collateralQuantity: 1n,
+          interestRateBps: 0n,
+          durationDays: 7n,
+        },
+      },
+    );
+    expect(bag).toMatchObject({
+      principal: '1000000',
+      principalAsset: NFT.toLowerCase(),
+      assetType: 2,
+      tokenId: '42',
+      quantity: '3',
+      prepayAsset: USDC.toLowerCase(),
+      collateralTokenId: '9',
+      collateralQuantity: '1',
+    });
+    // An ERC-20 leg's zero token id, quantity and prepay token say nothing.
+    const erc20 = loanOpenedTermsData(
+      { principal: 5n },
+      { details: { principalAsset: USDC, assetType: 0, tokenId: 0n, quantity: 0n, prepayAsset: ZERO, collateralAssetType: 0, collateralTokenId: 0n, collateralQuantity: 0n } },
+    );
+    expect(erc20).toEqual({ principal: '5', principalAsset: USDC.toLowerCase(), assetType: 0, collateralAssetType: 0 });
+  });
+
+  it('an NFT rental offer keeps the rented NFT\'s id; an ERC-20 offer carries none', () => {
+    const NFT = '0x0000000000000000000000000000000000000Ab4';
+    const fields = (assetType: number) => ({ offerType: 0, assetType, collateralAssetType: 0, amount: 1_000_000n, tokenId: assetType === 0 ? 0n : 42n, durationDays: 7n });
+    const rows = plan([
+      ev('OfferCreatedDetails', { offerId: 12n, creator: LENDER, lendingAsset: NFT, fields: fields(1) }, 400n, 0),
+      ev('OfferCreatedDetails', { offerId: 13n, creator: LENDER, lendingAsset: USDC, fields: fields(0) }, 400n, 1),
+    ]);
+    expect(JSON.parse(rows[0].dataJson)).toMatchObject({ assetType: 1, tokenId: '42', amount: '1000000' });
+    expect(JSON.parse(rows[1].dataJson).tokenId).toBeUndefined();
   });
 
   it('a loan opening with no details companion still gets its row, stating the amounts only', () => {

@@ -1122,6 +1122,15 @@ const copySource = {
       warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
       nft: tmpl('NFT {{addr}}', ['addr']),
+      // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
+      nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
+      nftQuantity: tmpl('{{nft}}, quantity {{count}}', ['nft', 'count']),
+      nftQuantityNotStated: tmpl('{{nft}}, quantity not stated', ['nft']),
+      // An NFT rental lends the NFT and charges a daily fee in a payment token.
+      rented: tmpl('Rented: {{nft}}', ['nft']),
+      dailyFee: tmpl('Daily fee: {{value}}', ['value']),
+      dailyFeeRange: tmpl('Daily fee: {{min}} to {{max}}', ['min', 'max']),
+      dailyFeeNotStated: 'This event does not name the token the daily fee is paid in, so the fee is not shown here.',
       notYou: 'Not you? Review your account in Settings now.',
     },
     // #3808 — the delayed gather's row: which loan, which borrowing, what it

@@ -510,6 +510,13 @@
         "warnOther": "Un avertissement que cette version ne connaît pas a été enregistré (indicateur {{bit}}).",
         "editNotStated": "Cette modification n’indique ni les actifs ni la durée, ses montants ne sont donc pas affichés ici.",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}} n° {{tokenId}}",
+        "nftQuantity": "{{nft}}, quantité {{count}}",
+        "nftQuantityNotStated": "{{nft}}, quantité non indiquée",
+        "rented": "Loué : {{nft}}",
+        "dailyFee": "Frais journaliers : {{value}}",
+        "dailyFeeRange": "Frais journaliers : de {{min}} à {{max}}",
+        "dailyFeeNotStated": "Cet événement n’indique pas le jeton dans lequel les frais journaliers sont payés, ils ne sont donc pas affichés ici.",
         "notYou": "Ce n’était pas vous ? Vérifiez votre compte dans Paramètres maintenant."
       },
       "protection": {

@@ -39,8 +39,9 @@ const NAMED_WARNINGS = WARN_PAIR_CONSENT | WARN_FAR_ABOVE | WARN_FAR_BELOW | WAR
 /** `ProtectionRoleChanged` roles (VaultProtectionBase `ROLE_*`). */
 export const PROTECTION_ROLE_NAMES = ['owner', 'signer', 'recovery_nominee', 'recovery_address'] as const;
 
-/** The `assetType` the contracts use for an ERC-20. */
+/** The `assetType`s the contracts use: an ERC-20, an ERC-721, an ERC-1155. */
 export const ASSET_ERC20 = 0;
+export const ASSET_ERC1155 = 2;
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const DEC_RE = /^[0-9]+$/;
@@ -74,6 +75,13 @@ export interface TermsBag {
   approved?: string;
   operator?: string;
   tokenId?: string;
+  /** NFT leg: the lent NFT's quantity (ERC-1155). */
+  quantity?: string;
+  /** NFT rental: the token its daily fee (`principal`) is paid in. */
+  prepayAsset?: string;
+  /** NFT collateral: its token id and quantity (ERC-1155). */
+  collateralTokenId?: string;
+  collateralQuantity?: string;
   level?: number;
   previousLevel?: number;
   usableFrom?: number;
@@ -85,6 +93,7 @@ export interface TermsBag {
 const ADDR_KEYS = [
   'principalAsset',
   'lendingAsset',
+  'prepayAsset',
   'collateralAsset',
   'integrator',
   'keeper',
@@ -93,7 +102,19 @@ const ADDR_KEYS = [
   'oldAddr',
   'newAddr',
 ] as const;
-const DEC_KEYS = ['offerId', 'loanId', 'principal', 'amount', 'amountMax', 'collateralAmount', 'collateralAmountMax', 'tokenId'] as const;
+const DEC_KEYS = [
+  'offerId',
+  'loanId',
+  'principal',
+  'amount',
+  'amountMax',
+  'collateralAmount',
+  'collateralAmountMax',
+  'tokenId',
+  'quantity',
+  'collateralTokenId',
+  'collateralQuantity',
+] as const;
 const INT_KEYS = [
   'slot',
   'assetType',
@@ -131,6 +152,71 @@ export function termsBagOf(row: Pick<IndexedNotification, 'data'>): TermsBag | n
     if (typeof v === 'number' && Number.isSafeInteger(v)) out[k] = v;
   }
   return Object.keys(out).length === 0 ? null : out;
+}
+
+/**
+ * An NFT leg as the row states it: the collection, the token id when the
+ * event carries it, and the quantity of an ERC-1155. `quantity` is
+ * `undefined` for an ERC-721 (always one) and `null` for an ERC-1155 whose
+ * event does not carry it, so the reader can say it is not stated.
+ */
+export interface NftLeg {
+  asset: string;
+  tokenId?: string;
+  quantity?: string | null;
+}
+
+/**
+ * What the row lends. An ERC-20 loan or offer lends an amount of a token.
+ * An NFT rental lends the NFT and charges a DAILY FEE: the event's
+ * `principal` (a loan) or `amount` (an offer) is that fee, in the payment
+ * token `prepayAsset`, never a figure of the NFT. An offer's event does not
+ * name the payment token, so `feeAsset` is then undefined.
+ */
+export type LendLeg =
+  | { kind: 'erc20'; asset?: string; amount?: string; amountMax?: string }
+  | { kind: 'rental'; nft?: NftLeg; feeAsset?: string; dailyFee?: string; dailyFeeMax?: string };
+
+/** What the row takes as collateral: an amount of a token, or an NFT. */
+export type CollateralLeg =
+  | { kind: 'erc20'; asset?: string; amount?: string; amountMax?: string }
+  | { kind: 'nft'; nft?: NftLeg };
+
+function isNft(assetType: number | undefined): boolean {
+  return assetType !== undefined && assetType !== ASSET_ERC20;
+}
+
+function nftLeg(asset: string | undefined, assetType: number, tokenId?: string, quantity?: string): NftLeg | undefined {
+  if (asset === undefined) return undefined;
+  return { asset, tokenId, quantity: assetType === ASSET_ERC1155 ? (quantity ?? null) : undefined };
+}
+
+/** The lent leg of a loan or offer row (see {@link LendLeg}). */
+export function lendLegOf(bag: TermsBag): LendLeg {
+  const asset = bag.principalAsset ?? bag.lendingAsset;
+  const amount = bag.principal ?? bag.amount;
+  if (isNft(bag.assetType)) {
+    return {
+      kind: 'rental',
+      nft: nftLeg(asset, bag.assetType!, bag.tokenId, bag.quantity),
+      feeAsset: bag.prepayAsset,
+      dailyFee: amount,
+      dailyFeeMax: bag.principal === undefined ? bag.amountMax : undefined,
+    };
+  }
+  return { kind: 'erc20', asset, amount, amountMax: bag.principal === undefined ? bag.amountMax : undefined };
+}
+
+/** The collateral leg of a loan or offer row (see {@link CollateralLeg}).
+ *  An NFT's figure is its id and quantity, never the `collateralAmount`. */
+export function collateralLegOf(bag: TermsBag): CollateralLeg {
+  if (isNft(bag.collateralAssetType)) {
+    return {
+      kind: 'nft',
+      nft: nftLeg(bag.collateralAsset, bag.collateralAssetType!, bag.collateralTokenId, bag.collateralQuantity),
+    };
+  }
+  return { kind: 'erc20', asset: bag.collateralAsset, amount: bag.collateralAmount, amountMax: bag.collateralAmountMax };
 }
 
 /** Basis points as a percent with two decimals: 1250 → "12.50". */

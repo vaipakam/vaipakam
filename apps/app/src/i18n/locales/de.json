@@ -510,6 +510,13 @@
         "warnOther": "Eine Warnung, die diese Version nicht kennt, wurde erfasst (Kennzeichen {{bit}}).",
         "editNotStated": "Diese Änderung nennt weder die Vermögenswerte noch die Laufzeit, daher werden ihre Beträge hier nicht angezeigt.",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}} Nr. {{tokenId}}",
+        "nftQuantity": "{{nft}}, Menge {{count}}",
+        "nftQuantityNotStated": "{{nft}}, Menge nicht angegeben",
+        "rented": "Gemietet: {{nft}}",
+        "dailyFee": "Tagesgebühr: {{value}}",
+        "dailyFeeRange": "Tagesgebühr: {{min}} bis {{max}}",
+        "dailyFeeNotStated": "Dieses Ereignis nennt nicht den Token, in dem die Tagesgebühr gezahlt wird, daher wird die Gebühr hier nicht angezeigt.",
         "notYou": "Waren Sie das nicht? Prüfen Sie jetzt Ihr Konto in den Einstellungen."
       },
       "protection": {

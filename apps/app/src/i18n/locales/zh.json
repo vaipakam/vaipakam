@@ -510,6 +510,13 @@
         "warnOther": "记录了一条此版本不认识的警告（标志 {{bit}}）。",
         "editNotStated": "此次修改未注明资产和期限，因此此处不显示其金额。",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}}，代币编号 {{tokenId}}",
+        "nftQuantity": "{{nft}}，数量 {{count}}",
+        "nftQuantityNotStated": "{{nft}}，未注明数量",
+        "rented": "租用：{{nft}}",
+        "dailyFee": "每日费用：{{value}}",
+        "dailyFeeRange": "每日费用：{{min}} 至 {{max}}",
+        "dailyFeeNotStated": "此事件未注明每日费用以哪种代币支付，因此此处不显示该费用。",
         "notYou": "不是你本人？请立即在设置中检查你的账户。"
       },
       "protection": {

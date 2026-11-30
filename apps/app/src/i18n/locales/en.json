@@ -528,6 +528,13 @@
         "warnOther": "A warning this build does not know was recorded (flag {{bit}}).",
         "editNotStated": "This edit does not name the assets or the term, so its amounts are not shown here.",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}} #{{tokenId}}",
+        "nftQuantity": "{{nft}}, quantity {{count}}",
+        "nftQuantityNotStated": "{{nft}}, quantity not stated",
+        "rented": "Rented: {{nft}}",
+        "dailyFee": "Daily fee: {{value}}",
+        "dailyFeeRange": "Daily fee: {{min}} to {{max}}",
+        "dailyFeeNotStated": "This event does not name the token the daily fee is paid in, so the fee is not shown here.",
         "notYou": "Not you? Review your account in Settings now."
       },
       "gather": {

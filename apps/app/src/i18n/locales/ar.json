@@ -510,6 +510,13 @@
         "warnOther": "سُجّل تحذير لا يعرفه هذا الإصدار (العلامة {{bit}}).",
         "editNotStated": "لا يذكر هذا التعديل الأصول ولا المدة، لذا لا تُعرض مبالغه هنا.",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}} رقم {{tokenId}}",
+        "nftQuantity": "{{nft}}، الكمية {{count}}",
+        "nftQuantityNotStated": "{{nft}}، الكمية غير مذكورة",
+        "rented": "مستأجَر: {{nft}}",
+        "dailyFee": "الرسوم اليومية: {{value}}",
+        "dailyFeeRange": "الرسوم اليومية: من {{min}} إلى {{max}}",
+        "dailyFeeNotStated": "لا يذكر هذا الحدث الرمز الذي تُدفع به الرسوم اليومية، لذا لا تظهر الرسوم هنا.",
         "notYou": "لست أنت؟ راجع حسابك في الإعدادات الآن."
       },
       "protection": {

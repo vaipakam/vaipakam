@@ -138,13 +138,26 @@ export function loanOpenedTermsData(initiatedArgs, detailsArgs) {
   const d = detailsArgs && typeof detailsArgs.details === 'object' && detailsArgs.details !== null
     ? detailsArgs.details
     : null;
+  // An NFT leg is named by its token id and (ERC-1155) quantity, and an NFT
+  // rental's `principal` is the DAILY FEE in `prepayAsset` (LoanFacet), so
+  // the bag keeps the payment token beside it. Each is kept only on the leg
+  // it describes: an ERC-20 leg's zero id and quantity say nothing.
+  const assetType = d ? num(d.assetType) : null;
+  const collateralAssetType = d ? num(d.collateralAssetType) : null;
+  const lendIsNft = assetType !== null && assetType !== 0;
+  const collIsNft = collateralAssetType !== null && collateralAssetType !== 0;
   const bag = compact({
     principal: initiatedArgs ? dec(initiatedArgs.principal) : null,
     collateralAmount: initiatedArgs ? dec(initiatedArgs.collateralAmount) : d ? dec(d.collateralAmount) : null,
     principalAsset: d ? addr(d.principalAsset) : null,
     collateralAsset: d ? addr(d.collateralAsset) : null,
-    assetType: d ? num(d.assetType) : null,
-    collateralAssetType: d ? num(d.collateralAssetType) : null,
+    assetType,
+    collateralAssetType,
+    tokenId: lendIsNft ? dec(d.tokenId) : null,
+    quantity: lendIsNft ? dec(d.quantity) : null,
+    prepayAsset: lendIsNft ? addr(d.prepayAsset) : null,
+    collateralTokenId: collIsNft ? dec(d.collateralTokenId) : null,
+    collateralQuantity: collIsNft ? dec(d.collateralQuantity) : null,
     rateBps: d ? num(d.interestRateBps) : null,
     durationDays: d ? num(d.durationDays) : null,
     dueAt: d ? num(d.dueTimestamp) : null,
@@ -164,6 +177,7 @@ function planOne(log, ctx) {
   switch (log.eventName) {
     case 'OfferCreatedDetails': {
       const f = typeof a.fields === 'object' && a.fields !== null ? a.fields : {};
+      const offerAssetType = num(f.assetType);
       return {
         kind: 'offer_terms',
         recipient: addr(a.creator),
@@ -173,8 +187,11 @@ function planOne(log, ctx) {
           offerType: num(f.offerType),
           lendingAsset: addr(a.lendingAsset),
           collateralAsset: addr(f.collateralAsset),
-          assetType: num(f.assetType),
+          assetType: offerAssetType,
           collateralAssetType: num(f.collateralAssetType),
+          // The rented NFT's id. The event carries neither the rental's
+          // payment token nor its quantity, so the bag states neither.
+          tokenId: offerAssetType !== null && offerAssetType !== 0 ? dec(f.tokenId) : null,
           amount: dec(f.amount),
           amountMax: dec(f.amountMax),
           rateBps: num(f.interestRateBps),

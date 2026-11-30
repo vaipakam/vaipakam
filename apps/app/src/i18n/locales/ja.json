@@ -510,6 +510,13 @@
         "warnOther": "このバージョンが知らない警告が記録されました (フラグ {{bit}})。",
         "editNotStated": "この編集には資産と期間の記載がないため、金額はここに表示されません。",
         "nft": "NFT {{addr}}",
+        "nftToken": "NFT {{addr}}、トークン番号 {{tokenId}}",
+        "nftQuantity": "{{nft}}、数量 {{count}}",
+        "nftQuantityNotStated": "{{nft}}、数量の記載なし",
+        "rented": "レンタル対象：{{nft}}",
+        "dailyFee": "日額料金：{{value}}",
+        "dailyFeeRange": "日額料金：{{min}}〜{{max}}",
+        "dailyFeeNotStated": "このイベントには日額料金の支払いトークンの記載がないため、料金はここに表示されません。",
         "notYou": "心当たりがない場合は、今すぐ設定でアカウントを確認してください。"
       },
       "protection": {
