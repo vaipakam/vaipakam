@@ -1,4 +1,4 @@
-## Thread — The per-asset pause on open loans (PR #<n>)
+## Thread — The per-asset pause on open loans (PR #4096)
 
 The per-asset pause now applies one rule to loans that are already open. While an asset is paused, on any open loan whose principal asset or collateral asset it is, a step that lets backing leave the loan or opens a new term on it is refused by name (the existing asset-paused error), and a step that adds backing or pays the loan down stays open. Repayment, default, liquidation, claims and every other close-out stay open as before.
 

@@ -1,4 +1,4 @@
-## Thread — Sell and repay before liquidation (PR #<n>)
+## Thread — Sell and repay before liquidation (PR #4096)
 
 A borrower can now leave a fourth standing instruction on a loan: when the health factor falls below a level they choose, sell enough of the loan's own collateral to repay, at no worse than a price tolerance they choose. It needs no money set aside, and it costs the borrower the tolerance instead of a liquidation's keeper bonus and handling fee. It comes in two forms: close the loan (sell the least that repays the whole debt), or, where the loan allows partial repayment, reduce it (sell the least that restores the holder's target, and at least the loan's opening loan-to-value limit). Design: `docs/DesignsAndPlans/ExitBeforeLiquidationDesign.md`.
 

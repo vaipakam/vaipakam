@@ -1,4 +1,4 @@
-## Thread — a dated end for a loan left in the fallback state (PR #<n>)
+## Thread — a dated end for a loan left in the fallback state (PR #4096)
 
 A loan reaches the fallback state when a liquidation or a time-based default could not sell the collateral through any route. The collateral then waits in the borrower's vault under the loan's lien, split three ways (lender, treasury, borrower), until the lender claims it, the borrower cures, or a later match or retry resolves it. Until now nothing ended that wait if no one acted, so a loan could sit in the fallback state indefinitely, with the borrower's part and the treasury's part held up behind a lender who never claimed. From now on every entry into the fallback state records a date, and once that date has passed anyone may finish the loan in kind.
 

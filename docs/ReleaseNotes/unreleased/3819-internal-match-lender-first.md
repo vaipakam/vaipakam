@@ -1,4 +1,4 @@
-## Thread — Internal match pays the lender first (PR #<n>)
+## Thread — Internal match pays the lender first (PR #4096)
 
 An internal match now settles each loan in the same order as every other
 close-out: the matched loan's unpaid interest is cleared first, then any

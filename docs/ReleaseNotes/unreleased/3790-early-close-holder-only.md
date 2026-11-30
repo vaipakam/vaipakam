@@ -1,4 +1,4 @@
-## Thread — An early close is the borrower's own (PR #<n>)
+## Thread — An early close is the borrower's own (PR #4096)
 
 A keeper the borrower had approved could start an early close on the borrower's behalf: a direct close, a handover to another borrower, or an offset with a new offer. The handover and the offset choose terms the borrower is then bound to, so a leaked or misused keeper key could close a loan on terms the borrower never picked. All three now take only the borrower position's holder (or, for a protected account whose old wallet was replaced, its controller). Someone else who wants to pay a loan off uses the ordinary repayment, which now takes any payer.
 
