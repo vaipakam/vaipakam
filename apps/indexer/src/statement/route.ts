@@ -380,7 +380,8 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
            LEFT JOIN chain_event_log c
              ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
           WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred')
+            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred',
+                           'LoanInterestPaid', 'LoanSaleCompleted', 'LoanSold', 'InstantTakenOver')
             AND e.block_at < ?
           LIMIT ?`,
       ).bind(p.chainId, JSON.stringify([...historyLoans]), eventsFrom, MAX_EVENTS + 1),

@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -397,6 +397,11 @@ interface OpenSellerClaim {
 }
 
 const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed']);
+/**
+ * The events read beside the claim events to tell a seller payment from a
+ * release at a sale of interest held for the lender (`isParkedRelease`).
+ */
+const RELEASE_CONTEXT_KINDS = new Set(['LoanInterestPaid', 'LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
 
 /**
  * The open seller claims on `loanId` after the events `upTo` accepts, replayed
@@ -411,8 +416,13 @@ const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerIntere
 /** Each loan's seller-claim events, in log order: one pass, read by every leg. */
 function sellerClaimEventsByLoan(events: readonly StatementEvent[]): Map<number, StatementEvent[]> {
   const out = new Map<number, StatementEvent[]>();
+  // Only a loan with a seller-claim event gets a list, so a loan with none
+  // still answers at once.
+  const withClaims = new Set<number>();
+  for (const e of events) if (e.loanId !== null && SELLER_CLAIM_KINDS.has(e.kind)) withClaims.add(e.loanId);
   for (const e of events) {
-    if (e.loanId === null || !SELLER_CLAIM_KINDS.has(e.kind)) continue;
+    if (e.loanId === null || !withClaims.has(e.loanId)) continue;
+    if (!(SELLER_CLAIM_KINDS.has(e.kind) || RELEASE_CONTEXT_KINDS.has(e.kind))) continue;
     const list = out.get(e.loanId);
     if (list) list.push(e);
     else out.set(e.loanId, [e]);
@@ -421,11 +431,50 @@ function sellerClaimEventsByLoan(events: readonly StatementEvent[]): Map<number,
   return out;
 }
 
+/**
+ * The treasury share parked for the settlement `ev`: the TreasuryShareParked
+ * events of its transaction from the payer its `ref.owner` field names, in
+ * its `ref.asset` field's asset, after the previous event of the same kind as
+ * `ev` in the transaction and before `ev` (each settlement parks before it
+ * states itself).
+ */
+function parkedShareBefore(events: readonly StatementEvent[], ev: StatementEvent, ref: { owner: string; asset: string }): bigint {
+  const owner = ev.args[ref.owner];
+  const asset = ev.args[ref.asset];
+  if (!isAddress(owner) || !isAddress(asset)) return 0n;
+  const inTx = events.filter((e) => e.txHash === ev.txHash && e.block === ev.block && e.logIndex < ev.logIndex);
+  const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind).map((e) => e.logIndex));
+  let sum = 0n;
+  const counted = new Set<number>();
+  for (const e of inTx) {
+    if (e.kind !== 'TreasuryShareParked' || e.logIndex <= from || counted.has(e.logIndex)) continue;
+    if (!isAddress(e.args.owner) || lc(e.args.owner) !== lc(owner)) continue;
+    if (!isAddress(e.args.asset) || lc(e.args.asset) !== lc(asset)) continue;
+    counted.add(e.logIndex);
+    sum += toBigInt(e.args.amount);
+  }
+  return sum;
+}
+
+/**
+ * Whether the SellerInterestPaid `e` releases, at a sale, interest the platform
+ * held for the lender: no payment against a seller claim, so it is left out of
+ * every claim figure. Read against `events` (one loan's, in log order).
+ */
+function isParkedRelease(events: readonly StatementEvent[], e: StatementEvent): boolean {
+  if (e.kind !== 'SellerInterestPaid') return false;
+  const scoped = events.filter((x) => x.txHash === e.txHash && x.loanId === e.loanId);
+  return parkedReleaseAtSale({
+    events: scoped.map((x) => ({ name: x.kind, args: x.args })),
+    self: scoped.findIndex((x) => x.block === e.block && x.logIndex === e.logIndex),
+  });
+}
+
 /** Replays a loan's seller-claim events (in log order) that `upTo` admits. */
 function openSellerClaims(ordered: readonly StatementEvent[], upTo: (e: StatementEvent) => boolean): OpenSellerClaim[] {
   const claims: OpenSellerClaim[] = [];
   for (const e of ordered) {
-    if (!upTo(e)) continue;
+    if (!SELLER_CLAIM_KINDS.has(e.kind) || !upTo(e)) continue;
     const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
     const at = claims.findIndex((c) => c.seller === seller);
     if (e.kind === 'SellerInterestClaimRecorded') {
@@ -433,6 +482,7 @@ function openSellerClaims(ordered: readonly StatementEvent[], upTo: (e: Statemen
       if (last && last.seller === seller) last.owed = toBigInt(e.args.grossOwed);
       else claims.push({ seller, owed: toBigInt(e.args.grossOwed) });
     } else if (at >= 0 && e.kind === 'SellerInterestPaid') {
+      if (isParkedRelease(ordered, e)) continue;
       claims[at]!.owed -= toBigInt(e.args.gross);
       if (claims[at]!.owed <= 0n) claims.splice(at, 1);
     } else if (at >= 0) {
@@ -547,6 +597,8 @@ function rowsOf(
     baseAmount = own === null ? null : baseAmount - own;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
+  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, ev, rule.parkedTreasuryShare) : 0n;
+  if (baseAmount !== null) baseAmount += parked;
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);
   const counterAsset = rule.counter ? readAsset(rule.counter.asset, ev.args, opening, vpfi) : null;
@@ -586,6 +638,7 @@ function rowsOf(
 
     let amount = baseAmount;
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
+    if (fee !== null) fee += parked;
     let note = leg.note ?? null;
     if (rule.shortDelivery) {
       const net = toBigInt(ev.args[rule.shortDelivery.net]);
@@ -749,7 +802,10 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     const seller = isAddress(e.args.seller) ? lc(e.args.seller) : null;
     if (seller !== me) continue;
     if (e.kind === 'SellerInterestClaimRecorded') owed = (owed ?? 0n) + toBigInt(e.args.grossAdded);
-    else if (e.kind === 'SellerInterestPaid') paid += toBigInt(e.args.gross);
+    else if (e.kind === 'SellerInterestPaid') {
+      // A release at a sale of interest held for the lender pays no claim.
+      if (!isParkedRelease(events, e)) paid += toBigInt(e.args.gross);
+    }
     else if (e.kind === 'SellerInterestClaimClosed') {
       // A close states its payment in the recovery's asset, which an in-kind
       // close makes the collateral; only a principal-asset payment adds to

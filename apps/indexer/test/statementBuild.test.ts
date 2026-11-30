@@ -1157,3 +1157,53 @@ describe('statement rows: review round 15 (#4106)', () => {
     ]);
   });
 });
+
+describe('statement rows: parked interest released at a sale (#4106 follow-up)', () => {
+  it('leaves a release of held interest out of the seller claim figures', () => {
+    const sale = '0x' + '71'.repeat(32);
+    const later = '0x' + '72'.repeat(32);
+    const events = [
+      // At the sale: the held interest is released first, then the claim for the rest is recorded.
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '10', net: '10', credited: '10' }, { tx: sale, block: 50 }),
+      ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '5', grossOwed: '5', openClaims: '1' }, { tx: sale, block: 50 }),
+      ev('LoanSaleCompleted', {}, { tx: sale, block: 50 }),
+      // A later payment pays the claim.
+      ev('LoanInterestPaid', { asset: USDC, gross: '20' }, { tx: later, block: 60 }),
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '5', net: '5', credited: '5' }, { tx: later, block: 60 }),
+    ];
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidInOtherAssets: [], open: false });
+  });
+
+  it('does not let a release pay down an earlier claim of the same seller', () => {
+    const sale = '0x' + '73'.repeat(32);
+    const events = [
+      ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '8', grossOwed: '8', openClaims: '1' }, { block: 40 }),
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '8', net: '8', credited: '8' }, { tx: sale, block: 50 }),
+      ev('LoanSaleCompleted', {}, { tx: sale, block: 50 }),
+    ];
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '0', paidInOtherAssets: [], open: true });
+  });
+});
+
+describe('statement rows: a refused treasury share at a collateral sale (#4106 follow-up)', () => {
+  it('states the parked share as part of the debt paid and its fee', () => {
+    const tx = '0x' + '74'.repeat(32);
+    const events = [
+      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '10' }, { tx, loanId: null }),
+      ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '40', lender: LENDER, borrower: BORROWER }, { tx }),
+      // Its later release is no new charge.
+      ev('TreasuryShareReleased', { owner: BORROWER, asset: USDC, amount: '10', accrued: '10' }, { tx: '0x' + '75'.repeat(32), loanId: null, block: 200 }),
+    ];
+    const rows = buildStatement(input(BORROWER, events)).rows.filter((r) => r.asset === USDC);
+    expect(rows.map((r) => [r.rule, r.direction, r.amount, r.fee])).toEqual([
+      ['CollateralSaleProceedsSplit.debt', 'out', '110', '10'],
+      ['CollateralSaleProceedsSplit.borrowerAmount', 'in', '40', null],
+    ]);
+  });
+
+  it('adds nothing when the share reached the treasury', () => {
+    const e = [ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '10', borrowerAmount: '40', lender: LENDER, borrower: BORROWER })];
+    const debt = buildStatement(input(BORROWER, e)).rows.find((r) => r.rule === 'CollateralSaleProceedsSplit.debt');
+    expect([debt!.amount, debt!.fee]).toEqual(['110', '10']);
+  });
+});

@@ -171,6 +171,15 @@ export interface RowRule {
    * token that charges on transfer) is said on the row.
    */
   shortDelivery?: { net: string; received: string };
+  /**
+   * The event states only the treasury share that reached the treasury: a
+   * share the treasury refused waits, parked, in the payer's own vault and is
+   * stated apart (TreasuryShareParked, emitted before this event). The parked
+   * share, from the payer named by `owner` in `asset`, is added to the row's
+   * amount and fee, so the charge is stated when it is made. Its later
+   * release is not a row (the charge was stated here).
+   */
+  parkedTreasuryShare?: { owner: string; asset: string };
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
   /** Only for a rental (a loan whose principal is a token, not an ERC-20). */
@@ -1032,6 +1041,9 @@ export const ROW_RULES: readonly RowRule[] = [
         note: PROCEEDS_NOTE,
       },
     ],
+    // A refused treasury share is parked in the borrower's vault and stated
+    // as 0 here; the parked share is added back.
+    parkedTreasuryShare: { owner: 'borrower', asset: 'asset' },
   },
   {
     id: 'CollateralSaleProceedsSplit.borrowerAmount',
@@ -1747,8 +1759,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PayoutCancelled: 'A queued withdrawal cancelled; nothing left the vault.',
   PayoutCosigned: 'A co-signature; moves nothing.',
   PayoutHeldInVault: 'A payout kept in the account’s own vault; the payment is stated by its settlement.',
-  TreasuryShareParked: 'A treasury share already stated as a fee, waiting in the payer’s own vault.',
-  TreasuryShareReleased: 'A treasury share already stated as a fee, leaving the payer’s own vault.',
+  TreasuryShareParked: 'A treasury share stated as a fee by its settlement (added back where the settlement states only what arrived), waiting in the payer’s own vault.',
+  TreasuryShareReleased: 'A treasury share already stated as a fee when it was charged, leaving the payer’s own vault.',
   ReadyMoved: 'A move inside the wallet’s own vault.',
   ReadyTopUpRequested: 'A move inside the wallet’s own vault.',
   ReadyTopUpCancelled: 'A move inside the wallet’s own vault cancelled.',
