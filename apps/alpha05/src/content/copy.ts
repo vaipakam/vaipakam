@@ -2901,6 +2901,10 @@ export const copy = {
         yes: B('A co-signer is now required for outflows.'),
         no: B('A co-signer is no longer required for outflows.'),
       },
+      FlashConsentSet: {
+        yes: B('Consent to lend an asset for flash loans was given.'),
+        no: B('Consent to lend an asset for flash loans was withdrawn.'),
+      },
       IlliquidPairConsentSet: {
         yes: B('Consent to an illiquid asset pair was given.'),
         no: B('Consent to an illiquid asset pair was withdrawn.'),
@@ -3042,6 +3046,9 @@ export const copy = {
       ExtendReserveWithdrawn: B('Funds were withdrawn from an extension reserve.'),
       ExtensionFeeCharged: B('The initiation fee for the term an extension added was paid from the borrower’s vault.'),
       FallbackCustodyMoved: B('Collateral held after a failed sale was moved.'),
+      FlashConsentSet: B('Consent to lend an asset for flash loans changed.'),
+      FlashLoan: B('A flash loan was taken and repaid within one transaction.'),
+      FlashLoanSource: B('Funds from a vault were lent for a flash loan and returned with its fee in one transaction.'),
       FeeEntitlementRepriced: B('A fee entitlement was repriced.'),
       FeeEntitlementStamped: B('A fee entitlement was recorded.'),
       FallbackEndScheduled: B('A loan in fallback got its dated end; after it, anyone can finish it in kind.'),
