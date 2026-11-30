@@ -33,11 +33,14 @@ import {
   CURVE_TERMS,
   MAX_LOOKBACK_DAYS,
   OWN_LOANS_RULE,
+  LOAN_STATUS_REPAID,
   PAID_INTEREST_FIELDS,
+  REPAID_EDGE_KIND,
   TERM_RANGES,
   lookbackDays,
   ownLoansCurve,
   paidInterestOf,
+  repaidAtOf,
   type CurveLoanRow,
   type CurveTerm,
   type OwnTermFigure,
@@ -133,11 +136,12 @@ export async function refreshRateCurveForChain(
   const since = earliestAsOf - MAX_LOOKBACK_DAYS * DAY;
 
   // Market fills only, the same row scope the candles use: ERC-20 legs, no
-  // lender-sale vehicle. Placement and status are judged per loan in
-  // `loanWeight`, so a loan's history counts on the days it qualified.
+  // lender-sale vehicle. Placement and the close by repayment are judged
+  // per loan in `classifyLoan`, so a loan's history counts on the days it
+  // qualified. The row's status is not read (see `repaidAtOf`).
   const loanRes = await db
     .prepare(
-      `SELECT loan_id, lender, borrower, status, start_at, terminal_at,
+      `SELECT loan_id, lender, borrower, start_at,
               init_rate_bps, init_duration_days, init_terms_unbacked, lending_asset,
               init_lender, init_borrower
          FROM loans
@@ -155,23 +159,30 @@ export async function refreshRateCurveForChain(
     coveredFrom = loans[loans.length - 1].start_at;
   }
 
+  // One scan for both event sets: the interest payments (the weight) and
+  // each loan's status edge to Repaid (its close by repayment), so the
+  // pass's statement count does not grow.
   const kinds = Object.keys(PAID_INTEREST_FIELDS);
   const eventRes = await db
     .prepare(
       `SELECT loan_id, kind, args_json, block_at
          FROM activity_events
-        WHERE chain_id = ? AND kind IN (${kinds.map(() => '?').join(', ')})
+        WHERE chain_id = ?
+          AND (kind IN (${kinds.map(() => '?').join(', ')})
+               OR (kind = ? AND json_valid(args_json)
+                   AND CAST(json_extract(args_json, '$.to') AS INTEGER) = ?))
           AND block_at >= ? AND loan_id IS NOT NULL
         ORDER BY block_number DESC, log_index DESC
         LIMIT ?`,
     )
-    .bind(chainId, ...kinds, since, EVENT_SCAN_CAP + 1)
+    .bind(chainId, ...kinds, REPAID_EDGE_KIND, LOAN_STATUS_REPAID, since, EVENT_SCAN_CAP + 1)
     .all<PaidInterestEvent>();
   let events = eventRes.results ?? [];
   if (events.length > EVENT_SCAN_CAP) {
     events = events.slice(0, EVENT_SCAN_CAP);
-    // A payment always follows its loan's start, so a loan that started
-    // after the oldest retained payment has every payment in the scan.
+    // A payment and a status edge always follow their loan's start, so a
+    // loan that started after the oldest retained event has every one of
+    // its events in the scan.
     const oldest = events[events.length - 1].block_at ?? Number.POSITIVE_INFINITY;
     coveredFrom = Math.max(coveredFrom, oldest);
   }
@@ -184,11 +195,12 @@ export async function refreshRateCurveForChain(
     byAsset.set(a, list);
   }
 
+  const repaidAt = repaidAtOf(events);
   const rows: unknown[] = [];
   for (const { day, asOf } of days) {
     const paid = paidInterestOf(events, asOf);
     for (const [asset, assetLoans] of byAsset) {
-      for (const f of ownLoansCurve(assetLoans, paid, asOf, coveredFrom)) {
+      for (const f of ownLoansCurve(assetLoans, paid, repaidAt, asOf, coveredFrom)) {
         rows.push(curveRowJson(chainId, asset, day, f, now));
       }
     }
