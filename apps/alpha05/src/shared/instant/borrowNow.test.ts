@@ -20,7 +20,8 @@ import {
   previewFrom,
   restOf,
   restRequestInput,
-  slotCandidates,
+  allocateSlots,
+  eligibleSlots,
   type BorrowNowTerms,
   type Candidate,
 } from './borrowNow';
@@ -76,7 +77,11 @@ const WANT = { termDays: 30, allowsPartialRepay: true };
 
 const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, collateralOffered: 5n, termDays: 30, maxRateBps: 800n, allowsPartialRepay: true, order: BEST_RATE };
 
-describe('slotCandidates', () => {
+// Every slot here consents, so the two steps run back to back.
+const slotCandidates = (xs: IntentSummary[], l: Hex, c: Hex, at: bigint, b: Hex, term: number, max: bigint, balances?: Map<string, bigint>) =>
+  allocateSlots(eligibleSlots(xs, l, c, at, b, term, max), balances);
+
+describe('eligibleSlots + allocateSlots', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
     const c = slotCandidates([intent()], USDC, WETH, 0n, ME, 30, 800n);
     expect(c).toEqual([{ source: { kind: 0, owner: L1, slot: 0, offerId: 0n }, rateBps: 500n, room: 800n }]);
@@ -102,6 +107,17 @@ describe('slotCandidates', () => {
     // A balance of 150 leaves 50 for the dearer slot, above its smallest fill.
     const more = new Map([[balanceKey(L1, USDC), 150n]]);
     expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, more).map((c) => c.room)).toEqual([100n, 50n]);
+  });
+  it('splits the shared balance among consenting slots only, so a cheaper slot without consent takes none of it', () => {
+    // The cheaper slot 0 has no instant-fill consent; the caller drops it
+    // before the split, so the dearer slot 1 keeps the whole balance.
+    const cheapNoConsent = intent({ slot: 0, minRateBps: 500n, couldFill: 100n });
+    const dearConsents = intent({ slot: 1, minRateBps: 600n, couldFill: 100n });
+    const balances = new Map([[balanceKey(L1, USDC), 100n]]);
+    const eligible = eligibleSlots([cheapNoConsent, dearConsents], USDC, WETH, 0n, ME, 30, 800n);
+    expect(eligible).toHaveLength(2);
+    const consenting = eligible.filter((i) => i.slot === 1);
+    expect(allocateSlots(consenting, balances)).toEqual([{ source: { kind: 0, owner: L1, slot: 1, offerId: 0n }, rateBps: 600n, room: 100n }]);
   });
 });
 

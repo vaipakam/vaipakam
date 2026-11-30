@@ -62,18 +62,11 @@ const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 /**
  * The Auto-lend slots on the pair that could take this borrow, before their
  * instant-market consent is read: not the borrower's own, open to any
- * filler, taking interest by time, at or under the rate limit, with a term
- * long enough and room at or above their smallest fill.
- *
- * An owner's slots on the asset all lend from one balance (#3811), so they
- * are taken cheapest first against that balance's running remainder
- * (`balances`, keyed by {@link balanceKey}): two slots over a balance of 100
- * offer 100 between them, never 200, and a slot the remainder no longer
- * covers to its smallest fill is left out rather than handed to the protocol
- * to skip. An owner whose balance was not read is taken at each slot's own
- * figure, which the protocol still bounds.
+ * filler, taking interest by time, at or under the rate limit, and with a
+ * term long enough. Room is not judged here: it depends on which of an
+ * owner's slots consent, so {@link allocateSlots} sizes it afterwards.
  */
-export function slotCandidates(
+export function eligibleSlots(
   intents: readonly IntentSummary[],
   lending: Hex,
   collateral: Hex,
@@ -81,9 +74,8 @@ export function slotCandidates(
   borrower: Hex,
   termDays: number,
   maxRateBps: bigint,
-  balances: ReadonlyMap<string, bigint> = new Map(),
-): Candidate[] {
-  const eligible = intents.filter(
+): IntentSummary[] {
+  return intents.filter(
     (i) =>
       same(i.lendingAsset, lending) &&
       same(i.collateralAsset, collateral) &&
@@ -94,11 +86,28 @@ export function slotCandidates(
       intentTermDays(i, at) >= termDays &&
       termDays <= i.maxDurationDays,
   );
+}
+
+/**
+ * The room each slot can offer, given only slots whose owner consented to
+ * instant fills. Pass the consenting slots alone: a slot without consent
+ * must not take a share of its owner's balance, or a cheaper slot the
+ * market cannot fill would crowd out a sibling it can.
+ *
+ * An owner's slots on the asset all lend from one balance (#3811), so they
+ * are taken cheapest first against that balance's running remainder
+ * (`balances`, keyed by {@link balanceKey}): two slots over a balance of 100
+ * offer 100 between them, never 200, and a slot the remainder no longer
+ * covers to its smallest fill is left out rather than handed to the protocol
+ * to skip. An owner whose balance was not read is taken at each slot's own
+ * figure, which the protocol still bounds.
+ */
+export function allocateSlots(consenting: readonly IntentSummary[], balances: ReadonlyMap<string, bigint> = new Map()): Candidate[] {
   // Cheapest first, so the shared balance goes to the slot the borrower pays least.
-  eligible.sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
+  const ordered = [...consenting].sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
   const left = new Map<string, bigint>();
   const out: Candidate[] = [];
-  for (const i of eligible) {
+  for (const i of ordered) {
     const key = balanceKey(i.owner, i.lendingAsset);
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
     let room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
