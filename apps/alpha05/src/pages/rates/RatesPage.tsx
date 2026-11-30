@@ -450,7 +450,7 @@ function withheldWhy(f: OwnFigure, text: Text, format: Format): string {
 function OwnRow({ t }: { t: OwnTerm }) {
   const { text, format } = useCopy();
   const none = text('rates.notAvailable');
-  const counts = t.loans !== null && (t.state === 'shown' || t.loans > 0);
+  const counts = t.state === 'shown' || t.loans > 0;
   return (
     <li className="card rates-term" data-testid="rates-own-term" data-days={t.days} data-state={t.state} data-reason={t.reason ?? undefined}>
       <div className="rates-term-head">
@@ -465,26 +465,27 @@ function OwnRow({ t }: { t: OwnTerm }) {
       ) : (
         <p className="tier-b">{withheldWhy(t, text, format)}</p>
       )}
-      {counts && <p className="tier-b">{format('rates.counts', { loans: String(t.loans), lenders: String(t.lenders ?? 0), borrowers: String(t.borrowers ?? 0) })}</p>}
-      <UnconfirmedLine f={t} />
-      {t.lookbackDays !== null && <p className="tier-b">{format('rates.lookback', { days: String(t.lookbackDays) })}</p>}
+      {counts && <p className="tier-b">{format('rates.counts', { loans: String(t.loans), lenders: String(t.lenders), borrowers: String(t.borrowers) })}</p>}
+      <LeftOutLine f={t} />
+      <p className="tier-b">{format('rates.lookback', { days: String(t.lookbackDays) })}</p>
     </li>
   );
 }
 
-/** How many loans the point left out because their agreed terms are not
- *  confirmed yet, zero included, so a gap never reads as a quiet market. */
-export function unconfirmedText(f: OwnFigure, text: Text, format: Format): string | null {
-  if (f.unconfirmedLeftOut !== null) return format('rates.unconfirmedLeftOut', { n: String(f.unconfirmedLeftOut) });
-  return f.state === 'not-computed' ? null : text('rates.unconfirmedUnstated');
+/** What the point's count left out, by cause, zeros included, so a gap
+ *  never reads as a quiet market; null for a point never computed, which
+ *  counted nothing. */
+export function leftOutText(f: OwnFigure, format: Format): string | null {
+  if (f.leftOut === null) return null;
+  return format('rates.leftOut', { oneAddress: String(f.leftOut.oneAddress), unknown: String(f.leftOut.openingPartiesUnknown) });
 }
 
-function UnconfirmedLine({ f }: { f: OwnFigure }) {
-  const { text, format } = useCopy();
-  const line = unconfirmedText(f, text, format);
-  if (line === null) return null;
+function LeftOutLine({ f }: { f: OwnFigure }) {
+  const { format } = useCopy();
+  const line = leftOutText(f, format);
+  if (line === null || f.leftOut === null) return null;
   return (
-    <p className="tier-b" data-testid="rates-unconfirmed" data-count={f.unconfirmedLeftOut ?? undefined}>
+    <p className="tier-b" data-testid="rates-left-out" data-one-address={f.leftOut.oneAddress} data-parties-unknown={f.leftOut.openingPartiesUnknown}>
       {line}
     </p>
   );
@@ -501,6 +502,9 @@ const RULE_LABEL: Record<string, CopyKey> = {
   loans: 'rates.ruleLoans',
   weight: 'rates.ruleWeight',
   figure: 'rates.ruleFigure',
+  oneAddressRule: 'rates.ruleOneAddress',
+  amounts: 'rates.ruleAmounts',
+  rates: 'rates.ruleRates',
 };
 
 /** The index's words for a setting's value, an exclusion or an interest source. */
@@ -513,6 +517,12 @@ const RULE_WORD: Record<string, CopyKey> = {
   'defaulted-or-liquidated-loans': 'rates.wordDefaulted',
   'linked-rate-loans': 'rates.wordLinked',
   'self-trade-pairs': 'rates.wordSelfTrade',
+  'opening-event-not-held': 'rates.wordOpeningNotHeld',
+  'one-address-at-opening': 'rates.wordOneAddress',
+  'opening-parties-unknown': 'rates.wordPartiesUnknown',
+  'not-enough-loans': 'rates.notEnough',
+  'history-incomplete': 'rates.wordHistoryIncomplete',
+  'wallet-cap-not-met': 'rates.wordWalletCap',
   'unconfirmed-terms': 'rates.wordUnconfirmed',
   'lender-sale-vehicles': 'rates.wordSaleVehicles',
   'nft-legs': 'rates.wordNft',
@@ -561,17 +571,16 @@ function RuleStatement({ rule }: { rule: CurveRule }) {
       )}
       {rule.excludes.length > 0 && <RuleList title={text('rates.ruleExcludes')} items={rule.excludes.map((w) => word(w, text))} testId="rates-rule-excludes" />}
       {rule.interestSources.length > 0 && <RuleList title={text('rates.ruleInterestSources')} items={rule.interestSources.map((w) => word(w, text))} testId="rates-rule-sources" />}
-      {rule.interestNotCounted.length > 0 && (
-        <RuleList title={text('rates.ruleNotCounted')} items={rule.interestNotCounted.map((w) => word(w, text))} testId="rates-rule-not-counted" />
+      {rule.interestNotYetCounted.length > 0 && (
+        <RuleList title={text('rates.ruleNotCounted')} items={rule.interestNotYetCounted.map((w) => word(w, text))} testId="rates-rule-not-counted" />
+      )}
+      {rule.withheldReasons.length > 0 && (
+        <RuleList title={text('rates.ruleWithheldReasons')} items={rule.withheldReasons.map((w) => word(w, text))} testId="rates-rule-withheld" />
       )}
       {rule.points.length > 0 && (
         <RuleList
           title={text('rates.rulePoints')}
-          items={rule.points.map((p) =>
-            p.lookbackDays === null
-              ? rangeLabel(p.termRange, p.days, format)
-              : format('rates.rulePoint', { range: rangeLabel(p.termRange, p.days, format), days: String(p.lookbackDays) }),
-          )}
+          items={rule.points.map((p) => format('rates.rulePoint', { range: rangeLabel(p.termRange, p.days, format), days: String(p.lookbackDays) }))}
           testId="rates-rule-points"
         />
       )}
@@ -664,7 +673,7 @@ function History({
                     <th scope="col">{text('rates.historyDay')}</th>
                     <th scope="col">{text('rates.historyReference')}</th>
                     <th scope="col">{text('rates.historyOwn')}</th>
-                    <th scope="col">{text('rates.historyUnconfirmed')}</th>
+                    <th scope="col">{text('rates.historyLeftOut')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -675,7 +684,7 @@ function History({
                         {r.reference.valueBps !== null ? pct(r.reference.valueBps, none) : r.reference.state === REFERENCE_NOT_PUBLISHED ? text('rates.notPublishedShort') : none}
                       </td>
                       <td>{ownHeadline(r.ownLoans, text)}</td>
-                      <td>{r.ownLoans.unconfirmedLeftOut !== null ? String(r.ownLoans.unconfirmedLeftOut) : none}</td>
+                      <td>{leftOutText(r.ownLoans, format) ?? none}</td>
                     </tr>
                   ))}
                 </tbody>
