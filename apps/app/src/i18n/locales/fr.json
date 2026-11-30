@@ -4272,6 +4272,9 @@
       "saving": "Enregistrement…",
       "saved": "Vos limites sont enregistrées.",
       "turnedOff": "La prolongation automatique est désactivée de votre côté.",
+      "pendingRaise": "Un relèvement des limites de l’emprunteur est en attente et prend effet le {{at}} : un taux jusqu’à {{rate}}, et une nouvelle échéance au plus tard le {{end}}. Les limites ci-dessus restent en vigueur jusque-là. Un verrouillage ou un remplacement du compte l’annule.",
+      "pendingYours": "Désactiver vos limites, ou en enregistrer de plus basses, annule immédiatement le relèvement en attente.",
+      "savedQueued": "Votre coffre est protégé : ce relèvement attend donc le {{at}}. Les limites en vigueur restent inchangées jusque-là.",
       "invalidRate": "Saisissez un taux de 0 à {{max}}.",
       "invalidEnd": "Choisissez une date postérieure à aujourd’hui.",
       "review": "Vérifier les limites",
@@ -4285,6 +4288,7 @@
         "keepOn": "Les garder actives",
         "saved": "Vos limites sont enregistrées pour les {{count}} prêts du groupe d’emprunts n° {{id}}.",
         "turnedOff": "La prolongation automatique est désactivée pour les {{count}} prêts du groupe d’emprunts n° {{id}}.",
+        "savedQueued": "Votre coffre est protégé : ce relèvement pour les {{count}} prêts de l’emprunt n° {{id}} attend donc le {{at}}. Les limites en vigueur restent inchangées jusque-là.",
         "youReceive": "Votre accord pour que les {{count}} prêts du groupe d’emprunts n° {{id}} ({{loans}}) soient prolongés sur place, chacun à un taux d’au plus {{rate}} et avec une nouvelle fin au plus tard le {{end}}.",
         "whenThisEnds": "Quand vous les désactivez, ce qui les arrête pour tous les prêts du groupe. Un prêt n’est plus couvert quand sa position d’emprunteur passe à quelqu’un d’autre ou qu’il prend fin."
       },

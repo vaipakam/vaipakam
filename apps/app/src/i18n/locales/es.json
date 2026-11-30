@@ -4272,6 +4272,9 @@
       "saving": "Guardando…",
       "saved": "Tus límites se han guardado.",
       "turnedOff": "La extensión automática está desactivada para tu parte.",
+      "pendingRaise": "Hay una subida de los límites del prestatario en espera, que entra en vigor el {{at}}: un tipo de hasta {{rate}} y un nuevo vencimiento no posterior al {{end}}. Hasta entonces rigen los límites de arriba. Un bloqueo o una sustitución de la cuenta la cancela.",
+      "pendingYours": "Desactivar tus límites, o guardar otros más bajos, cancela de inmediato la subida en espera.",
+      "savedQueued": "Tu bóveda está protegida, así que esta subida espera hasta el {{at}}. Los límites vigentes se mantienen hasta entonces.",
       "invalidRate": "Introduce una tasa de 0 a {{max}}.",
       "invalidEnd": "Elige una fecha posterior a hoy.",
       "review": "Revisar límites",
@@ -4285,6 +4288,7 @@
         "keepOn": "Mantenerlos activos",
         "saved": "Tus límites se han guardado para los {{count}} préstamos del grupo de préstamos n.º {{id}}.",
         "turnedOff": "La extensión automática está desactivada para los {{count}} préstamos del grupo de préstamos n.º {{id}}.",
+        "savedQueued": "Tu bóveda está protegida, así que esta subida para los {{count}} préstamos del endeudamiento #{{id}} espera hasta el {{at}}. Los límites vigentes se mantienen hasta entonces.",
         "youReceive": "Tu consentimiento para que los {{count}} préstamos del grupo de préstamos n.º {{id}} ({{loans}}) se extiendan en el sitio, cada uno a una tasa de hasta {{rate}} y con un nuevo fin no posterior a {{end}}.",
         "whenThisEnds": "Cuando los desactives, lo que los termina para todos los préstamos del grupo. Un préstamo deja de estar cubierto cuando su posición del prestatario pasa a otra persona o cuando termina."
       },

@@ -44,6 +44,7 @@ import {
   useAutoExtendState,
   useExtendFunding,
   useExtendScope,
+  queuedRaiseAt,
   useExtensionFeeQuote,
   useLoanBorrowingReserve,
   useRecordReserveOutcome,
@@ -519,6 +520,10 @@ function LimitsEditor({
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const own = side === 'borrower' ? state.borrower : state.lender;
+  // A raise waiting on the borrower's limits can be cancelled by turning
+  // them off (or saving lower ones), so Turn off is offered while one waits
+  // even when the limits in force are off.
+  const pending = side === 'borrower' ? state.borrowerPending : null;
   const ownRate = side === 'borrower' ? own.maxRateBps : own.minRateBps;
   const [rate, setRate] = useState(own.enabled ? String(ownRate / 100) : '');
   const [end, setEnd] = useState(own.enabled ? dateInputOf(own.maxNewExpiry) : '');
@@ -559,10 +564,25 @@ function LimitsEditor({
         { enabled, rateBps: rateBps ?? 0, latestEnd: endAt ?? 0, maxExtensionFee: extensionFee ?? 0n },
         MAX_INTEREST_BPS,
       );
-      await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
+      const { receipt } = await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
       const n = wide?.loans.length ?? 0;
       const id = wide?.borrowingId.toString() ?? '';
-      setDone(enabled ? (wide ? a.scope.saved(id, n) : a.saved) : wide ? a.scope.turnedOff(id, n) : a.turnedOff);
+      // On a protected account a raise waits the delay instead of applying:
+      // the receipt says which, and the outcome states it.
+      const queuedAt = side === 'borrower' && enabled ? queuedRaiseAt(receipt.logs) : null;
+      setDone(
+        queuedAt !== null
+          ? wide
+            ? a.scope.savedQueued(id, n, formatDateTime(queuedAt))
+            : a.savedQueued(formatDateTime(queuedAt))
+          : enabled
+            ? wide
+              ? a.scope.saved(id, n)
+              : a.saved
+            : wide
+              ? a.scope.turnedOff(id, n)
+              : a.turnedOff,
+      );
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -666,7 +686,7 @@ function LimitsEditor({
         >
           {busy ? a.saving : a.review}
         </button>
-        {own.enabled ? (
+        {own.enabled || pending ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -678,6 +698,7 @@ function LimitsEditor({
           </button>
         ) : null}
       </div>
+      {pending ? <p className="muted">{a.pendingYours}</p> : null}
       {done ? <Banner kind="info">{done}</Banner> : null}
       {error ? <Banner kind="danger">{error}</Banner> : null}
     </div>
@@ -920,6 +941,15 @@ function AutoExtendCardBody({
           );
         })}
       </dl>
+      {s.borrowerPending ? (
+        <Banner kind="info">
+          {a.pendingRaise(
+            formatDateTime(s.borrowerPending.at),
+            formatBpsAsPercent(s.borrowerPending.caps.maxRateBps),
+            formatDateTime(s.borrowerPending.caps.maxNewExpiry),
+          )}
+        </Banner>
+      ) : null}
       <p>
         {band.kind === 'overlap'
           ? a.bandOverlap(formatBpsAsPercent(band.minRateBps), formatBpsAsPercent(band.maxRateBps), formatDateTime(band.latestEnd))

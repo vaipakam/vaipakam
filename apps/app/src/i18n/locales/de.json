@@ -4272,6 +4272,9 @@
       "saving": "Wird gespeichert…",
       "saved": "Ihre Grenzen sind gespeichert.",
       "turnedOff": "Die automatische Verlängerung ist für Ihre Seite ausgeschaltet.",
+      "pendingRaise": "Eine Anhebung der Limits des Kreditnehmers wartet und gilt ab {{at}}: ein Zinssatz bis {{rate}} und ein neues Ende spätestens am {{end}}. Bis dahin gelten die obigen Limits. Eine Sperre oder Ersetzung des Kontos bricht sie ab.",
+      "pendingYours": "Wenn Sie Ihre Limits ausschalten oder niedrigere speichern, wird die wartende Anhebung sofort abgebrochen.",
+      "savedQueued": "Ihr Tresor ist geschützt, daher wartet diese Anhebung bis {{at}}. Die geltenden Limits bleiben bis dahin unverändert.",
       "invalidRate": "Geben Sie einen Zinssatz von 0 bis {{max}} ein.",
       "invalidEnd": "Wählen Sie ein Datum nach heute.",
       "review": "Grenzen prüfen",
@@ -4285,6 +4288,7 @@
         "keepOn": "Eingeschaltet lassen",
         "saved": "Ihre Grenzen sind für alle {{count}} Kredite der Kreditgruppe Nr. {{id}} gespeichert.",
         "turnedOff": "Die automatische Verlängerung ist für alle {{count}} Kredite der Kreditgruppe Nr. {{id}} ausgeschaltet.",
+        "savedQueued": "Ihr Tresor ist geschützt, daher wartet diese Anhebung für alle {{count}} Darlehen in Kreditaufnahme #{{id}} bis {{at}}. Die geltenden Limits bleiben bis dahin unverändert.",
         "youReceive": "Ihre Zustimmung, dass alle {{count}} Kredite der Kreditgruppe Nr. {{id}} ({{loans}}) direkt verlängert werden, jeweils zu einem Zinssatz bis {{rate}} und mit einem neuen Ende spätestens am {{end}}.",
         "whenThisEnds": "Wenn Sie sie ausschalten, was sie für jeden Kredit der Gruppe beendet. Ein Kredit ist nicht mehr erfasst, wenn seine Kreditnehmerposition an jemand anderen übergeht oder er endet."
       },

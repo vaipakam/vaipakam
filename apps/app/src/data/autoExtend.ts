@@ -18,7 +18,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import type { Address, PublicClient } from 'viem';
+import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -53,6 +53,12 @@ export interface AutoExtendState {
   keepersPaused: boolean;
   borrower: ExtendCaps;
   lender: ExtendCaps;
+  /** A raise of the borrower's limits waiting out a protected account's
+   *  delay, read from the loan's borrowing; `null` when none waits (or the
+   *  loan counts in no borrowing). `borrower` above stays the limits in
+   *  force until `at`; a lock or a replacement of the account cancels the
+   *  raise, and turning the limits off or lowering them drops it at once. */
+  borrowerPending: PendingExtendCaps | null;
   /** The extension window; null when the loan is not active. */
   window: { opensAt: number; closesAt: number } | null;
   /** The loan's current end (its effective maturity, a pause included) at
@@ -61,6 +67,14 @@ export interface AutoExtendState {
   currentEnd: number | null;
   /** The timestamp of the block these were read at. */
   now: number;
+}
+
+/** A queued raise of a borrowing's extension limits (`getBorrowing`'s
+ *  `extendCapsPending` / `extendCapsPendingAt`). */
+export interface PendingExtendCaps {
+  caps: ExtendCaps;
+  /** Unix seconds: when the raise takes effect. */
+  at: number;
 }
 
 /** What a wallet has ready for the loan's next extension, and what that
@@ -240,7 +254,7 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       blockNumber: block.number,
     });
   const id = BigInt(loanId);
-  const [paused, switchOn, keepersPaused, borrower, lender, window, live] = await Promise.all([
+  const [paused, switchOn, keepersPaused, borrower, lender, window, live, borrowerPending] = await Promise.all([
     read('paused') as Promise<boolean>,
     read('getAutoExtendEnabled') as Promise<boolean>,
     read('keepersPaused') as Promise<boolean>,
@@ -255,6 +269,19 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       },
     ),
     readLoanLive(client, diamond, id, block.number),
+    // A raise waiting on the loan's borrowing. A waiting raise whose time
+    // has come already counts in the borrower's limits above (the getter
+    // reads the limits in force), so only one still ahead is reported.
+    (read('borrowingOf', [id]) as Promise<bigint>).then(async (b): Promise<PendingExtendCaps | null> => {
+      if (b === 0n) return null;
+      const v = (await read('getBorrowing', [b])) as {
+        extendCapsPending: unknown;
+        extendCapsPendingAt: bigint | number;
+      };
+      const at = Number(v.extendCapsPendingAt);
+      if (at === 0 || at <= Number(block.timestamp)) return null;
+      return { caps: caps(v.extendCapsPending), at };
+    }),
   ]);
   return {
     paused,
@@ -262,10 +289,24 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
     keepersPaused,
     borrower: caps(borrower),
     lender: caps(lender),
+    borrowerPending,
     window,
     currentEnd: window ? Number(loanEndTimeOf(live)) : null,
     now: Number(block.timestamp),
   };
+}
+
+/** When a saved raise of the borrower's limits takes effect, read from the
+ *  save's receipt: on a protected account a raise waits the delay
+ *  (`AutoExtendBorrowerCapsChangeQueued`) instead of applying. `null` when
+ *  the save applied at once. */
+export function queuedRaiseAt(logs: readonly Log[]): number | null {
+  const [queued] = parseEventLogs({
+    abi: DIAMOND_ABI_VIEM,
+    eventName: 'AutoExtendBorrowerCapsChangeQueued',
+    logs: logs as Log[],
+  }) as unknown as { args: { effectiveAt: bigint | number } }[];
+  return queued ? Number(queued.args.effectiveAt) : null;
 }
 
 /** `holder`'s funding for the loan's next extension. */

@@ -5,7 +5,17 @@
  */
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, type Address, type PublicClient } from 'viem';
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  encodeAbiParameters,
+  encodeEventTopics,
+  type AbiEvent,
+  type Address,
+  type Log,
+  type PublicClient,
+} from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 
 const pages = vi.hoisted(() => ({
   calls: [] as { actor?: string; kinds?: readonly string[]; limit?: number; before?: string }[],
@@ -36,6 +46,7 @@ import {
   consentBand,
   fundingCover,
   keeperVerdict,
+  queuedRaiseAt,
   readAutoExtendState,
   readBorrowingReserve,
   readReserveRows,
@@ -197,6 +208,8 @@ function clientFor(over: {
   collateral?: bigint;
   loans?: bigint[];
   reserveRead?: Error;
+  pendingAt?: bigint;
+  borrowingId?: bigint;
 } = {}) {
   const blocks: unknown[] = [];
   const client = {
@@ -228,7 +241,12 @@ function clientFor(over: {
         case 'isPositionRetired':
           return false;
         case 'borrowingOf':
-          return 8n;
+          return over.borrowingId ?? 8n;
+        case 'getBorrowing':
+          return {
+            extendCapsPending: { enabled: true, minRateBps: 0, maxRateBps: 1_200, maxNewExpiry: 6_000n, setter: ME },
+            extendCapsPendingAt: over.pendingAt ?? 0n,
+          };
         case 'getBorrowingReserve':
           if (over.reserveRead) throw over.reserveRead;
           return {
@@ -265,6 +283,18 @@ describe('readAutoExtendState', () => {
     expect(loanLive.blocks.at(-1)).toBe(42n);
   });
 
+  it('reports a raise of the borrower limits only while it still waits', async () => {
+    const none = await readAutoExtendState({ client: clientFor().client, diamond: DIAMOND }, 3);
+    expect(none.borrowerPending).toBeNull();
+    const waiting = await readAutoExtendState({ client: clientFor({ pendingAt: 2_000n }).client, diamond: DIAMOND }, 3);
+    expect(waiting.borrowerPending).toMatchObject({ at: 2_000, caps: { enabled: true, maxRateBps: 1_200, maxNewExpiry: 6_000 } });
+    // Its time has come: the getter already reports it as the limits in force.
+    const due = await readAutoExtendState({ client: clientFor({ pendingAt: 1_000n }).client, diamond: DIAMOND }, 3);
+    expect(due.borrowerPending).toBeNull();
+    const loose = await readAutoExtendState({ client: clientFor({ borrowingId: 0n, pendingAt: 2_000n }).client, diamond: DIAMOND }, 3);
+    expect(loose.borrowerPending).toBeNull();
+  });
+
   it('has no window once the loan is not active, and fails on any other error', async () => {
     const ended = await readAutoExtendState({ client: clientFor({ window: revert() }).client, diamond: DIAMOND }, 3);
     expect(ended.window).toBeNull();
@@ -272,6 +302,30 @@ describe('readAutoExtendState', () => {
     await expect(
       readAutoExtendState({ client: clientFor({ window: new Error('rpc down') }).client, diamond: DIAMOND }, 3),
     ).rejects.toThrow('rpc down');
+  });
+});
+
+describe('queuedRaiseAt', () => {
+  const event = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string }[]).find(
+    (e) => e.type === 'event' && e.name === 'AutoExtendBorrowerCapsChangeQueued',
+  ) as AbiEvent;
+  const me = ME.toLowerCase() as Address;
+  const limits = { enabled: true, minRateBps: 0, maxRateBps: 1_200, maxNewExpiry: 6_000n, maxExtensionFee: 0n, setter: me };
+  const queuedLog = {
+    address: DIAMOND,
+    topics: encodeEventTopics({ abi: [event], eventName: event.name, args: { borrowingId: 8n, owner: me } }),
+    data: encodeAbiParameters(event.inputs.filter((i) => !i.indexed), [me, limits, 2_000n, 3n]),
+    blockNumber: 1n,
+    blockHash: `0x${'1'.repeat(64)}`,
+    transactionHash: `0x${'2'.repeat(64)}`,
+    transactionIndex: 0,
+    logIndex: 0,
+    removed: false,
+  } as unknown as Log;
+
+  it('reads when a queued raise takes effect, and null for a save that applied', () => {
+    expect(queuedRaiseAt([queuedLog])).toBe(2_000);
+    expect(queuedRaiseAt([])).toBeNull();
   });
 });
 

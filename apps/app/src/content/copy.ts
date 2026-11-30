@@ -5190,6 +5190,17 @@ const copySource = {
     saving: 'Saving…',
     saved: 'Your limits are saved.',
     turnedOff: 'Automatic extension is off for your side.',
+    // A raise of the borrower's limits on a protected account waits the
+    // account's delay; the limits in force stay until it takes effect.
+    pendingRaise: tmpl(
+      'A raise of the borrower’s limits is waiting and takes effect at {{at}}: a rate up to {{rate}}, and a new end no later than {{end}}. The limits above stay in force until then. A lock or replacement of the account cancels it.',
+      ['at', 'rate', 'end'],
+    ),
+    pendingYours: 'Turning your limits off, or saving lower ones, cancels the waiting raise at once.',
+    savedQueued: tmpl(
+      'Your vault is protected, so this raise waits until {{at}}. The limits in force stay as they are until then.',
+      ['at'],
+    ),
     invalidRate: tmpl('Enter a rate from 0 to {{max}}.', ['max']),
     invalidEnd: 'Choose a date after today.',
     review: 'Review limits',
@@ -5212,6 +5223,10 @@ const copySource = {
       keepOn: 'Keep them on',
       saved: tmpl('Your limits are saved for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
       turnedOff: tmpl('Automatic extension is off for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
+      savedQueued: tmpl(
+        'Your vault is protected, so this raise for all {{count}} loans in borrowing #{{id}} waits until {{at}}. The limits in force stay as they are until then.',
+        ['id', 'count', 'at'],
+      ),
       youReceive: tmpl(
         'Your consent for all {{count}} loans in borrowing #{{id}} ({{loans}}) to be extended in place, each at a rate up to {{rate}} and a new end no later than {{end}}.',
         ['id', 'count', 'loans', 'rate', 'end'],
