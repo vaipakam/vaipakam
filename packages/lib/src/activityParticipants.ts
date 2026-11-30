@@ -205,6 +205,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LendingBalanceAdded', ['owner']],
   ['LendingBalanceWithdrawn', ['owner', 'by']],
   ['LendingBalanceSet', ['owner']],
+  // #3748 — flash lending on the lending balance: the lender's consent, the
+  // borrowing contract's loan, and each lender's part of it.
+  ['FlashConsentSet', ['lender']],
+  ['FlashLoan', ['receiver']],
+  ['FlashLoanSource', ['lender']],
   // A slot's own live principal on the common ledger, stated at each fill,
   // repayment and release of one of its loans.
   ['SlotLedgerSet', ['owner']],
