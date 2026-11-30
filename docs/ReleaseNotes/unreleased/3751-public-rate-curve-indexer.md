@@ -8,6 +8,8 @@ An hourly pass writes one row per asset, point and day into a new history table,
 
 The outside-source half reports "not published" on every deployment for now: the rate reference's term-average view (#3713 with #3337 part 1) is not built yet. When it is, the pass reads it into the same columns and the answer's shape does not change.
 
+The shape of both answers is now defined once, in the shared library, together with the one reader every app uses to check an answer before showing it. The indexer builds its answers against that shape and its tests run its real answers through that reader, so a renamed or added field fails there instead of making the rates page refuse every answer. A point withheld now must name one of the rule's stated reasons, and a point never computed states that nothing was counted rather than a zero left out.
+
 > Caveat: interest paid through a refinance payoff, a swap-to-repay or a partial repayment is not yet counted toward a loan's weight, because those routes report no interest figure the indexer can read; such loans weigh less than they should or drop out. The answer names these routes.
 > Caveat: all settings are provisional and await real readings.
 

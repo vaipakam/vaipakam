@@ -10,10 +10,17 @@ import {
   paidInterestOf,
   repaidAtOf,
   weightedQuantile,
+  WITHHELD_REASONS,
   type CurveLoanRow,
   type PaidInterestEvent,
 } from '../src/rateCurve';
 import { daysToCompute, BACKFILL_DAYS_PER_RUN, ruleStatement } from '../src/rateCurveRoutes';
+import {
+  RATE_CURVE_RULE_LISTS,
+  parseRateCurveAnswer,
+  parseRateCurveHistoryAnswer,
+  parseRateCurveRule,
+} from '@vaipakam/lib/rateCurveAnswer';
 
 const DAY = 86_400;
 const NOW = 1_800_000_000;
@@ -317,6 +324,20 @@ describe('rate curve: the pass and the stated rule', () => {
     expect(r.points[4].termRange).toEqual([271, null]);
     expect(r.withheldReasons).toEqual(['not-enough-loans', 'history-incomplete', 'wallet-cap-not-met']);
   });
+
+  it('states a rule the shared reader parses, list by list and setting by setting', () => {
+    // The index's REAL rule through the reader every app uses: a list the
+    // reader does not know, or a renamed one, fails here before it ships.
+    const raw = ruleStatement();
+    const rule = parseRateCurveRule(JSON.parse(JSON.stringify(raw)));
+    expect(rule.interestNotYetCounted).toEqual(raw.interestNotYetCounted);
+    expect(rule.withheldReasons).toEqual([...WITHHELD_REASONS]);
+    expect(rule.excludes).toEqual(raw.excludes);
+    expect(rule.points).toEqual(raw.points);
+    // Every key of the statement is either a named list or a setting.
+    const named = new Set<string>(['provisional', ...RATE_CURVE_RULE_LISTS]);
+    expect(rule.settings.map((x) => x.key)).toEqual(Object.keys(raw).filter((k) => !named.has(k)));
+  });
 });
 
 // ─── Against the REAL migrated schema ──────────────────────────────────
@@ -469,6 +490,24 @@ describe('rate curve against the migrated schema', () => {
     const hb = (await hist.json()) as any;
     expect(hb.rows.length).toBe(r.days);
     expect(hb.rows.at(-1).ownLoans.medianBps).toBe(600);
+
+    // Both real responses through the shared reader every app parses with.
+    const parsed = parseRateCurveAnswer(body, { chainId: BASE, asset: USDC });
+    expect(parsed.ownLoans.terms.find((t) => t.days === 30)).toMatchObject({ state: 'shown', medianBps: 600 });
+    expect(parsed.ownLoans.terms.find((t) => t.days === 7)?.reason).toBeTruthy();
+    const ph = parseRateCurveHistoryAnswer(hb, { chainId: BASE, asset: USDC, days: 30 });
+    expect(ph.rows.length).toBe(r.days);
+    expect(ph.rows[0].day).toBeGreaterThan(ph.rows.at(-1)!.day);
+  });
+
+  it('serves a never-computed asset in the shared shape, with nothing counted', async () => {
+    const h = seeded(Math.floor(Date.now() / 1000));
+    const env = { DB: h.d1, RATE_CURVE_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    const other = '0x' + 'ab'.repeat(20);
+    const res = await handleRateCurve(new Request(`https://x/rates/curve?chainId=${BASE}&asset=${other}`), env);
+    const parsed = parseRateCurveAnswer(await res.json(), { chainId: BASE, asset: other });
+    expect(parsed.computed).toBe(false);
+    expect(parsed.ownLoans.terms.every((t) => t.state === 'not-computed' && t.leftOut === null)).toBe(true);
   });
 
   it('refuses a bad asset, a bad term and a spent budget', async () => {

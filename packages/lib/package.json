@@ -254,6 +254,10 @@
       "types": "./src/rateLimit.ts",
       "default": "./src/rateLimit.ts"
     },
+    "./rateCurveAnswer": {
+      "types": "./src/rateCurveAnswer.ts",
+      "default": "./src/rateCurveAnswer.ts"
+    },
     "./requestBody": {
       "types": "./src/requestBody.ts",
       "default": "./src/requestBody.ts"
