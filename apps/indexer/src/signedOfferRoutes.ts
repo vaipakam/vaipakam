@@ -27,6 +27,7 @@
  * order, which reverts at accept.
  */
 
+import { REQUEST_REF_HEADER } from '@vaipakam/lib/requestReference';
 import { type Address, type Hex } from 'viem';
 import { createPublicClient, http } from 'viem';
 import { type Env, getChainConfigs, type ChainConfig } from './env';
@@ -857,6 +858,7 @@ export async function handleSignedOfferPost(
          amount, amount_max, collateral_amount, collateral_amount_max,
          fill_mode, expires_at, deadline, nonce,
          status, filled_amount, created_at, updated_at, offer_set)
+       /* last-event: unchanged — born off chain, so the three columns take their NULL default (unknown): no event has changed the order yet, and a filled amount taken at ingest is a read at the head, whose block is not named. Not named here, so this POST still works on the schema before migration 0129 */
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
     )
       .bind(
@@ -1155,7 +1157,8 @@ export function handleSignedOffersPreflight(): Response {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      // #3922 — the app's POST carries its request reference.
+      'Access-Control-Allow-Headers': `Content-Type, ${REQUEST_REF_HEADER}`,
       'Access-Control-Max-Age': '86400',
     },
   });

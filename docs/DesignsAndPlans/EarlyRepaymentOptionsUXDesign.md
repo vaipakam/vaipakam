@@ -132,7 +132,7 @@ naive user who just switched modes:
    unavailable states are visually distinct (the app-wide rule).
 5. **Approvals are bounded and explained.** No `MaxUint256`
    approvals anywhere in these flows. The offset grants one approval
-   sized exactly to posting escrow + the largest completion pull any
+   sized exactly to posting set-aside + the largest completion pull any
    acceptance could make; the handover approves the quoted cost plus
    a small time-in-flight pad. The quoted keep-available figure IS
    the approval bound — the user never authorizes an undisclosed

@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} offres correspondantes sont masquées parce qu’un contrôle de sécurité indépendant a signalé l’un de leurs tokens comme dangereux.",
       "matchesUnscreenedTail": "D’autres offres correspondantes existent au-delà de celles vérifiées ici. Elles ne sont pas recommandées sans vérification de sécurité. Le carnet d’offres les liste toutes et signale celles sur lesquelles la vérification de sécurité émet une alerte.",
       "matchesOfferBookLink": "Ouvrir le carnet d’offres",
-      "reputationListedTop": "Cotation de marché trouvée : {{name}}{{symbolSuffix}}, classé n°{{rank}} par taille de marché. Vérifiez que cela correspond au token voulu.",
-      "reputationListedDeep": "Cotation de marché trouvée : {{name}}{{symbolSuffix}} — hors du top 200 par taille de marché. Les petits tokens bougent plus difficilement et disparaissent plus vite ; revérifiez le projet.",
-      "reputationUnlisted": "Aucune cotation de marché trouvée pour cette adresse — le marché au sens large ne connaît pas ce token. Cela ne le rend pas mauvais en soi, mais vérifiez l'adresse du contrat auprès du projet avant de l'utiliser."
+      "tierIlliquid": "Niveau de liquidité 0 sur 3 : la mesure on-chain propre à la plateforme trouve trop peu de profondeur dans les pools de ce jeton pour atteindre le niveau 1. Plus haut signifie plus profond.",
+      "tierLine": "Niveau de liquidité {{tier}} sur 3 : la mesure propre de la plateforme, sur la chaîne, de la quantité de ce jeton que ses pools peuvent absorber. Plus haut signifie plus profond.",
+      "tierHeld": "Ses pools mesurent le niveau {{measured}}, mais le plafond de confiance de la plateforme pour ce jeton est le niveau {{confirmed}} : le niveau le plus bas s’applique donc.",
+      "tierUnread": "Nous n’avons pas pu lire le niveau de liquidité de ce jeton pour l’instant.",
+      "rankLine": "Classé n° {{rank}} par taille de marché dans la liste {{source}} du {{date}}. Données de {{source}}."
     },
     "signing": {
       "intro_zero": "Vous confirmerez {{count}} fois dans votre wallet, dans cet ordre :",
@@ -3313,7 +3315,12 @@
       "networkFallback": "réseau #{{id}}",
       "unknown": "inconnu",
       "amountTooPrecise": "{{symbol}} ne peut pas être divisé aussi finement — utilisez au plus {{decimals}} décimales.",
-      "amountBelowOfferFloor": "La plus petite offre que le protocole accepte dans ce jeton est de {{min}} {{symbol}}. Saisissez au moins ce montant."
+      "amountBelowOfferFloor": "La plus petite offre que le protocole accepte dans ce jeton est de {{min}} {{symbol}}. Saisissez au moins ce montant.",
+      "serviceReference": "Référence {{reference}}. Indiquez-la si vous contactez le support.",
+      "readNoAnswer": "L’indexeur n’a pas répondu, il n’y a donc pas de référence pour cette lecture.",
+      "readNoReference": "L’indexeur a répondu par une erreur mais n’a donné aucune référence pour cette lecture.",
+      "chainReadFailed": "La lecture sur le réseau a échoué ; il n’y a pas de référence pour elle.",
+      "chainReadAlsoFailed": "La lecture sur le réseau a aussi échoué ; il n’y a pas de référence pour elle."
     },
     "stepNav": {
       "progressAria": "Progression",
@@ -4037,6 +4044,20 @@
       "withdrawHeld": "Le compte est verrouillé ou sa file est pleine : rien n’a été payé, le montant est resté dans votre coffre. Retirez-le à nouveau dès que le compte peut mettre un paiement en file.",
       "queueFullNote": "Ce compte a 16 paiements et transferts en attente, le maximum : aucun nouveau retrait ne peut être mis en file tant qu’aucun n’est payé ou annulé.",
       "nftNotHeld": "Ce portefeuille ne détient pas ce jeton (ou pas en cette quantité) : il n’y a rien à déposer."
+    },
+    "protectOffer": {
+      "title": "Protéger ce compte ?",
+      "lead": "C’est votre premier dépôt. La protection est votre choix : vous pouvez l’activer maintenant, plus tard ou jamais.",
+      "off": "En l’état, ce que vous déposez peut être retiré vers votre portefeuille ou utilisé immédiatement.",
+      "on": "Avec la protection activée, ce que vous déposez serait votre solde Protégé : un retrait vers un portefeuille attend votre délai de protection. Votre solde Disponible serait nul.",
+      "ready": "Votre solde Disponible est ce que vos propres opérations sur la plateforme peuvent dépenser immédiatement. Vous l’alimentez directement depuis votre portefeuille, aussitôt, ou depuis le solde Protégé après le délai. Il ne paie jamais un portefeuille.",
+      "recovery": "La protection nécessite une adresse de récupération, que vous définissez avec la propre signature de cette adresse.",
+      "setUp": "Configurer maintenant",
+      "later": "Me le rappeler plus tard",
+      "laterNote": "Rien n’a changé. Vous recevrez un seul rappel, si ce coffre atteint 1 000 {{unit}}.",
+      "reminder": "Ce coffre vaut au moins 1 000 {{unit}} et la protection est désactivée. Ce rappel ne s’affiche qu’une fois ; la protection reste votre choix.",
+      "hide": "Masquer",
+      "unitNoSymbol": "dans la monnaie de référence du protocole"
     },
     "protection": {
       "title": "Protection du coffre",

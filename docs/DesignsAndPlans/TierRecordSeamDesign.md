@@ -16,9 +16,9 @@ record after the move. There were about 45 such call sites, in two variants
 (one that also pushes the tier to the mirrors, one that does not), and
 several paths had no stamp at all (#1820):
 
-- an offer's escrow when the asset is VPFI;
-- the return of that escrow on cancel or mutation;
-- the buyer's escrow pull when a loan-sale listing is accepted.
+- an offer's set-aside when the asset is VPFI;
+- the return of that set-aside on cancel or mutation;
+- the buyer's set-aside pull when a loan-sale listing is accepted.
 
 Each missing stamp leaves the record counting VPFI the user no longer holds,
 or missing VPFI they now hold, until some unrelated action stamps them. The

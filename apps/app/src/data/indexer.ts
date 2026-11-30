@@ -13,6 +13,9 @@ import type { SignedOrderWire } from '../lib/signedOffer';
 import type { SignedOfferPlacement } from '@vaipakam/lib/signedOfferWire';
 import { indexerOrigin, indexerWsOrigin as wsOriginOf } from '../lib/endpoints';
 import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
+import { referenceOf, serviceFetch } from '../lib/serviceRequest';
+import { readRequestReference } from '@vaipakam/lib/requestReference';
+import type { IndexerFailureSink } from '../lib/failedRead';
 
 const TIMEOUT_MS = 4_000;
 
@@ -47,9 +50,17 @@ export function indexerWsOrigin(): string | null {
  * to the page and a success to the query cache, so this is the only place
  * an unserved indexer read can be seen.
  */
-export async function getJson<T>(path: string): Promise<T | null> {
+export async function getJson<T>(path: string, onFailure?: IndexerFailureSink): Promise<T | null> {
   const outcome = await probeIndexerRead(path, () => fetchIndexerJson<T>(path));
-  return outcome.ok ? outcome.value : null;
+  if (outcome.ok) return outcome.value;
+  // #3922 option A — a caller that shows an unavailable state is told the
+  // read failed, whether the indexer answered, and the reference its answer
+  // carried (null when it carried none). A build with no indexer made no
+  // request: nothing to report.
+  if (outcome.failure !== 'unconfigured') {
+    onFailure?.({ answered: outcome.answered === true, reference: outcome.reference ?? null });
+  }
+  return null;
 }
 
 /** One indexer GET, with the reason it failed when it did. */
@@ -69,13 +80,22 @@ async function fetchIndexerJson<T>(path: string): Promise<IndexerReadOutcome<T>>
     clearTimeout(timer);
     return { ok: false, failure: ac.signal.aborted ? 'timeout' : 'network' };
   }
+  // A read sends no reference; the indexer makes one and returns it.
+  // Reading it never changes how the read failed.
+  let reference: string | null = null;
   try {
-    if (!res.ok) return { ok: false, failure: 'http', status: res.status };
+    reference = readRequestReference(res);
+  } catch {
+    reference = null;
+  }
+  try {
+    if (!res.ok) return { ok: false, failure: 'http', status: res.status, reference, answered: true };
     return { ok: true, value: (await res.json()) as T };
   } catch {
     // The body is read under the same timer, so an abort mid-body is a
-    // timeout, and anything else is a body that was not JSON.
-    return { ok: false, failure: ac.signal.aborted ? 'timeout' : 'body' };
+    // timeout, and anything else is a body that was not JSON. Either way
+    // the indexer answered, so its reference is kept.
+    return { ok: false, failure: ac.signal.aborted ? 'timeout' : 'body', reference, answered: true };
   } finally {
     clearTimeout(timer);
   }
@@ -215,6 +235,7 @@ export function fetchActiveOffers(
     excludeOffsetVehicles?: boolean;
     excludeTakeoverOffers?: boolean;
   } & MarketScope = {},
+  onFailure?: IndexerFailureSink,
 ): Promise<ActiveOffersPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.limit) params.set('limit', String(opts.limit));
@@ -224,7 +245,7 @@ export function fetchActiveOffers(
   if (opts.excludeOffsetVehicles) params.set('excludeOffsetVehicles', '1');
   if (opts.excludeTakeoverOffers) params.set('excludeTakeoverOffers', '1');
   applyMarketScope(params, opts);
-  return getJson<ActiveOffersPage>(`/offers/active?${params}`);
+  return getJson<ActiveOffersPage>(`/offers/active?${params}`, onFailure);
 }
 
 /** One market row from `GET /offers/markets` — a distinct ERC-20/ERC-20
@@ -269,20 +290,23 @@ export interface CreatorOffersPage {
 export function fetchOfferById(
   chainId: number,
   offerId: number,
+  onFailure?: IndexerFailureSink,
 ): Promise<IndexedOffer | null> {
-  return getJson<IndexedOffer>(`/offers/${offerId}?chainId=${chainId}`);
+  return getJson<IndexedOffer>(`/offers/${offerId}?chainId=${chainId}`, onFailure);
 }
 
 export function fetchOffersByCreator(
   chainId: number,
   creator: string,
   opts: { limit?: number; before?: number } = {},
+  onFailure?: IndexerFailureSink,
 ): Promise<CreatorOffersPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.before) params.set('before', String(opts.before));
   return getJson<CreatorOffersPage>(
     `/offers/by-creator/${creator.toLowerCase()}?${params}`,
+    onFailure,
   );
 }
 
@@ -299,12 +323,14 @@ export function fetchOffersByCurrentHolder(
   chainId: number,
   holder: string,
   opts: { limit?: number; before?: number } = {},
+  onFailure?: IndexerFailureSink,
 ): Promise<HolderOffersPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.before) params.set('before', String(opts.before));
   return getJson<HolderOffersPage>(
     `/offers/by-current-holder/${holder.toLowerCase()}?${params}`,
+    onFailure,
   );
 }
 
@@ -412,12 +438,14 @@ export function fetchLoansByLender(
   chainId: number,
   lender: string,
   opts: { limit?: number; before?: number } = {},
+  onFailure?: IndexerFailureSink,
 ): Promise<ParticipantLoansPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.before) params.set('before', String(opts.before));
   return getJson<ParticipantLoansPage>(
     `/loans/by-lender/${lender.toLowerCase()}?${params}`,
+    onFailure,
   );
 }
 
@@ -425,20 +453,23 @@ export function fetchLoansByBorrower(
   chainId: number,
   borrower: string,
   opts: { limit?: number; before?: number } = {},
+  onFailure?: IndexerFailureSink,
 ): Promise<ParticipantLoansPage | null> {
   const params = new URLSearchParams({ chainId: String(chainId) });
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.before) params.set('before', String(opts.before));
   return getJson<ParticipantLoansPage>(
     `/loans/by-borrower/${borrower.toLowerCase()}?${params}`,
+    onFailure,
   );
 }
 
 export function fetchLoanById(
   chainId: number,
   loanId: number,
+  onFailure?: IndexerFailureSink,
 ): Promise<IndexedLoan | null> {
-  return getJson<IndexedLoan>(`/loans/${loanId}?chainId=${chainId}`);
+  return getJson<IndexedLoan>(`/loans/${loanId}?chainId=${chainId}`, onFailure);
 }
 
 export interface RecentLoansPage {
@@ -900,7 +931,9 @@ export function fetchSignedOffers(
  *  failure (`null` — retrying may succeed; nothing can be claimed). */
 export type SignedOfferPostResult =
   | { kind: 'ok'; orderHash: string }
-  | { kind: 'rejected'; error: string };
+  // #3922 — a refusal or failure carries the indexer's request reference.
+  | { kind: 'rejected'; error: string; reference: string | null }
+  | { kind: 'unavailable'; reference: string | null };
 
 export async function postSignedOffer(
   chainId: number,
@@ -911,8 +944,9 @@ export async function postSignedOffer(
   if (!root) return null;
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
+  let reference: string | null = null;
   try {
-    const res = await fetch(root + '/signed-offers', {
+    const sent = await serviceFetch(root + '/signed-offers', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -921,6 +955,8 @@ export async function postSignedOffer(
       body: JSON.stringify({ chainId, order, signature }),
       signal: ac.signal,
     });
+    const res = sent.res;
+    reference = sent.reference;
     const body = (await res.json().catch(() => null)) as
       | { orderHash?: string; error?: string }
       | null;
@@ -930,11 +966,11 @@ export async function postSignedOffer(
     // 4xx/409 carry a machine-readable reason; 5xx is a transport-class
     // failure (the order may be fine — treat as unavailable).
     if (res.status >= 400 && res.status < 500) {
-      return { kind: 'rejected', error: body?.error ?? `http-${res.status}` };
+      return { kind: 'rejected', error: body?.error ?? `http-${res.status}`, reference };
     }
-    return null;
-  } catch {
-    return null;
+    return { kind: 'unavailable', reference };
+  } catch (e) {
+    return { kind: 'unavailable', reference: referenceOf(e) ?? reference };
   } finally {
     clearTimeout(timer);
   }

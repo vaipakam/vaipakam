@@ -107,5 +107,8 @@
   "0126_service_build_history.sql",
   "0127_offers_loans_last_event.sql",
   "0128_loan_side_last_event.sql",
+  "0129_signed_offers_last_event.sql",
+  "0130_ledgers_last_event.sql",
+  "0131_service_errors.sql",
   "0132_takeover_offer_loan.sql"
 ]

@@ -228,9 +228,6 @@ export function rpcConfigProblems(env: BuildEnv, deployedChainIds: readonly numb
 /** GoPlus token-security screen (`data/tokenSecurity.ts`). */
 export const GOPLUS_ORIGIN = 'https://api.gopluslabs.io';
 
-/** CoinGecko contract lookup for the token screen
- *  (`data/tokenReputation.ts`). */
-export const COINGECKO_API_BASE = 'https://api.coingecko.com/api/v3';
 
 // ── Wallet SDKs ──────────────────────────────────────────────────────────
 
@@ -290,7 +287,7 @@ export function connectSources(env: BuildEnv, deployedChainIds: readonly number[
   if (!deployedChainIds.includes(1)) {
     out.push(...ensMainnetRpcEndpoints(env).map((e) => e.url));
   }
-  out.push(GOPLUS_ORIGIN, COINGECKO_API_BASE);
+  out.push(GOPLUS_ORIGIN);
   if (walletConnectProjectId(env) !== null) {
     out.push(...WALLETCONNECT_SOURCES.map((s) => s.source));
   }

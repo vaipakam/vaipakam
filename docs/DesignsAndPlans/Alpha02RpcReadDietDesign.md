@@ -288,7 +288,7 @@ on **receipt + focus + net** honestly stated — the push contract today has
 no key class for VPFI deposit/withdraw or reward events (they surface only
 as `activity.appended`), so claiming "push" for these roots would be
 vacuous (Codex #1224 r3). Where an *existing* key already corresponds to a
-vault-balance change (loan settlement events moving escrow → `loan.updated`),
+vault-balance change (loan settlement events moving a set-aside amount → `loan.updated`),
 phase 1's KEY_MAP maps it onto `vaultAssets` too. A dedicated scoped
 `vault.changed`/`rewards.changed` key (multi-device parity for VPFI and
 reward mutations) joins phase 2.2's frame-context work; until then the

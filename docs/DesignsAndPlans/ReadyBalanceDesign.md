@@ -1,5 +1,11 @@
 # Protected mode: the Ready balance — design note (#3344)
 
+> **The rule is now stated in the canonical folder** (`docs/CanonicalSpec/vault.md`,
+> the Ready balance statements VLT-320 to VLT-333). Where this note and the folder
+> differ, the folder is the intent: it holds the Ready balance apart from the free
+> balance, where this note describes a tag on it. This file stays as history and
+> build notes.
+
 **Status:** building, 2026-11-16, on the recommended option of the decision
 card in the desktop thread ("gate plus Ready"). Owner rules: the #3344 issue
 body and its three owner comments of 2026-11-08 (minimal v1, presets in the
@@ -47,7 +53,7 @@ Not covered, with the reason:
   move collateral already locked under an offer or a loan.
 - **VPFI paid from the vault as a fee** (yield-fee discount, full tariff): a
   fee on a settlement, bounded by the fee; not a position.
-- **Collection slices:** drawn from the parent's escrow, which was funded from
+- **Collection slices:** drawn from the parent's set-aside, which was funded from
   the wallet.
 
 ## 3. The rules as built

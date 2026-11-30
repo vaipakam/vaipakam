@@ -1,9 +1,9 @@
 /**
- * Asset trust tiers and token search (#3446, RB-ASSET-TRUST): a chosen
- * token's tier from the public market rankings the index serves, matched by
- * contract address on the network, never by name. The stand-in index stores
- * no list by default, as on the live test networks; each step stores the
- * list it needs and reloads the page (the app keeps the rankings an hour).
+ * Asset trust (#3446, #4077, RB-ASSET-TRUST): a chosen token's badge is the
+ * platform's own liquidity tier, read from the chain; a public market rank,
+ * matched by contract address, is an extra line shown only from a fresh
+ * list. The stand-in index stores no list by default, as on the live test
+ * networks; each step stores the list it needs and reloads the page.
  * Then the search: ranked tokens by name or symbol with their full address,
  * a suggested test token with its label, and the address filled on a pick.
  * Nothing is signed. Runs on the desktop and the phone project.
@@ -37,90 +37,67 @@ async function pick(page: Page, lending: Hex): Promise<void> {
 
 const lendingTrust = (page: Page) => page.getByTestId('pick-lending').getByTestId('asset-trust');
 
-test('a chosen token shows its tier from the public rankings, matched by its address', async ({ launchWallet }) => {
+test('a chosen token shows the platform’s own liquidity tier; an outside rank is an extra line, only from a fresh list', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const { page } = await launchWallet('borrower');
 
-  // No list stored for the network: a test network says so.
+  // No list stored: the badge is the platform's own measurement, and
+  // nothing is said about rank.
   await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'testNetwork', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('Base Sepolia is a test network: its tokens have no market value and no public ranking.');
-  // A test token the deployment publishes is labelled one, list or not.
+  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'tier', { timeout: 30_000 });
+  const tier = lendingTrust(page).getByTestId('trust-tier');
+  await expect(tier).toHaveAttribute('data-tier', /^[0-3]$/, { timeout: 30_000 });
+  await expect(tier).toContainText(/Liquidity tier [1-3] of 3|No liquidity tier/);
+  await expect(lendingTrust(page)).toContainText('Base Sepolia is a test network');
+  await expect(lendingTrust(page).getByTestId('trust-rank-line')).toHaveCount(0);
+  await expect(lendingTrust(page)).not.toContainText('not in the top 500');
+  // A test token the deployment publishes is labelled one.
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
   await expect(page.getByTestId('pick-collateral').getByTestId('asset-trust')).toHaveAttribute('data-trust', 'test');
-
-  // Ranked by both lists: the better rank counts, and a top-20 token the
-  // protocol prices is a blue chip.
-  await setRankings({
-    chainId: CHAIN,
-    sources: { cg: stored(), cp: stored() },
-    assets: [{ address: weth, ranks: { cg: rank(3, 'WETH', 'Wrapped Ether'), cp: rank(2, 'WETH', 'Wrapped Ether') } }],
-  });
-  await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'blueChip', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('WETH is a blue chip: #2 by market value on Base Sepolia, and the protocol prices it.');
-  await expect(lendingTrust(page)).toContainText('Rankings from the second public list of market values, as of');
   await fitsWidth(page);
 
-  // Further down the list: its rank tier.
+  // A fresh list: the rank shows as an extra line with its attribution,
+  // and the badge is unchanged.
   await setRankings({
     chainId: CHAIN,
     sources: { cg: stored(), cp: stored() },
-    assets: [{ address: weth, ranks: { cg: rank(150, 'WETH', 'Wrapped Ether') } }],
+    assets: [{ address: weth, ranks: { cg: rank(3, 'WETH', 'Wrapped Ether') } }],
   });
   await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'top200', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('WETH is in the Top 200 by market value on Base Sepolia, at #150.');
+  const line = lendingTrust(page).getByTestId('trust-rank-line');
+  await expect(line).toHaveCount(1, { timeout: 30_000 });
+  await expect(line).toContainText('#3 by market value on Base Sepolia');
+  await expect(line).toContainText('Ranking data from CoinGecko.');
+  await expect(lendingTrust(page).getByTestId('trust-tier')).toBeVisible();
 
-  // The symbol ranked at another address: this one is a possible copy.
+  // The symbol ranked at another address, in a fresh list: a possible copy.
   await setRankings({
     chainId: CHAIN,
     sources: { cg: stored(), cp: stored() },
     assets: [{ address: LOOKALIKE, ranks: { cg: rank(2, 'WETH', 'Wrapped Ether') } }],
   });
   await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'copy', { timeout: 30_000 });
   await expect(lendingTrust(page)).toContainText(
     `Possible copy: WETH shares the name or symbol of WETH (Wrapped Ether), ranked #2 at a different address, ${LOOKALIKE}.`,
+    { timeout: 30_000 },
   );
 
-  // The two lists put the symbol at different addresses: unverified.
+  // A stale list says nothing, not even the copy warning it would carry.
   await setRankings({
     chainId: CHAIN,
-    sources: { cg: stored(), cp: stored() },
-    assets: [
-      { address: weth, ranks: { cg: rank(2, 'WETH', 'Wrapped Ether') } },
-      { address: LOOKALIKE, ranks: { cp: rank(2, 'WETH', 'Wrapped Ether') } },
-    ],
+    sources: { cg: stored(NOW - 3 * 86_400), cp: { listFetchedAt: null, lastRun: null } },
+    assets: [{ address: LOOKALIKE, ranks: { cg: rank(2, 'WETH', 'Wrapped Ether') } }],
   });
   await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'unverified', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('Unverified: the two public lists disagree on where WETH is on Base Sepolia.');
-  await expect(lendingTrust(page)).toContainText(LOOKALIKE);
+  await expect(lendingTrust(page).getByTestId('trust-tier')).toBeVisible({ timeout: 30_000 });
+  await expect(lendingTrust(page)).not.toContainText('Possible copy');
 
-  // Not ranked, from an old list whose last refresh failed while the other
-  // list was never read: own risk, the failed refresh is said rather than
-  // the old list shown as current, and the unread list is named as left out.
-  await setRankings({
-    chainId: CHAIN,
-    sources: {
-      cg: { listFetchedAt: NOW - 3 * 86_400, lastRun: { fetchedAt: NOW - 3600, ok: false, rowCount: 0, detail: 'timeout' } },
-      cp: { listFetchedAt: null, lastRun: { fetchedAt: NOW - 7200, ok: false, rowCount: 0, detail: 'timeout' } },
-    },
-    assets: [{ address: USDC, ranks: { cg: rank(5, 'USDC', 'USD Coin') } }],
-  });
-  await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'unranked', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('WETH is not in the top 500 by market value on Base Sepolia. Use it at your own risk');
-  await expect(lendingTrust(page)).toContainText('The latest refresh of the first public list failed on');
-  await expect(lendingTrust(page)).toContainText('The index holds no copy of the second public list: its fetch on');
-
-  // The index cannot answer: no tier, and why.
+  // The index cannot answer: the badge stands, and no warning is raised.
   await setRankings({ down: true });
   await pick(page, WETH);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'failed', { timeout: 30_000 });
-  await expect(lendingTrust(page)).toContainText('The public market rankings could not be read (The indexer answered 503');
+  await expect(lendingTrust(page).getByTestId('trust-tier')).toBeVisible({ timeout: 30_000 });
+  await expect(lendingTrust(page)).not.toContainText('could not be read');
   await fitsWidth(page);
 });
 
@@ -162,7 +139,7 @@ test('token search lists ranked tokens with their full address and fills the one
   await hits.first().click();
   await expect(search).toHaveValue(weth);
   await expect(leg.getByTestId('token-search')).toHaveCount(0);
-  await expect(lendingTrust(page)).toHaveAttribute('data-trust', 'blueChip', { timeout: 30_000 });
+  await expect(lendingTrust(page).getByTestId('trust-rank-line')).toContainText('#2 by market value', { timeout: 30_000 });
   await fitsWidth(page);
 
   // Nothing ranked matches: say so.

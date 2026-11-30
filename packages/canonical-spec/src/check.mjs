@@ -22,6 +22,12 @@ import {
   THREAT_ID_RE,
   approvalText,
   glossaryRows,
+  glossaryOf,
+  modelDomain,
+  readHoldsThrough,
+  readPartyEntry,
+  readRefusedFor,
+  rowParties,
   parameterRows,
   recordEntries,
   statementText,
@@ -162,6 +168,7 @@ export function checkSpec(parsed, opts = {}) {
   }
   const params = parsed.flatMap(parameterRows);
   const glossary = parsed.flatMap(glossaryRows);
+  const parties = glossaryOf(parsed);
   const codes = new Set(statements.map((s) => s.code));
   const complete = opts.completeDomains ?? new Set();
 
@@ -214,6 +221,32 @@ export function checkSpec(parsed, opts = {}) {
     // A held statement released (its mark removed) keeps its id: an id is never
     // renumbered, so a statement in the held range without the mark is allowed.
     for (const f of textFindings(s, { glossary, refused: refusedList(opts.wording, s.code) })) add(s.file, s.line, f.rule, `${s.id}: ${f.message}`);
+    // Once the glossary lists the parties, a statement uses its words: a
+    // guardian is some record's guardian (a bare "guardian" may follow once
+    // the statement has named which), and a signer that waits is a nominee.
+    if (parties.parties.length) {
+      const text = statementText(s);
+      // "the guard's owner, and its guardian" names the record as well.
+      const its = text.search(/\b(guard|register)['’]s\b/i);
+      const at = [text.search(/\b(guard|register)(['’]s|-)\s*guardian/i), its === -1 ? -1 : text.slice(its).search(/\bits guardian/i) + (text.slice(its).search(/\bits guardian/i) === -1 ? 0 : its)].filter((i) => i !== -1);
+      const named = at.length ? Math.min(...at) : -1;
+      const bare = text.replace(/\b(guard|register)(['’]s|-)\s*guardian/gi, (m) => ' '.repeat(m.length)).replace(/\bits guardian/gi, (m) => (named !== -1 ? 'its ' + ' '.repeat(m.length - 4) : m)).search(/(^|[^\w'-])guardian/i);
+      if (bare !== -1 && (named === -1 || bare < named))
+        add(s.file, s.line, 'party', `${s.id}: "guardian" names no record; write the guard's guardian or the register's guardian, at least where the statement first names it`);
+      if (/\bwaiting signers?\b/i.test(text)) add(s.file, s.line, 'party', `${s.id}: write "nominee" for a signer that waits`);
+    }
+    // **Refused for:** names glossary parties, once the glossary lists them,
+    // read by the same rule the catalogue keys it by.
+    // Every refusal says whom it is refused for, once the glossary lists
+    // the parties (design ruling 2026-11-29): a party list, "anyone but …",
+    // or "anyone." for a refusal that does not turn on who asks.
+    if (s.kind === 'refusal' && s.parts['Refused for'] == null && parties.parties.length)
+      add(s.file, s.line, 'party', `${s.id}: a refusal needs a **Refused for:** line (the parties it is refused for, "anyone but …", or "anyone.")`);
+    if (s.parts['Refused for'] != null && parties.parties.length)
+      for (const e of readRefusedFor(s.parts['Refused for'], parties).errors) add(s.file, s.partLines['Refused for'], 'party', `${s.id}: **Refused for:** ${e}`);
+    // **Holds through:** names glossary conditions, once the glossary lists them.
+    if (s.parts['Holds through'] != null && parties.conditions.length)
+      for (const e of readHoldsThrough(s.parts['Holds through'], parties).errors) add(s.file, s.partLines['Holds through'], 'party', `${s.id}: **Holds through:** ${e}`);
   }
 
   // Item 9: references by id, or in the owed form. Every text that can cite a
@@ -223,12 +256,7 @@ export function checkSpec(parsed, opts = {}) {
   // A model belongs to the domain of the statements beside it; a model in a
   // file of its own (§3.5 lets a domain split its files) belongs to the domain
   // most of its guards come from, whatever their order, ties by code.
-  const modelCode = (m) => {
-    const tally = new Map();
-    for (const r of m.steps) for (const id of statementIds(r['Guarded by'])) tally.set(id.slice(0, 3), (tally.get(id.slice(0, 3)) ?? 0) + 1);
-    const byGuards = [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
-    return (statements.find((s) => s.file === m.file) ?? {}).code ?? byGuards;
-  };
+  const modelCode = (m) => modelDomain(m, statements);
   const citers = [
     ...statements.map((s) => ({ who: s.id, self: s.id, code: s.code, key: s.id, file: s.file, line: s.line, text: statementText(s) })),
     // A model is named in an owed row's "Cited by" as "Model: <name>".
@@ -344,6 +372,19 @@ export function checkSpec(parsed, opts = {}) {
       for (const c of cites) {
         if (retired.has(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which is retired`);
         else if (missing(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which does not exist`);
+        // A row that scopes a refusal's parties to its step names parties of
+        // the statement's own **Refused for:** list, and no others.
+        const scoped = rowParties(r['Refused by'], c);
+        if (scoped && parties.parties.length) {
+          const st = byId.get(c);
+          const own = st?.kind === 'refusal' ? readRefusedFor(st.parts?.['Refused for'], parties) : null;
+          if (!own || own.anyone || !own.keys.length) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c} to parties, and ${c} lists none in a **Refused for:**`);
+          else for (const e of scoped) {
+            const k = readPartyEntry(e, parties);
+            if (k.error) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c}: ${k.error}`);
+            else if (!own.keys.includes(k.key)) add(m.file, r.line, 'party', `model "${m.name}": the refusal of "${r.Step}" scopes ${c} to "${e}", which is not in its **Refused for:**`);
+          }
+        }
       }
     }
     for (const st of stepNames) if (!refused.has(st)) add(m.file, m.line, 'model', `model "${m.name}": the step "${st}" has no refusal out of state`);

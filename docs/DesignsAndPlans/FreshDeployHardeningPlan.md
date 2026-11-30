@@ -61,7 +61,7 @@ passed by hand. *Change:* the shared deployments reader falls back to
 `.vpfiMirror` on a mirror chain.
 
 **6. Restoring the testnet's operating settings was manual.** Service
-capacity, its escrow, the arming fee, the capacity curves, auto-extend, lender
+capacity, its set-aside, the arming fee, the capacity curves, auto-extend, lender
 intents, the routing perk, fee entitlement, the reward grace, the remittance
 keeper and the keeper role were read off the archived Diamonds and written one
 transaction at a time. The rewards launch anchor was set by hand. *Change:* a

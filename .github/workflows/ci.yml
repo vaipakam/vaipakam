@@ -377,7 +377,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -1205,6 +1205,7 @@ jobs:
         run: |
           if [ -d docs/CanonicalSpec ]; then
             node packages/canonical-spec/bin/check.mjs
+            node packages/canonical-spec/bin/catalogue.mjs
           else
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
@@ -1647,6 +1648,126 @@ jobs:
       # node and git only.
       - name: The deploy rehearsal driver
         run: bash contracts/script/rehearse.test.sh
+
+      # The rehearsal gate on a real fresh deploy (#3896): the deploy scripts'
+      # side (input digest, override, records). Needs node and git only.
+      - name: The rehearsal gate on a real deploy
+        run: bash contracts/script/lib/rehearsal-gate.test.sh
+
+  # The specification's tags and gap report (#3948, CanonicalSpecDesign
+  # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
+  # test, a contract, an app or a package test, and the job is seconds (only
+  # tagged Solidity files are parsed, by a pinned solc stopped after parsing).
+  # It refuses a tag that names no obligation of the committed catalogue and
+  # keeps the gap report, generated here and never committed.
+  spec-tags:
+    name: specification tags (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      # solc 0.8.29, the version the contracts pin, checked against the
+      # checksum the Solidity project publishes for this build.
+      - name: Install solc 0.8.29 (parse only)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/solc" \
+            https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.29+commit.ab55807c
+          echo "18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+
+      - name: The catalogue, the tag readers and the gap report
+        run: node --test packages/canonical-spec/test/catalogue.test.mjs
+
+      - name: The trace pages and the pull-request check
+        run: node --test packages/canonical-spec/test/trace.test.mjs
+
+      - name: Every tag names an obligation of the catalogue
+        run: |
+          mkdir -p "$RUNNER_TEMP/spec-report"
+          node packages/canonical-spec/bin/tags.mjs --report "$RUNNER_TEMP/spec-report/gap-report.md"
+          head -n 40 "$RUNNER_TEMP/spec-report/gap-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # One page per statement (its tests, the code citing it, the review
+      # verdict) and the reverse view from code to statements. This job runs
+      # no test, so the pages say the results are not in this report.
+      - name: The trace pages
+        run: node packages/canonical-spec/bin/trace.mjs --out "$RUNNER_TEMP/spec-report/trace"
+
+      # A pull request that changes a function or error carrying a statement
+      # id must name that id in its "## Statements" section. The reached
+      # statements' contract tests run in the next job.
+      - name: A change to tagged code names its statements
+        id: pr
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node packages/canonical-spec/bin/pr-check.mjs --base "$BASE_SHA" \
+            --body "$RUNNER_TEMP/pr-body.md" --selection "$RUNNER_TEMP/spec-report/selection.json"
+          sel="$RUNNER_TEMP/spec-report/selection.json"
+          {
+            echo "match_path=$(node -p "require('$sel').forgeMatchPath")"
+            echo "match_test=$(node -p "require('$sel').forgeMatchTest")"
+          } >> "$GITHUB_OUTPUT"
+          node -e "const s=require('$sel'); if (s.scriptTests.length) console.log('Other tests of the reached statements (run in their packages\' own jobs):\n' + s.scriptTests.join('\n'))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the gap report, the trace pages and the selection
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: spec-report
+          path: ${{ runner.temp }}/spec-report
+          if-no-files-found: ignore
+
+    outputs:
+      match_path: ${{ steps.pr.outputs.match_path }}
+      match_test: ${{ steps.pr.outputs.match_test }}
+
+  # The contract tests of the statements a pull request reaches through
+  # tagged code (#3948). Runs only when there are some: code carries
+  # statement ids from the refactor on.
+  spec-statement-tests:
+    name: tests of the statements a change reaches
+    needs: spec-tags
+    if: needs.spec-tags.outputs.match_test != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        with:
+          # Pinned by number in lockstep with the release gate (#1984).
+          version: v1.8.6
+
+      - name: The reached statements' contract tests
+        working-directory: contracts
+        env:
+          FOUNDRY_PROFILE: default
+          MATCH_PATH: ${{ needs.spec-tags.outputs.match_path }}
+          MATCH_TEST: ${{ needs.spec-tags.outputs.match_test }}
+        run: forge test --match-path "$MATCH_PATH" --match-test "$MATCH_TEST" -vv
 
   offchain-data-warm:
     name: ops/offchain-data-warm (typecheck + tests)

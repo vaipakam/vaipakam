@@ -1,10 +1,10 @@
-// Watch-only live review of the asset trust tiers and token search (#3446,
-// RB-ASSET-TRUST; live tier, run after each deploy), through the shared
-// watch-only wallet (watch-wallet.cjs). On Borrow each suggested token is
-// picked and its trust line read, so the deployed build is seen reading the
-// deployed index's rankings (on the test networks, which the keeper does not
-// rank, a test network or test token line; an index that cannot answer is
-// stated). Then "Another token…" is searched by a short name and the hits
+// Watch-only live review of the asset trust badge and token search (#3446,
+// #4077, RB-ASSET-TRUST; live tier, run after each deploy), through the
+// shared watch-only wallet (watch-wallet.cjs). On Borrow each suggested token
+// is picked and its trust line read, so the deployed build is seen reading
+// the deployed Diamond's liquidity tier and, where a fresh stored list
+// exists, the index's rank line (the test networks have no stored list, so
+// no rank line shows there). Then "Another token…" is searched by a short name and the hits
 // printed. Nothing is reviewed or signed. The verdicts themselves are covered
 // by the CI-Anvil spec (59-asset-trust.spec.ts).
 // Usage: node e2e/live/asset-trust-watch.cjs <address>  (screenshots go to

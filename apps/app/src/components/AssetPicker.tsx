@@ -19,7 +19,8 @@ import { usePublicClient } from 'wagmi';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { useTokenSecurity } from '../data/tokenSecurity';
-import { reputationNotice, useTokenReputation } from '../data/tokenReputation';
+import { RANK_SOURCES, tierStatement, useLiquidityTiers, useRankLines } from '../data/assetTrust';
+import { formatDate } from '../lib/format';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { shortAddress } from '../lib/format';
@@ -133,17 +134,13 @@ export function AssetPicker({
     readChain.chainId,
     showCustom && isAddressLike(value) ? value : undefined,
   );
-  // #1036 fallback layer — the market-listing SOFT signal beside the
-  // security verdict. Complementary, not redundant: GoPlus says
-  // "booby-trapped or not", CoinGecko says "does the market know this
-  // token at all", and a positive match doubles as identity
-  // confirmation against paste mistakes. Renders nothing on chains
-  // without market data (testnets) and nothing on a failed lookup.
-  const reputation = useTokenReputation(
-    readChain.chainId,
-    showCustom && isAddressLike(value) ? value : undefined,
-  );
-  const reputationLine = reputationNotice(reputation.data);
+  // #4077 — beside the security verdict, the platform's own liquidity tier
+  // (read on chain, depends on nobody), then any outside rank the keeper
+  // has stored for a switched-on source. The browser calls no market-data
+  // provider itself.
+  const pasted = showCustom && isAddressLike(value) ? value : undefined;
+  const tiers = useLiquidityTiers(pasted);
+  const ranks = useRankLines(pasted);
 
   const menuOptions = useMemo<SelectMenuOption[]>(
     () => [
@@ -222,10 +219,41 @@ export function AssetPicker({
       ) : showCustom && isAddressLike(value) && security.isError ? (
         <span className="field-hint">{copy.tokenSecurity.pickerUnknown}</span>
       ) : null}
-      {showCustom && isAddressLike(value) && reputationLine !== null ? (
-        <span className="field-hint">{reputationLine}</span>
+      {/* The error first: a failed refetch keeps the last tier in `data`,
+          and showing it would present an old reading as the current one. */}
+      {pasted !== undefined && tiers.isError ? (
+        <span className="field-hint">{copy.tokenSecurity.tierUnread}</span>
+      ) : pasted !== undefined && tiers.data ? (
+        <TierHint statement={tierStatement(tiers.data)} />
       ) : null}
+      {pasted !== undefined
+        ? (ranks.data ?? []).map((r) => (
+            <span key={r.source} className="field-hint" data-testid={`asset-rank-${r.source}`}>
+              {copy.tokenSecurity.rankLine(String(r.rank), RANK_SOURCES[r.source], formatDate(r.listedAt))}
+            </span>
+          ))
+        : null}
       {hint ? <span className="field-hint">{hint}</span> : null}
     </div>
+  );
+}
+
+/** The tier line, and why a lower tier applies when the confidence check
+ *  holds it below what the pools measure. */
+function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }) {
+  if (statement.kind === 'tierZero') {
+    return (
+      <span className="field-hint" data-testid="asset-tier">
+        {copy.tokenSecurity.tierIlliquid}
+      </span>
+    );
+  }
+  return (
+    <span className="field-hint" data-testid="asset-tier">
+      {copy.tokenSecurity.tierLine(String(statement.tier))}
+      {statement.heldBy
+        ? ` ${copy.tokenSecurity.tierHeld(String(statement.heldBy.measured), String(statement.heldBy.confirmed))}`
+        : null}
+    </span>
   );
 }

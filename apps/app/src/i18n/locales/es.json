@@ -234,9 +234,11 @@
       "matchesHidden_other": "{{count}} ofertas coincidentes están ocultas porque una revisión de seguridad independiente marcó uno de sus tokens como peligroso.",
       "matchesUnscreenedTail": "Hay más ofertas coincidentes además de las revisadas aquí. No se recomiendan sin una revisión de seguridad. El Libro de ofertas las muestra todas y marca las que la revisión de seguridad señala.",
       "matchesOfferBookLink": "Abrir el Libro de ofertas",
-      "reputationListedTop": "Listado de mercado encontrado: {{name}}{{symbolSuffix}}, puesto #{{rank}} por tamaño de mercado. Verifica que coincida con el token que querías.",
-      "reputationListedDeep": "Listado de mercado encontrado: {{name}}{{symbolSuffix}} — fuera del top 200 por tamaño de mercado. Los tokens más pequeños se mueven con más dificultad y desaparecen más rápido; revisa el proyecto.",
-      "reputationUnlisted": "No se encontró listado de mercado para esta dirección — el mercado más amplio no conoce este token. Eso por sí solo no lo hace malo, pero verifica la dirección del contrato con el proyecto antes de operar con él."
+      "tierIlliquid": "Nivel de liquidez 0 de 3: la propia medición en cadena de la plataforma encuentra en los pools de este token muy poca profundidad para llegar al nivel 1. Más alto es más profundo.",
+      "tierLine": "Nivel de liquidez {{tier}} de 3: la medida propia de la plataforma, en cadena, de cuánto de este token pueden absorber sus pools. Más alto es más profundo.",
+      "tierHeld": "Sus pools miden el nivel {{measured}}, pero el límite de confianza de la plataforma para este token es el nivel {{confirmed}}, así que se aplica el nivel más bajo.",
+      "tierUnread": "No pudimos leer el nivel de liquidez de este token ahora mismo.",
+      "rankLine": "Puesto n.º {{rank}} por tamaño de mercado en la lista de {{source}} del {{date}}. Datos de {{source}}."
     },
     "signing": {
       "intro_zero": "Confirmarás {{count}} veces en tu wallet, en este orden:",
@@ -3313,7 +3315,12 @@
       "networkFallback": "red #{{id}}",
       "unknown": "desconocido",
       "amountTooPrecise": "{{symbol}} no se puede dividir tanto: usa como máximo {{decimals}} decimales.",
-      "amountBelowOfferFloor": "La oferta más pequeña que acepta el protocolo en este token es de {{min}} {{symbol}}. Introduce al menos esa cantidad."
+      "amountBelowOfferFloor": "La oferta más pequeña que acepta el protocolo en este token es de {{min}} {{symbol}}. Introduce al menos esa cantidad.",
+      "serviceReference": "Referencia {{reference}}. Indícala si contactas con soporte.",
+      "readNoAnswer": "El indexador no respondió, así que no hay referencia para esta lectura.",
+      "readNoReference": "El indexador respondió con un error, pero no dio ninguna referencia para esta lectura.",
+      "chainReadFailed": "La lectura de la red falló; no hay referencia para ella.",
+      "chainReadAlsoFailed": "La lectura de la red también falló; no hay referencia para ella."
     },
     "stepNav": {
       "progressAria": "Progreso",
@@ -4037,6 +4044,20 @@
       "withdrawHeld": "La cuenta está bloqueada o su cola está llena, así que no se pagó nada: el importe se quedó en tu bóveda. Vuelve a retirarlo cuando la cuenta pueda poner un pago en cola.",
       "queueFullNote": "Esta cuenta tiene 16 pagos y transferencias en espera, el máximo, así que no se puede poner en cola un nuevo retiro hasta que uno se pague o se cancele.",
       "nftNotHeld": "Esta billetera no tiene ese token (o no esa cantidad), así que no hay nada que depositar."
+    },
+    "protectOffer": {
+      "title": "¿Proteger esta cuenta?",
+      "lead": "Este es tu primer depósito. La protección es tu decisión: puedes activarla ahora, más tarde o nunca.",
+      "off": "Tal como está, lo que deposites puede retirarse a tu wallet o usarse de inmediato.",
+      "on": "Con la protección activada, lo que deposites sería tu saldo Protegido: un retiro a una wallet espera tu plazo de protección. Tu saldo Disponible sería cero.",
+      "ready": "Tu saldo Disponible es lo que tus propios pasos en la plataforma pueden gastar de inmediato. Lo aumentas directamente desde tu wallet al instante, o desde el saldo Protegido tras el plazo. Nunca paga a una wallet.",
+      "recovery": "La protección necesita una dirección de recuperación, que configuras con la propia firma de esa dirección.",
+      "setUp": "Configurar ahora",
+      "later": "Recordármelo más tarde",
+      "laterNote": "No cambió nada. Te lo recordaremos una vez, si esta bóveda llega a 1,000 {{unit}}.",
+      "reminder": "Esta bóveda vale al menos 1,000 {{unit}} y la protección está desactivada. Este recordatorio se muestra una sola vez; la protección sigue siendo tu decisión.",
+      "hide": "Ocultar",
+      "unitNoSymbol": "en la moneda de referencia del protocolo"
     },
     "protection": {
       "title": "Protección de la bóveda",
