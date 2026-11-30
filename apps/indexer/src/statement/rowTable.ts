@@ -125,6 +125,8 @@ export interface RowLeg {
 export interface TxScope {
   /** Every decoded event in the same transaction on the same loan, in log order. */
   events: ReadonlyArray<{ name: string; args: Args }>;
+  /** The place of the event being read in `events`, where known. */
+  self?: number;
 }
 
 export interface RowRule {
@@ -216,11 +218,71 @@ const ONE_FIGURE_SETTLEMENTS = [
   'RefinancePayoffSettled',
 ] as const;
 
+const isTrue = (v: unknown) => v === true || v === 'true';
+
+/**
+ * Whether a fallback retry in the transaction went through as a sale: no
+ * failed retry, nothing restored to custody, and no match settling it (a
+ * match's figures are its own event's). `whenAbsent` is the answer when the
+ * transaction states no retry outcome.
+ */
+const retrySucceeded = (tx: TxScope, whenAbsent: boolean) => {
+  if (sameTx(tx, 'InternalMatchExecuted')) return false;
+  if (tx.events.some((e) => e.name === 'FallbackCustodyMoved' && Number(e.args.move) === FALLBACK_MOVE.RetryRestored)) return false;
+  const outcome = tx.events.find((e) => e.name === 'ClaimRetryExecuted');
+  return outcome ? isTrue(outcome.args.succeeded) : whenAbsent;
+};
+
 const terminalForcedSale = (tx: TxScope) =>
   tx.events.some((e) => e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC);
 
 /** The richer statements of one interest payment, which take precedence over `LoanInterestPaid`. */
 const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as const;
+
+/**
+ * Which of a transaction's LoanInterestPaid events a richer statement of the
+ * same payment already covers. One transaction may carry several payments on
+ * one loan (a contract can repay part, then the rest), so the pairing is per
+ * payment, never "any richer event in the transaction":
+ *
+ *  - a LoanSettlementBreakdown covers the one whose gross is its interest
+ *    plus its late fee, and an InterestPaymentBooked the one whose gross is
+ *    what it recovered (the figure each passes on);
+ *  - a one-figure settlement or a terminal forced sale covers the LAST one
+ *    still uncovered: it ends the loan, so no payment on the loan can come
+ *    after it in the transaction, and its own interest statement is the last.
+ *    A richer statement whose figure matches none covers the last uncovered
+ *    one too, so one payment is never counted twice.
+ *
+ * Returns the places (in `tx.events`) of the covered ones.
+ */
+export function coveredInterest(tx: TxScope): Set<number> {
+  const covered = new Set<number>();
+  const lip = tx.events.flatMap((e, i) => (e.name === 'LoanInterestPaid' ? [i] : []));
+  let unpaired = 0;
+  const claimBy = (gross: bigint) => {
+    const i = lip.find((j) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
+    if (i !== undefined) covered.add(i);
+    else unpaired++;
+  };
+  for (const e of tx.events) {
+    if (e.name === 'LoanSettlementBreakdown') claimBy(num(e.args.interest) + num(e.args.lateFee));
+    else if (e.name === 'InterestPaymentBooked') claimBy(num(e.args.recovered));
+    else if (
+      (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name) ||
+      (e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC)
+    )
+      unpaired++;
+  }
+  // A richer statement whose figure matched none still covers one: the last
+  // uncovered, so a payment is never counted twice.
+  for (; unpaired > 0; unpaired--) {
+    const i = [...lip].reverse().find((j) => !covered.has(j));
+    if (i === undefined) break;
+    covered.add(i);
+  }
+  return covered;
+}
 
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
 
@@ -431,7 +493,12 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'LoanInterestPaid',
     amount: { arg: 'gross' },
     asset: { arg: 'asset' },
-    when: (_a, tx) => !sameTx(tx, ...RICHER_INTEREST, ...ONE_FIGURE_SETTLEMENTS) && !terminalForcedSale(tx),
+    // Read per payment (see coveredInterest); without its place in the
+    // transaction, any richer statement there covers it.
+    when: (_a, tx) =>
+      tx.self === undefined || tx.self < 0
+        ? !sameTx(tx, ...RICHER_INTEREST, ...ONE_FIGURE_SETTLEMENTS) && !terminalForcedSale(tx)
+        : !coveredInterest(tx).has(tx.self),
     legs: [
       {
         party: { holder: 'borrower' },
@@ -823,6 +890,25 @@ export const ROW_RULES: readonly RowRule[] = [
       { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
     ],
   },
+  // What the partial swap sold for beyond the principal it retired and the
+  // interest the same transaction states: held in the borrower's vault for
+  // the borrower holder. Each figure is the chain's own.
+  {
+    id: 'SwapToRepayPartialExecuted.surplus',
+    event: 'SwapToRepayPartialExecuted',
+    amount: { diff: { from: 'principalOut', less: 'partialPrincipal' } },
+    lessSameTx: { event: 'LoanInterestPaid', arg: 'gross' },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'in',
+        kind: 'Extra returned',
+        side: 'borrower',
+        note: 'What the swap brought beyond the principal and interest it paid, held in your vault for the borrower position.',
+      },
+    ],
+  },
   {
     id: 'SwapToRepayIntentFilled.consumed',
     event: 'SwapToRepayIntentFilled',
@@ -970,6 +1056,90 @@ export const ROW_RULES: readonly RowRule[] = [
     ],
   },
 
+  // A default that settles with no sale and no fallback: the collateral is
+  // handed to the lender side in kind (an ERC-20 loan), or the renter's
+  // prepaid rent is kept (a rental). No event of this route states the
+  // amount, so both are named gaps.
+  {
+    id: 'LoanDefaulted.inKind',
+    event: 'LoanDefaulted',
+    amount: { unstated: 'A default that hands the collateral over does not state how much was handed over.' },
+    asset: { loan: 'collateral' },
+    erc20Only: true,
+    when: (_a, tx) => !sameTx(tx, 'ForcedSaleSettled', 'LoanFallbackPending', 'FallbackCustodyMoved', 'InternalMatchExecuted'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanDefaulted.rental',
+    event: 'LoanDefaulted',
+    amount: { unstated: 'A rental’s default does not state the prepaid rent and buffer it kept.' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower', note: 'The prepaid rent and its buffer are kept at a default.' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
+  // A rental's partial repayment: the event states the days paid, not the rent.
+  {
+    id: 'PartialRepaid.rent',
+    event: 'PartialRepaid',
+    amount: { unstated: 'A rental’s partial repayment states the days paid, not the rent.' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
+  // An offset's completion returns the old lender's principal, with any
+  // shortfall; its interest is stated by LoanInterestPaid, and no event
+  // states the rest.
+  {
+    id: 'OffsetCompleted.principal',
+    event: 'OffsetCompleted',
+    amount: { unstated: 'An offset’s completion does not state the principal and any shortfall it paid.' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { arg: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+
+  // A retried fallback sale that went through (not settled by a match): the
+  // collateral it sold, and the proceeds, whose split is not stated.
+  {
+    id: 'FallbackCustodyMoved.retrySold',
+    event: 'FallbackCustodyMoved',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    counter: { asset: { loan: 'principal' } },
+    when: (a, tx) => Number(a.move) === FALLBACK_MOVE.RetryPulled && retrySucceeded(tx, true),
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    id: 'ClaimRetryExecuted.lender',
+    event: 'ClaimRetryExecuted',
+    amount: { unstated: 'A retried sale states its whole proceeds, not the lender’s part of them.' },
+    asset: { loan: 'principal' },
+    when: (a, tx) => isTrue(a.succeeded) && !sameTx(tx, 'InternalMatchExecuted'),
+    legs: [{ party: { holder: 'lender' }, direction: 'in', kind: 'Liquidation or default proceeds received', side: 'lender' }],
+  },
+  {
+    id: 'ClaimRetryExecuted.borrower',
+    event: 'ClaimRetryExecuted',
+    amount: { unstated: 'A retried sale states its whole proceeds, not what was left for the borrower.' },
+    asset: { loan: 'principal' },
+    when: (a, tx) => isTrue(a.succeeded) && !sameTx(tx, 'InternalMatchExecuted'),
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+
   // Fees.
   {
     id: 'ExtensionFeeCharged.fee',
@@ -1068,7 +1238,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   // Status and lifecycle.
   LoanStatusChanged: 'A status change; the amounts are stated by the settlement events of the same transaction.',
   LoanSettled: 'A status change; moves nothing.',
-  LoanDefaulted: 'A status change; the amounts are stated by the settlement events of the same transaction.',
   LoanFallbackPending: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
   LiquidationFallback: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
   LiquidationFallbackSplit: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
@@ -1084,7 +1253,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
-  OffsetCompleted: 'The close of an offset; the amounts are stated by the settlement events of the same transaction.',
   RefinancePayoffPulled: 'The wallet’s share of a payoff stated in full by RefinancePayoffSettled.',
   OffsetOfferCreated: 'An offer; moves nothing until accepted.',
   LoanSaleOfferLinked: 'A listing; moves nothing.',
@@ -1103,7 +1271,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
   SettlementLegReleased: 'The parked leg of a settlement already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
-  ClaimRetryExecuted: 'A retried sale; the amounts are stated by FallbackCustodyMoved and the claims.',
   BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
   LoanReserveFunded: 'Money set aside inside the holder’s own vault.',

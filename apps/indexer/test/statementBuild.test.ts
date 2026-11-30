@@ -99,6 +99,9 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'IntegratorShareSettled.amount': { delivered: true },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
+  'FallbackCustodyMoved.retrySold': { move: FALLBACK_MOVE.RetryPulled },
+  'ClaimRetryExecuted.lender': { succeeded: true },
+  'ClaimRetryExecuted.borrower': { succeeded: true },
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -691,5 +694,88 @@ describe('statement rows: review round 4 (#4106)', () => {
       ev('LoanSettlementBreakdown', { principal: '1000', interest: '10', lateFee: '0', treasuryShare: '1' }, { tx }),
     ];
     expect(buildStatement(input(LENDER, erc20)).rows.map((r) => r.rule)).toEqual(['LoanSettlementBreakdown.principal', 'LoanSettlementBreakdown.interest']);
+  });
+});
+
+describe('statement rows: review round 5 (#4106)', () => {
+  it('shows the surplus a partial swap-to-repay holds for the borrower', () => {
+    const tx = '0x' + '51'.repeat(32);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('SwapToRepayPartialExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '150', partialPrincipal: '100' }, { tx }),
+    ];
+    const extra = buildStatement(input(BORROWER, events)).rows.filter((r) => r.rule === 'SwapToRepayPartialExecuted.surplus');
+    expect(extra.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Extra returned', 'in', '40']]);
+  });
+
+  it('lists a rental partial repayment as a named gap for both sides', () => {
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
+    const e = [ev('PartialRepaid', { amountRepaid: '3', newPrincipal: '7' })];
+    for (const [w, kind] of [[LENDER, 'Rental fee received'], [BORROWER, 'Rental fee paid']] as const) {
+      const rows = buildStatement(input(w, e, rental)).rows;
+      expect(rows.map((r) => [r.kind, r.amount, r.asset, r.valueReason])).toEqual([[kind, null, PREPAY, 'amount not stated']]);
+    }
+    // An ERC-20 loan's partial repayment keeps its stated principal row.
+    expect(buildStatement(input(LENDER, e)).rows.map((r) => [r.rule, r.amount])).toEqual([['PartialRepaid.amountRepaid', '3']]);
+  });
+
+  it('lists a successful fallback retry: the collateral sold and the proceeds as named gaps', () => {
+    const tx = '0x' + '52'.repeat(32);
+    const ok = [
+      ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryPulled, asset: WETH, amount: '7', counterparty: LENDER }, { tx }),
+      ev('ClaimRetryExecuted', { succeeded: true, proceeds: '500' }, { tx }),
+    ];
+    expect(buildStatement(input(BORROWER, ok)).rows.map((r) => [r.kind, r.amount])).toEqual([
+      ['Collateral sold', '7'],
+      ['Extra returned', null],
+    ]);
+    expect(buildStatement(input(LENDER, ok)).rows.map((r) => [r.kind, r.amount])).toEqual([['Liquidation or default proceeds received', null]]);
+    // A failed retry restores the collateral and moves nothing.
+    const failedTx = '0x' + '53'.repeat(32);
+    const failed = [
+      ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryPulled, asset: WETH, amount: '7' }, { tx: failedTx }),
+      ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryRestored, asset: WETH, amount: '7' }, { tx: failedTx }),
+      ev('ClaimRetryExecuted', { succeeded: false, proceeds: '0' }, { tx: failedTx }),
+    ];
+    expect(buildStatement(input(BORROWER, failed)).rows).toEqual([]);
+    expect(buildStatement(input(LENDER, failed)).rows).toEqual([]);
+  });
+
+  it('lists the principal an offset completion returns as a named gap', () => {
+    const e = [ev('OffsetCompleted', { borrower: BORROWER, newOfferId: '9', newStatus: 1 })];
+    expect(buildStatement(input(BORROWER, e)).rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Principal repaid', 'out', null]]);
+    expect(buildStatement(input(LENDER, e)).rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Principal returned', 'in', null]]);
+  });
+
+  it('keeps a partial repayment’s interest when a full repayment follows in the same transaction', () => {
+    const tx = '0x' + '54'.repeat(32);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '900' }, { tx }),
+      ev('LoanInterestPaid', { asset: USDC, gross: '5' }, { tx }),
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '5', lateFeePaid: '0' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '900', interest: '5', lateFee: '0', treasuryShare: '1' }, { tx }),
+    ];
+    const interest = buildStatement(input(LENDER, events)).rows.filter((r) => r.kind === 'Interest received');
+    expect(interest.map((r) => [r.rule, r.amount])).toEqual([
+      ['LoanInterestPaid.gross', '10'],
+      ['LoanSettlementBreakdown.interest', '5'],
+    ]);
+  });
+});
+
+describe('statement rows: defaults settled with no sale (#4106 round 5 scout)', () => {
+  it('lists an in-kind default and a rental default as named gaps, and nothing extra for a sold default', () => {
+    const d = [ev('LoanDefaulted', { riskAndTermsConsentFromBoth: true, newStatus: 2 })];
+    expect(buildStatement(input(LENDER, d)).rows.map((r) => [r.kind, r.amount, r.asset])).toEqual([['Collateral received instead', null, WETH]]);
+    expect(buildStatement(input(BORROWER, d)).rows.map((r) => [r.kind, r.amount])).toEqual([['Collateral handed over', null]]);
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
+    expect(buildStatement(input(LENDER, d, rental)).rows.map((r) => [r.kind, r.asset, r.feeReason])).toEqual([['Rental fee received', PREPAY, FEE_UNSTATED]]);
+    const tx = '0x' + '55'.repeat(32);
+    const sold = [
+      ev('ForcedSaleSettled', { kind: 2, lenderPaid: '900', debtPaid: '0' }, { tx }),
+      ev('LoanDefaulted', { riskAndTermsConsentFromBoth: true, newStatus: 2 }, { tx }),
+    ];
+    expect(buildStatement(input(LENDER, sold)).rows.filter((r) => r.event === 'LoanDefaulted')).toEqual([]);
   });
 });

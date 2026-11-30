@@ -205,6 +205,8 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanRepaid.rent',
   'LoanRepaid.lateFee',
   'LoanPreclosedDirect.rent',
+  'PartialRepaid.rent',
+  'LoanDefaulted.rental',
 ]);
 
 const lc = (s: string) => s.toLowerCase();
@@ -442,7 +444,11 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       const loanId = rule.loanArg ? loanIdArg(ev.args[rule.loanArg]) : ev.loanId;
       if (rule.loanArg && loanId === null) continue;
       if (input.loanId !== undefined && loanId !== input.loanId) continue;
-      const tx: TxScope = { events: (scopes.get(scopeKey(ev.txHash, loanId)) ?? [ev]).map((e) => ({ name: e.kind, args: e.args })) };
+      const scoped = scopes.get(scopeKey(ev.txHash, loanId)) ?? [ev];
+      const tx: TxScope = {
+        events: scoped.map((e) => ({ name: e.kind, args: e.args })),
+        self: scoped.findIndex((e) => e.block === ev.block && e.logIndex === ev.logIndex),
+      };
       const opening = loanId === null ? undefined : input.openings.get(loanId);
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
