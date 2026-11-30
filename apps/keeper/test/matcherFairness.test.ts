@@ -4,6 +4,7 @@
  * before anyone else's are looked at.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { multicallFromReads } from './helpers/multicallFromReads';
 import { fairPairs, pairSpaceFrom } from '../src/fairPairs';
 import {
   MAX_PREVIEW_CALLS_PER_TICK,
@@ -248,6 +249,7 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
       }),
       waitForTransactionReceipt: vi.fn(async () => ({ status: 'success', logs: [] })),
     };
+    Object.assign(client, { multicall: multicallFromReads(client.readContract) });
     const wallet = {
       account: { address: addr(0xaa), type: 'local' },
       chain: undefined,
