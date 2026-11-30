@@ -269,6 +269,9 @@ export function interestPairs(tx: TxScope): Map<number, number> {
   const lip = tx.events.flatMap((e, i) => (e.name === 'LoanInterestPaid' ? [i] : []));
   const unpaired: number[] = [];
   const claimBy = (by: number, gross: bigint) => {
+    // A payment of no interest emits no LoanInterestPaid, so it claims none:
+    // an earlier payment's event in the same transaction stays its own.
+    if (gross === 0n) return;
     const i = lip.find((j) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
     if (i !== undefined) covered.set(i, by);
     else unpaired.push(by);
@@ -1034,6 +1037,21 @@ export const ROW_RULES: readonly RowRule[] = [
   },
 
   {
+    id: 'LoanObligationTransferred.rent',
+    event: 'LoanObligationTransferred',
+    // A rental handover pays the rent accrued so far, and any shortfall of a
+    // shorter replacement term, from the exiting renter's prepay; no event
+    // states it.
+    amount: { unstated: 'A rental handover states no rent paid. There may be none.' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    legs: [
+      { party: { arg: 'originalBorrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
+  {
     id: 'LoanSold.price',
     event: 'LoanSold',
     amount: { unstated: 'The events of a direct sale do not state its price.' },
@@ -1129,6 +1147,21 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [
       { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
+  {
+    id: 'LoanPreclosedDirect.lateFee',
+    event: 'LoanPreclosedDirect',
+    // A rental closed in its grace window also pays a late fee from the
+    // buffer, which the event's figure leaves out.
+    amount: { unstated: 'A rental close states the rent, not a late fee paid in the grace window. There may be none.' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Late fee received', side: 'lender' },
     ],
   },
 
@@ -1241,6 +1274,37 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [{ party: { arg: 'lender' }, direction: 'out', kind: 'Treasury fee paid in VPFI', side: 'lender' }],
   },
+  // The Full tariff an accept charges each opted-in party in VPFI. The stamp
+  // names no party, so each leg takes the party the same transaction's
+  // LoanInitiated names.
+  {
+    id: 'FeeEntitlementStamped.borrowerTariff',
+    event: 'FeeEntitlementStamped',
+    amount: { arg: 'borrowerTariffPaid' },
+    asset: 'vpfi',
+    legs: [
+      {
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'borrower' }], holder: 'borrower' },
+        direction: 'out',
+        kind: 'Fee tariff paid in VPFI',
+        side: 'borrower',
+      },
+    ],
+  },
+  {
+    id: 'FeeEntitlementStamped.lenderTariff',
+    event: 'FeeEntitlementStamped',
+    amount: { arg: 'lenderTariffPaid' },
+    asset: 'vpfi',
+    legs: [
+      {
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'lender' }], holder: 'lender' },
+        direction: 'out',
+        kind: 'Fee tariff paid in VPFI',
+        side: 'lender',
+      },
+    ],
+  },
   {
     id: 'NotificationFeeBilled.vpfiAmount',
     event: 'NotificationFeeBilled',
@@ -1317,7 +1381,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   IntentPriorityFill: 'Opens the loan whose LoanInitiated states the amounts.',
   InstantLoanOpened: 'Opens the loan whose LoanInitiated states the amounts.',
   BackstopFilled: 'Opens the loan whose LoanInitiated states the amounts.',
-  FeeEntitlementStamped: 'Records which fee tariff applies; the fee charged is not stated per loan.',
   FeeEntitlementRepriced: 'Records which fee tariff applies; moves nothing.',
   LenderEntryStamped: 'Records a discount tier; moves nothing.',
   TierExclusionUpdated: 'Records a discount tier input; moves nothing.',

@@ -321,9 +321,9 @@ describe('statement rows: scenarios', () => {
       ev('SellerInterestClaimClosed', { seller: LENDER, grossOwed: '90', netOwed: '88', asset: USDC, paid: '58', credited: '0', fullyPaid: true }, { at: T0 + 50 * DAY }),
     ];
     const open = buildLoanView(input(LENDER, events, { to: T0 + 10 * DAY }), 1);
-    expect(open.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '30', open: true });
+    expect(open.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '30', paidInOtherAssets: [], open: true });
     const closed = buildLoanView(input(LENDER, events), 1);
-    expect(closed.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '88', open: false });
+    expect(closed.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '88', paidInOtherAssets: [], open: false });
     expect(open.terms?.interestRateBps).toBe(500);
     // The held balance moves on paths with no event of their own, so the view states none.
     expect('heldForLender' in closed).toBe(false);
@@ -548,7 +548,7 @@ describe('statement rows: review round 2 (#4106)', () => {
     // The second paid the rest: the claim is gone, no mark.
     expect(rows[1]!.markCodes).not.toContain('seller-share-open');
     // The seller's own view: owed in full, paid in full, not open.
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '30', grossPaid: '30', open: false });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '30', grossPaid: '30', paidInOtherAssets: [], open: false });
   });
 
   it('pays the oldest claim first when one seller has two', () => {
@@ -560,8 +560,8 @@ describe('statement rows: review round 2 (#4106)', () => {
       ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '10', net: '10', credited: '0' }, { block: 60 }),
       ev('SellerInterestPaid', { seller: OTHER, asset: USDC, gross: '5', net: '5', credited: '0' }, { block: 60 }),
     ];
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', open: true });
-    expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', open: false });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', paidInOtherAssets: [], open: true });
+    expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidInOtherAssets: [], open: false });
   });
 
   it('states a partial liquidation\'s bonus as a receipt for its liquidator, with no amount', () => {
@@ -688,7 +688,12 @@ describe('statement rows: review round 4 (#4106)', () => {
       ['Late fee paid', '5'],
     ]);
     const closed = [ev('LoanPreclosedDirect', { borrower: BORROWER, interestPaid: '40' })];
-    expect(buildStatement(input(LENDER, closed, rental)).rows.map((r) => [r.kind, r.amount])).toEqual([['Rental fee received', '40']]);
+    // A late fee paid in the grace window is not in the event's figure, and
+    // nothing states whether there was one: a named gap, never a guess.
+    expect(buildStatement(input(LENDER, closed, rental)).rows.map((r) => [r.kind, r.amount])).toEqual([
+      ['Rental fee received', '40'],
+      ['Late fee received', null],
+    ]);
     // An ERC-20 close is stated by its breakdown alone, never twice.
     const tx = '0x' + '43'.repeat(32);
     const erc20 = [
@@ -848,5 +853,55 @@ describe('statement rows: review round 7 (#4106)', () => {
   it('shows no receipt for the collateral a discounted liquidation leaves in the borrower’s vault', () => {
     const rows = buildStatement(input(BORROWER, [ev('LiquidationDiscounted', { liquidator: BUYER, totalDebt: '500', collateralSeized: '60', borrowerSurplus: '40' })])).rows;
     expect(rows.some((r) => r.direction === 'in')).toBe(false);
+  });
+});
+
+describe('statement rows: review round 8 (#4106)', () => {
+  it('lists each party’s Full tariff as VPFI paid, from the party the opening names', () => {
+    const tx = '0x' + '81'.repeat(32);
+    const events = [
+      ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, principal: '1000' }, { tx }),
+      ev('FeeEntitlementStamped', { borrowerMode: 2, lenderMode: 2, borrowerTariffPaid: '7', lenderTariffPaid: '10', cStarOpen: '0', keptFeeNumeraire18: '0' }, { tx }),
+    ];
+    const lender = buildStatement(input(LENDER, events), VPFI).rows.filter((r) => r.asset === VPFI);
+    expect(lender.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Fee tariff paid in VPFI', 'out', '10']]);
+    const borrower = buildStatement(input(BORROWER, events), VPFI).rows.filter((r) => r.asset === VPFI);
+    expect(borrower.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Fee tariff paid in VPFI', 'out', '7']]);
+  });
+
+  it('lists the rent a rental handover pays as a named gap', () => {
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
+    const handover = ev('LoanObligationTransferred', { originalBorrower: BORROWER, newBorrower: BUYER, shortfallPaid: '0' });
+    const paid = buildStatement(input(BORROWER, [handover], rental)).rows;
+    expect(paid.map((r) => [r.kind, r.amount, r.asset])).toEqual([['Rental fee paid', null, PREPAY]]);
+    const got = buildStatement(input(LENDER, [handover], rental)).rows;
+    expect(got.map((r) => [r.kind, r.amount, r.feeReason])).toEqual([['Rental fee received', null, FEE_UNSTATED]]);
+    // An ERC-20 handover has no rent.
+    expect(buildStatement(input(BORROWER, [handover])).rows.some((r) => r.kind === 'Rental fee paid')).toBe(false);
+  });
+
+  it('keeps an earlier payment’s interest when the close in the same transaction charges none', () => {
+    const tx = '0x' + '82'.repeat(32);
+    const events = [
+      ev('LoanInterestPaid', { gross: '10' }, { tx }),
+      ev('PartialRepaid', { repayer: BORROWER, amount: '100' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '900', interest: '0', lateFee: '0', treasuryShare: '0' }, { tx }),
+    ];
+    const interest = buildStatement(input(LENDER, events)).rows.filter((r) => r.kind === 'Interest received');
+    expect(interest.map((r) => r.amount)).toEqual(['10']);
+  });
+
+  it('keeps an in-kind seller-claim close apart from the principal-asset payments', () => {
+    const events = [
+      ev('SellerInterestClaimRecorded', { seller: LENDER, grossAdded: '90', grossOwed: '90', openClaims: '1' }, { at: T0 + 2 * DAY }),
+      ev('SellerInterestPaid', { seller: LENDER, asset: USDC, gross: '20', net: '20', credited: '0' }, { at: T0 + 3 * DAY }),
+      ev('SellerInterestClaimClosed', { seller: LENDER, grossOwed: '90', netOwed: '70', asset: WETH, paid: '40000000000000000', credited: '0', fullyPaid: true }, { at: T0 + 50 * DAY }),
+    ];
+    expect(buildLoanView(input(LENDER, events), 1).sellerClaim).toEqual({
+      grossOwed: '90',
+      grossPaid: '20',
+      paidInOtherAssets: [{ asset: WETH, amount: '40000000000000000' }],
+      open: false,
+    });
   });
 });

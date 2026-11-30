@@ -205,6 +205,8 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanRepaid.rent',
   'LoanRepaid.lateFee',
   'LoanPreclosedDirect.rent',
+  'LoanPreclosedDirect.lateFee',
+  'LoanObligationTransferred.rent',
   'PartialRepaid.rent',
   'LoanDefaulted.rental',
   'AutoDailyDeducted.dayFeeDeducted',
@@ -633,10 +635,18 @@ export interface LoanView {
   closed: { status: number; at: number } | null;
   /**
    * The wallet's seller claim on the loan at the period end, from events:
-   * everything its sales added to it (gross), everything paid against it, and
+   * everything its sales added to it (gross, in the principal asset),
+   * everything paid against it in the principal asset (grossPaid), what an
+   * in-kind close paid in any other asset (paidInOtherAssets, per asset and
+   * never added to grossPaid, since units of two assets do not sum), and
    * whether any of it is still owed.
    */
-  sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
+  sellerClaim: {
+    grossOwed: string;
+    grossPaid: string;
+    paidInOtherAssets: { asset: string; amount: string }[];
+    open: boolean;
+  } | null;
   // No held-for-lender balance: it moves on paths that emit no event of their
   // own (a sale's funding, a seller-claim payout, a consolidation), so it
   // cannot be stated from events. The loan page reads it from the chain.
@@ -657,6 +667,8 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
   // against it, and whether any of it is still open at the period end.
   let owed: bigint | null = null;
   let paid = 0n;
+  const principalAsset = input.openings.get(loanId)?.principalAsset ?? null;
+  const other = new Map<string, bigint>();
   for (const e of events) {
     if (e.kind === 'LoanStatusChanged' && closed === null && !OPEN_STATUSES.has(Number(e.args.to))) {
       closed = { status: Number(e.args.to), at: e.blockAt };
@@ -665,7 +677,19 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     if (seller !== me) continue;
     if (e.kind === 'SellerInterestClaimRecorded') owed = (owed ?? 0n) + toBigInt(e.args.grossAdded);
     else if (e.kind === 'SellerInterestPaid') paid += toBigInt(e.args.gross);
-    else if (e.kind === 'SellerInterestClaimClosed') paid += toBigInt(e.args.paid);
+    else if (e.kind === 'SellerInterestClaimClosed') {
+      // A close states its payment in the recovery's asset, which an in-kind
+      // close makes the collateral; only a principal-asset payment adds to
+      // the principal-denominated figure. With the principal asset unknown
+      // the two cannot be told apart, so the payment is kept by its asset.
+      const asset = isAddress(e.args.asset) ? lc(e.args.asset) : null;
+      const amount = toBigInt(e.args.paid);
+      if (asset !== null && principalAsset !== null && asset === lc(principalAsset)) paid += amount;
+      else if (amount > 0n) {
+        const key = asset ?? 'unknown';
+        other.set(key, (other.get(key) ?? 0n) + amount);
+      }
+    }
   }
   // A claim paid in full mid-loan is dropped with no close event, and a
   // terminal close ends it whatever it did not pay: open means still owed.
@@ -675,6 +699,14 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     terms: input.openings.get(loanId) ?? null,
     sides,
     closed,
-    sellerClaim: owed === null ? null : { grossOwed: owed.toString(), grossPaid: paid.toString(), open: claimOpen },
+    sellerClaim:
+      owed === null
+        ? null
+        : {
+            grossOwed: owed.toString(),
+            grossPaid: paid.toString(),
+            paidInOtherAssets: [...other].map(([asset, amount]) => ({ asset, amount: amount.toString() })),
+            open: claimOpen,
+          },
   };
 }

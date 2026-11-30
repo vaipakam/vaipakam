@@ -22,6 +22,8 @@ A sixth pass finished the per-payment reading. When one transaction makes two pa
 
 A seventh pass added the surplus a full swap-to-repay holds for the borrower, on both the direct and the order route, as a named gap because neither event states the payoff. A daily rental receipt now names its treasury share as not stated. The collateral a discounted liquidation leaves behind is no longer shown as money received, because it never left the borrower's own vault.
 
+An eighth pass added the VPFI fee tariff each opted-in party pays at opening, which the opening's fee stamp states. A rental closed early or handed over now lists its late fee and its rent as named gaps, because neither event states them. A close that charges no interest no longer hides an earlier payment's interest in the same transaction, and a seller claim closed in the collateral is kept apart from its payments in the lending asset, since amounts in two assets cannot be added.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.
