@@ -17,6 +17,9 @@
  *  4. A period over a year is refused on the page, before any request.
  *  5. Asking again for the same statement after a failed read reads it
  *     again, rather than showing the kept failure.
+ *  6. The first page is the statement's snapshot: a network reconnect does
+ *     not read it again behind the continuation pages already shown, so the
+ *     totals and the rows always come from one read.
  */
 import type { Page } from '@playwright/test';
 import { test, expect, connectWallet } from '../lib/wallet-fixture';
@@ -219,4 +222,52 @@ test('asking again for the same statement after a failure reads it again', async
   await showButton.click();
   await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
   expect(seen.length).toBe(2);
+});
+
+test('a reconnect does not refresh the first page behind the pages already shown', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const firstReads: URL[] = [];
+  const laterReads: URL[] = [];
+  await page.route('**/statements/**', (route) => {
+    const url = new URL(route.request().url());
+    const after = url.searchParams.get('after');
+    (after === null ? firstReads : laterReads).push(url);
+    return route.fulfill({
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        address: url.pathname.split('/').pop(),
+        chainId: CHAIN_ID,
+        from: 0,
+        to: 1,
+        asset: null,
+        loan: null,
+        readThroughBlock: 100,
+        rows: after === null ? [row({})] : [row({ block: 40, kind: 'Interest received', direction: 'in' })],
+        nextAfter: after === null ? 'cursor-1' : null,
+        totals: [],
+        marks: [],
+        loanView: null,
+      }),
+    });
+  });
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To (included)').fill('2026-12-31');
+  await page.getByRole('button', { name: 'Show statement' }).click();
+  await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Show more rows' }).click();
+  await expect(page.getByText('Interest received')).toBeVisible({ timeout: 30_000 });
+  expect(laterReads).toHaveLength(1);
+
+  // Offline, then back online: the first page is not read again, and the
+  // continuation already shown stays with the snapshot it followed.
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await page.waitForTimeout(1_000);
+  expect(firstReads).toHaveLength(1);
+  await expect(page.getByText('Interest received')).toBeVisible();
 });

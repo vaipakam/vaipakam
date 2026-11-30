@@ -291,12 +291,35 @@ export function Statement() {
     generation.current += 1;
   }, [identity]);
 
+  // The first page is the statement's snapshot: its totals and index marks
+  // describe the rows the continuation pages carry. It is read again only
+  // when the reader asks (Show again), never on a reconnect or a remount, and
+  // any refresh of it starts the continuation over below.
   const first = useQuery({
     queryKey: ['statement', query],
     enabled: query !== null,
-    staleTime: 60_000,
+    staleTime: Infinity,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
     queryFn: () => fetchStatementPage(query!),
   });
+
+  // Continuation pages belong to the snapshot they followed. When the first
+  // page is replaced, the pages fetched after the old one are dropped and any
+  // still in flight is ignored, so totals and rows always come from one read.
+  const snapshot = first.dataUpdatedAt;
+  const [seenSnapshot, setSeenSnapshot] = useState(snapshot);
+  if (seenSnapshot !== snapshot) {
+    setSeenSnapshot(snapshot);
+    setPages([]);
+    setVisible(ROWS_PER_VIEW);
+    setMoreBusy(false);
+    setMoreFailed(false);
+  }
+  useEffect(() => {
+    generation.current += 1;
+  }, [snapshot]);
 
   const statement = useMemo(() => {
     if (!first.data?.ok) return null;
