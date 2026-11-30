@@ -12,7 +12,7 @@
  * HOW THIS TABLE IS READ. Each event name maps to a list of rules. A rule
  * reads ONE amount from the event (or a sum of its fields, or the loan's own
  * record) and states who pays it and who receives it as LEGS. A leg names
- * its party in one of two ways:
+ * its party in one of three ways:
  *
  *  - `{ arg }`: the event names the party. This is the rule wherever the
  *    event carries one (design §6: rows are selected by the payer or
@@ -23,6 +23,10 @@
  *    loan id. The party is then the holder of that side's position at the
  *    event, from the index's participation record. Every such rule is listed
  *    by `holderNamedRules()` so the statement can say which rows rest on it.
+ *  - `{ namedBy, holder }`: the amount's own event names no party, but a
+ *    companion event of the same transaction names who paid (a full
+ *    repayment may be made by anyone; LoanRepaid names the payer). That
+ *    named wallet is the party; the holder only when no companion is there.
  *
  * Amounts are GROSS: an interest row is the interest the payment was for,
  * and the treasury's share is the row's fee (taken out of it before it
@@ -48,7 +52,16 @@ export type Direction = 'in' | 'out';
 export type Args = Record<string, unknown>;
 
 /** Who a leg's party is. */
-export type PartyRef = { arg: string } | { holder: LoanSide };
+export type PartyRef =
+  | { arg: string }
+  | { holder: LoanSide }
+  /**
+   * The wallet a companion event of the same transaction names as the one
+   * that paid (a repayment may be made by anyone, and its LoanRepaid names
+   * who). Only where no such event is in the transaction is the party the
+   * holder of `holder`'s side, derived as for `{ holder }`.
+   */
+  | { namedBy: ReadonlyArray<{ event: string; arg: string }>; holder: LoanSide };
 
 /** Where a rule's amount comes from. */
 export type AmountRef =
@@ -139,6 +152,8 @@ export interface RowRule {
   lessSameTx?: { event: string; arg: string };
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
+  /** Only for a rental (a loan whose principal is a token, not an ERC-20). */
+  rentalOnly?: boolean;
   /** The rule applies only when this holds for the event and its transaction. */
   when?: (args: Args, tx: TxScope) => boolean;
 }
@@ -152,6 +167,19 @@ const num = (v: unknown): bigint => {
   } catch {
     return 0n;
   }
+};
+
+/**
+ * Who paid a full close: the payer LoanRepaid names (a repayment may be made
+ * by anyone) or the caller LoanPreclosedDirect names. The borrower holder
+ * only when neither is in the transaction.
+ */
+const CLOSE_PAYER: PartyRef = {
+  namedBy: [
+    { event: 'LoanRepaid', arg: 'repayer' },
+    { event: 'LoanPreclosedDirect', arg: 'borrower' },
+  ],
+  holder: 'borrower',
 };
 
 /** ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement — the one kind that keeps the loan open. */
@@ -324,7 +352,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     erc20Only: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: CLOSE_PAYER, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
     ],
   },
@@ -335,7 +363,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     erc20Only: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      { party: CLOSE_PAYER, direction: 'out', kind: 'Interest paid', side: 'borrower' },
       {
         party: { holder: 'lender' },
         direction: 'in',
@@ -354,7 +382,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     erc20Only: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      { party: CLOSE_PAYER, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
       {
         party: { holder: 'lender' },
         direction: 'in',
@@ -900,6 +928,48 @@ export const ROW_RULES: readonly RowRule[] = [
     ],
   },
 
+  // A rental's rent and late fee at repayment or a direct close. A rental's
+  // close states no LoanSettlementBreakdown (that is the ERC-20 close's), so
+  // these are the only statement of what left the renter's prepaid amount.
+  // The treasury's share is not stated, so the lender's fee cell is empty
+  // with its reason.
+  {
+    id: 'LoanRepaid.rent',
+    event: 'LoanRepaid',
+    amount: { arg: 'interestPaid' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanRepaid.lateFee',
+    event: 'LoanRepaid',
+    amount: { arg: 'lateFeePaid' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Late fee received', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanPreclosedDirect.rent',
+    event: 'LoanPreclosedDirect',
+    amount: { arg: 'interestPaid' },
+    asset: { loan: 'prepay' },
+    rentalOnly: true,
+    when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
   // Fees.
   {
     id: 'ExtensionFeeCharged.fee',
@@ -925,7 +995,10 @@ export const ROW_RULES: readonly RowRule[] = [
   {
     id: 'OfferMatched.lifMatcherFee',
     event: 'OfferMatched',
-    amount: { arg: 'lifMatcherFee' },
+    // The event's figure is the list-fee estimate; the matcher is paid a
+    // share of the fee above the treasury floor, after any discount, and no
+    // event states that payment.
+    amount: { unstated: 'A match states an estimate from the list fee, not the matcher fee paid.' },
     asset: { loan: 'principal' },
     legs: [{ party: { arg: 'matcher' }, direction: 'in', kind: 'Matcher fee received', side: null }],
   },
@@ -994,8 +1067,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   TierExclusionUpdated: 'Records a discount tier input; moves nothing.',
   // Status and lifecycle.
   LoanStatusChanged: 'A status change; the amounts are stated by the settlement events of the same transaction.',
-  LoanRepaid: 'Its interest and late fee are stated again, with the treasury share, by LoanSettlementBreakdown.',
-  LoanPreclosedDirect: 'Its interest is stated again, with the treasury share, by LoanSettlementBreakdown.',
   LoanSettled: 'A status change; moves nothing.',
   LoanDefaulted: 'A status change; the amounts are stated by the settlement events of the same transaction.',
   LoanFallbackPending: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
@@ -1118,7 +1189,7 @@ export const LOAN_ARGS_BY_EVENT: ReadonlyMap<string, readonly string[]> = (() =>
 })();
 
 export function holderNamedRules(): string[] {
-  return ROW_RULES.filter((r) => r.legs.some((l) => 'holder' in l.party)).map((r) => r.id);
+  return ROW_RULES.filter((r) => r.legs.some((l) => 'holder' in l.party && !('namedBy' in l.party))).map((r) => r.id);
 }
 
 export { num as toBigInt, sameTx };

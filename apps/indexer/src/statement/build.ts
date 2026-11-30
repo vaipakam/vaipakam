@@ -202,6 +202,9 @@ const FEE_UNSTATED_RULES = new Set([
   'ForcedSaleSettled.lenderPaid',
   'LiquidationDiscounted.totalDebt',
   'BackstopAbsorbedLoan.cashPaid',
+  'LoanRepaid.rent',
+  'LoanRepaid.lateFee',
+  'LoanPreclosedDirect.rent',
 ]);
 
 const lc = (s: string) => s.toLowerCase();
@@ -239,6 +242,8 @@ type Holder = { wallet: string; exact: boolean } | { tied: string[] } | null;
  * event that made it, the order is exact (block, then place in the block).
  * Otherwise acquisitions are placed by block time, and a move in the event's
  * own second may have come before or after it: every candidate is named.
+ * Two wallets taking the side in the same second are a tie either way (see
+ * below).
  */
 export function holderAt(acqs: readonly Acquisition[], loanId: number, role: LoanSide, ev: StatementEvent): Holder {
   const mine = acqs.filter((a) => a.loanId === loanId && a.role === role);
@@ -264,11 +269,32 @@ export function holderAt(acqs: readonly Acquisition[], loanId: number, role: Loa
     return af! > bf! ? a : best;
   }, null);
   const candidates = new Set<string>();
-  if (latest) candidates.add(latest.wallet);
+  if (latest) {
+    candidates.add(latest.wallet);
+    // The participation record keeps one row per wallet, side and second:
+    // a wallet that handed the side on and took it back in the same second
+    // (A to B to A) keeps only its first row there. So where another wallet
+    // also took the side in the latest acquisition's second, which of them
+    // held it after that second is not known from the record, even when the
+    // rows carry their positions: stated as a tie, never guessed.
+    for (const a of sure) if (a.fromAt === latest.fromAt) candidates.add(a.wallet);
+  }
   for (const a of maybe) candidates.add(a.wallet);
   if (candidates.size === 0) return null;
   if (candidates.size === 1) return { wallet: [...candidates][0]!, exact: maybe.length === 0 };
   return { tied: [...candidates].sort() };
+}
+
+/** The first wallet a companion event of the transaction names, in the order the rule lists them. */
+function namedPayer(refs: ReadonlyArray<{ event: string; arg: string }>, tx: TxScope): string | null {
+  for (const r of refs) {
+    for (const e of tx.events) {
+      if (e.name !== r.event) continue;
+      const v = e.args[r.arg];
+      if (isAddress(v) && lc(v) !== ZERO) return lc(v);
+    }
+  }
+  return null;
 }
 
 function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined): bigint | null {
@@ -420,6 +446,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       const opening = loanId === null ? undefined : input.openings.get(loanId);
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
+      if (rule.rentalOnly && opening && opening.assetType === 0) continue;
       for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi)) {
         row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
@@ -454,9 +481,14 @@ function rowsOf(
   for (const leg of rule.legs) {
     const rowMarks: string[] = [];
     const rowCodes: MarkCode[] = [];
+    const named = 'namedBy' in leg.party ? namedPayer(leg.party.namedBy, tx) : null;
     if ('arg' in leg.party) {
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;
+    } else if (named !== null) {
+      // A companion event of the transaction names who paid: that wallet,
+      // never the position holder.
+      if (named !== me) continue;
     } else {
       if (loanId === null) continue;
       const h = holderAt(input.acquisitions, loanId, leg.party.holder, ev);

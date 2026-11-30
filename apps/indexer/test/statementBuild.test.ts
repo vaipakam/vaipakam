@@ -84,6 +84,10 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
 
 // ─── One test per mapping row ─────────────────────────────────────────────
 
+/** The fixture loan a rule applies to: a rental for a rental-only rule. */
+const loanFor = (rule: RowRule): Partial<StatementInput> =>
+  rule.rentalOnly ? { openings: new Map([[1, opening({ assetType: 1 })]]) } : {};
+
 /** Arguments that make a rule's `when` hold (the rules without one need none). */
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ForcedSaleSettled.lenderPaid': { kind: 2 },
@@ -155,7 +159,7 @@ describe('statement rows: one test per mapping row', () => {
       const e = ev(rule.event, args);
       for (const leg of rule.legs) {
         const wallet = 'arg' in leg.party ? parties[leg.party.arg]! : leg.party.holder === 'lender' ? LENDER : BORROWER;
-        const st = buildStatement(input(wallet, [e]), VPFI);
+        const st = buildStatement(input(wallet, [e], loanFor(rule)), VPFI);
         const row = st.rows.find((r) => r.rule === rule.id && r.kind === leg.kind && r.direction === leg.direction);
         expect(row, `${rule.id} / ${leg.kind} for ${wallet}`).toBeDefined();
         expect(row!.amount).toBe(expectedAmount(rule, args));
@@ -186,7 +190,7 @@ describe('statement rows: parties derived from the position history', () => {
       for (const leg of rule.legs) {
         if (!('holder' in leg.party)) continue;
         const side = leg.party.holder;
-        const exact = buildStatement(input(side === 'lender' ? LENDER : BORROWER, [e]), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
+        const exact = buildStatement(input(side === 'lender' ? LENDER : BORROWER, [e], loanFor(rule)), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
         expect(exact.length).toBe(1);
         expect(exact[0]!.markCodes).toContain('holder-derived');
         // Two holders placed only by time, both in the event's own second: a tie, for both, never a guess.
@@ -195,7 +199,7 @@ describe('statement rows: parties derived from the position history', () => {
           { loanId: 1, wallet: BUYER, role: side, fromAt: T0 + DAY, block: null, logIndex: null },
         ];
         for (const w of [LENDER, BUYER]) {
-          const rows = buildStatement(input(w, [e], { acquisitions: tied }), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
+          const rows = buildStatement(input(w, [e], { ...loanFor(rule), acquisitions: tied }), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
           expect(rows.length).toBe(1);
           expect(rows[0]!.markCodes).toEqual(['holder-uncertain']);
         }
@@ -609,5 +613,83 @@ describe('statement rows: review round 3 (#4106)', () => {
       ['Interest paid', '10'],
       ['Handover shortfall paid', '5'],
     ]);
+  });
+});
+
+describe('statement rows: review round 4 (#4106)', () => {
+  it('charges a full repayment to the payer LoanRepaid names, not the borrower holder', () => {
+    const tx = '0x' + '41'.repeat(32);
+    const events = [
+      ev('LoanRepaid', { repayer: BUYER, interestPaid: '10', lateFeePaid: '0' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '1000', interest: '10', lateFee: '0', treasuryShare: '1' }, { tx }),
+    ];
+    const payer = buildStatement(input(BUYER, events)).rows;
+    expect(payer.map((r) => [r.kind, r.direction, r.amount])).toEqual([
+      ['Principal repaid', 'out', '1000'],
+      ['Interest paid', 'out', '10'],
+    ]);
+    // Named by the chain, so not a derived party.
+    expect(payer.every((r) => r.markCodes.length === 0)).toBe(true);
+    expect(buildStatement(input(BORROWER, events)).rows).toEqual([]);
+    // The lender's receipts are unchanged.
+    expect(buildStatement(input(LENDER, events)).rows.map((r) => r.kind)).toEqual(['Principal returned', 'Interest received']);
+  });
+
+  it('charges a direct close to the caller LoanPreclosedDirect names', () => {
+    const tx = '0x' + '42'.repeat(32);
+    const events = [
+      ev('LoanPreclosedDirect', { borrower: BUYER, interestPaid: '10' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '1000', interest: '10', lateFee: '0', treasuryShare: '1' }, { tx }),
+    ];
+    expect(buildStatement(input(BUYER, events)).rows.map((r) => r.kind)).toEqual(['Principal repaid', 'Interest paid']);
+    expect(buildStatement(input(BORROWER, events)).rows).toEqual([]);
+  });
+
+  it('states a same-second hand-on and take-back as a tie, even with exact positions', () => {
+    const e = ev('LoanSettlementBreakdown', { principal: '1000', interest: '0', lateFee: '0', treasuryShare: '0' }, { block: 200, at: T0 + 2 * DAY });
+    const acqs: Acquisition[] = [
+      { loanId: 1, wallet: LENDER, role: 'lender', fromAt: T0, block: 10, logIndex: 0 },
+      // LENDER to BUYER and back in one second: the record keeps BUYER's row
+      // and drops LENDER's second one.
+      { loanId: 1, wallet: BUYER, role: 'lender', fromAt: T0 + DAY, block: 150, logIndex: 3 },
+      { loanId: 1, wallet: BORROWER, role: 'borrower', fromAt: T0, block: 10, logIndex: 0 },
+    ];
+    // Only one wallet in that second: exact.
+    expect(buildStatement(input(BUYER, [e], { acquisitions: acqs })).rows[0]!.markCodes).toEqual(['holder-derived']);
+    // Two wallets taking the side in the same second: a tie for both.
+    const same: Acquisition[] = [...acqs, { loanId: 1, wallet: '0x' + 'a4'.repeat(20), role: 'lender', fromAt: T0 + DAY, block: 150, logIndex: 1 }];
+    for (const w of [BUYER, '0x' + 'a4'.repeat(20)]) {
+      const rows = buildStatement(input(w, [e], { acquisitions: same })).rows;
+      expect(rows.map((r) => r.markCodes)).toEqual([['holder-uncertain']]);
+    }
+  });
+
+  it('shows no matcher fee figure, since a match states only the list-fee estimate', () => {
+    const rows = buildStatement(input(BUYER, [ev('OfferMatched', { matcher: BUYER, lifMatcherFee: '20' })])).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'Matcher fee received', amount: null, valueReason: 'amount not stated' });
+  });
+
+  it('shows the rent and late fee of a rental repayment and direct close', () => {
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
+    const repaid = [ev('LoanRepaid', { repayer: BORROWER, interestPaid: '100', lateFeePaid: '5' })];
+    const l = buildStatement(input(LENDER, repaid, rental)).rows;
+    expect(l.map((r) => [r.kind, r.amount, r.asset, r.fee, r.feeReason])).toEqual([
+      ['Rental fee received', '100', PREPAY, null, FEE_UNSTATED],
+      ['Late fee received', '5', PREPAY, null, FEE_UNSTATED],
+    ]);
+    expect(buildStatement(input(BORROWER, repaid, rental)).rows.map((r) => [r.kind, r.amount])).toEqual([
+      ['Rental fee paid', '100'],
+      ['Late fee paid', '5'],
+    ]);
+    const closed = [ev('LoanPreclosedDirect', { borrower: BORROWER, interestPaid: '40' })];
+    expect(buildStatement(input(LENDER, closed, rental)).rows.map((r) => [r.kind, r.amount])).toEqual([['Rental fee received', '40']]);
+    // An ERC-20 close is stated by its breakdown alone, never twice.
+    const tx = '0x' + '43'.repeat(32);
+    const erc20 = [
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '10', lateFeePaid: '0' }, { tx }),
+      ev('LoanSettlementBreakdown', { principal: '1000', interest: '10', lateFee: '0', treasuryShare: '1' }, { tx }),
+    ];
+    expect(buildStatement(input(LENDER, erc20)).rows.map((r) => r.rule)).toEqual(['LoanSettlementBreakdown.principal', 'LoanSettlementBreakdown.interest']);
   });
 });
