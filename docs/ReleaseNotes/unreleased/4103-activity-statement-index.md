@@ -1,4 +1,4 @@
-## Thread — The activity statement, on the index (PR #<n>)
+## Thread — The activity statement, on the index (PR #4106)
 
 The index can now give any wallet a statement of its activity on one network for a period of up to one year: one row for each money event that moved the wallet's holdings, as a lender, a borrower, a buyer or seller of a position, a keeper or a reward recipient. The read is `GET /statements/{address}` with the network, the period, and an optional asset and loan, in JSON (paged by event, with the whole period's totals on every page) or as a streamed CSV with the columns the design names. It is an app read for the connected wallet and is not part of the public feed. Nothing lists wallets.
 
