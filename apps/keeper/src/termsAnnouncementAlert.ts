@@ -62,7 +62,7 @@ import type { PassTick } from './passSchedule';
 import { AlertDelivery, delivered, worthRetrying, type Alert, type DeliveryOutcome } from './alertDelivery';
 import { listThresholdsForChain, type UserThresholds } from './db';
 import { d1SignedOfferSigners, holdsAny, readWalletCommitments, type Commitments } from './walletCommitments';
-import { deadlineClient } from './batchRead';
+import { batchedRead, deadlineClient } from './batchRead';
 import { rotate } from './rotate';
 import { runIndex } from './runWindow';
 import { shortErr } from './callErrors';
@@ -198,10 +198,13 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
 
   // The acceptances, in one batch; the commitments only of a wallet that is
   // not current.
-  const res = await deps.client.multicall({
-    contracts: batch.map((s) => ({ address: diamond, abi: ABI, functionName: 'getUserAcceptedTosVersions', args: [s.wallet as Address] })) as never,
-    allowFailure: true,
-  });
+  const res = await batchedRead(
+    deps.client,
+    batch.map((s) => ({ address: diamond, abi: ABI, functionName: 'getUserAcceptedTosVersions', args: [s.wallet as Address] })),
+    'termsAnnouncementAlert acceptances',
+    undefined,
+    'unread',
+  );
   const signed = await deps.signedOffers(batch.map((s) => s.wallet));
 
   for (let i = 0; i < batch.length; i++) {

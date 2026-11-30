@@ -5,8 +5,10 @@
  * `readContract` would see every registry read as unread.
  */
 export function multicallFromReads(readContract: (req: never) => Promise<unknown>) {
-  return async ({ contracts }: { contracts: readonly unknown[] }) =>
-    Promise.all(
+  return async ({ contracts, multicallAddress }: { contracts: readonly unknown[]; multicallAddress?: string }) => {
+    // Like viem's chainless client: no `multicallAddress`, no read.
+    if (!multicallAddress) throw new Error('multicallAddress is required');
+    return Promise.all(
       contracts.map((c) =>
         readContract(c as never).then(
           (result) => ({ status: 'success' as const, result }),
@@ -14,4 +16,5 @@ export function multicallFromReads(readContract: (req: never) => Promise<unknown
         ),
       ),
     );
+  };
 }

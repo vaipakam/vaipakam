@@ -41,7 +41,7 @@
 // rule, never the Terms; a collection offer is an offer on the book; the
 // aggregator adapter asks the rule of itself, not of a user.
 
-import type { Abi, Address, PublicClient } from 'viem';
+import type { Abi, Address } from 'viem';
 import {
   AutoLifecycleSettingsFacetABI,
   BorrowingFacetABI,
@@ -50,6 +50,7 @@ import {
   MetricsFacetABI,
 } from '@vaipakam/contracts/abis';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { batchedRead, type ReadClient } from './batchRead';
 import { shortErr } from './callErrors';
 
 /** Entries read per page of a paged source. */
@@ -106,7 +107,7 @@ export function carriesInstruction(b: BorrowingRead): boolean {
 }
 
 export interface CommitmentSources {
-  client: Pick<PublicClient, 'multicall'>;
+  client: ReadClient;
   diamond: Address;
   /** The wallets (lowercase) of the batch with a live signed offer off the
    *  book, or null when the book could not be read. */
@@ -120,20 +121,19 @@ class Unread {
   constructor(readonly what: string) {}
 }
 
-type Res = { status: string; result?: unknown; error?: unknown };
-
-/** One batch of reads; any failure is the named source unread. */
+/** One batch of reads, through the keeper's one batch-read helper (it
+ *  supplies the Multicall3 address a chainless client lacks); any failure is
+ *  the named source unread. A rejected aggregate costs no serial retry: the
+ *  whole batch reads as unread and the wallet is read again on a later run. */
 async function batch(src: CommitmentSources, what: string, calls: { functionName: string; args: readonly unknown[] }[]): Promise<unknown[]> {
   if (calls.length === 0) return [];
-  let r: Res[];
-  try {
-    r = (await src.client.multicall({
-      contracts: calls.map((c) => ({ address: src.diamond, abi: ABI, ...c })) as never,
-      allowFailure: true,
-    })) as Res[];
-  } catch (err) {
-    throw new Unread(`${what} (${shortErr(err)})`);
-  }
+  const r = await batchedRead(
+    src.client,
+    calls.map((c) => ({ address: src.diamond, abi: ABI, ...c })),
+    `termsAnnouncementAlert ${what}`,
+    undefined,
+    'unread',
+  );
   const bad = r.findIndex((x) => x.status !== 'success' || x.result === undefined);
   if (bad >= 0 || r.length !== calls.length) throw new Unread(`${what}${bad >= 0 && r[bad].error ? ` (${shortErr(r[bad].error)})` : ''}`);
   return r.map((x) => x.result);

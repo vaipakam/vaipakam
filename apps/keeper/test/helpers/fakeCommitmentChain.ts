@@ -73,7 +73,10 @@ export function fakeClient(chain: FakeChain) {
       if (functionName === 'getTosVersionInForceAt') return chain.inForce?.[Number(args![0])] ?? 0n;
       throw new Error(`unexpected ${functionName}`);
     },
-    async multicall({ contracts }: { contracts: Call[] }) {
+    // Like viem's chainless client: no `multicallAddress`, no read. A read
+    // that bypasses the keeper's batch helper fails here as it would live.
+    async multicall({ contracts, multicallAddress }: { contracts: Call[]; multicallAddress?: string }) {
+      if (!multicallAddress) throw new Error('multicallAddress is required');
       calls.push(...contracts);
       return contracts.map((c) => {
         if (c.functionName === 'getBorrowing') {
