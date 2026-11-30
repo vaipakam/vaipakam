@@ -1193,6 +1193,23 @@ describe('statement rows: parked interest released at a sale (#4106 follow-up)',
   });
 });
 
+describe('statement rows: review round 25 (#4106)', () => {
+  it('keeps a reserve payment’s end apart from a later release at a sale in the claim replay', () => {
+    const tx = '0x' + '78'.repeat(32);
+    const events = [
+      ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '8', grossOwed: '8', openClaims: '1' }, { block: 40 }),
+      // A reserve payment of 2 pays the claim, and its booking ends that payment ...
+      ev('LoanInterestPaid', { asset: USDC, gross: '2' }, { tx, block: 50 }),
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '2', net: '2', credited: '2' }, { tx, block: 50 }),
+      ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '2', recovered: '2', lenderPaid: '0', treasuryPaid: '0', settled: '2' }, { tx, block: 50 }),
+      // ... then a sale releases 6 held for the lender: no payment against the claim.
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '6', net: '6', credited: '6' }, { tx, block: 50 }),
+      ev('LoanSaleCompleted', {}, { tx, block: 50 }),
+    ];
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '2', paidAtClose: [], open: true });
+  });
+});
+
 describe('statement rows: a refused treasury share at a collateral sale (#4106 follow-up)', () => {
   it('states the parked share as part of the debt paid and its fee', () => {
     const tx = '0x' + '74'.repeat(32);

@@ -517,6 +517,19 @@ export function ownInterestOf(tx: TxScope): bigint | null {
 const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
 
 /**
+ * Every event kind `parkedReleaseAtSale` reads besides the seller-claim
+ * events themselves: the interest payments, every event that ends a payment
+ * (so an earlier payment in the transaction is kept apart from the sale) and
+ * the sales. Whoever replays a seller claim reads these, the builder and the
+ * route's history query alike, from this one list.
+ */
+export const SALE_RELEASE_CONTEXT_KINDS: ReadonlySet<string> = new Set([
+  'LoanInterestPaid',
+  ...INTEREST_PAYMENT_ENDS,
+  ...LENDER_SALES,
+]);
+
+/**
  * Whether the SellerInterestPaid at `self` releases, at a sale, interest the
  * loan paid earlier and the platform held for the lender (a share parked for
  * a frozen holder, or a handover's credit). The sale pays it before it states

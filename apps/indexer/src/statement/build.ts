@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -448,7 +448,7 @@ const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerIntere
  * The events read beside the claim events to tell a seller payment from a
  * release at a sale of interest held for the lender (`isParkedRelease`).
  */
-const RELEASE_CONTEXT_KINDS = new Set(['LoanInterestPaid', 'LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
+const RELEASE_CONTEXT_KINDS = SALE_RELEASE_CONTEXT_KINDS;
 
 /**
  * The open seller claims on `loanId` after the events `upTo` accepts, replayed

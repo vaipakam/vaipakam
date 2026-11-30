@@ -42,7 +42,23 @@ import {
   type StoredPrice,
 } from './build';
 import { csvStream } from './csv';
-import { LOAN_ARGS_BY_EVENT } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, SALE_RELEASE_CONTEXT_KINDS } from './rowTable';
+
+/**
+ * The kinds read over each loan's whole history for its seller claims: the
+ * claim events, the obligation handovers that name a past borrower, and the
+ * one shared list a release at a sale is told apart by (so the route never
+ * keeps a narrower copy of it).
+ */
+const SELLER_HISTORY_KINDS_JSON = JSON.stringify([
+  ...new Set([
+    'SellerInterestClaimRecorded',
+    'SellerInterestPaid',
+    'SellerInterestClaimClosed',
+    'LoanObligationTransferred',
+    ...SALE_RELEASE_CONTEXT_KINDS,
+  ]),
+]);
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 /** One year and a day, so a calendar year with a leap day fits. */
@@ -371,11 +387,10 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
            LEFT JOIN chain_event_log c
              ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
           WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred',
-                           'LoanInterestPaid', 'LoanSaleCompleted', 'LoanSold', 'InstantTakenOver')
+            AND e.kind IN (SELECT value FROM json_each(?))
             AND e.block_at < ?
           LIMIT ?`,
-      ).bind(p.chainId, JSON.stringify([...historyLoans]), eventsFrom, MAX_EVENTS + 1),
+      ).bind(p.chainId, JSON.stringify([...historyLoans]), SELLER_HISTORY_KINDS_JSON, eventsFrom, MAX_EVENTS + 1),
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_kind
