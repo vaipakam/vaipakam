@@ -247,7 +247,7 @@ The pack is one document, reused unchanged for every funding programme and every
 
 ## 7. The timeline
 
-Estimates on 2026-11-30, each with what it depends on. They are published in the pack with the same caveats and revised when a dependency moves.
+Estimates on 2026-11-30, each with what it depends on. They are estimates and not commitments (owner decision 2026-11-30): a later date is acceptable, and no date is met by lowering quality. A point is reached when what it depends on is true, never because its estimated date has come. They are published in the pack with the same caveats and revised when a dependency moves.
 
 | Point | Estimate | Depends on |
 | --- | --- | --- |
@@ -262,13 +262,17 @@ The largest uncertainty is the refactor: a rebuilt structure that fails the diff
 
 Which programmes are applied to, and their terms, are in the owner's private record (register row C5). The pack and this design carry only the order and the rules, so the same text serves every application.
 
-| Step | When | Depends on |
+Every step is tied to an event, not to a date, so a later timeline moves the applications with it and none goes out on work that is not ready.
+
+| Step | The event that opens it | Depends on |
 | --- | --- | --- |
-| First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | Once the scope table and the four dates above are in the pack | Register rows C1 and C4 |
-| A programme that pays part of the first review and starts about a month after approval | Early to mid February 2027, so it is in force by the review's start | The scope close to final; the firm on that programme's list |
-| A subsidy that pays a share of the review fee | When the scope is frozen | The freeze; the firm on that subsidy's list |
+| First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | The baseline tag before the refactor, cut after the fresh testnet deploy | Register rows C1 and C4; the scope table and the estimates above in the pack |
+| A programme that pays part of the first review and starts about a month after approval | The freeze, about a month before the review starts. The review's start is booked to leave that month | The firm on that programme's list |
+| A subsidy that pays a share of the review fee | The freeze | The firm on that subsidy's list |
 | A programme that can cover later phases, where it is closed today | Its next opening, aimed at phases 1a and 1b | The phase 1 review under way |
 | Partner discounts | The fallback | None |
+
+Every programme the platform qualifies for is applied to (owner decision 2026-11-30), under the rules below.
 
 Rules, the same for every application:
 
