@@ -1128,40 +1128,45 @@ contract ExitInstructionTest is SetupTest {
         return pendingTo != 0;
     }
 
-    function _twoLoansProtected() internal {
+    /// @dev Two loans of the borrower; settings are written before protected
+    ///      mode is switched on, so they apply at once.
+    function _twoLoans() internal {
         _scaffold(true);
         _scaffoldSecond();
-        _protect();
     }
 
     function test_11c_gather_higherHighestRate_waits_noExitInstruction() public {
-        _twoLoansProtected();
+        _twoLoans();
         _caps(LOAN2, 500);
         uint256 own = BorrowingFacet(address(diamond)).borrowingOf(LOAN2);
         _caps(LOAN, 2000);
+        _protect();
         assertEq(_view().live.form, 0, "the destination carries no exit instruction");
         assertTrue(_gatherWaits(), "5% to 20% highest rate waits");
         assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), own, "the loan keeps its old limits meanwhile");
     }
 
     function test_11c_gather_renewalSwitchedOn_waits() public {
-        _twoLoansProtected();
+        _twoLoans();
         _caps(LOAN, 500);
+        _protect();
         assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), 0, "the loan counts in no borrowing");
         assertTrue(_gatherWaits(), "renewal limits switched on for the loan wait");
     }
 
     function test_11c_gather_looserExit_waits() public {
-        _twoLoansProtected();
+        _twoLoans();
         _exitOn(LOAN2, 90);
         _exitOn(LOAN, 100);
+        _protect();
         assertTrue(_gatherWaits(), "a wider tolerance waits");
     }
 
     function test_11c_gather_waitingExitChangeThatLoosens_waits() public {
-        _twoLoansProtected();
+        _twoLoans();
         _exitOn(LOAN2, 100);
         _exitOn(LOAN, 100);
+        _protect();
         // A loosening on the destination waits its own delay; the gathered
         // loan would come under it when it applies.
         vm.prank(borrowerEoa);
@@ -1170,29 +1175,113 @@ contract ExitInstructionTest is SetupTest {
         assertTrue(_gatherWaits(), "a gather under a waiting loosening waits");
     }
 
+    function test_11c_gather_waitingRaiseOnDestination_waits() public {
+        _twoLoans();
+        _caps(LOAN2, 500);
+        _caps(LOAN, 500);
+        _protect();
+        _caps(LOAN, 2000);
+        assertTrue(BorrowingFacet(address(diamond)).getBorrowing(_b()).extendCapsPendingAt != 0, "the raise waits");
+        assertTrue(_gatherWaits(), "a gather under a waiting raise waits");
+    }
+
     function test_11c_gather_onlyTightens_immediate() public {
-        _twoLoansProtected();
+        _twoLoans();
         _caps(LOAN2, 2000);
         _exitOn(LOAN2, 100);
         _caps(LOAN, 500);
         _exitOn(LOAN, 90);
+        _protect();
         assertFalse(_gatherWaits(), "a lower highest rate and a narrower tolerance apply at once");
     }
 
     function test_11c_gather_sameSettings_immediate() public {
-        _twoLoansProtected();
+        _twoLoans();
         _caps(LOAN2, 500);
         _exitOn(LOAN2, 100);
         _caps(LOAN, 500);
         _exitOn(LOAN, 100);
+        _protect();
         assertFalse(_gatherWaits(), "nothing loosens");
     }
 
     function test_11c_gather_unprotected_loosening_immediate() public {
-        _scaffold(true);
-        _scaffoldSecond();
+        _twoLoans();
         _caps(LOAN, 2000);
         assertFalse(_gatherWaits(), "no protected delay, no wait");
+    }
+
+    // ─── 11d — a direct raise of the renewal limits waits too ────────
+
+    function _capsInForce() internal view returns (LibVaipakam.AutoExtendCaps memory) {
+        return AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendBorrowerCaps(LOAN);
+    }
+
+    function _pendingCapsAt() internal view returns (uint64) {
+        return BorrowingFacet(address(diamond)).getBorrowing(_b()).extendCapsPendingAt;
+    }
+
+    function test_11d_higherHighestRate_waitsTheDelay() public {
+        _scaffold(true);
+        _caps(LOAN, 500);
+        _protect();
+        _caps(LOAN, 2000);
+        assertEq(_capsInForce().maxRateBps, 500, "the old highest rate stays in force");
+        assertEq(_pendingCapsAt(), uint64(vm.getBlockTimestamp() + 1 days), "the raise waits the delay");
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        assertEq(_capsInForce().maxRateBps, 2000, "in force once the wait ends");
+    }
+
+    function test_11d_switchingOn_waitsTheDelay() public {
+        _scaffold(true);
+        _protect();
+        _caps(LOAN, 500);
+        assertFalse(_capsInForce().enabled, "nothing in force yet");
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        assertTrue(_capsInForce().enabled, "in force once the wait ends");
+        assertEq(_capsInForce().maxRateBps, 500);
+    }
+
+    function test_11d_lowering_isImmediate_andDropsAWaitingRaise() public {
+        _scaffold(true);
+        _caps(LOAN, 1000);
+        _protect();
+        _caps(LOAN, 2000);
+        assertTrue(_pendingCapsAt() != 0, "the raise waits");
+        _caps(LOAN, 500);
+        assertEq(_capsInForce().maxRateBps, 500, "a lower highest rate applies at once");
+        assertEq(_pendingCapsAt(), 0, "the waiting raise is gone");
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        assertEq(_capsInForce().maxRateBps, 500, "nothing waiting applies later");
+    }
+
+    function test_11d_lockCancelsAWaitingRaise() public {
+        _scaffold(true);
+        _caps(LOAN, 500);
+        _protect();
+        _caps(LOAN, 2000);
+        uint256 b = _b();
+        _lockState(true, 1);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.AutoExtendBorrowerCapsChangeCancelled(b, borrowerEoa, address(diamond), 0);
+        _apply();
+        assertEq(_pendingCapsAt(), 0, "the waiting raise is cancelled");
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        _lockState(false, 1);
+        _apply();
+        assertEq(_capsInForce().maxRateBps, 500, "an unlock revives nothing");
+    }
+
+    function test_11d_raiseWhileLocked_refused_loweringApplies() public {
+        _scaffold(true);
+        _caps(LOAN, 1000);
+        _protect();
+        _lockState(true, 1);
+        _apply();
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
+        _caps(LOAN, 2000);
+        _caps(LOAN, 500);
+        assertEq(_capsInForce().maxRateBps, 500, "a lowering applies under the lock");
     }
 
     // ─── 12 — a flagged holder ───────────────────────────────────────

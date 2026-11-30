@@ -55,6 +55,8 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.BorrowerExtendLimits extendCaps;
         uint256[] storedLoans;
         uint256[] countedLoans;
+        LibVaipakam.BorrowerExtendLimits extendCapsPending;
+        uint64 extendCapsPendingAt;
     }
 
     /// @notice A gather of one loan that waits out a protected delay.
@@ -235,6 +237,8 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         v.extendCaps = br.extendCaps;
         v.storedLoans = br.loans;
         v.countedLoans = LibBorrowing.countedLoans(s, borrowingId);
+        v.extendCapsPending = br.extendCapsPending;
+        v.extendCapsPendingAt = br.extendCapsPendingAt;
     }
 
     /// @notice The loans that count in `borrowingId` now.

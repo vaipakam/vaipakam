@@ -51,17 +51,17 @@ library LibSettingsLoosening {
         return !curOn || next.maxRateBps > cur.maxRateBps;
     }
 
-    /// @notice Whether a borrowing's renewal limits count: enabled, and
+    /// @notice Whether a set of `owner`'s renewal limits counts: enabled, and
     ///         written by the owner's current manager (limits a former
     ///         manager wrote stop counting at a replacement).
-    function extendCapsOn(LibVaipakam.Borrowing storage br) internal view returns (bool) {
-        return br.extendCaps.enabled && br.extendCaps.setter == LibProtectedAccount.manager(br.owner);
+    function extendCapsOn(LibVaipakam.BorrowerExtendLimits memory caps, address owner) internal view returns (bool) {
+        return caps.enabled && caps.setter == LibProtectedAccount.manager(owner);
     }
 
     /// @notice Whether gathering a loan from borrowing `from` (0 = the loan
     ///         counts in none, so it carries no instruction) into `to` would
-    ///         loosen anything for that loan. The destination's live exit and
-    ///         any exit change waiting on it are both compared, since the
+    ///         loosen anything for that loan. The destination's live settings
+    ///         and any change waiting on it are both compared, since the
     ///         waiting one would reach the loan when it applies; the source
     ///         is compared as it stands in force now.
     function gatherLoosens(LibVaipakam.Storage storage s, uint256 from, uint256 to) internal view returns (bool) {
@@ -72,11 +72,13 @@ library LibSettingsLoosening {
         if (from != 0) {
             LibVaipakam.Borrowing storage src = s.borrowings[from];
             srcExit = LibStandingInstructions.exitInForce(src);
-            srcCaps = src.extendCaps;
-            srcOn = extendCapsOn(src);
+            srcCaps = LibStandingInstructions.extendCapsInForce(src);
+            srcOn = extendCapsOn(srcCaps, src.owner);
         }
         if (exitLoosens(srcExit, dst.exitLive)) return true;
         if (dst.exitPendingAt != 0 && exitLoosens(srcExit, dst.exitPending)) return true;
-        return extendLoosens(srcCaps, srcOn, dst.extendCaps, extendCapsOn(dst));
+        if (extendLoosens(srcCaps, srcOn, dst.extendCaps, extendCapsOn(dst.extendCaps, dst.owner))) return true;
+        return dst.extendCapsPendingAt != 0
+            && extendLoosens(srcCaps, srcOn, dst.extendCapsPending, extendCapsOn(dst.extendCapsPending, dst.owner));
     }
 }

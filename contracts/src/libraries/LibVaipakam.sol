@@ -9167,10 +9167,11 @@ library LibVaipakam {
         ///      delay). A vault lock cancels every one; bounded by
         ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingGathersOf;
-        /// @dev Borrowing A — per borrowing owner, the borrowings with an
-        ///      exit-instruction change waiting (a protected delay). A vault
-        ///      lock applies the ones already due and cancels the rest;
-        ///      bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        /// @dev Borrowing A — per borrowing owner, the borrowings with a
+        ///      settings change waiting out a protected delay: an exit
+        ///      instruction change, a raise of the renewal limits, or both.
+        ///      A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingExitChangesOf;
     }
 
@@ -9310,6 +9311,11 @@ library LibVaipakam {
     /// @param extendCaps      The borrower's renewal limits (§6).
     /// @param loans           The stored list, pruned lazily; never longer
     ///                        than the governed cap.
+    /// @param extendCapsPending   A raise of the renewal limits waiting out
+    ///                            the owner's protected delay (switching
+    ///                            them on, or a higher highest rate).
+    /// @param extendCapsPendingAt When `extendCapsPending` takes effect
+    ///                            (0 = none).
     struct Borrowing {
         address owner;
         uint64 settingsVersion;
@@ -9321,6 +9327,8 @@ library LibVaipakam {
         ExitSettings exitPending;
         BorrowerExtendLimits extendCaps;
         uint256[] loans;
+        BorrowerExtendLimits extendCapsPending;
+        uint64 extendCapsPendingAt;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`

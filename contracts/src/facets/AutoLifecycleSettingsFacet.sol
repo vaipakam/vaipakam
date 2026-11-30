@@ -15,6 +15,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibSettingsLoosening} from "../libraries/LibSettingsLoosening.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -311,7 +312,8 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
         if (enabled && br.instructions.repayAtDue) revert DueDatePlanExists(0);
 
-        br.extendCaps = LibVaipakam.BorrowerExtendLimits({
+        LibStandingInstructions.promoteExtend(s, b, br);
+        LibVaipakam.BorrowerExtendLimits memory next = LibVaipakam.BorrowerExtendLimits({
             enabled: enabled,
             minRateBps: minRateBps,
             maxRateBps: maxRateBps,
@@ -319,6 +321,26 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
             maxExtensionFee: maxExtensionFee,
             setter: msg.sender
         });
+        // On a protected account a raise (switching the limits on, or a
+        // higher highest rate) waits the delay, as a loosening of the exit
+        // instruction does: one rule, `LibSettingsLoosening`. The limits in
+        // force stay meanwhile. A change that only lowers them applies now.
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
+        if (
+            LibProtectedAccount.governs(c) && c.delay != 0
+                && LibSettingsLoosening.extendLoosens(
+                    br.extendCaps, LibSettingsLoosening.extendCapsOn(br.extendCaps, br.owner), next, enabled
+                )
+        ) {
+            uint64 at = uint64(block.timestamp + c.delay);
+            LibStandingInstructions.queueExtendChange(s, b, br, next, at);
+            emit LibStandingInstructions.AutoExtendBorrowerCapsChangeQueued(
+                b, br.owner, msg.sender, next, at, LibBorrowing.bumpVersion(br)
+            );
+            return b;
+        }
+        br.extendCaps = next;
+        LibStandingInstructions.dropExtendChange(s, b, br);
         uint64 v = LibBorrowing.bumpVersion(br);
         emit AutoExtendBorrowerCapsChanged(
             b, br.owner, msg.sender, enabled, minRateBps, maxRateBps, maxNewExpiry, maxExtensionFee, v
@@ -337,7 +359,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 b = LibBorrowing.current(s, loanId);
         if (b == 0) return caps;
         LibVaipakam.Borrowing storage br = s.borrowings[b];
-        LibVaipakam.BorrowerExtendLimits storage l = br.extendCaps;
+        LibVaipakam.BorrowerExtendLimits memory l = LibStandingInstructions.extendCapsInForce(br);
         caps = LibVaipakam.AutoExtendCaps({
             // Limits a former manager wrote stop counting at a replacement.
             enabled: l.enabled && l.setter == LibProtectedAccount.manager(br.owner),
@@ -547,7 +569,8 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Loan storage loan,
         address holder
     ) private view returns (uint256) {
-        LibVaipakam.BorrowerExtendLimits storage b = s.borrowings[LibBorrowing.current(s, loanId)].extendCaps;
+        LibVaipakam.BorrowerExtendLimits memory b =
+            LibStandingInstructions.extendCapsInForce(s.borrowings[LibBorrowing.current(s, loanId)]);
         uint64 lenderCap = s.autoExtendLenderCaps[loanId].maxNewExpiry;
         uint256 end = lenderCap < b.maxNewExpiry ? lenderCap : b.maxNewExpiry;
         uint64 lendUntil = LibIntentTerms.extensionBound(loan);

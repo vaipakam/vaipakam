@@ -269,6 +269,48 @@
             "name": "countedLoans",
             "type": "uint256[]",
             "internalType": "uint256[]"
+          },
+          {
+            "name": "extendCapsPending",
+            "type": "tuple",
+            "internalType": "struct LibVaipakam.BorrowerExtendLimits",
+            "components": [
+              {
+                "name": "enabled",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "minRateBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "maxRateBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "maxNewExpiry",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxExtensionFee",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "setter",
+                "type": "address",
+                "internalType": "address"
+              }
+            ]
+          },
+          {
+            "name": "extendCapsPendingAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }

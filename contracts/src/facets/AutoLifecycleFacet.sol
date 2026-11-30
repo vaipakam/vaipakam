@@ -15,6 +15,7 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
@@ -446,7 +447,7 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // skips a locked or retired account (ruling 5); the manager acting
         // directly is that account's own consent. Limits a former manager
         // wrote (before a replacement) do not count.
-        LibVaipakam.BorrowerExtendLimits storage borrowerCaps = _borrowerLimits(s, loanId);
+        LibVaipakam.BorrowerExtendLimits memory borrowerCaps = _borrowerLimits(s, loanId);
         LibVaipakam.AutoExtendCaps storage lenderCaps =
             s.autoExtendLenderCaps[loanId];
         bool borrowerFresh = borrowerCaps.setter == LibProtectedAccount.manager(borrowerNftOwner) &&
@@ -808,14 +809,16 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     }
 
 
-    /// @dev The borrower's extension limits for `loanId`: the borrowing's it
-    ///      counts in, or an empty (disabled) record when it counts in none.
+    /// @dev The borrower's extension limits in force for `loanId`: the
+    ///      borrowing's it counts in (a raise counts only once its protected
+    ///      delay has passed), or an empty (disabled) record when it counts
+    ///      in none.
     function _borrowerLimits(LibVaipakam.Storage storage s, uint256 loanId)
         private
         view
-        returns (LibVaipakam.BorrowerExtendLimits storage)
+        returns (LibVaipakam.BorrowerExtendLimits memory)
     {
-        return s.borrowings[LibBorrowing.current(s, loanId)].extendCaps;
+        return LibStandingInstructions.extendCapsInForce(s.borrowings[LibBorrowing.current(s, loanId)]);
     }
 
     /// @dev True when `account` is a protected account that is locked or
