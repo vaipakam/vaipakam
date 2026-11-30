@@ -1,0 +1,189 @@
+/**
+ * #4103 — `GET /statements/{address}` against the REAL migrated schema on
+ * SQLite: the wallet's rows found through both legs (events that name it,
+ * events of loans it held), stored prices, the unread-event mark, the CSV and
+ * JSON agreeing, the filters, the paging and the refusals by name.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { createSqliteD1 } from './helpers/sqliteD1';
+import { CURSOR_KIND } from '../src/chainIndexer';
+import type { Env } from '../src/env';
+import { CSV_COLUMNS, csvCell } from '../src/statement/csv';
+import { handleStatement, parseBound, parseParams } from '../src/statement/route';
+
+const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+  .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
+
+const CHAIN = 84532;
+const ME = '0x' + 'a1'.repeat(20);
+const BORROWER = '0x' + 'a2'.repeat(20);
+const USDC = '0x' + 'ee'.repeat(20);
+const WETH = '0x' + 'dd'.repeat(20);
+const T0 = Date.parse('2026-03-01T00:00:00Z') / 1000;
+const DAY = 86_400;
+
+type Row = Record<string, unknown>;
+
+function setup() {
+  const h = createSqliteD1(MIGRATIONS);
+  const insert = (table: string, row: Row) => {
+    const cols = Object.keys(row);
+    h.db
+      .prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+      .run(...(Object.values(row) as (string | number | null)[]));
+  };
+  let log = 0;
+  const event = (o: {
+    block: number;
+    at: number;
+    tx: string;
+    kind: string;
+    loanId: number | null;
+    args: Row;
+    wallets?: string[];
+    undecodedBeside?: boolean;
+  }) => {
+    const logIndex = log++;
+    insert('activity_events', {
+      chain_id: CHAIN,
+      block_number: o.block,
+      log_index: logIndex,
+      tx_hash: o.tx,
+      kind: o.kind,
+      loan_id: o.loanId,
+      args_json: JSON.stringify(o.args),
+      block_at: o.at,
+    });
+    insert('chain_event_log', {
+      chain_id: CHAIN,
+      block_number: o.block,
+      log_index: logIndex,
+      tx_index: 2,
+      tx_hash: o.tx,
+      address: '0x' + '01'.repeat(20),
+      event_name: o.kind,
+      args_json: JSON.stringify(o.args),
+      block_at: o.at,
+    });
+    if (o.undecodedBeside) {
+      insert('chain_event_log', {
+        chain_id: CHAIN,
+        block_number: o.block,
+        log_index: log++,
+        tx_index: 2,
+        tx_hash: o.tx,
+        address: '0x' + '01'.repeat(20),
+        event_name: null,
+        raw_json: '{}',
+        block_at: o.at,
+      });
+    }
+    for (const w of o.wallets ?? []) insert('activity_participants', { chain_id: CHAIN, block_number: o.block, log_index: logIndex, wallet: w });
+  };
+  insert('indexer_cursor', { chain_id: CHAIN, kind: CURSOR_KIND, last_block: 10_000, updated_at: T0 + 400 * DAY });
+  insert('activity_participants_state', { chain_id: CHAIN, through_block: 10_000, through_log: 0, done: 1 });
+  // The newest block the index recorded, well after every period below.
+  insert('chain_event_log', {
+    chain_id: CHAIN, block_number: 9_999, log_index: 0, tx_index: 0, tx_hash: '0xff', address: '0x' + '01'.repeat(20),
+    event_name: 'Other', block_at: T0 + 399 * DAY,
+  });
+
+  // Loan 1: ME lends USDC to BORROWER; opened in block 10, repaid in block 200.
+  insert('loan_participants', { chain_id: CHAIN, loan_id: 1, wallet: ME, role: 'lender', from_at: T0, last_event_block: 10, last_event_log_index: 0 });
+  insert('loan_participants', { chain_id: CHAIN, loan_id: 1, wallet: BORROWER, role: 'borrower', from_at: T0, last_event_block: 10, last_event_log_index: 0 });
+  event({ block: 10, at: T0, tx: '0x10', kind: 'LoanInitiated', loanId: 1, args: { loanId: '1', offerId: '1', lender: ME, borrower: BORROWER, principal: '1000000000', collateralAmount: '1' }, wallets: [ME, BORROWER] });
+  event({
+    block: 10, at: T0, tx: '0x10', kind: 'LoanInitiatedDetails', loanId: null,
+    args: { loanId: '1', lender: ME, borrower: BORROWER, details: { principalAsset: USDC, collateralAsset: WETH, prepayAsset: '0x' + '0'.repeat(40), collateralAmount: '1', assetType: 0, interestRateBps: 800, durationDays: 30, dueTimestamp: T0 + 30 * DAY } },
+  });
+  event({ block: 200, at: T0 + 30 * DAY, tx: '0x20', kind: 'LoanSettlementBreakdown', loanId: 1, args: { loanId: '1', principal: '1000000000', interest: '6575342', lateFee: '0', treasuryShare: '131506' }, undecodedBeside: true });
+  // A reward that names ME and no loan.
+  event({ block: 300, at: T0 + 40 * DAY, tx: '0x30', kind: 'InteractionRewardsClaimed', loanId: null, args: { user: ME, amount: '5000000000000000000' }, wallets: [ME] });
+  // Prices: block 10 priced, block 200 refused.
+  insert('statement_prices', { chain_id: CHAIN, block_number: 10, asset: USDC, status: 'priced', price: '100000000', price_decimals: 8, asset_decimals: 6, unit: 'USD', block_at: T0 });
+  insert('statement_prices', { chain_id: CHAIN, block_number: 200, asset: USDC, status: 'refused', reason: 'StalePriceData', asset_decimals: 6, unit: 'USD', block_at: T0 + 30 * DAY });
+  const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+  return { env };
+}
+
+const get = (env: Env, qs: string, addr = ME) => handleStatement(new Request(`https://x/statements/${addr}?${qs}`), env, addr);
+
+describe('GET /statements/{address}', () => {
+  it('lists the wallet’s rows from both legs, with values and reasons', async () => {
+    const { env } = setup();
+    const res = await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Row[]; totals: Row[]; marks: string[] };
+    expect(body.rows.map((r) => [r.kind, r.direction, r.amount, r.value, r.valueReason, r.txIndex])).toEqual([
+      ['Principal lent', 'out', '1000000000', '1000', null, 2],
+      ['Principal returned', 'in', '1000000000', null, 'price not trusted at that block', 2],
+      ['Interest received', 'in', '6575342', null, 'price not trusted at that block', 2],
+      ['Reward received', 'in', '5000000000000000000', null, 'not recorded', 2],
+    ]);
+    // The repayment's transaction holds an unread event.
+    expect(body.rows[1]!.marks).toHaveLength(1);
+    expect(body.marks.some((m) => m.includes('could not be read'))).toBe(true);
+  });
+
+  it('gives the same figures in the CSV as in the JSON', async () => {
+    const { env } = setup();
+    const qs = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const j = (await (await get(env, qs)).json()) as { rows: Array<Record<string, string | null>> };
+    const res = await get(env, `${qs}&format=csv`);
+    expect(res.headers.get('Content-Type')).toContain('text/csv');
+    const lines = (await res.text()).trim().split('\r\n');
+    expect(lines[0]).toBe(CSV_COLUMNS.join(','));
+    expect(lines.length).toBe(j.rows.length + 1);
+    lines.slice(1).forEach((line, i) => {
+      const r = j.rows[i]!;
+      expect(line).toContain(csvCell(r.amount));
+      expect(line).toContain(csvCell(r.kind));
+      expect(line).toContain(csvCell(r.txHash));
+    });
+    expect(lines[1]).toContain('"1000"');
+    expect(lines[2]).toContain('price not trusted at that block: StalePriceData');
+  });
+
+  it('filters by asset and by loan, with the per-loan view', async () => {
+    const { env } = setup();
+    const base = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const byAsset = (await (await get(env, `${base}&asset=${USDC}`)).json()) as { rows: Row[] };
+    expect(byAsset.rows.every((r) => r.asset === USDC)).toBe(true);
+    expect(byAsset.rows.length).toBe(3);
+    const byLoan = (await (await get(env, `${base}&loan=1`)).json()) as { rows: Row[]; loanView: Row };
+    expect(byLoan.rows.length).toBe(3);
+    expect(byLoan.loanView).toMatchObject({ loanId: 1, sides: ['lender'] });
+  });
+
+  it('pages by event, with the whole period’s totals on every page', async () => {
+    const { env } = setup();
+    const base = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const all = (await (await get(env, base)).json()) as { totals: Row[] };
+    const page = (await (await get(env, `${base}&after=10:0`)).json()) as { rows: Row[]; totals: Row[] };
+    expect(page.rows.map((r) => r.kind)).toEqual(['Principal returned', 'Interest received', 'Reward received']);
+    expect(page.totals).toEqual(all.totals);
+  });
+
+  it('refuses by name a period over one year, a missing network and a bad address', async () => {
+    const { env } = setup();
+    expect(await (await get(env, `chainId=${CHAIN}&from=2026-01-01&to=2027-01-02`)).json()).toEqual({ error: 'period-over-one-year' });
+    expect(await (await get(env, `from=2026-01-01&to=2026-02-01`)).json()).toEqual({ error: 'chain-required' });
+    expect((await get(env, `chainId=${CHAIN}&from=2026-01-01&to=2026-02-01`, '0x12')).status).toBe(400);
+  });
+
+  it('reads a calendar year as a whole year, and a to-date as the end of that day', () => {
+    expect(parseBound('2026-12-31', true)! - parseBound('2026-01-01', false)!).toBe(365 * DAY);
+    const p = parseParams(new URL(`https://x/?chainId=1&from=2028-01-01&to=2028-12-31`), ME);
+    expect('error' in p).toBe(false);
+  });
+
+  it('guards CSV cells against formulas', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('@SUM(A1)')).toBe(`"'@SUM(A1)"`);
+    expect(csvCell('12.5')).toBe('"12.5"');
+  });
+});

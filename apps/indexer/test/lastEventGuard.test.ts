@@ -84,6 +84,7 @@ const CLASSIFICATION: Record<string, Classification> = {
 
   // Reads of chain state, and aggregates of other rows.
   oracle_snapshot_state: READ,
+  statement_prices: not('the price guard\'s answer read at a block holding a money event (#4103); it records what it read'),
   liquidity_confidence: READ,
   protocol_config: not('a snapshot of the settings read at a block; it records that block (source_block)'),
   recycle_backing_snapshot: not('a snapshot of contract state read at a block; it records that block'),

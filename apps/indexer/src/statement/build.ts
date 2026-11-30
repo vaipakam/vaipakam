@@ -1,0 +1,506 @@
+/**
+ * #4103 — the activity statement's rows, from stored events (LenderKitDesign
+ * §6, §10). Pure: the route (`route.ts`) reads the events, the loan openings,
+ * the position history and the stored prices, and this module turns them into
+ * rows by the ONE mapping table (`rowTable.ts`).
+ *
+ * WHAT IT STATES AND WHAT IT DOES NOT. Every row carries the amount the
+ * event states, in base units always and in whole units where the asset's
+ * decimals were read. A value in the unit of account is shown only from the
+ * price stored for that block; with no price the cell is empty and the
+ * reason says why ("not recorded", "price not read yet", the refusal's name,
+ * "unreadable at that block"). A party the event does not name (the holder of
+ * a loan side) is taken from the position history, and a row whose holder
+ * cannot be placed exactly says so. A transaction with an event the index
+ * could not read marks its rows, and the totals they feed.
+ */
+import { rulesFor, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+
+const ZERO = '0x0000000000000000000000000000000000000000';
+const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
+
+/** One stored event. */
+export interface StatementEvent {
+  block: number;
+  logIndex: number;
+  txIndex: number | null;
+  txHash: string;
+  blockAt: number;
+  kind: string;
+  /** The loan the event concerns: its stored loan id, else the loan its payload names. */
+  loanId: number | null;
+  args: Args;
+}
+
+/** One acquisition of a loan side (`loan_participants`). */
+export interface Acquisition {
+  loanId: number;
+  wallet: string;
+  role: LoanSide;
+  fromAt: number;
+  /** The event that made the holder, where recorded (#3921 B2). */
+  block: number | null;
+  logIndex: number | null;
+}
+
+/** What a loan's opening stated (`LoanInitiatedDetails`). */
+export interface LoanOpening {
+  principalAsset: string | null;
+  collateralAsset: string | null;
+  prepayAsset: string | null;
+  collateralAmount: string | null;
+  /** 0 = an ERC-20 principal. */
+  assetType: number | null;
+  interestRateBps: number | null;
+  durationDays: number | null;
+  dueTimestamp: number | null;
+  openedAt: number | null;
+  lender: string | null;
+  borrower: string | null;
+}
+
+/** A stored price row (`statement_prices`). */
+export interface StoredPrice {
+  status: 'pending' | 'priced' | 'refused' | 'unreadable';
+  price: string | null;
+  priceDecimals: number | null;
+  assetDecimals: number | null;
+  unit: string | null;
+  reason: string | null;
+}
+
+export interface StatementInput {
+  wallet: string;
+  chainId: number;
+  /** Unix seconds, inclusive. */
+  from: number;
+  /** Unix seconds, exclusive. */
+  to: number;
+  asset?: string;
+  loanId?: number;
+  /** Every candidate event, with every event of the same loan in the same transaction. */
+  events: readonly StatementEvent[];
+  acquisitions: readonly Acquisition[];
+  openings: ReadonlyMap<number, LoanOpening>;
+  /** Keyed `${block}|${asset}`. */
+  prices: ReadonlyMap<string, StoredPrice>;
+  /** Transactions holding an event the index could not read. */
+  undecodedTx: ReadonlySet<string>;
+}
+
+export type ValueReason =
+  | 'not recorded'
+  | 'price not read yet'
+  | 'no price for this asset'
+  | 'price not trusted at that block'
+  | 'unreadable at that block'
+  | 'amount unknown'
+  | 'asset unknown';
+
+/** The price guard's refusals that mean it has no price for the asset; every other refusal is a price it did not trust. */
+const NO_PRICE_REFUSALS = new Set(['NoPriceFeed', 'ZeroPrice', 'PadNumeraireRateUnavailable']);
+
+/** The reason a refused price gives, from the refusal's name. */
+export function refusalReason(name: string | null): ValueReason {
+  return name !== null && NO_PRICE_REFUSALS.has(name) ? 'no price for this asset' : 'price not trusted at that block';
+}
+
+/** One statement row. */
+export interface StatementRow {
+  at: number;
+  chainId: number;
+  block: number;
+  logIndex: number;
+  txIndex: number | null;
+  txHash: string;
+  rule: string;
+  event: string;
+  kind: string;
+  direction: 'in' | 'out';
+  side: LoanSide | null;
+  loanId: number | null;
+  asset: string | null;
+  /** Base units, or null when it cannot be stated. */
+  amount: string | null;
+  /** Whole units, where the asset's decimals were read. */
+  amountDecimal: string | null;
+  assetDecimals: number | null;
+  counterAsset: string | null;
+  counterAmount: string | null;
+  fee: string | null;
+  feeAsset: string | null;
+  /** Why a receipt carries no fee figure. */
+  feeReason: string | null;
+  value: string | null;
+  unit: string | null;
+  valueReason: string | null;
+  /** The refusal's name, or the read failure, behind an empty value. */
+  priceDetail: string | null;
+  note: string | null;
+  /** Statements about how sure the row is (holder not placed exactly, an unread event in its transaction). */
+  marks: string[];
+}
+
+export interface StatementTotal {
+  asset: string | null;
+  direction: 'in' | 'out';
+  rows: number;
+  /** Base units, over the rows with a stated amount. */
+  amount: string;
+  /** Some row of this group has no stated amount, or is marked. */
+  incomplete: boolean;
+  /** The sum of the stated values, per unit, and whether any row had none. */
+  value: string | null;
+  unit: string | null;
+  valueIncomplete: boolean;
+}
+
+export interface Statement {
+  rows: StatementRow[];
+  totals: StatementTotal[];
+  /** Statements about the whole statement (an unread event, a holder not placed exactly). */
+  marks: string[];
+}
+
+export const MARK_HOLDER_UNCERTAIN =
+  'The position changed hands in the same block as this event; this wallet may not have held it at the event.';
+export const MARK_UNDECODED = 'An event in this transaction could not be read by the index; this row may be incomplete.';
+export const FEE_UNSTATED = "The events of this route do not state the treasury's share.";
+
+/** The receipts whose route states no treasury share. */
+const FEE_UNSTATED_RULES = new Set([
+  'LoanInterestPaid.gross',
+  'LoanPartiallyLiquidated.interestRepaid',
+  'ForcedSaleSettled.lenderPaid',
+  'LiquidationDiscounted.totalDebt',
+  'OwedAtInternalMatchRecorded.lenderProceeds',
+  'BackstopAbsorbedLoan.cashPaid',
+]);
+
+const lc = (s: string) => s.toLowerCase();
+
+/** `amount × price / 10^(priceDecimals + assetDecimals)` as an exact decimal string. */
+export function valueOf(amount: bigint, price: bigint, priceDecimals: number, assetDecimals: number): string {
+  return toDecimal(amount * price, priceDecimals + assetDecimals);
+}
+
+/** An integer scaled by 10^decimals, as an exact decimal string with no trailing zeros. */
+export function toDecimal(v: bigint, decimals: number): string {
+  const neg = v < 0n;
+  const s = (neg ? -v : v).toString().padStart(decimals + 1, '0');
+  const whole = s.slice(0, s.length - decimals);
+  const frac = decimals > 0 ? s.slice(s.length - decimals).replace(/0+$/, '') : '';
+  return `${neg ? '-' : ''}${whole}${frac ? '.' + frac : ''}`;
+}
+
+/** Sum of exact decimal strings. */
+function addDecimal(a: string, b: string): string {
+  const scale = (x: string) => (x.includes('.') ? x.split('.')[1]!.length : 0);
+  const d = Math.max(scale(a), scale(b));
+  const big = (x: string) => {
+    const [w, f = ''] = x.replace('-', '').split('.');
+    const v = BigInt(w! + f.padEnd(d, '0'));
+    return x.startsWith('-') ? -v : v;
+  };
+  return toDecimal(big(a) + big(b), d);
+}
+
+type Holder = { wallet: string; exact: boolean } | { tied: string[] } | null;
+
+/**
+ * The holder of a loan side at an event. Where an acquisition records the
+ * event that made it, the order is exact (block, then place in the block).
+ * Otherwise acquisitions are placed by block time, and a move in the event's
+ * own second may have come before or after it: every candidate is named.
+ */
+export function holderAt(acqs: readonly Acquisition[], loanId: number, role: LoanSide, ev: StatementEvent): Holder {
+  const mine = acqs.filter((a) => a.loanId === loanId && a.role === role);
+  if (mine.length === 0) return null;
+  const before = (a: Acquisition): 'yes' | 'no' | 'maybe' => {
+    if (a.block !== null && a.logIndex !== null) {
+      if (a.block !== ev.block) return a.block < ev.block ? 'yes' : 'no';
+      return a.logIndex <= ev.logIndex ? 'yes' : 'no';
+    }
+    if (a.fromAt !== ev.blockAt) return a.fromAt < ev.blockAt ? 'yes' : 'no';
+    return 'maybe';
+  };
+  // The latest acquisition surely at or before the event, then any that may be.
+  const sure = mine.filter((a) => before(a) === 'yes');
+  const maybe = mine.filter((a) => before(a) === 'maybe');
+  const latest = sure.reduce<Acquisition | null>((best, a) => {
+    if (!best) return a;
+    const k = (x: Acquisition) => [x.block ?? -1, x.logIndex ?? -1, x.fromAt];
+    const [ab, al, af] = k(a);
+    const [bb, bl, bf] = k(best);
+    // Exact positions order by position; otherwise by time.
+    if (a.block !== null && best.block !== null) return ab! > bb! || (ab === bb && al! > bl!) ? a : best;
+    return af! > bf! ? a : best;
+  }, null);
+  const candidates = new Set<string>();
+  if (latest) candidates.add(latest.wallet);
+  for (const a of maybe) candidates.add(a.wallet);
+  if (candidates.size === 0) return null;
+  if (candidates.size === 1) return { wallet: [...candidates][0]!, exact: maybe.length === 0 };
+  return { tied: [...candidates].sort() };
+}
+
+function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined): bigint | null {
+  if ('arg' in ref) return args[ref.arg] === undefined ? null : toBigInt(args[ref.arg]);
+  if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
+  return opening?.collateralAmount ? toBigInt(opening.collateralAmount) : null;
+}
+
+function readAsset(ref: AssetRef, args: Args, opening: LoanOpening | undefined, vpfi: string | undefined): string | null {
+  let v: unknown;
+  if (ref === 'vpfi') v = vpfi;
+  else if ('arg' in ref) v = args[ref.arg];
+  else v = ref.loan === 'principal' ? opening?.principalAsset : ref.loan === 'collateral' ? opening?.collateralAsset : opening?.prepayAsset;
+  return isAddress(v) && lc(v) !== ZERO ? lc(v) : null;
+}
+
+function readFee(ref: FeeRef, args: Args): bigint {
+  if ('arg' in ref) return toBigInt(args[ref.arg]);
+  if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
+  return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
+}
+
+/** What a transaction paid to earlier holders' seller claims on the loan: the gross and its fee. */
+function sellerPayments(tx: TxScope): { gross: bigint; fee: bigint } {
+  let gross = 0n;
+  let fee = 0n;
+  for (const e of tx.events) {
+    if (e.name === 'SellerInterestPaid') {
+      gross += toBigInt(e.args.gross);
+      fee += toBigInt(e.args.gross) - toBigInt(e.args.net);
+    } else if (e.name === 'SellerInterestClaimClosed') {
+      gross += toBigInt(e.args.paid);
+    }
+  }
+  return { gross, fee };
+}
+
+/** Builds the statement. `vpfi` is the platform token on the network. */
+export function buildStatement(input: StatementInput, vpfi?: string): Statement {
+  const me = lc(input.wallet);
+  const rows: StatementRow[] = [];
+  const marks = new Set<string>();
+  // The transaction scope: events of the same transaction on the same loan, in log order.
+  const scopes = new Map<string, StatementEvent[]>();
+  const scopeKey = (e: StatementEvent) => `${e.txHash}|${e.loanId ?? ''}`;
+  for (const e of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
+    const k = scopeKey(e);
+    scopes.set(k, [...(scopes.get(k) ?? []), e]);
+  }
+  const seen = new Set<string>();
+  for (const ev of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
+    const evKey = `${ev.block}|${ev.logIndex}`;
+    if (seen.has(evKey)) continue;
+    seen.add(evKey);
+    if (ev.blockAt < input.from || ev.blockAt >= input.to) continue;
+    if (input.loanId !== undefined && ev.loanId !== input.loanId) continue;
+    const rules = rulesFor(ev.kind);
+    if (rules.length === 0) continue;
+    const tx: TxScope = { events: (scopes.get(scopeKey(ev)) ?? [ev]).map((e) => ({ name: e.kind, args: e.args })) };
+    const opening = ev.loanId === null ? undefined : input.openings.get(ev.loanId);
+    for (const rule of rules) {
+      if (rule.when && !rule.when(ev.args, tx)) continue;
+      if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
+      for (const row of rowsOf(rule, ev, tx, opening, input, me, vpfi)) {
+        for (const m of row.marks) marks.add(m);
+        rows.push(row);
+      }
+    }
+  }
+  const filtered = input.asset ? rows.filter((r) => r.asset === lc(input.asset!)) : rows;
+  return { rows: filtered, totals: totalsOf(filtered), marks: [...marks] };
+}
+
+function rowsOf(
+  rule: RowRule,
+  ev: StatementEvent,
+  tx: TxScope,
+  opening: LoanOpening | undefined,
+  input: StatementInput,
+  me: string,
+  vpfi: string | undefined,
+): StatementRow[] {
+  const out: StatementRow[] = [];
+  const baseAmount = readAmount(rule.amount, ev.args, opening);
+  if (baseAmount === 0n) return out;
+  const asset = readAsset(rule.asset, ev.args, opening, vpfi);
+  const counterAsset = rule.counter ? readAsset(rule.counter.asset, ev.args, opening, vpfi) : null;
+  const counterAmount = rule.counter?.amount ? readAmount(rule.counter.amount, ev.args, opening) : null;
+  for (const leg of rule.legs) {
+    const rowMarks: string[] = [];
+    if ('arg' in leg.party) {
+      const p = ev.args[leg.party.arg];
+      if (!isAddress(p) || lc(p) !== me) continue;
+    } else {
+      if (ev.loanId === null) continue;
+      const h = holderAt(input.acquisitions, ev.loanId, leg.party.holder, ev);
+      if (!h) continue;
+      if ('tied' in h) {
+        if (!h.tied.includes(me)) continue;
+        rowMarks.push(MARK_HOLDER_UNCERTAIN);
+      } else if (h.wallet !== me) continue;
+    }
+    if (input.undecodedTx.has(ev.txHash)) rowMarks.push(MARK_UNDECODED);
+
+    let amount = baseAmount;
+    let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
+    let note = leg.note ?? null;
+    if (leg.lessSellers && amount !== null) {
+      const s = sellerPayments(tx);
+      if (s.gross > 0n) {
+        amount -= s.gross;
+        if (fee !== null) fee -= s.fee;
+        note = [note, 'Less what the same payment paid to earlier holders’ seller claims, stated in their own rows.']
+          .filter(Boolean)
+          .join(' ');
+      }
+    }
+    if (amount !== null && amount < 0n) amount = null;
+    if (fee !== null && fee < 0n) fee = null;
+    if (amount === 0n) continue;
+
+    const price = asset ? input.prices.get(`${ev.block}|${asset}`) : undefined;
+    const assetDecimals = price?.assetDecimals ?? null;
+    let value: string | null = null;
+    let valueReason: ValueReason | null = null;
+    let priceDetail: string | null = null;
+    if (asset === null) valueReason = 'asset unknown';
+    else if (amount === null) valueReason = 'amount unknown';
+    else if (!price) valueReason = 'not recorded';
+    else if (price.status === 'pending') valueReason = 'price not read yet';
+    else if (price.status === 'refused') {
+      valueReason = refusalReason(price.reason);
+      priceDetail = price.reason;
+    } else if (price.status === 'unreadable') {
+      valueReason = 'unreadable at that block';
+      priceDetail = price.reason;
+    } else if (price.assetDecimals === null || price.price === null || price.priceDecimals === null) {
+      valueReason = 'not recorded';
+      priceDetail = 'the asset did not state its decimals';
+    } else value = valueOf(amount, BigInt(price.price), price.priceDecimals, price.assetDecimals);
+
+    const feeUnstated =
+      fee === null && leg.direction === 'in' && leg.side === 'lender' && FEE_UNSTATED_RULES.has(rule.id) ? FEE_UNSTATED : null;
+    out.push({
+      at: ev.blockAt,
+      chainId: input.chainId,
+      block: ev.block,
+      logIndex: ev.logIndex,
+      txIndex: ev.txIndex,
+      txHash: ev.txHash,
+      rule: rule.id,
+      event: ev.kind,
+      kind: leg.kind,
+      direction: leg.direction,
+      side: leg.side,
+      loanId: ev.loanId,
+      asset,
+      amount: amount === null ? null : amount.toString(),
+      amountDecimal: amount !== null && assetDecimals !== null ? toDecimal(amount, assetDecimals) : null,
+      assetDecimals,
+      counterAsset,
+      counterAmount: counterAmount === null ? null : counterAmount.toString(),
+      fee: fee === null || fee === 0n ? null : fee.toString(),
+      feeAsset: fee === null || fee === 0n ? null : asset,
+      feeReason: feeUnstated,
+      value,
+      unit: value !== null ? price?.unit ?? null : null,
+      valueReason,
+      priceDetail,
+      note,
+      marks: rowMarks,
+    });
+  }
+  return out;
+}
+
+function totalsOf(rows: readonly StatementRow[]): StatementTotal[] {
+  const groups = new Map<string, StatementTotal>();
+  for (const r of rows) {
+    const k = `${r.asset ?? ''}|${r.direction}`;
+    const t =
+      groups.get(k) ??
+      ({ asset: r.asset, direction: r.direction, rows: 0, amount: '0', incomplete: false, value: null, unit: null, valueIncomplete: false } as StatementTotal);
+    t.rows++;
+    if (r.amount === null) t.incomplete = true;
+    else t.amount = (BigInt(t.amount) + BigInt(r.amount)).toString();
+    if (r.marks.length > 0) t.incomplete = true;
+    if (r.value === null) t.valueIncomplete = true;
+    else if (t.unit !== null && r.unit !== t.unit) t.valueIncomplete = true;
+    else {
+      t.value = t.value === null ? r.value : addDecimal(t.value, r.value);
+      t.unit = r.unit;
+    }
+    groups.set(k, t);
+  }
+  return [...groups.values()].sort((a, b) => (a.asset ?? '').localeCompare(b.asset ?? '') || a.direction.localeCompare(b.direction));
+}
+
+// ─── The per-loan view ────────────────────────────────────────────────────
+
+export interface LoanView {
+  loanId: number;
+  terms: LoanOpening | null;
+  /** The wallet's sides of the loan during the period, from the position history. */
+  sides: LoanSide[];
+  /** The loan's closing status edge (its LoanStatus value) at or before the period end, if any. */
+  closed: { status: number; at: number } | null;
+  /** The wallet's seller claim on the loan at the period end: gross owed and paid, from events. */
+  sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
+  /** Payments held for the lender side and not yet claimed at the period end. */
+  heldForLender: Array<{ asset: string; amount: string }>;
+}
+
+/** LoanStatus values a loan stays open in (Active, FallbackPending); any other status edge closes it. */
+const OPEN_STATUSES = new Set([0, 4]);
+
+/** The per-loan view, from events at or before `input.to`. */
+export function buildLoanView(input: StatementInput, loanId: number): LoanView {
+  const me = lc(input.wallet);
+  const events = input.events
+    .filter((e) => e.loanId === loanId && e.blockAt < input.to)
+    .sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+  const sides = [...new Set(input.acquisitions.filter((a) => a.loanId === loanId && a.wallet === me && a.fromAt < input.to).map((a) => a.role))].sort() as LoanSide[];
+  let closed: LoanView['closed'] = null;
+  let owed: bigint | null = null;
+  let paid = 0n;
+  let claimOpen = false;
+  const held = new Map<string, bigint>();
+  for (const e of events) {
+    if (e.kind === 'LoanStatusChanged' && closed === null && !OPEN_STATUSES.has(Number(e.args.to))) {
+      closed = { status: Number(e.args.to), at: e.blockAt };
+    }
+    const seller = isAddress(e.args.seller) ? lc(e.args.seller) : null;
+    if (e.kind === 'SellerInterestClaimRecorded' && seller === me) {
+      owed = toBigInt(e.args.grossOwed);
+      claimOpen = true;
+    } else if (e.kind === 'SellerInterestPaid' && seller === me) {
+      paid += toBigInt(e.args.gross);
+    } else if (e.kind === 'SellerInterestClaimClosed' && seller === me) {
+      owed = toBigInt(e.args.grossOwed);
+      paid += toBigInt(e.args.paid);
+      // A close settles the claim for good: what it did not pay is not owed any more.
+      claimOpen = false;
+    } else if (e.kind === 'LenderPaymentHeld' && isAddress(e.args.asset)) {
+      const a = lc(e.args.asset);
+      held.set(a, (held.get(a) ?? 0n) + toBigInt(e.args.amount));
+    } else if (e.kind === 'HeldForLenderClaimed' && isAddress(e.args.asset)) {
+      const a = lc(e.args.asset);
+      held.set(a, (held.get(a) ?? 0n) - toBigInt(e.args.amount));
+    }
+  }
+  return {
+    loanId,
+    terms: input.openings.get(loanId) ?? null,
+    sides,
+    closed,
+    sellerClaim: owed === null ? null : { grossOwed: owed.toString(), grossPaid: paid.toString(), open: claimOpen },
+    heldForLender: sides.includes('lender')
+      ? [...held.entries()].filter(([, v]) => v > 0n).map(([asset, v]) => ({ asset, amount: v.toString() }))
+      : [],
+  };
+}

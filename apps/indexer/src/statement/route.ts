@@ -1,0 +1,432 @@
+/**
+ * #4103 — `GET /statements/{address}?chainId=&from=&to=&asset=&loan=&format=json|csv&after=`
+ *
+ * One wallet's activity statement on one network for one period
+ * (LenderKitDesign §10): every money event that moved the wallet's holdings,
+ * one row per event and side, with its value in the unit of account at the
+ * event where the price guard gave one. An app read for the connected
+ * wallet: it is not part of the public feed catalogue, and no route lists the
+ * wallets that have a statement.
+ *
+ * WHAT IT READS. The events that name the wallet (the shared participant
+ * rule, `walletActivity.ts`), and every event of every loan the wallet held a
+ * side of or is named on (the position history, `loan_participants`), so a
+ * settlement that names only the loan is found. Rows are then selected by the
+ * mapping table (`rowTable.ts`) and built by `build.ts`.
+ *
+ * LIMITS. A period longer than one year is refused by name
+ * (`period-over-one-year`), and so is a period holding more events than one
+ * read takes (`period-too-busy`): ask for a shorter period. The JSON is paged
+ * by event (`after`, `nextAfter`), with the totals of the whole period on
+ * every page; the CSV is the whole period, streamed.
+ *
+ * WHAT IT SAYS IT DOES NOT KNOW. The response states the block the index has
+ * read to, whether the participant index is complete, and from which block
+ * unread events are recorded; each becomes a mark on the statement when the
+ * period reaches past it. Rows carry their own marks.
+ */
+import { getDeployment } from '@vaipakam/contracts/deployments';
+import { redactedError } from '@vaipakam/lib/errorDescription';
+import { CURSOR_KIND } from '../chainIndexer';
+import type { Env } from '../env';
+import { chainNotServed, parseChainId } from '../servedChain';
+import {
+  buildLoanView,
+  buildStatement,
+  type Acquisition,
+  type LoanOpening,
+  type StatementEvent,
+  type StatementInput,
+  type StoredPrice,
+} from './build';
+import { csvStream } from './csv';
+
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+/** One year and a day, so a calendar year with a leap day fits. */
+export const MAX_PERIOD_SEC = 366 * 86_400;
+/** The most events one statement read takes. */
+export const MAX_EVENTS = 20_000;
+/** Events per JSON page. */
+export const PAGE_EVENTS = 500;
+
+export const MARK_INDEX_REACH = (block: number) =>
+  `The index has read this network to block ${block}; events after it are not in this statement yet.`;
+export const MARK_PARTICIPANTS_INCOMPLETE =
+  'The index is still recording which wallets older events name; events that name this wallet but no loan it held may be missing.';
+export const MARK_UNREAD_COVERAGE = (block: number) =>
+  `Unread events are recorded from block ${block}; an unread event before it would not be marked here.`;
+
+function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Expose-Headers': 'X-Statement-Marks',
+      'Cache-Control': 'private, no-store',
+      ...extra,
+    },
+  });
+}
+
+export function handleStatementPreflight(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Max-Age': '86400',
+    },
+  });
+}
+
+/** A period bound: `YYYY-MM-DD` (UTC midnight; as `to`, the end of that day) or unix seconds. */
+export function parseBound(raw: string | null, end: boolean): number | null {
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const t = Date.parse(`${raw}T00:00:00Z`);
+    if (!Number.isFinite(t)) return null;
+    return t / 1000 + (end ? 86_400 : 0);
+  }
+  if (/^\d{1,12}$/.test(raw)) return Number(raw);
+  return null;
+}
+
+type Params = {
+  chainId: number;
+  address: string;
+  from: number;
+  to: number;
+  asset?: string;
+  loanId?: number;
+  format: 'json' | 'csv';
+  after?: { block: number; logIndex: number };
+};
+
+/** The request's parameters, or the refusal by name. */
+export function parseParams(url: URL, addressRaw: string): Params | { error: string } {
+  if (!ADDRESS_RE.test(addressRaw)) return { error: 'bad-address' };
+  const chainId = parseChainId(url.searchParams.get('chainId'));
+  if (chainId === null) return { error: 'chain-required' };
+  const from = parseBound(url.searchParams.get('from'), false);
+  const to = parseBound(url.searchParams.get('to'), true);
+  if (from === null || to === null) return { error: 'period-required' };
+  if (to <= from) return { error: 'period-empty' };
+  if (to - from > MAX_PERIOD_SEC) return { error: 'period-over-one-year' };
+  const assetRaw = url.searchParams.get('asset');
+  if (assetRaw !== null && !ADDRESS_RE.test(assetRaw)) return { error: 'bad-asset' };
+  const loanRaw = url.searchParams.get('loan');
+  if (loanRaw !== null && !/^\d{1,18}$/.test(loanRaw)) return { error: 'bad-loan' };
+  const format = (url.searchParams.get('format') ?? 'json').toLowerCase();
+  if (format !== 'json' && format !== 'csv') return { error: 'bad-format' };
+  const afterRaw = url.searchParams.get('after');
+  let after: Params['after'];
+  if (afterRaw !== null) {
+    const m = afterRaw.match(/^(\d{1,12}):(\d{1,9})$/);
+    if (!m) return { error: 'bad-after' };
+    after = { block: Number(m[1]), logIndex: Number(m[2]) };
+  }
+  return {
+    chainId,
+    address: addressRaw.toLowerCase(),
+    from,
+    to,
+    asset: assetRaw?.toLowerCase(),
+    loanId: loanRaw === null ? undefined : Number(loanRaw),
+    format,
+    after,
+  };
+}
+
+type EventRow = {
+  block_number: number;
+  log_index: number;
+  tx_hash: string;
+  tx_index: number | null;
+  kind: string;
+  loan_id: number | null;
+  args_json: string | null;
+  block_at: number;
+};
+
+function toEvent(r: EventRow): StatementEvent | null {
+  let args: Record<string, unknown> = {};
+  try {
+    args = r.args_json ? (JSON.parse(r.args_json) as Record<string, unknown>) : {};
+  } catch {
+    return null;
+  }
+  let loanId = r.loan_id;
+  if (loanId === null && args.loanId !== undefined) {
+    const n = Number(args.loanId);
+    loanId = Number.isSafeInteger(n) ? n : null;
+  }
+  return {
+    block: r.block_number,
+    logIndex: r.log_index,
+    txIndex: r.tx_index,
+    txHash: r.tx_hash.toLowerCase(),
+    blockAt: r.block_at,
+    kind: r.kind,
+    loanId,
+    args,
+  };
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? v.toLowerCase() : null);
+const int = (v: unknown): number | null => {
+  const n = Number(v);
+  return v !== undefined && v !== null && Number.isSafeInteger(n) ? n : null;
+};
+
+/** A loan's opening, from its stored `LoanInitiatedDetails`. */
+export function openingOf(args: Record<string, unknown>, at: number): LoanOpening {
+  const d = (args.details ?? {}) as Record<string, unknown>;
+  const zero = (a: string | null) => (a === '0x0000000000000000000000000000000000000000' ? null : a);
+  return {
+    principalAsset: zero(str(d.principalAsset)),
+    collateralAsset: zero(str(d.collateralAsset)),
+    prepayAsset: zero(str(d.prepayAsset)),
+    collateralAmount: d.collateralAmount === undefined ? null : String(d.collateralAmount),
+    assetType: int(d.assetType),
+    interestRateBps: int(d.interestRateBps),
+    durationDays: int(d.durationDays),
+    dueTimestamp: int(d.dueTimestamp),
+    openedAt: at,
+    lender: str(args.lender),
+    borrower: str(args.borrower),
+  };
+}
+
+const EVENT_COLUMNS = `e.block_number, e.log_index, e.tx_hash, c.tx_index, e.kind, e.loan_id, e.args_json, e.block_at`;
+
+/** `GET /statements/{address}` */
+export async function handleStatement(req: Request, env: Env, addressRaw: string): Promise<Response> {
+  const url = new URL(req.url);
+  const p = parseParams(url, addressRaw);
+  if ('error' in p) return json({ error: p.error }, 400);
+  const notServed = chainNotServed(env, p.chainId);
+  if (notServed) return notServed;
+  // The per-loan view needs the loan's events before the period too.
+  const eventsFrom = p.loanId !== undefined ? 0 : p.from;
+  try {
+    const [cursorRes, loansRes, namedRes, partStateRes, coverageRes, newestRes] = await env.DB.batch([
+      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(p.chainId, CURSOR_KIND),
+      env.DB.prepare(
+        `SELECT DISTINCT loan_id FROM loan_participants INDEXED BY idx_loan_participants_wallet WHERE chain_id = ? AND wallet = ?`,
+      ).bind(p.chainId, p.address),
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_participants p
+          CROSS JOIN activity_events e
+             ON e.chain_id = p.chain_id AND e.block_number = p.block_number AND e.log_index = p.log_index
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE p.chain_id = ? AND p.wallet = ? AND e.block_at >= ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, p.address, eventsFrom, p.to, MAX_EVENTS + 1),
+      env.DB.prepare(`SELECT done FROM activity_participants_state WHERE chain_id = ?`).bind(p.chainId),
+      env.DB.prepare(`SELECT MIN(block_number) AS first_block FROM chain_event_log WHERE chain_id = ?`).bind(p.chainId),
+      env.DB.prepare(
+        `SELECT block_at FROM chain_event_log WHERE chain_id = ? ORDER BY block_number DESC LIMIT 1`,
+      ).bind(p.chainId),
+    ]);
+    const named = (namedRes!.results as EventRow[]).map(toEvent).filter((e): e is StatementEvent => e !== null);
+    if (named.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    const loanIds = new Set<number>((loansRes!.results as Array<{ loan_id: number }>).map((r) => r.loan_id));
+    for (const e of named) if (e.loanId !== null) loanIds.add(e.loanId);
+    if (p.loanId !== undefined) {
+      for (const id of [...loanIds]) if (id !== p.loanId) loanIds.delete(id);
+    }
+    const loansJson = JSON.stringify([...loanIds]);
+
+    const [scopedRes, payloadRes, openingRes, acqRes] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_loan
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.block_at >= ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, loansJson, eventsFrom, p.to, MAX_EVENTS + 1),
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_payload_loan
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.loan_id IS NULL AND json_valid(e.args_json)
+            AND CAST(json_extract(e.args_json, '$.loanId') AS INTEGER) IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.block_at >= ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, loansJson, eventsFrom, p.to, MAX_EVENTS + 1),
+      env.DB.prepare(
+        `SELECT args_json, block_at
+           FROM activity_events INDEXED BY idx_activity_payload_loan
+          WHERE chain_id = ? AND loan_id IS NULL AND json_valid(args_json)
+            AND CAST(json_extract(args_json, '$.loanId') AS INTEGER) IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND kind = 'LoanInitiatedDetails'`,
+      ).bind(p.chainId, loansJson),
+      env.DB.prepare(
+        `SELECT loan_id, wallet, role, from_at, last_event_block, last_event_log_index
+           FROM loan_participants
+          WHERE chain_id = ? AND loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
+      ).bind(p.chainId, loansJson),
+    ]);
+    const loanEvents = [...(scopedRes!.results as EventRow[]), ...(payloadRes!.results as EventRow[])];
+    if (loanEvents.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    const byKey = new Map<string, StatementEvent>();
+    for (const e of [...named, ...loanEvents.map(toEvent).filter((x): x is StatementEvent => x !== null)]) {
+      byKey.set(`${e.block}|${e.logIndex}`, e);
+    }
+    const events = [...byKey.values()].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+
+    const openings = new Map<number, LoanOpening>();
+    for (const r of openingRes!.results as Array<{ args_json: string; block_at: number }>) {
+      try {
+        const args = JSON.parse(r.args_json) as Record<string, unknown>;
+        const id = int(args.loanId);
+        if (id !== null) openings.set(id, openingOf(args, r.block_at));
+      } catch {
+        // An opening that does not parse names nothing; its rows say the asset is unknown.
+      }
+    }
+    const acquisitions: Acquisition[] = (
+      acqRes!.results as Array<{
+        loan_id: number;
+        wallet: string;
+        role: 'lender' | 'borrower';
+        from_at: number;
+        last_event_block: number | null;
+        last_event_log_index: number | null;
+      }>
+    ).map((r) => ({
+      loanId: r.loan_id,
+      wallet: r.wallet.toLowerCase(),
+      role: r.role,
+      fromAt: r.from_at,
+      block: r.last_event_block,
+      logIndex: r.last_event_log_index,
+    }));
+
+    const blocks = JSON.stringify([...new Set(events.map((e) => e.block))]);
+    const txs = JSON.stringify([...new Set(events.map((e) => e.txHash))]);
+    const [priceRes, undecodedRes] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT block_number, asset, status, price, price_decimals, asset_decimals, unit, reason
+           FROM statement_prices
+          WHERE chain_id = ? AND block_number IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
+      ).bind(p.chainId, blocks),
+      env.DB.prepare(
+        `SELECT DISTINCT tx_hash FROM chain_event_log INDEXED BY idx_chain_event_log_tx
+          WHERE chain_id = ? AND tx_hash IN (SELECT value FROM json_each(?)) AND event_name IS NULL`,
+      ).bind(p.chainId, txs),
+    ]);
+    const prices = new Map<string, StoredPrice>();
+    for (const r of priceRes!.results as Array<{
+      block_number: number;
+      asset: string;
+      status: StoredPrice['status'];
+      price: string | null;
+      price_decimals: number | null;
+      asset_decimals: number | null;
+      unit: string | null;
+      reason: string | null;
+    }>) {
+      prices.set(`${r.block_number}|${r.asset}`, {
+        status: r.status,
+        price: r.price,
+        priceDecimals: r.price_decimals,
+        assetDecimals: r.asset_decimals,
+        unit: r.unit,
+        reason: r.reason,
+      });
+    }
+    const undecodedTx = new Set((undecodedRes!.results as Array<{ tx_hash: string }>).map((r) => r.tx_hash.toLowerCase()));
+
+    const input: StatementInput = {
+      wallet: p.address,
+      chainId: p.chainId,
+      from: p.from,
+      to: p.to,
+      asset: p.asset,
+      loanId: p.loanId,
+      events,
+      acquisitions,
+      openings,
+      prices,
+      undecodedTx,
+    };
+    const st = buildStatement(input, getDeployment(p.chainId)?.vpfiToken);
+
+    // The statement's own reach.
+    const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
+    const participantsDone = (partStateRes!.results[0] as { done?: number } | undefined)?.done === 1;
+    const coverage = (coverageRes!.results[0] as { first_block?: number | null } | undefined)?.first_block ?? null;
+    const marks = [...st.marks];
+    // The newest block the index recorded bounds what it can state: a period
+    // ending after it is stated only up to it.
+    const newestAt = (newestRes!.results[0] as { block_at?: number } | undefined)?.block_at ?? null;
+    if (readThrough === null || newestAt === null || p.to > newestAt) marks.push(MARK_INDEX_REACH(readThrough ?? 0));
+    if (!participantsDone) marks.push(MARK_PARTICIPANTS_INCOMPLETE);
+    const firstEventBlock = events[0]?.block ?? null;
+    if (coverage === null || (firstEventBlock !== null && firstEventBlock < coverage)) {
+      marks.push(MARK_UNREAD_COVERAGE(coverage ?? readThrough ?? 0));
+    }
+    const statement = { ...st, marks };
+    const marksHeader = { 'X-Statement-Marks': String(marks.length) };
+
+    if (p.format === 'csv') {
+      const name = `activity-statement-${p.chainId}-${p.address.slice(2, 10)}-${new Date(p.from * 1000).toISOString().slice(0, 10)}.csv`;
+      return new Response(csvStream(statement), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${name}"`,
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'X-Statement-Marks, Content-Disposition',
+          'Cache-Control': 'private, no-store',
+          ...marksHeader,
+        },
+      });
+    }
+
+    // JSON: one page of rows by event, the whole period's totals on every page.
+    const after = p.after;
+    const pageRows: typeof statement.rows = [];
+    const pageEvents = new Set<string>();
+    let nextAfter: string | null = null;
+    for (const r of statement.rows) {
+      if (after && (r.block < after.block || (r.block === after.block && r.logIndex <= after.logIndex))) continue;
+      const k = `${r.block}:${r.logIndex}`;
+      if (!pageEvents.has(k) && pageEvents.size >= PAGE_EVENTS) {
+        const last = pageRows[pageRows.length - 1]!;
+        nextAfter = `${last.block}:${last.logIndex}`;
+        break;
+      }
+      pageEvents.add(k);
+      pageRows.push(r);
+    }
+    return json(
+      {
+        address: p.address,
+        chainId: p.chainId,
+        from: p.from,
+        to: p.to,
+        asset: p.asset ?? null,
+        loan: p.loanId ?? null,
+        readThroughBlock: readThrough,
+        rows: pageRows,
+        nextAfter,
+        totals: statement.totals,
+        marks,
+        loanView: p.loanId !== undefined ? buildLoanView(input, p.loanId) : null,
+      },
+      200,
+      marksHeader,
+    );
+  } catch (err) {
+    console.error('[statement] read failed', redactedError(err));
+    return json({ error: 'read-failed' }, 503);
+  }
+}

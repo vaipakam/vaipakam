@@ -1,0 +1,13 @@
+## Thread — The activity statement, on the index (PR #<n>)
+
+The index can now give any wallet a statement of its activity on one network for a period of up to one year: one row for each money event that moved the wallet's holdings, as a lender, a borrower, a buyer or seller of a position, a keeper or a reward recipient. The read is `GET /statements/{address}` with the network, the period, and an optional asset and loan, in JSON (paged by event, with the whole period's totals on every page) or as a streamed CSV with the columns the design names. It is an app read for the connected wallet and is not part of the public feed. Nothing lists wallets.
+
+Rows come from one mapping table from contract events to rows. Each rule names the fields it reads and who pays and who receives. A test fails when an event filed under a loan, or tagged as a loan, claim or reward change, is neither mapped nor listed as left out with its reason. Where the event names the party, that party is used. Where a settlement event names only the loan, the party is the holder of that loan side at the event, from the index's position history. A row whose holder cannot be placed exactly in its block says so.
+
+Each row carries its value in the unit of account at the event's block, from a new table of price answers. As the scan ingests a block that holds a money event, it records the assets those events move, then reads the price guard for all of them in one batched call pinned to that block. It stores the price, the refusal's name, or, after three failed tries, that the block could not be read. It never uses another block's price. Events ingested before this build have no stored price, and their value cell reads "not recorded". No older block was backfilled on any network.
+
+The statement states what it does not know. A value cell is empty with a reason ("no price for this asset", "price not trusted at that block", "not recorded", "price not read yet"). A receipt on a route whose events do not state the treasury's share says so. A transaction that holds an event the index could not read marks its rows and their totals. The statement also says when its period reaches past what the index has read. The words are "statement" and "activity export" only, and no row kind classifies an amount.
+
+Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
+
+> Caveat: no event states the borrower's opening fee per loan, the price of a listed or direct loan sale, or the principal returned by a full swap-to-repay. Those rows are absent or stated in part, and the gaps are with the design thread.
