@@ -113,10 +113,14 @@ A view in the app and two downloads (CSV and JSON), for one wallet, one network 
 | The treasury's share taken from that interest | the settlement breakdown |
 | Late fees received | repayment events |
 | Principal returned, or the collateral or proceeds received instead | settlement, default and claim events |
-| Amounts earned and not yet paid (a seller claim, an amount held for the lender) | claim events and the chain's current reading |
+| Amounts earned and not yet paid at the period's end (a seller claim, an amount held for the lender) | claim events up to the period's end |
 | Rolled back to the lending balance, with the date | the roll event |
 
 Every money line carries its transaction and its place in the block. Totals per lending asset close the statement: interest received, fees taken, late fees, principal lent and principal returned.
+
+**Amounts not yet paid are as of the period's end**, rebuilt from the events up to that moment, never from the chain's reading on the day of the download, so the same period gives the same statement whenever it is asked for. Where an amount at the period's end cannot be rebuilt from events, the line says so. A statement whose period ends today may add, as a separate line marked with its block, the chain's reading now.
+
+**Which loans appear.** Every loan the wallet held as lender at any time in the period, and every loan that paid the wallet as a former lender in the period or owed it a seller claim at the period's end. A wallet that sold a loan before the period and was paid its earned interest inside it sees that payment.
 
 **What it does not state.** No value in any currency: the index holds no price for each payment. No annual rate "earned": the statement gives amounts and dates and the reader computes. No tax treatment. Rewards are outside it; the Rewards page reports them.
 
@@ -158,7 +162,7 @@ In order, every step with `allowFailure` false:
 
 1. the keeper steps (`presetSteps`), where the switch is on;
 2. one addition to the lending balance (#3811's entry);
-3. per row: `setLenderIntent`, then `setInstantSlot` where a consent is on, then `setIntentCalmCheck` only where the owner switched the check off.
+3. per row: `setLenderIntent`, then `setInstantSlot` where a consent is on, then `setIntentCalmCheck` wherever the chosen state differs from the state recorded on the chain for that slot, in either direction. Setting a slot's terms again keeps its recorded calm-check state (only cancelling resets it), so a row for an existing slot whose check is off sends the step that switches it on unless the owner chose off again in this screen. The review states the check's state for every row.
 
 The batch has at most 30 steps. With two keeper steps and one addition, 13 rows fit when each carries a consent step and 27 when none does; the screen counts steps and refuses a row that would not fit, saying why. The lender limit of 16 slots per asset and 4 closing days is checked before signing, from the chain. The dry run is the whole batch, simulated as the signer.
 
@@ -180,7 +184,8 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 - A new read on the index, `GET /statements/lender/{address}?chainId=&from=&to=&format=json|csv`, built from `chain_event_log` and the loan rows. No new table in the first cut: the read derives each block from the stored events. If the measured cost of a long period is too high, the builder proposes a derived table with the three last-event columns the index's derived rows carry.
 - The mapping from events to the lines of section 6 is written as one table in the index (event name, the field read, the line it feeds) with a test per row, and a test that fails when a contract event tagged as a loan mutation feeds no line and is not listed as deliberately left out.
 - The treasury share per interest payment comes from the settlement breakdown events. Where a payment's event states only the gross, the line says the share is not stated by the chain for that payment.
-- "Held by this wallet in the period" follows the lender position token: opened, bought, taken over, sold, transferred. A wallet that held a loan for part of its life sees the lines of that part.
+- A loan is selected by position or by payment: the wallet held the lender position token at some time in the period (opened, bought, taken over, sold, transferred), or an event in the period names the wallet as the recipient of a lender-side payment (a seller interest payment, a seller claim closed or withdrawn), or a seller claim of the wallet's was open at the period's end. Money lines are attributed by the recipient the event names, never by who held the token at that time. Terms and lifecycle lines are shown for the whole loan.
+- Amounts not yet paid are computed from events up to the period's last block. The chain's current reading is used only for the separately marked "now" line of a period that ends today.
 - Amounts are in the asset's own units with its decimals. The CSV has one row per money line; the JSON keeps the blocks.
 - The read is public data by wallet, as the loan reads already are. It is paged by loan, and a period longer than one year is refused by name.
 - The app's view renders the JSON and offers both downloads.
@@ -197,9 +202,9 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 ## 12. Tests for parts 1 to 3
 
 1. The page: the build fails on a claim whose ledger row is false and on a refused word; the JSON holds exactly the published statements.
-2. The screen: the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none.
+2. The screen: the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; an existing slot with the calm-price check off gets the switch-on step unless off is chosen again; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none.
 3. The fact read: the thresholds; the asking wallet left out; the share against exposure.
-4. The statement: one test per event-to-line row; a loan bought mid-life; a loan sold mid-life; a default with collateral received; a seller claim open at the period's end; an undecodable event marks the block and the totals; CSV and JSON agree.
+4. The statement: one test per event-to-line row; a loan bought mid-life; a loan sold mid-life; a loan sold before the period and paid as a seller inside it; a default with collateral received; a seller claim open at the period's end and settled before the download, which still reads as open in that period's statement; an undecodable event marks the block and the totals; CSV and JSON agree.
 5. A live review on the testnet site after deploy, per the standing rule.
 
 ## 13. What is built, by whom, and in what order
