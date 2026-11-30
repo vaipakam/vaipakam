@@ -31,6 +31,7 @@ vi.mock('../contracts/loanLive', () => ({
 }));
 
 import {
+  extendScopeOf,
   capsArgs,
   consentBand,
   fundingCover,
@@ -351,5 +352,13 @@ describe('withdrawWholeReserve', () => {
       await withdrawWholeReserve({ client, diamond: DIAMOND, account: ME, borrowingId: 6n, kind: 0, write, screen: async () => {} }),
     ).toBeNull();
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('#3808 — which loans the borrower limits reach (#4096 r8)', () => {
+  it('is the loan alone with no borrowing or a one-loan borrowing, and the whole borrowing otherwise', () => {
+    expect(extendScopeOf(0n, [])).toEqual({ kind: 'loan' });
+    expect(extendScopeOf(4n, [7n])).toEqual({ kind: 'loan' });
+    expect(extendScopeOf(4n, [7n, 9n, 12n])).toEqual({ kind: 'borrowing', borrowingId: 4n, loans: [7n, 9n, 12n] });
   });
 });

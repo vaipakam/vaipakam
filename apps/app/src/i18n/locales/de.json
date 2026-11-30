@@ -4271,6 +4271,19 @@
       "invalidRate": "Geben Sie einen Zinssatz von 0 bis {{max}} ein.",
       "invalidEnd": "Wählen Sie ein Datum nach heute.",
       "review": "Grenzen prüfen",
+      "scope": {
+        "checking": "Es wird geprüft, für welche Kredite Ihre Grenzen gelten…",
+        "unknown": "Wir konnten nicht lesen, für welche Kredite Ihre Grenzen gelten, daher können sie hier noch nicht gespeichert oder ausgeschaltet werden. Versuchen Sie es gleich noch einmal.",
+        "applies": "Ihre Grenzen gelten für die Kreditgruppe Nr. {{id}} als Ganzes, nicht nur für diesen Kredit. Speichern oder Ausschalten ändert alle {{count}} Kredite darin: {{loans}}.",
+        "feeEach": "Die Grenze für die zusätzliche Gebühr ist für diesen Kredit berechnet. Sie gilt für die Verlängerung jedes Kredits der Gruppe, daher wird ein Kredit, dessen Verlängerung eine höhere Gebühr hinzufügen würde, nicht verlängert.",
+        "turnOffWarning": "Das Ausschalten beendet die automatische Verlängerung für alle {{count}} Kredite der Kreditgruppe Nr. {{id}} ({{loans}}), nicht nur für diesen.",
+        "turnOffConfirm": "Für alle {{count}} Kredite ausschalten",
+        "keepOn": "Eingeschaltet lassen",
+        "saved": "Ihre Grenzen sind für alle {{count}} Kredite der Kreditgruppe Nr. {{id}} gespeichert.",
+        "turnedOff": "Die automatische Verlängerung ist für alle {{count}} Kredite der Kreditgruppe Nr. {{id}} ausgeschaltet.",
+        "youReceive": "Ihre Zustimmung, dass alle {{count}} Kredite der Kreditgruppe Nr. {{id}} ({{loans}}) direkt verlängert werden, jeweils zu einem Zinssatz bis {{rate}} und mit einem neuen Ende spätestens am {{end}}.",
+        "whenThisEnds": "Wenn Sie sie ausschalten, was sie für jeden Kredit der Gruppe beendet. Ein Kredit ist nicht mehr erfasst, wenn seine Kreditnehmerposition an jemand anderen übergeht oder er endet."
+      },
       "receiptBorrower": {
         "youReceive": "Ihre Zustimmung, dass dieser Kredit an Ort und Stelle verlängert wird, zu einem Zinssatz bis {{rate}} und einem neuen Ende spätestens am {{end}}.",
         "youLock": "Vorerst nichts.",

@@ -4271,6 +4271,19 @@
       "invalidRate": "Saisissez un taux de 0 à {{max}}.",
       "invalidEnd": "Choisissez une date postérieure à aujourd’hui.",
       "review": "Vérifier les limites",
+      "scope": {
+        "checking": "Vérification des prêts auxquels vos limites s’appliquent…",
+        "unknown": "Nous n’avons pas pu lire à quels prêts vos limites s’appliquent, elles ne peuvent donc pas encore être enregistrées ni désactivées ici. Réessayez dans un instant.",
+        "applies": "Vos limites sont fixées pour le groupe d’emprunts n° {{id}} dans son ensemble, pas pour ce seul prêt. Les enregistrer ou les désactiver modifie ses {{count}} prêts : {{loans}}.",
+        "feeEach": "La limite de frais supplémentaires est calculée pour ce prêt. Elle s’applique à la prolongation de chaque prêt du groupe : un prêt dont la prolongation ajouterait des frais plus élevés n’est pas prolongé.",
+        "turnOffWarning": "Les désactiver arrête la prolongation automatique des {{count}} prêts du groupe d’emprunts n° {{id}} ({{loans}}), pas seulement de celui-ci.",
+        "turnOffConfirm": "Désactiver pour les {{count}} prêts",
+        "keepOn": "Les garder actives",
+        "saved": "Vos limites sont enregistrées pour les {{count}} prêts du groupe d’emprunts n° {{id}}.",
+        "turnedOff": "La prolongation automatique est désactivée pour les {{count}} prêts du groupe d’emprunts n° {{id}}.",
+        "youReceive": "Votre accord pour que les {{count}} prêts du groupe d’emprunts n° {{id}} ({{loans}}) soient prolongés sur place, chacun à un taux d’au plus {{rate}} et avec une nouvelle fin au plus tard le {{end}}.",
+        "whenThisEnds": "Quand vous les désactivez, ce qui les arrête pour tous les prêts du groupe. Un prêt n’est plus couvert quand sa position d’emprunteur passe à quelqu’un d’autre ou qu’il prend fin."
+      },
       "receiptBorrower": {
         "youReceive": "Votre accord pour que ce prêt soit prolongé sur place, à un taux d’au plus {{rate}} et avec une nouvelle échéance au plus tard le {{end}}.",
         "youLock": "Rien pour l’instant.",

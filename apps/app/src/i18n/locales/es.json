@@ -4271,6 +4271,19 @@
       "invalidRate": "Introduce una tasa de 0 a {{max}}.",
       "invalidEnd": "Elige una fecha posterior a hoy.",
       "review": "Revisar límites",
+      "scope": {
+        "checking": "Comprobando a qué préstamos se aplican tus límites…",
+        "unknown": "No pudimos leer a qué préstamos se aplican tus límites, así que aún no se pueden guardar ni desactivar aquí. Inténtalo de nuevo en un momento.",
+        "applies": "Tus límites se fijan para el grupo de préstamos n.º {{id}} en su conjunto, no solo para este préstamo. Guardarlos o desactivarlos cambia sus {{count}} préstamos: {{loans}}.",
+        "feeEach": "El límite de comisión adicional se calcula para este préstamo. Se aplica a la extensión de cada préstamo del grupo, así que un préstamo cuya extensión añadiría una comisión mayor no se extiende.",
+        "turnOffWarning": "Desactivarlos detiene la extensión automática de los {{count}} préstamos del grupo de préstamos n.º {{id}} ({{loans}}), no solo de este.",
+        "turnOffConfirm": "Desactivar para los {{count}} préstamos",
+        "keepOn": "Mantenerlos activos",
+        "saved": "Tus límites se han guardado para los {{count}} préstamos del grupo de préstamos n.º {{id}}.",
+        "turnedOff": "La extensión automática está desactivada para los {{count}} préstamos del grupo de préstamos n.º {{id}}.",
+        "youReceive": "Tu consentimiento para que los {{count}} préstamos del grupo de préstamos n.º {{id}} ({{loans}}) se extiendan en el sitio, cada uno a una tasa de hasta {{rate}} y con un nuevo fin no posterior a {{end}}.",
+        "whenThisEnds": "Cuando los desactives, lo que los termina para todos los préstamos del grupo. Un préstamo deja de estar cubierto cuando su posición del prestatario pasa a otra persona o cuando termina."
+      },
       "receiptBorrower": {
         "youReceive": "Tu consentimiento para que este préstamo se extienda en el sitio, a una tasa de hasta {{rate}} y con un nuevo fin no posterior a {{end}}.",
         "youLock": "Nada por ahora.",

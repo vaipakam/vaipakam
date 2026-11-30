@@ -2455,6 +2455,19 @@
       "invalidRate": "Enter a rate from 0 to {{max}}.",
       "invalidEnd": "Choose a date after today.",
       "review": "Review limits",
+      "scope": {
+        "checking": "Checking which loans your limits apply to…",
+        "unknown": "We couldn’t read which loans your limits apply to, so they can’t be saved or turned off here yet. Try again shortly.",
+        "applies": "Your limits are set for borrowing #{{id}} as a whole, not for this loan alone. Saving or turning them off changes all {{count}} loans in it: {{loans}}.",
+        "feeEach": "The added-fee limit is quoted for this loan. It applies to each loan’s extension in the borrowing, so a loan whose extension would add a larger fee is not extended.",
+        "turnOffWarning": "Turning off stops automatic extension for all {{count}} loans in borrowing #{{id}} ({{loans}}), not only this one.",
+        "turnOffConfirm": "Turn off for all {{count}} loans",
+        "keepOn": "Keep them on",
+        "saved": "Your limits are saved for all {{count}} loans in borrowing #{{id}}.",
+        "turnedOff": "Automatic extension is off for all {{count}} loans in borrowing #{{id}}.",
+        "youReceive": "Your consent for all {{count}} loans in borrowing #{{id}} ({{loans}}) to be extended in place, each at a rate up to {{rate}} and a new end no later than {{end}}.",
+        "whenThisEnds": "When you turn them off, which ends them for every loan in the borrowing. A loan stops being covered when its borrower position passes to someone else or it ends."
+      },
       "receiptBorrower": {
         "youReceive": "Your consent for this loan to be extended in place, at a rate up to {{rate}} and a new end no later than {{end}}.",
         "youLock": "Nothing now.",

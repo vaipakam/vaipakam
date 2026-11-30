@@ -5193,6 +5193,32 @@ const copySource = {
     invalidRate: tmpl('Enter a rate from 0 to {{max}}.', ['max']),
     invalidEnd: 'Choose a date after today.',
     review: 'Review limits',
+    // #3808 — the borrower's limits are the borrowing's: saving or turning
+    // them off from one loan's page changes every loan counting in it.
+    scope: {
+      checking: 'Checking which loans your limits apply to…',
+      unknown: 'We couldn’t read which loans your limits apply to, so they can’t be saved or turned off here yet. Try again shortly.',
+      applies: tmpl(
+        'Your limits are set for borrowing #{{id}} as a whole, not for this loan alone. Saving or turning them off changes all {{count}} loans in it: {{loans}}.',
+        ['id', 'count', 'loans'],
+      ),
+      feeEach:
+        'The added-fee limit is quoted for this loan. It applies to each loan’s extension in the borrowing, so a loan whose extension would add a larger fee is not extended.',
+      turnOffWarning: tmpl(
+        'Turning off stops automatic extension for all {{count}} loans in borrowing #{{id}} ({{loans}}), not only this one.',
+        ['id', 'count', 'loans'],
+      ),
+      turnOffConfirm: tmpl('Turn off for all {{count}} loans', ['count']),
+      keepOn: 'Keep them on',
+      saved: tmpl('Your limits are saved for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
+      turnedOff: tmpl('Automatic extension is off for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
+      youReceive: tmpl(
+        'Your consent for all {{count}} loans in borrowing #{{id}} ({{loans}}) to be extended in place, each at a rate up to {{rate}} and a new end no later than {{end}}.',
+        ['id', 'count', 'loans', 'rate', 'end'],
+      ),
+      whenThisEnds:
+        'When you turn them off, which ends them for every loan in the borrowing. A loan stops being covered when its borrower position passes to someone else or it ends.',
+    },
     receiptBorrower: {
       youReceive: tmpl(
         'Your consent for this loan to be extended in place, at a rate up to {{rate}} and a new end no later than {{end}}.',

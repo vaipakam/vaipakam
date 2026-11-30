@@ -495,6 +495,51 @@ export async function readBorrowingReserve(
   };
 }
 
+/**
+ * #3808 — which loans the borrower's extension limits reach when they are
+ * set from `loanId`'s page. The setter writes the limits of the loan's
+ * BORROWING (or of one it opens for the loan), so saving or turning them off
+ * changes every loan counting in it. `loan`: the loan alone (it counts in no
+ * borrowing yet, so one is opened for it, or it is the borrowing's only
+ * loan); `borrowing`: every loan listed, this one included.
+ */
+export type ExtendScope =
+  | { kind: 'loan' }
+  | { kind: 'borrowing'; borrowingId: bigint; loans: bigint[] };
+
+/** The scope from the loan's borrowing and the loans counting in it. */
+export function extendScopeOf(borrowingId: bigint, loans: readonly bigint[]): ExtendScope {
+  if (borrowingId === 0n || loans.length <= 1) return { kind: 'loan' };
+  return { kind: 'borrowing', borrowingId, loans: [...loans] };
+}
+
+/** `loanId`'s {@link ExtendScope}, read at one block. A failed read is an
+ *  unknown (`data` undefined), never a guess at "this loan". */
+export function useExtendScope(loanId: number, enabled: boolean) {
+  const { readChain } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  const q = useQuery({
+    queryKey: ['autoExtend', readChain.chainId, 'scope', loanId],
+    enabled: enabled && Boolean(client),
+    refetchInterval: signalAware(REFRESH_MS),
+    queryFn: async (): Promise<ExtendScope> => {
+      const ctx: Ctx = { client: client as PublicClient, diamond: readChain.diamondAddress as Address };
+      const block = await ctx.client.getBlockNumber();
+      const b = await readLoanBorrowing(ctx, loanId, block);
+      if (b === 0n) return { kind: 'loan' };
+      const loans = (await ctx.client.readContract({
+        address: ctx.diamond,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getBorrowingLoans',
+        args: [b],
+        blockNumber: block,
+      })) as readonly bigint[];
+      return extendScopeOf(b, loans);
+    },
+  });
+  return { ...q, data: freshData(q) };
+}
+
 /** The connected wallet's reserve for the borrowing `loanId` counts in;
  *  `null` when the loan counts in none. */
 export function useLoanBorrowingReserve(loanId: number) {

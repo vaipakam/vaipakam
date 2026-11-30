@@ -43,6 +43,7 @@ import {
   setByEarlierHolder,
   useAutoExtendState,
   useExtendFunding,
+  useExtendScope,
   useExtensionFeeQuote,
   useLoanBorrowingReserve,
   useRecordReserveOutcome,
@@ -55,6 +56,7 @@ import {
   type ReserveKind,
   type ExtendCaps,
   type ExtendFunding,
+  type ExtendScope,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -459,18 +461,28 @@ function ReservePanel({
   );
 }
 
-/** The review receipt for saving one side's limits. */
-function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string) {
+/** A borrowing's loans as a line: "#12, #13, #15". */
+function loanList(loans: readonly bigint[]): string {
+  return loans.map((l) => `#${l.toString()}`).join(', ');
+}
+
+/** The review receipt for saving one side's limits. A borrower's limits on a
+ *  borrowing of several loans name the borrowing and every loan they reach
+ *  (#3808); on one loan the wording is the loan's. */
+function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string, scope?: ExtendScope) {
   const a = copy.autoExtend;
   if (side === 'borrower') {
     const r = a.receiptBorrower;
+    const wide = scope?.kind === 'borrowing' ? scope : null;
     return {
-      youReceive: r.youReceive(rate, end),
+      youReceive: wide
+        ? a.scope.youReceive(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans), rate, end)
+        : r.youReceive(rate, end),
       youLock: r.youLock,
       youMayOwe: r.youMayOwe,
       youCanLose: r.youCanLose(rate),
       fees: r.fees,
-      whenThisEnds: r.whenThisEnds,
+      whenThisEnds: wide ? a.scope.whenThisEnds : r.whenThisEnds,
     };
   }
   const r = a.receiptLender;
@@ -511,8 +523,16 @@ function LimitsEditor({
   const [rate, setRate] = useState(own.enabled ? String(ownRate / 100) : '');
   const [end, setEnd] = useState(own.enabled ? dateInputOf(own.maxNewExpiry) : '');
   const [confirming, setConfirming] = useState(false);
+  const [confirmingOff, setConfirmingOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // #3808 — the borrower's limits are the borrowing's, so the card states
+  // which loans a save or a turn-off reaches before either is sent. Until
+  // that is known (or when it cannot be read) neither is offered.
+  const scopeQ = useExtendScope(loanId, side === 'borrower');
+  const scope: ExtendScope | undefined = side === 'lender' ? { kind: 'loan' } : scopeQ.data;
+  const wide = scope?.kind === 'borrowing' ? scope : null;
+  const scopeKnown = scope !== undefined;
   const rateBps = rate === '' ? null : percentToBps(rate);
   const rateOk = rateBps !== null && rateBps >= 0 && rateBps <= MAX_INTEREST_BPS;
   const endAt = endOfLocalDay(end);
@@ -527,6 +547,7 @@ function LimitsEditor({
   async function save(enabled: boolean) {
     if (!address || !walletChain || !publicClient) return;
     setConfirming(false);
+    setConfirmingOff(false);
     setBusy(true);
     setError(null);
     setDone(null);
@@ -539,7 +560,9 @@ function LimitsEditor({
         MAX_INTEREST_BPS,
       );
       await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
-      setDone(enabled ? a.saved : a.turnedOff);
+      const n = wide?.loans.length ?? 0;
+      const id = wide?.borrowingId.toString() ?? '';
+      setDone(enabled ? (wide ? a.scope.saved(id, n) : a.saved) : wide ? a.scope.turnedOff(id, n) : a.turnedOff);
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -579,6 +602,18 @@ function LimitsEditor({
       {endAt !== null ? (
         <p className="muted">{endOk ? a.latestEndHint(formatDateTime(endAt)) : a.invalidEnd}</p>
       ) : null}
+      {side === 'borrower' ? (
+        <p className="muted" data-testid="auto-extend-scope">
+          {!scopeKnown
+            ? scopeQ.isError
+              ? a.scope.unknown
+              : a.scope.checking
+            : wide
+              ? a.scope.applies(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))
+              : null}
+        </p>
+      ) : null}
+      {wide && endOk ? <p className="muted">{a.scope.feeEach}</p> : null}
       {side === 'borrower' && endOk ? (
         <p className="muted">
           {extensionFee === undefined
@@ -597,14 +632,36 @@ function LimitsEditor({
           onBack={() => setConfirming(false)}
           onConfirm={() => void save(true)}
           disabled={state.paused || !onSupportedChain}
-          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt))}
+          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt), scope)}
         />
+      ) : null}
+      {confirmingOff && wide ? (
+        <div className="stack" style={{ gap: 8 }}>
+          <Banner kind="warn">
+            {a.scope.turnOffWarning(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))}
+          </Banner>
+          <div className="cluster" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || state.paused || !onSupportedChain}
+              onClick={() => void save(false)}
+            >
+              {a.scope.turnOffConfirm(wide.loans.length)}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setConfirmingOff(false)}>
+              {a.scope.keepOn}
+            </button>
+          </div>
+        </div>
       ) : null}
       <div className="cluster" style={{ gap: 8 }}>
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={busy || confirming || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady}
+          disabled={
+            busy || confirming || confirmingOff || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady || !scopeKnown
+          }
           onClick={() => setConfirming(true)}
         >
           {busy ? a.saving : a.review}
@@ -613,8 +670,9 @@ function LimitsEditor({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={busy || state.paused || !onSupportedChain}
-            onClick={() => void save(false)}
+            disabled={busy || confirming || confirmingOff || state.paused || !onSupportedChain || !scopeKnown}
+            // A turn-off that reaches other loans asks first, naming them.
+            onClick={() => (wide ? setConfirmingOff(true) : void save(false))}
           >
             {a.turnOff}
           </button>
