@@ -1031,15 +1031,35 @@ describe('#3808 — the queued gather row', () => {
     ]);
   });
 
-  it('closes the row on join, and only the matching waiting row', async () => {
+  it('closes the row as joined when the waiting gather completes', async () => {
     const h = setup();
     seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
     await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
-    // An immediate gather into another borrowing changes nothing here.
-    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', { borrowingId: 4n }, 110n)], new Map(), 999);
-    expect(rowsOf(h)[0].data.state).toBe('pending');
     await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', {}, 120n)], new Map([[120n, 700]]), 999);
     expect(rowsOf(h)[0].data).toMatchObject({ state: 'joined', closedAt: 700 });
+  });
+
+  it('marks a row waiting for B replaced when the loan is gathered at once into C (#4096 r7), live and on replay', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', { borrowingId: 4n }, 110n)], new Map([[110n, 650]]), 999);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'replaced', closedAt: 650, borrowingId: '3' });
+    // A later add into B itself does not relabel the closed row.
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', {}, 120n)], new Map(), 999);
+    expect(rowsOf(h)[0].data.state).toBe('replaced');
+
+    // The archive replay of the same two events gives the same row.
+    const r = setup();
+    seedLoan(r, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    const archive = r.db.prepare(
+      `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, args_json, block_at)
+       VALUES (84532, ?, 0, ?, ?, 7, ?, ?)`,
+    );
+    archive.run(100, '0x' + '1'.repeat(64), 'BorrowingGatherQueued', JSON.stringify({ loanId: '7', borrowingId: '3', setBy: OTHER, effectiveAt: '9000' }), 500);
+    archive.run(110, '0x' + '2'.repeat(64), 'BorrowingLoanAdded', JSON.stringify({ loanId: '7', borrowingId: '4' }), 650);
+    await replayNotificationsFromArchive(r.d1 as never, 84532, 0n, 200n, 999);
+    expect(rowsOf(r)).toEqual(rowsOf(h));
   });
 
   it('closes the row on cancel, naming who cancelled, and a replay changes nothing twice', async () => {
