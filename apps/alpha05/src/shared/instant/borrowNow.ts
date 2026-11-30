@@ -50,8 +50,25 @@ export type { InstantSource };
 export interface Candidate {
   source: InstantSource;
   rateBps: bigint;
-  /** What it could lend now, as read (the protocol decides). */
+  /** What it could lend now, as read (the protocol decides). For an
+   *  Auto-lend slot this is the slot's own figure, capped at its owner's
+   *  whole lending balance; {@link orderSources} then shares that balance
+   *  among the owner's slots in the order the borrower chose. */
   room: bigint;
+  /** Set on an Auto-lend slot whose owner's lending balance was read: the
+   *  balance it shares with the owner's other slots on the asset (#3811),
+   *  and the smallest fill the slot takes. */
+  shared?: SharedBalance;
+}
+
+/** An owner's one lending balance on an asset, as a slot draws on it. */
+export interface SharedBalance {
+  /** {@link balanceKey} of the owner and lending asset. */
+  key: string;
+  /** The whole balance, as read. */
+  balance: bigint;
+  /** The slot's smallest fill: below it the slot is left out. */
+  minFill: bigint;
 }
 
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
@@ -87,43 +104,63 @@ export function eligibleSlots(
 }
 
 /**
- * The room each slot can offer, given only slots whose owner consented to
- * instant fills. Pass the consenting slots alone: a slot without consent
- * must not take a share of its owner's balance, or a cheaper slot the
- * market cannot fill would crowd out a sibling it can.
+ * The room each slot can offer on its own, given only slots whose owner
+ * consented to instant fills. Pass the consenting slots alone: a slot
+ * without consent must not take a share of its owner's balance, or a
+ * cheaper slot the market cannot fill would crowd out a sibling it can.
  *
- * An owner's slots on the asset all lend from one balance (#3811), so they
- * are taken cheapest first against that balance's running remainder
- * (`balances`, keyed by {@link balanceKey}): two slots over a balance of 100
- * offer 100 between them, never 200, and a slot the remainder no longer
- * covers to its smallest fill is left out rather than handed to the protocol
- * to skip. An owner whose balance was not read is taken at each slot's own
+ * Each room is the lowest of the slot's exposure room, what it could fill,
+ * the amount `wanted` (the protocol never fills a slot past what is still
+ * wanted) and its owner's whole lending balance (`balances`, keyed by
+ * {@link balanceKey}). A slot whose smallest fill is above that is left out.
+ *
+ * An owner's slots on the asset all lend from that one balance (#3811), but
+ * which of them draws it first depends on the order the borrower chose, so
+ * the split is not made here: each slot carries the balance it shares, and
+ * {@link orderSources} takes the balance's running remainder in the chosen
+ * order. An owner whose balance was not read is taken at each slot's own
  * figure, which the protocol still bounds.
- *
- * `wanted` is the amount the borrower asks for. The protocol never fills a
- * slot past what is still wanted, so a slot's room is first capped at it:
- * a slot whose smallest fill is above the whole request can never fill and
- * is left out, keeping the shared balance for a sibling that can.
  */
 export function allocateSlots(
   consenting: readonly IntentSummary[],
   balances: ReadonlyMap<string, bigint> = new Map(),
   wanted?: bigint,
 ): Candidate[] {
-  // Cheapest first, so the shared balance goes to the slot the borrower pays least.
-  const ordered = [...consenting].sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
-  const left = new Map<string, bigint>();
   const out: Candidate[] = [];
-  for (const i of ordered) {
+  for (const i of consenting) {
     const key = balanceKey(i.owner, i.lendingAsset);
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
     let room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
     if (wanted !== undefined && wanted < room) room = wanted;
-    const remaining = left.get(key) ?? balances.get(key);
-    if (remaining !== undefined && remaining < room) room = remaining;
+    const balance = balances.get(key);
+    if (balance !== undefined && balance < room) room = balance;
     if (room === 0n || room < i.minFillAmount) continue;
-    if (remaining !== undefined) left.set(key, remaining - room);
-    out.push({ source: { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n }, rateBps: i.minRateBps, room });
+    const source: InstantSource = { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n };
+    out.push(balance === undefined ? { source, rateBps: i.minRateBps, room } : { source, rateBps: i.minRateBps, room, shared: { key, balance, minFill: i.minFillAmount } });
+  }
+  return out;
+}
+
+/**
+ * Shares each owner's lending balance among their slots in the list's own
+ * order: a slot takes at most what the balance has left after the slots
+ * before it, and a slot the remainder no longer covers to its smallest fill
+ * is left out rather than handed to the protocol to skip. Two slots over a
+ * balance of 100 offer 100 between them, never 200.
+ */
+function shareBalances(ordered: readonly Candidate[]): Candidate[] {
+  const left = new Map<string, bigint>();
+  const out: Candidate[] = [];
+  for (const c of ordered) {
+    if (c.shared === undefined) {
+      out.push(c);
+      continue;
+    }
+    const remaining = left.get(c.shared.key) ?? c.shared.balance;
+    const room = remaining < c.room ? remaining : c.room;
+    if (room === 0n || room < c.shared.minFill) continue;
+    left.set(c.shared.key, remaining - room);
+    out.push(room === c.room ? c : { ...c, room });
   }
   return out;
 }
@@ -184,15 +221,17 @@ export function withOrder(t: BorrowNowTerms): BorrowNowTerms {
 const byRate = (a: Candidate, b: Candidate) => (a.rateBps !== b.rateBps ? (a.rateBps < b.rateBps ? -1 : 1) : a.room > b.room ? -1 : a.room < b.room ? 1 : 0);
 const byRoom = (a: Candidate, b: Candidate) => (a.room !== b.room ? (a.room > b.room ? -1 : 1) : a.rateBps < b.rateBps ? -1 : a.rateBps > b.rateBps ? 1 : 0);
 
-/** The sources in the chosen order, at most the number the protocol reads.
- *  Each fill is priced at its own source's rate. */
+/** The sources in the chosen order, at most the number the protocol reads,
+ *  with each owner's shared lending balance taken in that same order (the
+ *  order the protocol fills them in), so the sources this order prefers draw
+ *  the balance first. Each fill is priced at its own source's rate. */
 export function orderSources(cands: readonly Candidate[], order: SourceOrder = BEST_RATE): Candidate[] {
   const cheap = [...cands].sort(byRate);
-  if (order.kind === 'best-rate' || cheap.length === 0) return cheap.slice(0, MAX_SOURCES);
+  if (order.kind === 'best-rate' || cheap.length === 0) return shareBalances(cheap).slice(0, MAX_SOURCES);
   const ceiling = cheap[0]!.rateBps + order.spreadBps;
   const within = cheap.filter((c) => c.rateBps <= ceiling).sort(byRoom);
   const beyond = cheap.filter((c) => c.rateBps > ceiling);
-  return [...within, ...beyond].slice(0, MAX_SOURCES);
+  return shareBalances([...within, ...beyond]).slice(0, MAX_SOURCES);
 }
 
 /** What a list would give if every source lent all the room the app read,
@@ -230,7 +269,9 @@ export function estimateFills(ordered: readonly Candidate[], amount: bigint, max
 }
 
 /** The chosen list's estimate beside the other order's, so the review can
- *  say what choosing the other way would change. */
+ *  say what choosing the other way would change. Each order is built from
+ *  the same unshared candidates and shares the lending balances its own way,
+ *  so neither estimate inherits the other's split. */
 export interface SourceChoice {
   order: SourceOrder;
   chosen: SourceEstimate | null;

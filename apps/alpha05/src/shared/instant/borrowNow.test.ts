@@ -27,6 +27,7 @@ import {
   eligibleSlots,
   type BorrowNowTerms,
   type Candidate,
+  type SourceOrder,
 } from './borrowNow';
 
 type Hex = `0x${string}`;
@@ -84,6 +85,9 @@ const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, 
 // Every slot here consents, so the two steps run back to back.
 const slotCandidates = (xs: IntentSummary[], l: Hex, c: Hex, at: bigint, b: Hex, term: number, max: bigint, balances?: Map<string, bigint>) =>
   allocateSlots(eligibleSlots(xs, l, c, at, b, term, max), balances);
+// The list the protocol is handed: in the chosen order, the shared balance
+// taken in that order. Only the source and room matter to these tests.
+const handed = (cs: Candidate[], order: SourceOrder = BEST_RATE) => orderSources(cs, order).map((x) => ({ slot: x.source.slot, room: x.room }));
 
 describe('eligibleSlots + allocateSlots', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
@@ -107,10 +111,13 @@ describe('eligibleSlots + allocateSlots', () => {
     // cheaper takes it all and the other is left out, never 200 between them.
     const two = [intent({ slot: 1, minRateBps: 600n, couldFill: 100n }), intent({ slot: 0, minRateBps: 500n, couldFill: 100n })];
     const balances = new Map([[balanceKey(L1, USDC), 100n]]);
-    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, balances)).toEqual([{ source: { kind: 0, owner: L1, slot: 0, offerId: 0n }, rateBps: 500n, room: 100n }]);
+    expect(handed(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, balances))).toEqual([{ slot: 0, room: 100n }]);
     // A balance of 150 leaves 50 for the dearer slot, above its smallest fill.
     const more = new Map([[balanceKey(L1, USDC), 150n]]);
-    expect(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, more).map((c) => c.room)).toEqual([100n, 50n]);
+    expect(handed(slotCandidates(two, USDC, WETH, 0n, ME, 30, 800n, more))).toEqual([
+      { slot: 0, room: 100n },
+      { slot: 1, room: 50n },
+    ]);
   });
   it('splits the shared balance among consenting slots only, so a cheaper slot without consent takes none of it', () => {
     // The cheaper slot 0 has no instant-fill consent; the caller drops it
@@ -121,7 +128,7 @@ describe('eligibleSlots + allocateSlots', () => {
     const eligible = eligibleSlots([cheapNoConsent, dearConsents], USDC, WETH, 0n, ME, 30, 800n);
     expect(eligible).toHaveLength(2);
     const consenting = eligible.filter((i) => i.slot === 1);
-    expect(allocateSlots(consenting, balances)).toEqual([{ source: { kind: 0, owner: L1, slot: 1, offerId: 0n }, rateBps: 600n, room: 100n }]);
+    expect(handed(allocateSlots(consenting, balances))).toEqual([{ slot: 1, room: 100n }]);
   });
 });
 
@@ -130,15 +137,52 @@ describe('allocateSlots against the amount wanted', () => {
     const cheapBigMin = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 100n });
     const dearSmallMin = intent({ slot: 1, minRateBps: 600n, couldFill: 100n, minFillAmount: 1n });
     const balances = new Map([[balanceKey(L1, USDC), 100n]]);
-    expect(allocateSlots([cheapBigMin, dearSmallMin], balances, 50n)).toEqual([
-      { source: { kind: 0, owner: L1, slot: 1, offerId: 0n }, rateBps: 600n, room: 50n },
-    ]);
+    expect(handed(allocateSlots([cheapBigMin, dearSmallMin], balances, 50n))).toEqual([{ slot: 1, room: 50n }]);
   });
   it('caps each room at the request, leaving the rest of the balance to the next slot', () => {
     const a = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 1n });
     const b = intent({ slot: 1, minRateBps: 600n, couldFill: 100n, minFillAmount: 1n });
     const balances = new Map([[balanceKey(L1, USDC), 100n]]);
-    expect(allocateSlots([a, b], balances, 60n).map((c) => c.room)).toEqual([60n, 40n]);
+    expect(handed(allocateSlots([a, b], balances, 60n))).toEqual([
+      { slot: 0, room: 60n },
+      { slot: 1, room: 40n },
+    ]);
+  });
+});
+
+describe('the shared balance follows the chosen order (#4096 r24)', () => {
+  // One owner, balance 1,000: slot A lends 600 at 5.00%, slot B 1,000 at 5.25%.
+  const A = intent({ slot: 0, minRateBps: 500n, couldFill: 600n, maxExposure: 600n, minFillAmount: 1n });
+  const B = intent({ slot: 1, minRateBps: 525n, couldFill: 1000n, maxExposure: 1000n, minFillAmount: 1n });
+  const balances = new Map([[balanceKey(L1, USDC), 1000n]]);
+  const cands = allocateSlots([A, B], balances, 1000n);
+  const fewest: SourceOrder = { kind: 'fewest-lenders', spreadBps: 50n };
+  it('caps each slot at the whole balance only, leaving the split to the order', () => {
+    expect(cands.map((c) => c.room)).toEqual([600n, 1000n]);
+  });
+  it('for fewest lenders, B draws the balance first and funds it alone', () => {
+    expect(handed(cands, fewest)).toEqual([{ slot: 1, room: 1000n }]);
+    expect(estimateFills(orderSources(cands, fewest), 1000n)).toMatchObject({ lenders: 1, covered: 1000n, acrossBps: 525n });
+  });
+  it('for best rate, A draws first and B lends the rest', () => {
+    expect(handed(cands)).toEqual([
+      { slot: 0, room: 600n },
+      { slot: 1, room: 400n },
+    ]);
+    expect(estimateFills(orderSources(cands), 1000n)).toMatchObject({ lenders: 2, covered: 1000n, acrossBps: 510n });
+  });
+  it('estimates each order from its own split', () => {
+    const fromBest = sourceChoice(cands, 1000n, BEST_RATE, 50n);
+    expect(fromBest.chosen).toMatchObject({ lenders: 2 });
+    expect(fromBest.other.estimate).toMatchObject({ lenders: 1, acrossBps: 525n });
+    const fromFewest = sourceChoice(cands, 1000n, fewest, 50n);
+    expect(fromFewest.chosen).toMatchObject({ lenders: 1 });
+    expect(fromFewest.other.estimate).toMatchObject({ lenders: 2, acrossBps: 510n });
+  });
+  it('leaves out a slot the remainder no longer covers to its smallest fill', () => {
+    const bigMin = intent({ slot: 0, minRateBps: 500n, couldFill: 600n, maxExposure: 600n, minFillAmount: 500n });
+    const xs = allocateSlots([bigMin, B], balances, 1000n);
+    expect(handed(xs, fewest)).toEqual([{ slot: 1, room: 1000n }]);
   });
 });
 
