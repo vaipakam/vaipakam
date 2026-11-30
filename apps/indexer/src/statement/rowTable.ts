@@ -150,12 +150,14 @@ export interface RowLeg {
   /**
    * An incoming leg paid out of another wallet's vault, whose event states
    * what LEFT that vault: the row's figure is what ARRIVED, read from the
-   * companion VaultOutflow of this class that names the loan (`ref`), the
-   * row's party (`to`), its asset and the event's figure. A token that
-   * charges on transfer makes the two differ, and the row then says so; with
-   * no such outflow indexed, the row states no figure.
+   * companion VaultOutflow of `outflowClass` that names the loan (`ref`),
+   * the receiver (`to`: the row's party, or the event field named) and the
+   * event's figure, on the side of the event its move is stated (before it,
+   * or after it with `moveAfter`). A token that charges on transfer makes the
+   * two differ, and the row then says so; with no such outflow indexed, the
+   * row states no figure.
    */
-  deliveredBy?: { outflowClass: number };
+  deliveredBy?: { outflowClass: number; to: 'party' | { arg: string }; moveAfter?: boolean };
 }
 
 /** What the builder knows about the transaction an event is in, on the same loan. */
@@ -286,6 +288,7 @@ const REFERRAL_PAID = 0;
 const OUTFLOW_OWNER = 0;
 const OUTFLOW_OWNER_ALLOWLISTED = 1;
 const OUTFLOW_LIQUIDATION_BUYER = 9;
+const OUTFLOW_CLAIM_CUSTODY = 13;
 const OUTFLOW_RECOVERY = 16;
 
 const lower = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
@@ -1086,7 +1089,7 @@ export const ROW_RULES: readonly RowRule[] = [
         side: null,
         // The event states what left the borrower's vault; the recipient's
         // receipt is what the vault move measured arriving.
-        deliveredBy: { outflowClass: OUTFLOW_LIQUIDATION_BUYER },
+        deliveredBy: { outflowClass: OUTFLOW_LIQUIDATION_BUYER, to: 'party' },
       },
     ],
   },
@@ -1138,6 +1141,9 @@ export const ROW_RULES: readonly RowRule[] = [
         side: 'lender',
         // Earlier holders' seller claims are paid from this slice, in kind.
         lessSellers: true,
+        // The custody record moves first, then the vault move delivers it to
+        // the stored lender's vault (for the holder): its arrival is the receipt.
+        deliveredBy: { outflowClass: OUTFLOW_CLAIM_CUSTODY, to: { arg: 'counterparty' }, moveAfter: true },
       },
     ],
   },

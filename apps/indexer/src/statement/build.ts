@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -568,33 +568,42 @@ function parkedShareBefore(
 }
 
 /**
- * What arrived for `to` from the vault move that paid the leg `ev` states:
- * the last VaultOutflow of class `outflowClass` before `ev` in its
- * transaction that names the loan (`ref`), `to`, the asset and the figure
- * the event states as sent. Null when none is indexed.
+ * What arrived from the vault move that paid the leg `ev` states (see
+ * `RowLeg.deliveredBy`): the VaultOutflow of the declared class that names the
+ * loan (`ref`), the declared receiver (`to`), the asset and the figure the
+ * event states as sent. The settlement states itself on the declared side of
+ * its move, so the move searched for is the nearest one on that side, never
+ * past another event of the same kind (another settlement's own move): two
+ * equal moves in one transaction are paired one to one. Null when none is
+ * indexed.
  */
 function deliveredTo(
   events: readonly StatementEvent[],
   ev: StatementEvent,
   loanId: number | null,
-  to: string,
+  to: string | null,
   asset: string | null,
   sent: bigint,
-  outflowClass: number,
+  by: NonNullable<RowLeg['deliveredBy']>,
 ): bigint | null {
-  if (loanId === null || asset === null) return null;
-  let found: bigint | null = null;
-  let at = -1;
-  for (const e of byTx(events).get(ev.txHash) ?? []) {
-    if (e.kind !== 'VaultOutflow' || e.block !== ev.block || e.logIndex >= ev.logIndex) continue;
+  if (loanId === null || asset === null || to === null) return null;
+  const inTx = (byTx(events).get(ev.txHash) ?? [])
+    .filter((e) => e.block === ev.block)
+    .sort((a, b) => a.logIndex - b.logIndex);
+  const at = inTx.findIndex((e) => e.logIndex === ev.logIndex);
+  if (at < 0) return null;
+  const step = by.moveAfter ? 1 : -1;
+  for (let i = at + step; i >= 0 && i < inTx.length; i += step) {
+    const e = inTx[i]!;
+    if (e.kind === ev.kind) return null;
+    if (e.kind !== 'VaultOutflow') continue;
     const a = e.args;
-    if (Number(a.class_) !== outflowClass || toBigInt(a.ref) !== BigInt(loanId)) continue;
+    if (Number(a.class_) !== by.outflowClass || toBigInt(a.ref) !== BigInt(loanId)) continue;
     if (!isAddress(a.to) || lc(a.to) !== to || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
-    if (toBigInt(a.amount) !== sent || e.logIndex < at) continue;
-    at = e.logIndex;
-    found = toBigInt(a.delivered);
+    if (toBigInt(a.amount) !== sent) continue;
+    return toBigInt(a.delivered);
   }
-  return found;
+  return null;
 }
 
 /**
@@ -824,16 +833,17 @@ function rowsOf(
           .join(' ');
       }
     }
-    if (leg.deliveredBy && amount !== null) {
-      const arrived = deliveredTo(input.events, ev, loanId, me, asset, amount, leg.deliveredBy.outflowClass);
+    if (leg.deliveredBy && amount !== null && baseAmount !== null) {
+      // The move sent the event's figure; whatever was lost on the way is
+      // taken off this receipt (after the parts other rows state).
+      const receiver = leg.deliveredBy.to === 'party' ? me : ev.args[leg.deliveredBy.to.arg];
+      const arrived = deliveredTo(input.events, ev, loanId, isAddress(receiver) ? lc(receiver) : null, asset, baseAmount, leg.deliveredBy);
       if (arrived === null) {
         note = [note, 'What arrived is not stated: no vault move delivering it is in the index.'].filter(Boolean).join(' ');
         amount = null;
-      } else {
-        if (arrived < amount) {
-          note = [note, `The vault sent ${amount}; ${arrived} arrived, the rest was lost in the transfer.`].filter(Boolean).join(' ');
-        }
-        amount = arrived;
+      } else if (arrived < baseAmount) {
+        note = [note, `The vault sent ${baseAmount}; ${arrived} arrived, the rest was lost in the transfer.`].filter(Boolean).join(' ');
+        amount -= baseAmount - arrived;
       }
     }
     if (amount !== null && amount < 0n) amount = null;

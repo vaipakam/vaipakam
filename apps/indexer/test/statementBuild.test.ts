@@ -67,6 +67,10 @@ const holders = (lender = LENDER, borrower = BORROWER): Acquisition[] => [
   { loanId: 1, wallet: borrower, role: 'borrower', fromAt: T0, block: 10, logIndex: 0 },
 ];
 
+/** The vault move that delivers a fallback hand-over into the stored lender's vault (claim custody), after the custody event. */
+const custodyOut = (asset: string, amount: string, delivered = amount, o: { tx?: string } = {}): StatementEvent =>
+  ev('VaultOutflow', { owner: BORROWER, asset, tokenId: '0', amount, delivered, to: LENDER, class_: 13, reason: 0, ref: '1' }, { ...o, loanId: null });
+
 function input(wallet: string, events: StatementEvent[], over: Partial<StatementInput> = {}): StatementInput {
   return {
     wallet,
@@ -103,7 +107,7 @@ const INTEGRATOR_PAYOUT = '0x' + 'f4'.repeat(20);
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ForcedSaleSettled.lenderPaid': { kind: 2 },
   'ForcedSaleSettled.debtPaid': { kind: 2 },
-  'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender },
+  'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender, counterparty: LENDER },
   'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
   'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
@@ -138,6 +142,7 @@ const COMPANIONS: Record<string, () => StatementEvent[]> = {
       logIndex: -1,
     },
   ],
+  'FallbackCustodyMoved.toLender': () => [custodyOut(USDC, '1111')],
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -307,7 +312,7 @@ describe('statement rows: scenarios', () => {
 
   it('shows a default with collateral received in place of a sale', () => {
     const e = ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.ToLender, asset: WETH, amount: '4000', counterparty: LENDER });
-    const l = buildStatement(input(LENDER, [e])).rows;
+    const l = buildStatement(input(LENDER, [e, custodyOut(WETH, '4000')])).rows;
     expect(l.map((r) => [r.kind, r.direction, r.asset, r.amount, r.counterAsset])).toEqual([
       ['Collateral received instead', 'in', WETH, '4000', USDC],
     ]);
@@ -546,9 +551,10 @@ describe('statement rows: review round 1 (#4106)', () => {
 
   it('gives a plain fallback hand-over to the lender token holder, not to the stored lender the event names', () => {
     const e = ev('FallbackCustodyMoved', { asset: WETH, amount: '5', move: FALLBACK_MOVE.ToLender, counterparty: LENDER });
+    const out = custodyOut(WETH, '5');
     const moved: Acquisition[] = [...holders(), { loanId: 1, wallet: BUYER, role: 'lender', fromAt: T0 + 1, block: 50, logIndex: 0 }];
-    expect(buildStatement(input(LENDER, [e], { acquisitions: moved })).rows).toEqual([]);
-    const row = buildStatement(input(BUYER, [e], { acquisitions: moved })).rows[0]!;
+    expect(buildStatement(input(LENDER, [e, out], { acquisitions: moved })).rows).toEqual([]);
+    const row = buildStatement(input(BUYER, [e, out], { acquisitions: moved })).rows[0]!;
     expect(row).toMatchObject({ kind: 'Collateral received instead', direction: 'in', amount: '5', markCodes: ['holder-derived'] });
   });
 
@@ -649,6 +655,7 @@ describe('statement rows: review round 3 (#4106)', () => {
     const tx = '0x' + '3'.repeat(64);
     const events = [
       ev('FallbackCustodyMoved', { asset: WETH, amount: '120', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+      custodyOut(WETH, '120', '120', { tx }),
       ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '20', asset: WETH, paid: '20', credited: '0', fullyPaid: true }, { tx }),
       ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '7', netOwed: '7', asset: USDC, paid: '7', credited: '0', fullyPaid: true }, { tx }),
     ];
@@ -1554,5 +1561,37 @@ describe('statement rows: review round 29 (#4106)', () => {
     const none = received([liquidation()]);
     expect(none.amount).toBeNull();
     expect(none.note).toContain('What arrived is not stated');
+  });
+});
+
+describe('statement rows: review round 30 (#4106)', () => {
+  it('states a fallback hand-over’s receipt as what reached the lender’s vault, after the parts sellers were paid', () => {
+    const tx = '0x' + '82'.repeat(32);
+    const events = [
+      // The custody record moves first; the vault move then delivers 110 of the 120.
+      ev('FallbackCustodyMoved', { asset: WETH, amount: '120', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+      custodyOut(WETH, '120', '110', { tx }),
+      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '20', asset: WETH, paid: '20', credited: '20', fullyPaid: true }, { tx }),
+    ];
+    const row = buildStatement(input(LENDER, events)).rows.find((r) => r.kind === 'Collateral received instead')!;
+    expect(row.amount).toBe('90');
+    expect(row.note).toContain('The vault sent 120; 110 arrived');
+    // The borrower's row stays what left the vault.
+    expect(buildStatement(input(BORROWER, events)).rows.find((r) => r.kind === 'Collateral handed over')!.amount).toBe('120');
+    // Without the vault move in the index, the receipt states no figure.
+    const none = buildStatement(input(LENDER, [events[0]!, events[2]!])).rows.find((r) => r.kind === 'Collateral received instead')!;
+    expect(none.amount).toBeNull();
+  });
+
+  it('pairs each of two equal hand-overs in one transaction with its own vault move', () => {
+    const tx = '0x' + '83'.repeat(32);
+    const events = [
+      ev('FallbackCustodyMoved', { asset: WETH, amount: '50', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+      custodyOut(WETH, '50', '45', { tx }),
+      ev('FallbackCustodyMoved', { asset: WETH, amount: '50', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+      custodyOut(WETH, '50', '50', { tx }),
+    ];
+    const rows = buildStatement(input(LENDER, events)).rows.filter((r) => r.kind === 'Collateral received instead');
+    expect(rows.map((r) => r.amount)).toEqual(['45', '50']);
   });
 });
