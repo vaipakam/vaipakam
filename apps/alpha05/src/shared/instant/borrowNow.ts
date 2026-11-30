@@ -25,7 +25,7 @@
 import { decodeEventLog, formatUnits, type Abi, type Log, type PublicClient } from 'viem';
 import { InstantMarketFacetABI } from '@vaipakam/contracts/abis';
 import type { InstantBorrowRequest, InstantBorrowResult, InstantPreviewResult, InstantSource } from '../abi/contractStructs';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { FILL_AON, type StoredOffer } from '../offers/acceptTerms';
 import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
 import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intents';
@@ -59,6 +59,10 @@ export interface Candidate {
    *  balance it shares with the owner's other slots on the asset (#3811),
    *  and the smallest fill the slot takes. */
   shared?: SharedBalance;
+  /** Set on an all-or-nothing lender offer: it lends `room`, its whole
+   *  amount, in one fill or not at all, so the protocol refuses it once
+   *  less than that is still wanted. */
+  whole?: true;
 }
 
 /** An owner's one lending balance on an asset, as a slot draws on it. */
@@ -171,10 +175,14 @@ export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, co
   if (o.allowsPartialRepay !== want.allowsPartialRepay && (o.lifecycleFlex & FLEX_PARTIAL_REPAY) === 0) return null;
   if (o.allowsPrepayListing && (o.lifecycleFlex & FLEX_PREPAY_LISTING) === 0) return null;
   if (o.periodicInterestCadence !== 0) return null;
+  const source: InstantSource = { kind: 1, owner: ZERO, slot: 0, offerId };
+  // An all-or-nothing offer lends its whole amount or nothing, as the
+  // protocol sizes it; any other mode lends what is left under its ceiling.
+  if (o.fillMode === FILL_AON) return o.amount === 0n ? null : { source, rateBps: o.interestRateBps, room: o.amount, whole: true };
   const cap = o.amountMax === 0n ? o.amount : o.amountMax;
   const room = cap > o.amountFilled ? cap - o.amountFilled : 0n;
   if (room === 0n) return null;
-  return { source: { kind: 1, owner: ZERO, slot: 0, offerId }, rateBps: o.interestRateBps, room };
+  return { source, rateBps: o.interestRateBps, room };
 }
 
 /**
@@ -223,7 +231,8 @@ export interface ReplayedFill {
  * sources in order, while something is still wanted and fewer than
  * `maxFills` have filled. A source offers the lowest of its room and what is
  * still wanted; an Auto-lend slot also of what its owner's lending balance
- * has left after the earlier fills of this borrow. A slot whose offer is
+ * has left after the earlier fills of this borrow. An all-or-nothing offer
+ * whose amount is more than is still wanted is refused and skipped. A slot whose offer is
  * below its smallest fill is refused and skipped, and the walk goes on to the
  * next source, its siblings included; the balance is drawn only by a fill
  * that is made. The one replay both orders' estimates use. An estimate from
@@ -236,6 +245,7 @@ export function replayFills(ordered: readonly Candidate[], amount: bigint, maxFi
   let left = amount;
   for (const c of ordered) {
     if (left === 0n || out.length >= maxFills) break;
+    if (c.whole && c.room > left) continue;
     let take = c.room < left ? c.room : left;
     if (c.shared !== undefined) {
       const used = drawn.get(c.shared.key) ?? 0n;

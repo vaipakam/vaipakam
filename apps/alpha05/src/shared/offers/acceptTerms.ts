@@ -67,6 +67,11 @@ export const ACCEPT_TERMS_TYPES = {
   ],
 } as const;
 
+/** The protocol's offer fill modes (`LibVaipakam.FillMode`). */
+export const FILL_PARTIAL = 0;
+export const FILL_AON = 1;
+export const FILL_IOC = 2;
+
 /** The stored offer's fields the signature binds, as `getOffer` returns
  *  them, plus the creator's Full tariff opt-in, which it does not bind. */
 export interface StoredOffer {
@@ -102,6 +107,10 @@ export interface StoredOffer {
   refinanceTargetLoanId: bigint;
   parallelSaleOrderHash: Hex;
   periodicInterestCadence: number;
+  /** How the offer may be filled: {@link FILL_PARTIAL}, {@link FILL_AON}
+   *  (its whole amount in one fill, or nothing) or {@link FILL_IOC}. Not in
+   *  the acceptance signature. */
+  fillMode: number;
   /** A lender offer's "either" marks (#3621): bit 1 = partial repay either
    *  way, bit 2 = the prepay listing either way. Not in the acceptance
    *  signature: a direct accept takes the stored options as they are. */

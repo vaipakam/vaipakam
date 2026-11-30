@@ -83,6 +83,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     refinanceTargetLoanId: BigInt(o.refinanceTargetLoanId),
     parallelSaleOrderHash: ZERO_HASH,
     periodicInterestCadence: Number(o.periodicInterestCadence),
+    fillMode: Number(o.fillMode),
     lifecycleFlex: Number(o.lifecycleFlex),
     expiresAt: BigInt(o.expiresAt),
     accepted: false,

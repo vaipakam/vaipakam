@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Log } from 'viem';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { FILL_AON, type StoredOffer } from '../offers/acceptTerms';
 import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
@@ -218,6 +218,24 @@ describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
   });
   it('counts only fills that are made against the fill bound', () => {
     expect(replayFills(orderSources(cands), 100n, 1)).toHaveLength(1);
+  });
+  it('takes an all-or-nothing offer only while its whole amount is still wanted, as the protocol does', () => {
+    const aon = offerCandidate(7n, offer({ fillMode: FILL_AON, amount: 80n, amountMax: 80n }), USDC, WETH, ME, 800n, WANT);
+    expect(aon).toMatchObject({ room: 80n, whole: true });
+    const partial = offerCandidate(8n, offer({ interestRateBps: 700n, amount: 100n, amountMax: 100n }), USDC, WETH, ME, 800n, WANT);
+    // X lends 50 first, so 50 is still wanted: the 80 all-or-nothing offer
+    // is refused and skipped, and the dearer partial offer lends the rest.
+    const list = orderSources([...allocateSlots([x], balances, 100n), aon!, partial!]);
+    expect(list.map((c) => c.source.offerId)).toEqual([0n, 7n, 8n]);
+    expect(replayFills(list, 100n).map((f) => [f.candidate.source.offerId, f.amount])).toEqual([
+      [0n, 50n],
+      [8n, 50n],
+    ]);
+    // Asked for 130, 80 is still wanted after X, so the offer lends it whole.
+    expect(replayFills(list, 130n).map((f) => [f.candidate.source.offerId, f.amount])).toEqual([
+      [0n, 50n],
+      [7n, 80n],
+    ]);
   });
 });
 

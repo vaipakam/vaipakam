@@ -41,6 +41,7 @@ import { chainValidUntil } from '../tx/deadline';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatBps, formatSpan } from '../ui/format';
+import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
 import { CONFIG, OFFER_CANCEL, tokenAcceptsApproval, type OfferState } from './reads';
@@ -54,8 +55,6 @@ const DASHBOARD = MetricsDashboardFacetABI as Abi;
 
 const OFFER_LENDER = 0;
 const ERC20 = 0;
-/** `LibVaipakam.FillMode.Aon`: an all-or-nothing offer has one amount. */
-const FILL_AON = 1;
 
 /** The fields of `getOffer` the edit rule reads, as stored (no ceiling of
  *  zero is read as its floor here: the protocol sizes a change from the
