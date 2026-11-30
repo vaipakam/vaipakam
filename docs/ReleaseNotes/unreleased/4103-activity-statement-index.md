@@ -20,6 +20,8 @@ A fifth pass, and a sweep of every event the statement leaves out for the same k
 
 A sixth pass finished the per-payment reading. When one transaction makes two payments on a sold loan, each lender receipt now takes off only the seller-claim payments made out of that same payment. A settlement with a late fee but no interest now shows its treasury share on the late-fee row. An instant-market takeover now shows the outgoing lender's measured receipt, and lists the incoming lender's payment as a named gap, because a token with a transfer fee can make the two differ. A collateral listing that sells before its offer is taken now shows the proceeds credited to the offer maker's vault.
 
+A seventh pass added the surplus a full swap-to-repay holds for the borrower, on both the direct and the order route, as a named gap because neither event states the payoff. A daily rental receipt now names its treasury share as not stated. The collateral a discounted liquidation leaves behind is no longer shown as money received, because it never left the borrower's own vault.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.

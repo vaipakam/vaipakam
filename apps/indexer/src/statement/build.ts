@@ -207,6 +207,7 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanPreclosedDirect.rent',
   'PartialRepaid.rent',
   'LoanDefaulted.rental',
+  'AutoDailyDeducted.dayFeeDeducted',
 ]);
 
 const lc = (s: string) => s.toLowerCase();

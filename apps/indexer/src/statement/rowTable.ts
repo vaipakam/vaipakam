@@ -774,13 +774,9 @@ export const ROW_RULES: readonly RowRule[] = [
       },
     ],
   },
-  {
-    id: 'LiquidationDiscounted.borrowerSurplus',
-    event: 'LiquidationDiscounted',
-    amount: { arg: 'borrowerSurplus' },
-    asset: { loan: 'collateral' },
-    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
-  },
+  // The collateral a discounted liquidation leaves (`borrowerSurplus`) never
+  // leaves the borrower's own vault, so it is no money row: only the seized
+  // part moved.
 
   // The fallback: collateral handed over in place of a sale.
   {
@@ -945,6 +941,23 @@ export const ROW_RULES: readonly RowRule[] = [
       { party: { arg: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
     ],
+  },
+  // A full swap-to-repay (direct or by a filled order) holds what the swap
+  // brought beyond the payoff for the borrower position; neither event states
+  // the payoff, so the amount is a named gap.
+  {
+    id: 'SwapToRepayExecuted.surplus',
+    event: 'SwapToRepayExecuted',
+    amount: { unstated: 'A full swap-to-repay does not state what it brought beyond the payoff.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower', note: 'There may be none: the events state no figure either way.' }],
+  },
+  {
+    id: 'SwapToRepayIntentFilled.surplus',
+    event: 'SwapToRepayIntentFilled',
+    amount: { unstated: 'A filled swap-to-repay order does not state what it brought beyond the payoff.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower', note: 'There may be none: the events state no figure either way.' }],
   },
   // What the partial swap sold for beyond the principal it retired and the
   // interest the same transaction states: held in the borrower's vault for

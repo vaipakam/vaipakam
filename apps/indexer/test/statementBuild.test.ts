@@ -827,3 +827,26 @@ describe('statement rows: review round 6 (#4106)', () => {
     expect(buildStatement(input(IN, e)).rows.map((r) => [r.kind, r.amount])).toEqual([['Lender position bought', null]]);
   });
 });
+
+describe('statement rows: review round 7 (#4106)', () => {
+  it('lists a full swap-to-repay surplus as a named gap on both routes', () => {
+    for (const e of [
+      ev('SwapToRepayExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '1500' }),
+      ev('SwapToRepayIntentFilled', { consumed: '3', delivered: '1500', residualToBorrowerVault: '0' }),
+    ]) {
+      const extra = buildStatement(input(BORROWER, [e])).rows.filter((r) => r.kind === 'Extra returned');
+      expect(extra.map((r) => [r.amount, r.valueReason])).toEqual([[null, 'amount not stated']]);
+    }
+  });
+
+  it('names the unstated treasury share on a daily rental receipt', () => {
+    const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
+    const rows = buildStatement(input(LENDER, [ev('AutoDailyDeducted', { dayFeeDeducted: '12' })], rental)).rows;
+    expect(rows.map((r) => [r.kind, r.fee, r.feeReason])).toEqual([['Rental fee received', null, FEE_UNSTATED]]);
+  });
+
+  it('shows no receipt for the collateral a discounted liquidation leaves in the borrower’s vault', () => {
+    const rows = buildStatement(input(BORROWER, [ev('LiquidationDiscounted', { liquidator: BUYER, totalDebt: '500', collateralSeized: '60', borrowerSurplus: '40' })])).rows;
+    expect(rows.some((r) => r.direction === 'in')).toBe(false);
+  });
+});
