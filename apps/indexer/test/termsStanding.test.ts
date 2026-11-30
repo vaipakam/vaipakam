@@ -38,7 +38,7 @@ const migrations = (upTo?: string) =>
   migrationFiles()
     .filter((f) => upTo === undefined || f < upTo)
     .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
-const MIGRATION_0122 = migrationFiles().find((f) => f.startsWith('0122_'))!;
+const MIGRATION_0133 = migrationFiles().find((f) => f.startsWith('0133_'))!;
 
 const CHAIN = 84532;
 const OTHER_CHAIN = 421614;
@@ -250,8 +250,8 @@ describe('the stored record', () => {
     expect(s.get(ALICE)).toEqual({ state: 'no-terms-in-force' });
   });
 
-  it('a database before migration 0122 reads unknown', async () => {
-    const h = createSqliteD1(migrations(MIGRATION_0122));
+  it('a database before migration 0133 reads unknown', async () => {
+    const h = createSqliteD1(migrations(MIGRATION_0133));
     const s = await makerStandings(envOf(h), CHAIN, [ALICE], 100, { wired: true });
     expect(s.get(ALICE)).toEqual({ state: 'unknown' });
     const w = await walletTerms(envOf(h), CHAIN, ALICE, 100, { wired: true });
@@ -321,7 +321,7 @@ describe('the book and the wallet read', () => {
   });
 
   it('the wallet read answers 503 unknown while the record cannot be read', async () => {
-    const h = createSqliteD1(migrations(MIGRATION_0122));
+    const h = createSqliteD1(migrations(MIGRATION_0133));
     const res = await handleTermsWallet(new Request(`https://x/terms/${ALICE}?chainId=${CHAIN}`), envOf(h), ALICE);
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ chainId: CHAIN, wallet: ALICE, standing: { state: 'unknown' }, accepted: null });

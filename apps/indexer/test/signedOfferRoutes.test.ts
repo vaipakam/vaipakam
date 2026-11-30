@@ -483,7 +483,7 @@ const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8') +
   '\n' +
   // #3734: the Terms record the book reads each maker's standing from.
-  readFileSync(new URL('../migrations/0122_terms_acceptance.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;

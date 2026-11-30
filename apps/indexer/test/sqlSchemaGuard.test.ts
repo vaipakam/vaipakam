@@ -230,7 +230,7 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // the book are read through one chunked `IN (?, ?, …)` SELECT, one
     // placeholder per wallet, values bound. Executed against the REAL
     // migrated schema by `test/termsStanding.test.ts` (per network, and a
-    // database before migration 0122).
+    // database before migration 0133).
     expect(skipped.length).toBeLessThanOrEqual(34);
   });
 
