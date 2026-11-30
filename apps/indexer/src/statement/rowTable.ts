@@ -56,7 +56,13 @@ export type AmountRef =
   /** The sum of several fields. */
   | { sum: readonly string[] }
   /** The loan's collateral amount as its opening stated it. */
-  | { loan: 'collateralAmount' };
+  | { loan: 'collateralAmount' }
+  /**
+   * Money moved but no event states how much: a NAMED GAP. The row is shown
+   * with an empty amount and this reason, and the totals it feeds are marked
+   * incomplete. Never filled by computing a figure the chain did not state.
+   */
+  | { unstated: string };
 
 /** Which asset a rule's amount is in. */
 export type AssetRef =
@@ -191,6 +197,15 @@ export const ROW_RULES: readonly RowRule[] = [
         note: 'Before the opening fee, which the events do not state per loan.',
       },
     ],
+  },
+
+  {
+    id: 'LoanInitiated.openingFee',
+    event: 'LoanInitiated',
+    amount: { unstated: 'The events do not state the opening fee charged on this loan.' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Opening fee paid', side: 'borrower' }],
   },
 
   // A repayment or a direct close, stated in full by its breakdown.
@@ -707,6 +722,51 @@ export const ROW_RULES: readonly RowRule[] = [
     ],
   },
 
+  {
+    id: 'LoanSold.price',
+    event: 'LoanSold',
+    amount: { unstated: 'The events of a direct sale do not state its price.' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'newLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' },
+      { party: { arg: 'originalLender' }, direction: 'in', kind: 'Lender position sold', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanSaleCompleted.price',
+    event: 'LoanSaleCompleted',
+    amount: { unstated: 'The events of a listed sale do not state its price.' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'newLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' },
+      { party: { arg: 'originalLender' }, direction: 'in', kind: 'Lender position sold', side: 'lender' },
+    ],
+  },
+  {
+    id: 'SwapToRepayExecuted.lenderReceipt',
+    event: 'SwapToRepayExecuted',
+    amount: { unstated: 'A full swap-to-repay does not state what the lender received, or its split.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' }],
+  },
+  {
+    id: 'PrepayListingMatched.offerValue',
+    event: 'PrepayListingMatched',
+    amount: { arg: 'offerValue' },
+    asset: { arg: 'paymentToken' },
+    counter: { asset: { loan: 'collateral' } },
+    legs: [
+      {
+        party: { arg: 'bidder' },
+        direction: 'out',
+        kind: 'Collateral bought',
+        side: null,
+        fee: { arg: 'bidderFeeTotal' },
+        note: 'Includes the marketplace fees, stated in the fee cell.',
+      },
+    ],
+  },
+
   // A rental's daily fee, from the renter's prepaid amount.
   {
     id: 'AutoDailyDeducted.dayFeeDeducted',
@@ -832,12 +892,11 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
   OffsetCompleted: 'The close of an offset; the amounts are stated by the settlement events of the same transaction.',
-  InternalMatchExecuted: 'A match; the amounts are stated by OwedAtInternalMatchRecorded and FallbackCustodyMoved.',
+  InternalMatchExecuted: 'A match; the amounts, the matcher’s incentive included, are stated by OwedAtInternalMatchRecorded and FallbackCustodyMoved.',
   RefinancePayoffPulled: 'The wallet’s share of a payoff stated in full by RefinancePayoffSettled.',
   OffsetOfferCreated: 'An offer; moves nothing until accepted.',
   LoanSaleOfferLinked: 'A listing; moves nothing.',
   LoanSaleListingTornDown: 'A listing removed; moves nothing.',
-  LoanSaleCompleted: 'The listed sale’s price is not stated by its events; the statement names the gap on the loan.',
   ParallelSaleReleaseConsolidationDeferred: 'A deferred step; moves nothing.',
   // Claims and held amounts: the amount was shown at its settlement.
   LenderFundsClaimed: 'A claim moves an amount already shown at the settlement that owed it.',
@@ -885,7 +944,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PrepayListingPosted: 'A listing; moves nothing.',
   PrepayListingUpdated: 'A listing; moves nothing.',
   PrepayListingCanceled: 'A listing removed; moves nothing.',
-  PrepayListingMatched: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
   PrepaySaleListingSynced: 'A check; moves nothing.',
   PrepayCollateralSaleSettled: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
   // Settings and keepers.

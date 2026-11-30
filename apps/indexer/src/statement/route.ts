@@ -37,6 +37,7 @@ import {
   type LoanOpening,
   type StatementEvent,
   type StatementInput,
+  type StatementMark,
   type StoredPrice,
 } from './build';
 import { csvStream } from './csv';
@@ -364,15 +365,18 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
     const participantsDone = (partStateRes!.results[0] as { done?: number } | undefined)?.done === 1;
     const coverage = (coverageRes!.results[0] as { first_block?: number | null } | undefined)?.first_block ?? null;
-    const marks = [...st.marks];
+    const marks: StatementMark[] = [...st.marks];
     // The newest block the index recorded bounds what it can state: a period
     // ending after it is stated only up to it.
     const newestAt = (newestRes!.results[0] as { block_at?: number } | undefined)?.block_at ?? null;
-    if (readThrough === null || newestAt === null || p.to > newestAt) marks.push(MARK_INDEX_REACH(readThrough ?? 0));
-    if (!participantsDone) marks.push(MARK_PARTICIPANTS_INCOMPLETE);
+    if (readThrough === null || newestAt === null || p.to > newestAt) {
+      marks.push({ code: 'index-reach', block: readThrough, text: MARK_INDEX_REACH(readThrough ?? 0) });
+    }
+    if (!participantsDone) marks.push({ code: 'participants-incomplete', block: null, text: MARK_PARTICIPANTS_INCOMPLETE });
     const firstEventBlock = events[0]?.block ?? null;
     if (coverage === null || (firstEventBlock !== null && firstEventBlock < coverage)) {
-      marks.push(MARK_UNREAD_COVERAGE(coverage ?? readThrough ?? 0));
+      const block = coverage ?? readThrough ?? 0;
+      marks.push({ code: 'unread-coverage', block, text: MARK_UNREAD_COVERAGE(block) });
     }
     const statement = { ...st, marks };
     const marksHeader = { 'X-Statement-Marks': String(marks.length) };

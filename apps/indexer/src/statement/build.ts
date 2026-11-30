@@ -95,6 +95,7 @@ export type ValueReason =
   | 'price not trusted at that block'
   | 'unreadable at that block'
   | 'amount unknown'
+  | 'amount not stated'
   | 'asset unknown';
 
 /** The price guard's refusals that mean it has no price for the asset; every other refusal is a price it did not trust. */
@@ -139,6 +140,18 @@ export interface StatementRow {
   note: string | null;
   /** Statements about how sure the row is (holder not placed exactly, an unread event in its transaction). */
   marks: string[];
+  /** The same statements as codes, for a reader that words them itself. */
+  markCodes: MarkCode[];
+}
+
+/** What a mark says, as a code: the app words it in the reader's language. */
+export type MarkCode = 'holder-derived' | 'holder-uncertain' | 'unread-event' | 'index-reach' | 'participants-incomplete' | 'unread-coverage';
+
+/** A statement-level mark: its code, the block it names where it names one, and its text. */
+export interface StatementMark {
+  code: MarkCode;
+  block: number | null;
+  text: string;
 }
 
 export interface StatementTotal {
@@ -159,9 +172,11 @@ export interface Statement {
   rows: StatementRow[];
   totals: StatementTotal[];
   /** Statements about the whole statement (an unread event, a holder not placed exactly). */
-  marks: string[];
+  marks: StatementMark[];
 }
 
+export const MARK_HOLDER_DERIVED =
+  'The event names only the loan: this wallet is placed as the payer or recipient because it held that side of the loan at the event.';
 export const MARK_HOLDER_UNCERTAIN =
   'The position changed hands in the same block as this event; this wallet may not have held it at the event.';
 export const MARK_UNDECODED = 'An event in this transaction could not be read by the index; this row may be incomplete.';
@@ -247,6 +262,7 @@ export function holderAt(acqs: readonly Acquisition[], loanId: number, role: Loa
 function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined): bigint | null {
   if ('arg' in ref) return args[ref.arg] === undefined ? null : toBigInt(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
+  if ('unstated' in ref) return null;
   return opening?.collateralAmount ? toBigInt(opening.collateralAmount) : null;
 }
 
@@ -283,7 +299,7 @@ function sellerPayments(tx: TxScope): { gross: bigint; fee: bigint } {
 export function buildStatement(input: StatementInput, vpfi?: string): Statement {
   const me = lc(input.wallet);
   const rows: StatementRow[] = [];
-  const marks = new Set<string>();
+  const marks = new Map<MarkCode, StatementMark>();
   // The transaction scope: events of the same transaction on the same loan, in log order.
   const scopes = new Map<string, StatementEvent[]>();
   const scopeKey = (e: StatementEvent) => `${e.txHash}|${e.loanId ?? ''}`;
@@ -306,13 +322,13 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       for (const row of rowsOf(rule, ev, tx, opening, input, me, vpfi)) {
-        for (const m of row.marks) marks.add(m);
+        row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
       }
     }
   }
   const filtered = input.asset ? rows.filter((r) => r.asset === lc(input.asset!)) : rows;
-  return { rows: filtered, totals: totalsOf(filtered), marks: [...marks] };
+  return { rows: filtered, totals: totalsOf(filtered), marks: [...marks.values()] };
 }
 
 function rowsOf(
@@ -332,6 +348,7 @@ function rowsOf(
   const counterAmount = rule.counter?.amount ? readAmount(rule.counter.amount, ev.args, opening) : null;
   for (const leg of rule.legs) {
     const rowMarks: string[] = [];
+    const rowCodes: MarkCode[] = [];
     if ('arg' in leg.party) {
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;
@@ -340,11 +357,20 @@ function rowsOf(
       const h = holderAt(input.acquisitions, ev.loanId, leg.party.holder, ev);
       if (!h) continue;
       if ('tied' in h) {
+        // A tie is stated as a tie, never resolved by a guess.
         if (!h.tied.includes(me)) continue;
         rowMarks.push(MARK_HOLDER_UNCERTAIN);
-      } else if (h.wallet !== me) continue;
+        rowCodes.push('holder-uncertain');
+      } else {
+        if (h.wallet !== me) continue;
+        rowMarks.push(MARK_HOLDER_DERIVED);
+        rowCodes.push('holder-derived');
+      }
     }
-    if (input.undecodedTx.has(ev.txHash)) rowMarks.push(MARK_UNDECODED);
+    if (input.undecodedTx.has(ev.txHash)) {
+      rowMarks.push(MARK_UNDECODED);
+      rowCodes.push('unread-event');
+    }
 
     let amount = baseAmount;
     let fee: bigint | null = leg.fee ? readFee(leg.fee, ev.args) : null;
@@ -369,7 +395,10 @@ function rowsOf(
     let valueReason: ValueReason | null = null;
     let priceDetail: string | null = null;
     if (asset === null) valueReason = 'asset unknown';
-    else if (amount === null) valueReason = 'amount unknown';
+    else if ('unstated' in rule.amount) {
+      valueReason = 'amount not stated';
+      priceDetail = rule.amount.unstated;
+    } else if (amount === null) valueReason = 'amount unknown';
     else if (!price) valueReason = 'not recorded';
     else if (price.status === 'pending') valueReason = 'price not read yet';
     else if (price.status === 'refused') {
@@ -413,6 +442,7 @@ function rowsOf(
       priceDetail,
       note,
       marks: rowMarks,
+      markCodes: rowCodes,
     });
   }
   return out;
@@ -428,7 +458,7 @@ function totalsOf(rows: readonly StatementRow[]): StatementTotal[] {
     t.rows++;
     if (r.amount === null) t.incomplete = true;
     else t.amount = (BigInt(t.amount) + BigInt(r.amount)).toString();
-    if (r.marks.length > 0) t.incomplete = true;
+    if (r.markCodes.some((c) => c !== 'holder-derived')) t.incomplete = true;
     if (r.value === null) t.valueIncomplete = true;
     else if (t.unit !== null && r.unit !== t.unit) t.valueIncomplete = true;
     else {

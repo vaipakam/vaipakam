@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FEE_UNSTATED,
+  MARK_HOLDER_DERIVED,
   MARK_HOLDER_UNCERTAIN,
   MARK_UNDECODED,
   buildLoanView,
@@ -18,7 +19,7 @@ import {
   type StatementInput,
   type StoredPrice,
 } from '../src/statement/build';
-import { FALLBACK_MOVE, ROW_RULES, type AmountRef, type RowRule } from '../src/statement/rowTable';
+import { FALLBACK_MOVE, ROW_RULES, holderNamedRules, type AmountRef, type RowRule } from '../src/statement/rowTable';
 
 const CHAIN = 84532;
 const USDC = '0x' + 'ee'.repeat(20);
@@ -103,6 +104,7 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
   };
   setAmount(rule.amount);
   setAmount(rule.counter?.amount);
+  for (const a of [rule.asset, rule.counter?.asset]) if (a && typeof a === 'object' && 'arg' in a && args[a.arg] === undefined) args[a.arg] = USDC;
   rule.legs.forEach((l, i) => {
     if ('arg' in l.party) {
       const w = '0x' + (0x10 + i).toString(16).padStart(2, '0').repeat(20);
@@ -120,8 +122,10 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
   return { args, parties };
 }
 
-function expectedAmount(rule: RowRule, args: Record<string, unknown>): string {
+function expectedAmount(rule: RowRule, args: Record<string, unknown>): string | null {
   const ref = rule.amount;
+  // No event states this amount: the row is there, with an empty amount.
+  if ('unstated' in ref) return null;
   if ('arg' in ref) return String(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + BigInt(String(args[f])), 0n).toString();
   return '5000';
@@ -138,9 +142,15 @@ describe('statement rows: one test per mapping row', () => {
         const row = st.rows.find((r) => r.rule === rule.id && r.kind === leg.kind && r.direction === leg.direction);
         expect(row, `${rule.id} / ${leg.kind} for ${wallet}`).toBeDefined();
         expect(row!.amount).toBe(expectedAmount(rule, args));
+        if ('unstated' in rule.amount) {
+          expect(row!.valueReason).toBe('amount not stated');
+          expect(row!.priceDetail).toBe(rule.amount.unstated);
+        }
         expect(row!.side).toBe(leg.side);
         expect(row!.asset).not.toBeNull();
         if (leg.fee) expect(row!.fee).not.toBeNull();
+        // A party the event does not name is derived, and the row says so.
+        expect(row!.markCodes.includes('holder-derived')).toBe('holder' in leg.party);
       }
       // A wallet the event does not concern gets no row from it.
       expect(buildStatement(input(BUYER, [e], { acquisitions: holders() }), VPFI).rows.filter((r) => r.rule === rule.id)).toEqual([]);
@@ -149,6 +159,33 @@ describe('statement rows: one test per mapping row', () => {
 });
 
 // ─── The design's scenarios ───────────────────────────────────────────────
+
+describe('statement rows: parties derived from the position history', () => {
+  for (const id of holderNamedRules()) {
+    it(`${id} marks every holder-derived row, and a same-block tie as a tie`, () => {
+      const rule = ROW_RULES.find((r) => r.id === id)!;
+      const { args } = fixtureArgs(rule);
+      const e = ev(rule.event, args, { block: 100, at: T0 + DAY });
+      for (const leg of rule.legs) {
+        if (!('holder' in leg.party)) continue;
+        const side = leg.party.holder;
+        const exact = buildStatement(input(side === 'lender' ? LENDER : BORROWER, [e]), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
+        expect(exact.length).toBe(1);
+        expect(exact[0]!.markCodes).toContain('holder-derived');
+        // Two holders placed only by time, both in the event's own second: a tie, for both, never a guess.
+        const tied: Acquisition[] = [
+          { loanId: 1, wallet: LENDER, role: side, fromAt: T0, block: null, logIndex: null },
+          { loanId: 1, wallet: BUYER, role: side, fromAt: T0 + DAY, block: null, logIndex: null },
+        ];
+        for (const w of [LENDER, BUYER]) {
+          const rows = buildStatement(input(w, [e], { acquisitions: tied }), VPFI).rows.filter((r) => r.rule === id && r.kind === leg.kind);
+          expect(rows.length).toBe(1);
+          expect(rows[0]!.markCodes).toEqual(['holder-uncertain']);
+        }
+      }
+    });
+  }
+});
 
 describe('statement rows: scenarios', () => {
   const repay = (over: Record<string, unknown> = {}, o = {}) =>
@@ -264,12 +301,24 @@ describe('statement rows: scenarios', () => {
     expect(open.terms?.interestRateBps).toBe(500);
   });
 
+  it('states the opening fee as a row with no amount, and its total as incomplete', () => {
+    const e = ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, principal: '1000000', collateralAmount: '5000' });
+    const st = buildStatement(input(BORROWER, [e]));
+    const fee = st.rows.find((r) => r.kind === 'Opening fee paid');
+    expect(fee).toMatchObject({ direction: 'out', amount: null, value: null, valueReason: 'amount not stated' });
+    expect(fee!.priceDetail).toBeTruthy();
+    // The borrowed principal is stated in full beside it; only the fee is unknown.
+    expect(st.rows.find((r) => r.kind === 'Principal received')?.amount).toBe('1000000');
+    expect(st.totals.find((t) => t.direction === 'out')?.incomplete).toBe(true);
+  });
+
   it('marks a row and its totals when its transaction holds an unread event', () => {
     const e = repay({}, { tx: '0x05' });
     const st = buildStatement(input(LENDER, [e], { undecodedTx: new Set(['0x05']) }));
     expect(st.rows.every((r) => r.marks.includes(MARK_UNDECODED))).toBe(true);
     expect(st.totals.every((t) => t.incomplete)).toBe(true);
-    expect(st.marks).toContain(MARK_UNDECODED);
+    expect(st.marks).toContainEqual({ code: 'unread-event', block: null, text: MARK_UNDECODED });
+    expect(st.rows[0]!.markCodes).toEqual(['holder-derived', 'unread-event']);
   });
 
   it('marks a row whose holder cannot be placed exactly in its block', () => {
@@ -321,7 +370,7 @@ describe('statement rows: scenarios', () => {
   it('uses none of the refused words in any row kind or note', () => {
     const banned = /\b(income|gain|loss|profit|yield|apy|earnings?|taxable|capital|escrow|custody|pool|deposit|syndicat\w*|safe)\b/i;
     for (const r of ROW_RULES) for (const l of r.legs) expect(`${l.kind} ${l.note ?? ''}`).not.toMatch(banned);
-    expect(FEE_UNSTATED + MARK_UNDECODED + MARK_HOLDER_UNCERTAIN).not.toMatch(banned);
+    expect(FEE_UNSTATED + MARK_UNDECODED + MARK_HOLDER_UNCERTAIN + MARK_HOLDER_DERIVED).not.toMatch(banned);
   });
 });
 

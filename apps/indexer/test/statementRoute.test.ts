@@ -117,7 +117,7 @@ describe('GET /statements/{address}', () => {
     const { env } = setup();
     const res = await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { rows: Row[]; totals: Row[]; marks: string[] };
+    const body = (await res.json()) as { rows: Row[]; totals: Row[]; marks: Array<{ code: string; text: string }> };
     expect(body.rows.map((r) => [r.kind, r.direction, r.amount, r.value, r.valueReason, r.txIndex])).toEqual([
       ['Principal lent', 'out', '1000000000', '1000', null, 2],
       ['Principal returned', 'in', '1000000000', null, 'price not trusted at that block', 2],
@@ -125,8 +125,8 @@ describe('GET /statements/{address}', () => {
       ['Reward received', 'in', '5000000000000000000', null, 'not recorded', 2],
     ]);
     // The repayment's transaction holds an unread event.
-    expect(body.rows[1]!.marks).toHaveLength(1);
-    expect(body.marks.some((m) => m.includes('could not be read'))).toBe(true);
+    expect((body.rows[1] as { markCodes: string[] }).markCodes).toEqual(['holder-derived', 'unread-event']);
+    expect(body.marks.map((m) => m.code)).toEqual(['holder-derived', 'unread-event']);
   });
 
   it('gives the same figures in the CSV as in the JSON', async () => {
