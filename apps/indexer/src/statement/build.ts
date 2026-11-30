@@ -156,7 +156,8 @@ export type MarkCode =
   | 'seller-share-open'
   | 'index-reach'
   | 'participants-incomplete'
-  | 'unread-coverage';
+  | 'unread-coverage'
+  | 'account-replaced';
 
 /** A statement-level mark: its code, the block it names where it names one, and its text. */
 export interface StatementMark {
@@ -190,6 +191,8 @@ export const MARK_HOLDER_DERIVED =
   'The event names only the loan: this wallet is placed as the payer or recipient because it held that side of the loan at the event.';
 export const MARK_HOLDER_UNCERTAIN =
   'The position changed hands in the same block as this event; this wallet may not have held it at the event.';
+export const MARK_ACCOUNT_REPLACED =
+  'This account had been replaced by then: its replacement wallet acts for it, and pays from its own wallet where a step takes the payment from the caller. The index does not record which wallet that is, so this row may be that wallet’s. The replacement may also have been made some time before the platform recorded it.';
 export const MARK_UNDECODED = 'An event in this transaction could not be read by the index; this row may be incomplete.';
 export const MARK_SELLER_SHARE_OPEN =
   'An earlier holder’s seller claim on this loan was still open after this payment: part of this amount goes to that holder when the claim is paid later, stated in their own rows.';
@@ -288,6 +291,22 @@ export function holderAt(acqs: readonly Acquisition[], loanId: number, role: Loa
   if (candidates.size === 0) return null;
   if (candidates.size === 1) return { wallet: [...candidates][0]!, exact: maybe.length === 0 };
   return { tied: [...candidates].sort() };
+}
+
+/**
+ * Whether the platform had recorded `wallet` as a replaced (retired)
+ * protected account at or before `ev`: a ProtectionApplied naming it with
+ * `retired` set. The replacement itself happens in the account's vault, which
+ * the index does not read, so it may precede this record.
+ */
+function replacedBy(events: readonly StatementEvent[], wallet: string, ev: StatementEvent): boolean {
+  return events.some(
+    (e) =>
+      e.kind === 'ProtectionApplied' &&
+      (e.args.retired === true || e.args.retired === 'true') &&
+      lc(String(e.args.account ?? '')) === wallet &&
+      (e.block < ev.block || (e.block === ev.block && e.logIndex <= ev.logIndex)),
+  );
 }
 
 /** The first wallet a companion event of the transaction names, in the order the rule lists them. */
@@ -649,6 +668,12 @@ function rowsOf(
         if (h.wallet !== me) continue;
         rowMarks.push(MARK_HOLDER_DERIVED);
         rowCodes.push('holder-derived');
+      }
+      // Placed by holding alone on an account a replacement had retired: its
+      // replacement wallet acts for it and the index cannot name that wallet.
+      if (replacedBy(input.events, me, ev)) {
+        rowMarks.push(MARK_ACCOUNT_REPLACED);
+        rowCodes.push('account-replaced');
       }
     }
     if (input.undecodedTx.has(ev.txHash)) {

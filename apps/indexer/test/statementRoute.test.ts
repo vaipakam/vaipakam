@@ -226,6 +226,14 @@ describe('GET /statements/{address}', () => {
     expect(await debt(`${base}&loan=1`)).toEqual(['110', '10']);
   });
 
+  it('marks rows placed by holding alone for an account replaced before the period', async () => {
+    const { env, event } = setup();
+    event({ block: 5, at: T0 - DAY, tx: '0x05', kind: 'ProtectionApplied', loanId: null, args: { account: ME, enabled: true, locked: false, retired: true, delaySeconds: 0 }, wallets: [ME] });
+    const body = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`)).json()) as { rows: Array<Row & { markCodes: string[] }> };
+    const returned = body.rows.find((r) => r.kind === 'Principal returned')!;
+    expect(returned.markCodes).toContain('account-replaced');
+  });
+
   it('finds an integrator share for the registered payout account, which the share does not name', async () => {
     const { env, event } = setup();
     const ID = '0x' + 'c1'.repeat(20);

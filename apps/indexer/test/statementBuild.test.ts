@@ -1372,3 +1372,34 @@ describe('statement rows: review round 20 (#4106)', () => {
     expect(got.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Sale shortfall received', 'in', '7']]);
   });
 });
+
+describe('statement rows: review round 22 (#4106)', () => {
+  it('says a row placed by holding alone may be a replaced account’s replacement wallet’s', () => {
+    const tx = '0x' + '7c'.repeat(32);
+    const retire = ev('ProtectionApplied', { account: BORROWER, enabled: true, locked: false, retired: true, delaySeconds: 0 }, { block: 90, loanId: null });
+    const before = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '3' }, { tx: '0x' + '7d'.repeat(32), block: 80 }),
+      ev('PartialRepaid', { amountRepaid: '50', newPrincipal: '950', accruedInterest: '3' }, { tx: '0x' + '7d'.repeat(32), block: 80 }),
+    ];
+    const after = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '5' }, { tx, block: 100 }),
+      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '850', accruedInterest: '5' }, { tx, block: 100 }),
+    ];
+    const rows = buildStatement(input(BORROWER, [...before, retire, ...after])).rows.filter((r) => r.direction === 'out');
+    expect(rows.map((r) => [r.amount, r.markCodes.includes('account-replaced')])).toEqual([
+      ['3', false],
+      ['50', false],
+      ['5', true],
+      ['100', true],
+    ]);
+    // A payer the chain names is never so marked.
+    const named = [
+      retire,
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '1', lateFeePaid: '0' }, { tx: '0x' + '7e'.repeat(32), block: 110 }),
+      ev('LoanSettlementBreakdown', { principal: '850', interest: '1', lateFee: '0', treasuryShare: '0' }, { tx: '0x' + '7e'.repeat(32), block: 110 }),
+    ];
+    const st = buildStatement(input(BORROWER, named));
+    expect(st.rows.every((r) => !r.markCodes.includes('account-replaced'))).toBe(true);
+    expect(buildStatement(input(BORROWER, [...before, retire, ...after])).marks.map((m) => m.code)).toContain('account-replaced');
+  });
+});

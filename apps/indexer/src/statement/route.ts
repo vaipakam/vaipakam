@@ -363,7 +363,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     // which leaves the wallet's loan-free events out, never changes a figure.
     const companionBlocksJson = JSON.stringify([...new Set(periodEvents.map((e) => e.block))]);
     const companionTxsJson = JSON.stringify([...new Set(periodEvents.map((e) => e.txHash))]);
-    const [sellerRes, integratorRes, integratorShareRes, companionRes] = await env.DB.batch([
+    const [sellerRes, integratorRes, integratorShareRes, companionRes, replacedRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
@@ -406,6 +406,18 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
             AND e.tx_hash IN (SELECT value FROM json_each(?)) AND e.loan_id IS NULL
           LIMIT ?`,
       ).bind(p.chainId, companionBlocksJson, companionTxsJson, MAX_EVENTS + 1),
+      // Whether the wallet is a protected account a replacement retired, from
+      // any time before the period's end: a row placed by holding alone may
+      // then be its replacement wallet's, which the index cannot name.
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e INDEXED BY idx_activity_chain_kind
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.kind = 'ProtectionApplied' AND json_valid(e.args_json)
+            AND lower(json_extract(e.args_json, '$.account')) = ? AND e.block_at < ?
+          LIMIT ?`,
+      ).bind(p.chainId, p.address, p.to, MAX_EVENTS + 1),
     ]);
     const historyRows = [
       ...(sellerRes!.results as EventRow[]),
@@ -415,6 +427,8 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     if (historyRows.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     if ((companionRes!.results as EventRow[]).length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     historyRows.push(...(companionRes!.results as EventRow[]));
+    if ((replacedRes!.results as EventRow[]).length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    historyRows.push(...(replacedRes!.results as EventRow[]));
     const byKey = new Map<string, StatementEvent>();
     for (const e of [...periodEvents, ...historyRows.map(toEvent).filter((x): x is StatementEvent => x !== null)]) {
       byKey.set(`${e.block}|${e.logIndex}`, e);
