@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -291,9 +291,17 @@ export function holderAt(acqs: readonly Acquisition[], loanId: number, role: Loa
 }
 
 /** The first wallet a companion event of the transaction names, in the order the rule lists them. */
-function namedPayer(refs: ReadonlyArray<{ event: string; arg: string }>, tx: TxScope): string | null {
+function namedPayer(
+  refs: ReadonlyArray<{ event: string; arg: string }>,
+  tx: TxScope,
+  ownPayment = false,
+): string | null {
+  // Only the event closing this event's own payment, when the rule says so.
+  const end = ownPayment ? paymentEndOf(tx) : -1;
+  if (ownPayment && end < 0) return null;
+  const scope = ownPayment ? [tx.events[end]!] : tx.events;
   for (const r of refs) {
-    for (const e of tx.events) {
+    for (const e of scope) {
       if (e.name !== r.event) continue;
       const v = e.args[r.arg];
       if (isAddress(v) && lc(v) !== ZERO) return lc(v);
@@ -617,7 +625,7 @@ function rowsOf(
   for (const leg of rule.legs) {
     const rowMarks: string[] = [];
     const rowCodes: MarkCode[] = [];
-    const named = 'namedBy' in leg.party ? namedPayer(leg.party.namedBy, tx) : null;
+    const named = 'namedBy' in leg.party ? namedPayer(leg.party.namedBy, tx, leg.party.ownPayment === true) : null;
     if ('arg' in leg.party) {
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;

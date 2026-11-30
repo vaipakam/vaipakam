@@ -51,3 +51,5 @@ Advances #4103. The app's statement view, filters, downloads and per-loan view f
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.
 
 > Caveat: the events that would state those amounts are a later change to the contracts (#4107). Until then those cells stay empty.
+
+A twentieth pass charges the interest of an obligation handover to the wallet that paid it, which the handover's event names and may be a keeper, and reads that name only from the payment's own event. A partial liquidation, an auto-extension and an offset completion now end their interest payment too, so a sale later in the same transaction is not read as part of them.

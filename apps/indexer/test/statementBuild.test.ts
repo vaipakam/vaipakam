@@ -1291,3 +1291,52 @@ describe('statement rows: review round 19 (#4106)', () => {
     expect(rent(NEW)).toHaveLength(0);
   });
 });
+
+describe('statement rows: review round 20 (#4106)', () => {
+  it('charges an ERC-20 handover’s interest to the caller that paid it, a keeper possibly', () => {
+    const tx = '0x' + '79'.repeat(32);
+    const KEEPER = '0x' + 'ef'.repeat(20);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('LoanObligationTransferred', { originalBorrower: KEEPER, newBorrower: BUYER, shortfallPaid: '15' }, { tx }),
+    ];
+    const out = (w: string) => buildStatement(input(w, events)).rows.filter((r) => r.direction === 'out').map((r) => [r.kind, r.amount]);
+    expect(out(KEEPER)).toEqual([
+      ['Interest paid', '10'],
+      ['Handover shortfall paid', '5'],
+    ]);
+    expect(out(BORROWER)).toEqual([]);
+  });
+
+  it('keeps the payer of one payment from naming the payer of another in the same transaction', () => {
+    const tx = '0x' + '7a'.repeat(32);
+    const KEEPER = '0x' + 'ef'.repeat(20);
+    const events = [
+      // A reserve payment drawn from the borrower's vault, then a handover the keeper runs.
+      ev('LoanInterestPaid', { asset: USDC, gross: '4' }, { tx }),
+      ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '4', recovered: '4', lenderPaid: '4', treasuryPaid: '0', settled: '4' }, { tx }),
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('LoanObligationTransferred', { originalBorrower: KEEPER, newBorrower: BUYER, shortfallPaid: '10' }, { tx }),
+    ];
+    const lip = (w: string) => buildStatement(input(w, events)).rows.filter((r) => r.rule === 'LoanInterestPaid.gross' && r.direction === 'out').map((r) => r.amount);
+    expect(lip(KEEPER)).toEqual(['10']);
+    expect(lip(BORROWER)).toEqual([]);
+  });
+
+  it('ends a partial liquidation’s payment before a sale’s release of held interest', () => {
+    const tx = '0x' + '7b'.repeat(32);
+    const LIQ = '0x' + 'e1'.repeat(20);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('LoanPartiallyLiquidated', { liquidator: LIQ, fractionBps: '2000', swappedCollateral: '1', proceeds: '120', principalRepaid: '100', interestRepaid: '10', hfAfter: '0' }, { tx }),
+      // The lender then sells: 20 held earlier is released to it.
+      ev('SellerInterestPaid', { seller: LENDER, asset: USDC, gross: '20', net: '20', credited: '20' }, { tx }),
+      ev('LoanSaleCompleted', {}, { tx }),
+    ];
+    const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.direction === 'in' && r.asset === USDC);
+    expect(got.map((r) => [r.rule, r.amount])).toEqual([
+      ['LoanInterestPaid.gross', '10'],
+      ['LoanPartiallyLiquidated.principalRepaid', '100'],
+    ]);
+  });
+});

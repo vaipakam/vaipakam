@@ -66,7 +66,16 @@ export type PartyRef =
    * who). Only where no such event is in the transaction is the party the
    * holder of `holder`'s side, derived as for `{ holder }`.
    */
-  | { namedBy: ReadonlyArray<{ event: string; arg: string }>; holder: LoanSide }
+  | {
+      namedBy: ReadonlyArray<{ event: string; arg: string }>;
+      holder: LoanSide;
+      /**
+       * Read the name only from the event that ends this event's own payment
+       * (a transaction may carry several payments, each paid by its own
+       * caller), never from another payment's companion.
+       */
+      ownPayment?: true;
+    }
   /**
    * The payout account registered for the integrator the event names in
    * `integratorPayout`, by the last IntegratorSet for it before the event: a
@@ -226,6 +235,23 @@ const CLOSE_PAYER: PartyRef = {
     { event: 'LoanPreclosedDirect', arg: 'borrower' },
   ],
   holder: 'borrower',
+};
+
+/**
+ * Who paid the interest a LoanInterestPaid states: the caller its own
+ * payment's closing event names (an ERC-20 obligation handover is paid by its
+ * caller, a keeper possibly, and LoanObligationTransferred names it; so are a
+ * repayment and a direct preclose). The borrower holder for a payment whose
+ * event names no payer (it is drawn from the borrower's vault).
+ */
+const INTEREST_PAYER: PartyRef = {
+  namedBy: [
+    { event: 'LoanObligationTransferred', arg: 'originalBorrower' },
+    { event: 'LoanRepaid', arg: 'repayer' },
+    { event: 'LoanPreclosedDirect', arg: 'borrower' },
+  ],
+  holder: 'borrower',
+  ownPayment: true,
 };
 
 /** ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement — the one kind that keeps the loan open. */
@@ -432,8 +458,24 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
   'SwapToRepayPartialExecuted',
   'SwapToRepayIntentFilled',
   'ForcedSaleSettled',
+  // A partial liquidation, an auto-extension and an offset completion each
+  // pay interest through the same seller-first payout, then state themselves.
+  'LoanPartiallyLiquidated',
+  'LoanExtended',
+  'OffsetCompleted',
   ...ONE_FIGURE_SETTLEMENTS,
 ]);
+
+/**
+ * The place of the event that ends the payment the event at `tx.self`
+ * belongs to: the event itself when it ends one, else the first payment end
+ * after it. -1 when none follows, or without a place.
+ */
+export function paymentEndOf(tx: TxScope): number {
+  if (tx.self === undefined || tx.self < 0) return -1;
+  for (let i = tx.self; i < tx.events.length; i++) if (INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) return i;
+  return -1;
+}
 
 /**
  * The place of the LoanInterestPaid of the payment the event at `at` belongs
@@ -736,7 +778,7 @@ export const ROW_RULES: readonly RowRule[] = [
         : !coveredInterest(tx).has(tx.self),
     legs: [
       {
-        party: { holder: 'borrower' },
+        party: INTEREST_PAYER,
         direction: 'out',
         kind: 'Interest paid',
         side: 'borrower',
