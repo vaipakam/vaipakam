@@ -34,6 +34,7 @@ import {
   buildLoanView,
   buildStatement,
   type Acquisition,
+  type LoanMark,
   type LoanOpening,
   type StatementEvent,
   type StatementInput,
@@ -363,7 +364,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     // which leaves the wallet's loan-free events out, never changes a figure.
     const companionBlocksJson = JSON.stringify([...new Set(periodEvents.map((e) => e.block))]);
     const companionTxsJson = JSON.stringify([...new Set(periodEvents.map((e) => e.txHash))]);
-    const [sellerRes, integratorRes, integratorShareRes, companionRes, replacedRes] = await env.DB.batch([
+    const [sellerRes, integratorRes, integratorShareRes, companionRes, replacedRes, loanMarkRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
@@ -418,7 +419,26 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
             AND lower(json_extract(e.args_json, '$.account')) = ? AND e.block_at < ?
           LIMIT ?`,
       ).bind(p.chainId, p.address, p.to, MAX_EVENTS + 1),
+      // Where every loan-keyed event of those transactions sits, whatever
+      // the loan: only to tell one settlement from another in a transaction
+      // that settles several (a share parked by another loan's repayment is
+      // never added to this wallet's sale). Never stated as a row.
+      env.DB.prepare(
+        `SELECT e.block_number, e.log_index, e.tx_hash, e.loan_id
+           FROM activity_events e
+          WHERE e.chain_id = ? AND e.block_number IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.tx_hash IN (SELECT value FROM json_each(?)) AND e.loan_id IS NOT NULL
+          LIMIT ?`,
+      ).bind(p.chainId, companionBlocksJson, companionTxsJson, MAX_EVENTS + 1),
     ]);
+    const loanMarkRows = loanMarkRes!.results as Array<{ block_number: number; log_index: number; tx_hash: string; loan_id: number }>;
+    if (loanMarkRows.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
+    const loanMarks: LoanMark[] = loanMarkRows.map((r) => ({
+      txHash: r.tx_hash.toLowerCase(),
+      block: r.block_number,
+      logIndex: r.log_index,
+      loanId: r.loan_id,
+    }));
     const historyRows = [
       ...(sellerRes!.results as EventRow[]),
       ...(integratorRes!.results as EventRow[]),
@@ -510,6 +530,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       openings,
       prices,
       undecodedTx,
+      loanMarks,
     };
     const st = buildStatement(input, getDeployment(p.chainId)?.vpfiToken);
 

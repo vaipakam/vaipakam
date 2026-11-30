@@ -90,6 +90,21 @@ export interface StatementInput {
   prices: ReadonlyMap<string, StoredPrice>;
   /** Transactions holding an event the index could not read. */
   undecodedTx: ReadonlySet<string>;
+  /**
+   * Where each event keyed to a loan sits in the transactions of `events`,
+   * whatever the loan and whoever it names. Read only to tell one
+   * settlement's events from another's in a transaction that carries
+   * several (see parkedShareBefore); never stated as a row.
+   */
+  loanMarks?: readonly LoanMark[];
+}
+
+/** An event's place in its transaction and the loan it is keyed to. */
+export interface LoanMark {
+  txHash: string;
+  block: number;
+  logIndex: number;
+  loanId: number;
 }
 
 export type ValueReason =
@@ -472,16 +487,32 @@ function txStartOf(events: readonly StatementEvent[], ev: StatementEvent): State
 /**
  * The treasury share parked for the settlement `ev`: the TreasuryShareParked
  * events of its transaction from the payer its `ref.owner` field names, in
- * its `ref.asset` field's asset, after the previous event of the same kind as
- * `ev` in the transaction and before `ev` (each settlement parks before it
- * states itself).
+ * its `ref.asset` field's asset, before `ev` (each settlement parks before it
+ * states itself) and after the last event that belongs to another settlement:
+ * the previous event of the same kind as `ev`, or the previous event keyed to
+ * a different loan. A park carries no loan, but every settlement that parks
+ * states itself afterwards in an event keyed to its own loan, so a share
+ * parked for an earlier settlement of another loan in the same transaction
+ * (a repayment batched before a sale, say) lies before that boundary and is
+ * never counted twice.
  */
-function parkedShareBefore(events: readonly StatementEvent[], ev: StatementEvent, ref: { owner: string; asset: string }): bigint {
+function parkedShareBefore(
+  events: readonly StatementEvent[],
+  marks: readonly LoanMark[],
+  ev: StatementEvent,
+  ref: { owner: string; asset: string },
+): bigint {
   const owner = ev.args[ref.owner];
   const asset = ev.args[ref.asset];
   if (!isAddress(owner) || !isAddress(asset)) return 0n;
-  const inTx = events.filter((e) => e.txHash === ev.txHash && e.block === ev.block && e.logIndex < ev.logIndex);
-  const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind).map((e) => e.logIndex));
+  const before = (e: { txHash: string; block: number; logIndex: number }) =>
+    e.txHash === ev.txHash && e.block === ev.block && e.logIndex < ev.logIndex;
+  const inTx = events.filter(before);
+  // The loans' events this statement does not state (another wallet's loan
+  // repaid in the same transaction) are read from the marks, so the boundary
+  // never depends on which loans the wallet is party to.
+  const otherLoan = [...inTx, ...marks.filter(before)].filter((e) => e.loanId !== null && e.loanId !== ev.loanId);
+  const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind).map((e) => e.logIndex), ...otherLoan.map((e) => e.logIndex));
   let sum = 0n;
   const counted = new Set<number>();
   for (const e of inTx) {
@@ -635,7 +666,7 @@ function rowsOf(
     baseAmount = own === null ? null : baseAmount - own;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
-  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, ev, rule.parkedTreasuryShare) : 0n;
+  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? [], ev, rule.parkedTreasuryShare) : 0n;
   if (baseAmount !== null) baseAmount += parked;
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);

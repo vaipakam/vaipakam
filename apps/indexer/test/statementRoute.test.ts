@@ -226,6 +226,27 @@ describe('GET /statements/{address}', () => {
     expect(await debt(`${base}&loan=1`)).toEqual(['110', '10']);
   });
 
+  it('does not add a share parked by another wallet’s loan settled earlier in the transaction', async () => {
+    const { env, event } = setup();
+    const OTHER = '0x' + 'c9'.repeat(20);
+    // The borrower repays loan 9 (not its own, so not in its statement), which parks 7 ...
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '7' }, wallets: [BORROWER] });
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'LoanRepaid', loanId: 9, args: { loanId: '9', repayer: OTHER }, wallets: [OTHER] });
+    // ... then its own collateral sale on loan 1 parks 3.
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '3' }, wallets: [BORROWER] });
+    event({
+      block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'CollateralSaleProceedsSplit', loanId: 1,
+      args: { loanId: '1', asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '47', lender: ME, borrower: BORROWER },
+      wallets: [ME, BORROWER],
+    });
+    const base = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    for (const qs of [base, `${base}&loan=1`]) {
+      const body = (await (await get(env, qs, BORROWER)).json()) as { rows: Row[] };
+      const r = body.rows.find((x) => x.rule === 'CollateralSaleProceedsSplit.debt')!;
+      expect([r.amount, r.fee]).toEqual(['103', '3']);
+    }
+  });
+
   it('marks rows placed by holding alone for an account replaced before the period', async () => {
     const { env, event } = setup();
     event({ block: 5, at: T0 - DAY, tx: '0x05', kind: 'ProtectionApplied', loanId: null, args: { account: ME, enabled: true, locked: false, retired: true, delaySeconds: 0 }, wallets: [ME] });

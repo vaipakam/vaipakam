@@ -1209,6 +1209,19 @@ describe('statement rows: a refused treasury share at a collateral sale (#4106 f
     ]);
   });
 
+  it('does not take a share another loan’s settlement parked earlier in the transaction', () => {
+    const tx = '0x' + '77'.repeat(32);
+    const events = [
+      // A repayment of loan 2 parks 7 and states itself, then loan 1's sale parks 3.
+      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '7' }, { tx, loanId: null }),
+      ev('LoanSettlementBreakdown', { asset: USDC }, { tx, loanId: 2 }),
+      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '3' }, { tx, loanId: null }),
+      ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '47', lender: LENDER, borrower: BORROWER }, { tx }),
+    ];
+    const debt = buildStatement(input(BORROWER, events)).rows.find((r) => r.rule === 'CollateralSaleProceedsSplit.debt');
+    expect([debt!.amount, debt!.fee]).toEqual(['103', '3']);
+  });
+
   it('adds nothing when the share reached the treasury', () => {
     const e = [ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '10', borrowerAmount: '40', lender: LENDER, borrower: BORROWER })];
     const debt = buildStatement(input(BORROWER, e)).rows.find((r) => r.rule === 'CollateralSaleProceedsSplit.debt');
