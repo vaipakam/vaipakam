@@ -113,6 +113,11 @@ describe('the statement request and answer', () => {
     expect(readStatementPage(null)).toBeNull();
     expect(readStatementPage(page({ rows: [row({ direction: 'sideways' })] }))).toBeNull();
     expect(readStatementPage(page({ rows: [row({ valueReason: 'a guess' })] }))).toBeNull();
+    // Every field the row view renders is checked: an object where text belongs is refused.
+    for (const field of ['note', 'priceDetail', 'feeReason', 'counterAmount', 'counterAsset', 'feeAsset', 'side', 'event']) {
+      expect(readStatementPage(page({ rows: [row({ [field]: { text: 'unexpected' } })] })), field).toBeNull();
+    }
+    expect(readStatementPage(page({ rows: [row({ assetDecimals: '6' })] }))).toBeNull();
     expect(readStatementPage(page({ totals: [{ asset: USDC }] }))).toBeNull();
     expect(readStatementPage(page({ marks: 'none' }))).toBeNull();
   });

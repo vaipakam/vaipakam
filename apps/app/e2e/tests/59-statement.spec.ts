@@ -128,7 +128,8 @@ async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
                 },
                 sides: ['lender'],
                 closed: { status: 2, at: Date.parse('2026-04-15T00:00:00Z') / 1000 },
-                sellerClaim: null,
+                // A seller claim in a token the page cannot read: base units, labelled, with the asset.
+                sellerClaim: { grossOwed: '1234567', grossPaid: '0', open: true },
               },
       }),
     });
@@ -170,6 +171,7 @@ test('the statement shows values, empty cells with reasons, marks and the downlo
   await expect(page.getByText('Opened on 2026-03-01')).toBeVisible();
   await expect(page.getByText('Due date: not stated at opening')).toBeVisible();
   await expect(page.getByText('Ended on 2026-04-15: defaulted or liquidated')).toBeVisible();
+  await expect(page.getByText(/1234567 base units of/)).toBeVisible();
   // The CSV is the same statement as a file.
   const csv = await page.getByRole('link', { name: /Download CSV/ }).getAttribute('href');
   expect(new URL(csv!).searchParams.get('format')).toBe('csv');

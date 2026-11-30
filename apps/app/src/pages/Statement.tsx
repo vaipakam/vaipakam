@@ -201,11 +201,11 @@ function endedHow(status: number): string {
 
 function LoanViewPanel({ page }: { page: StatementPage }) {
   const v = page.loanView;
-  // The seller claim is in the loan's lending asset; shown in whole units when the token answers.
-  const meta = useTokenMeta(v?.terms?.principalAsset ?? undefined);
   if (!v) return null;
   const s = copy.statement.loanView;
-  const units = (u: string) => (meta.data ? `${whole(u, meta.data.decimals)} ${meta.data.symbol}` : u);
+  // The seller claim is in the loan's lending asset: whole units when the
+  // token answers, else base units labelled as such, with the asset.
+  const claimAsset = v.terms?.principalAsset ?? null;
   return (
     <section className="card" style={{ marginTop: 16 }}>
       <h2 className="card-title">{s.title(v.loanId)}</h2>
@@ -222,7 +222,8 @@ function LoanViewPanel({ page }: { page: StatementPage }) {
       <p>{v.closed ? s.ended(utc(v.closed.at).slice(0, 10), endedHow(v.closed.status)) : s.open}</p>
       {v.sellerClaim ? (
         <p>
-          {s.sellerClaim(units(v.sellerClaim.grossPaid), units(v.sellerClaim.grossOwed))}
+          {s.sellerClaimPaid} <TokenAmount asset={claimAsset} units={v.sellerClaim.grossPaid} /> · {s.sellerClaimOwed}{' '}
+          <TokenAmount asset={claimAsset} units={v.sellerClaim.grossOwed} />
           {v.sellerClaim.open ? ` · ${s.sellerClaimOpen}` : ''}
         </p>
       ) : null}

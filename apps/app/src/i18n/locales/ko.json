@@ -4386,7 +4386,8 @@
           "matched": "내부 매칭으로 종료",
           "other": "상태 {{status}}"
         },
-        "sellerClaim": "내 판매자 청구: {{owed}} 중 {{paid}} 지급됨",
+        "sellerClaimPaid": "판매자 청구, 지급됨:",
+        "sellerClaimOwed": "총 지급 의무:",
         "sellerClaimOpen": "아직 진행 중"
       }
     }

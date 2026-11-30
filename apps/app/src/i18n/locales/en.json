@@ -4381,7 +4381,8 @@
           "matched": "closed by an internal match",
           "other": "status {{status}}"
         },
-        "sellerClaim": "Your seller claim: {{paid}} paid of {{owed}} owed",
+        "sellerClaimPaid": "Your seller claim, paid:",
+        "sellerClaimOwed": "owed in all:",
         "sellerClaimOpen": "Still open"
       }
     },

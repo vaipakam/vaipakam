@@ -236,8 +236,14 @@ const isNumOrNull = (v: unknown) => v === null || (typeof v === 'number' && Numb
 function isRow(v: unknown): v is StatementRow {
   if (!isObj(v)) return false;
   return (
+    // Every field the row view renders is checked, so a malformed value reads
+    // as an unavailable statement rather than breaking the page.
     typeof v.at === 'number' &&
+    typeof v.chainId === 'number' &&
     typeof v.block === 'number' &&
+    isNumOrNull(v.txIndex) &&
+    typeof v.event === 'string' &&
+    isStrOrNull(v.side) &&
     typeof v.logIndex === 'number' &&
     typeof v.txHash === 'string' &&
     typeof v.kind === 'string' &&
@@ -247,7 +253,14 @@ function isRow(v: unknown): v is StatementRow {
     isStrOrNull(v.asset) &&
     isStrOrNull(v.amount) &&
     isStrOrNull(v.amountDecimal) &&
+    isNumOrNull(v.assetDecimals) &&
+    isStrOrNull(v.counterAsset) &&
+    isStrOrNull(v.counterAmount) &&
     isStrOrNull(v.fee) &&
+    isStrOrNull(v.feeAsset) &&
+    isStrOrNull(v.feeReason) &&
+    isStrOrNull(v.priceDetail) &&
+    isStrOrNull(v.note) &&
     isStrOrNull(v.value) &&
     isStrOrNull(v.unit) &&
     (v.valueReason === null || (VALUE_REASONS as readonly unknown[]).includes(v.valueReason)) &&
