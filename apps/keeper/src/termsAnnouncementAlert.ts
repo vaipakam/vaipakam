@@ -27,10 +27,11 @@
 //      counting) needs nothing and is skipped.
 //   4. Its commitments are read from the chain: open offers
 //      (`getUserActiveOffers`), active Auto-lend slots
-//      (`getLenderIntentsByOwner`), standing instructions on a borrowing with
-//      an active loan (nominated by the indexer's `StandingInstructionsSet` /
-//      `StandingInstructionsCleared` rows, which name the borrowing; its
-//      counted loans read with `getBorrowingLoans`, their status on-chain),
+//      (`getLenderIntentsByOwner`), standing instructions, the exit
+//      instruction among them, on a borrowing with an active loan (the
+//      borrowings nominated by the indexer's rows of either lifecycle, which
+//      name the borrowing; whether one is set, its owner and its counted
+//      loans read on-chain with `getBorrowing`, the loans' status too),
 //      and due-date plans on the loans whose positions it holds
 //      (`getUserPositionLoansPaginated`, then each loan's auto-extend and
 //      auto-refinance caps on the wallet's side, `holdsDueDatePlan`). A
@@ -89,7 +90,7 @@ const ABI = [
   ),
   ...(LenderIntentViewFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLenderIntentsByOwner'),
   ...(LoanFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLoanDetails'),
-  ...(BorrowingFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getBorrowingLoans'),
+  ...(BorrowingFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getBorrowing'),
 ] as Abi;
 
 /** A pending announcement, as `getAnnouncedTos` reads. */
@@ -204,33 +205,71 @@ export function versionsToConfirm(accepted: readonly number[], a: Announcement):
   return { counts: false, confirm: inRange };
 }
 
-/** Which wallets hold standing instructions on a borrowing with an active
- *  loan, from the ledger rows (oldest first). The rows name the borrowing
- *  (`borrowingId`); the latest row per borrowing decides. The borrowings
- *  still set are resolved to their counted loans by `countedLoans`, and an
- *  owner counts when any of those loans is active (`loanActive`). Keys are
- *  lowercase wallets. Null when a read failed (never read as "none"). */
+/** The ledger events that may change whether a borrowing carries a standing
+ *  instruction: the three borrower instructions (top-up, interest, repay at
+ *  due) and the exit instruction, with its waiting change (#3752). Each names
+ *  the borrowing and its owner. They only NOMINATE borrowings: what is set is
+ *  read on-chain (`getBorrowing`), so a missed or reordered row cannot decide
+ *  it. */
+export const INSTRUCTION_EVENTS = [
+  'StandingInstructionsSet',
+  'StandingInstructionsCleared',
+  'ExitInstructionSet',
+  'ExitInstructionChangeQueued',
+  'ExitInstructionChangeApplied',
+  'ExitInstructionChangeCancelled',
+  'ExitInstructionCleared',
+] as const;
+
+/** A borrowing as `getBorrowing` reads it, the fields this pass uses. */
+export interface BorrowingRead {
+  owner: string;
+  instructions: { topUpTriggerHf: number | bigint; payInterest: boolean; repayAtDue: boolean };
+  exitLive: { form: number | bigint };
+  exitPending: { form: number | bigint };
+  exitPendingAt: number | bigint;
+  countedLoans: readonly (number | bigint)[];
+}
+
+/** Whether a borrowing carries a standing instruction now: a borrower
+ *  instruction switched on, an exit instruction live, or an exit change
+ *  waiting (it will run unless the owner clears it). Pure. */
+export function carriesInstruction(b: BorrowingRead): boolean {
+  const i = b.instructions;
+  if (BigInt(i.topUpTriggerHf) !== 0n || i.payInterest || i.repayAtDue) return true;
+  if (Number(b.exitLive.form) !== 0) return true;
+  return BigInt(b.exitPendingAt) !== 0n && Number(b.exitPending.form) !== 0;
+}
+
+/** Which wallets hold a standing instruction (the exit instruction among
+ *  them) on a borrowing with an active loan. The ledger rows only nominate
+ *  borrowings (`borrowingId`); each is read on-chain (`readBorrowings`), and
+ *  counts for its CURRENT owner when it carries an instruction and one of its
+ *  counted loans is active (`loanActive`). Keys are lowercase wallets. Null
+ *  when a read failed (never read as "none"). */
 export async function instructionHolders(
   rows: readonly { kind: string; args: Record<string, unknown> }[],
-  countedLoans: (borrowingIds: bigint[]) => Promise<Map<string, bigint[]> | null>,
+  readBorrowings: (borrowingIds: bigint[]) => Promise<Map<string, BorrowingRead> | null>,
   loanActive: (loanIds: bigint[]) => Promise<Map<string, boolean> | null>,
 ): Promise<Set<string> | null> {
-  const latest = new Map<string, { set: boolean; owner: string }>();
+  const nominated = new Set<string>();
   for (const r of rows) {
     const id = r.args.borrowingId;
-    const owner = r.args.owner;
-    if ((typeof id !== 'string' && typeof id !== 'number' && typeof id !== 'bigint') || typeof owner !== 'string') continue;
-    latest.set(String(id), { set: r.kind === 'StandingInstructionsSet', owner: owner.toLowerCase() });
+    if (typeof id !== 'string' && typeof id !== 'number' && typeof id !== 'bigint') continue;
+    nominated.add(String(id));
   }
-  const open = [...latest].filter(([, v]) => v.set);
-  if (open.length === 0) return new Set();
-  const loans = await countedLoans(open.map(([id]) => BigInt(id)));
-  if (loans === null) return null;
-  const loanIds = [...new Set(open.flatMap(([id]) => (loans.get(id) ?? []).map(String)))];
+  if (nominated.size === 0) return new Set();
+  const read = await readBorrowings([...nominated].map((id) => BigInt(id)));
+  if (read === null) return null;
+  const open = [...nominated].flatMap((id) => {
+    const b = read.get(id);
+    return b !== undefined && carriesInstruction(b) ? [{ owner: b.owner.toLowerCase(), loans: b.countedLoans.map(String) }] : [];
+  });
+  const loanIds = [...new Set(open.flatMap((o) => o.loans))];
   if (loanIds.length === 0) return new Set();
   const active = await loanActive(loanIds.map((id) => BigInt(id)));
   if (active === null) return null;
-  return new Set(open.filter(([id]) => (loans.get(id) ?? []).some((l) => active.get(String(l)) === true)).map(([, v]) => v.owner));
+  return new Set(open.filter((o) => o.loans.some((l) => active.get(l) === true)).map((o) => o.owner));
 }
 
 /** One chain's run. */
@@ -295,7 +334,7 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
   // ledger stores addresses as the decoder wrote them, so both spellings are
   // asked for.
   const spellings = batch.flatMap((s) => [s.wallet.toLowerCase(), getAddress(s.wallet)]);
-  const rows = await deps.ledger.matching(chain.id, ['StandingInstructionsSet', 'StandingInstructionsCleared'], 'owner', spellings);
+  const rows = await deps.ledger.matching(chain.id, INSTRUCTION_EVENTS, 'owner', spellings);
   let holders: Set<string> | null = null;
   if (rows === null) rep.unread.push('the event ledger (standing instructions not counted this run)');
   else {
@@ -303,14 +342,14 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
       rows,
       async (ids) => {
         const r = await deps.client.multicall({
-          contracts: ids.map((id) => ({ address: diamond, abi: ABI, functionName: 'getBorrowingLoans', args: [id] })) as never,
+          contracts: ids.map((id) => ({ address: diamond, abi: ABI, functionName: 'getBorrowing', args: [id] })) as never,
           allowFailure: true,
         });
-        const out = new Map<string, bigint[]>();
+        const out = new Map<string, BorrowingRead>();
         for (let i = 0; i < ids.length; i++) {
-          const x = r[i] as { status: string; result?: readonly (bigint | number)[] };
+          const x = r[i] as { status: string; result?: BorrowingRead };
           if (x.status !== 'success' || x.result === undefined) return null;
-          out.set(String(ids[i]), x.result.map((l) => BigInt(l)));
+          out.set(String(ids[i]), x.result);
         }
         return out;
       },

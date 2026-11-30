@@ -10,7 +10,8 @@ hour (and again the next minute while wallets are still waiting) while an
 announcement is in its notice period. It looks at the wallets subscribed to
 alerts on each network, and tells those that hold something the change
 affects (an open offer, an active Auto-lend slot, standing instructions on
-a borrowing with an active loan, or a loan whose position it holds that is set to extend or
+a borrowing with an active loan (the exit instruction among them, read from
+the chain), or a loan whose position it holds that is set to extend or
 to refinance at its due date on its side) and have not yet accepted a version that will count. The
 message names the version, the date it comes into force (UTC), what stops
 until the wallet accepts, and what does not, each only for what the wallet

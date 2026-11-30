@@ -14,7 +14,10 @@ import {
   d1TermsAlertStore,
   dailyBudget,
   describeReport,
+  INSTRUCTION_EVENTS,
+  carriesInstruction,
   instructionHolders,
+  type BorrowingRead,
   nextLook,
   QUIET_SEC,
   pendingAnnouncement,
@@ -50,15 +53,42 @@ describe('versionsToConfirm', () => {
   });
 });
 
+/** A borrowing as `getBorrowing` reads it: no instruction unless given. */
+const borrowing = (owner: string, loans: number[], set: Partial<{ topUp: boolean; payInterest: boolean; repayAtDue: boolean; exit: number; pendingExit: number }> = {}): BorrowingRead => ({
+  owner,
+  instructions: { topUpTriggerHf: set.topUp ? 1_200_000_000_000_000_000n : 0n, payInterest: set.payInterest ?? false, repayAtDue: set.repayAtDue ?? false },
+  exitLive: { form: set.exit ?? 0 },
+  exitPending: { form: set.pendingExit ?? 0 },
+  exitPendingAt: set.pendingExit ? BigInt(NOW + 3600) : 0n,
+  countedLoans: loans.map(BigInt),
+});
+
+describe('carriesInstruction', () => {
+  it('reads each borrower instruction, a live exit instruction and a waiting exit change', () => {
+    expect(carriesInstruction(borrowing(addr(1), [1]))).toBe(false);
+    expect(carriesInstruction(borrowing(addr(1), [1], { topUp: true }))).toBe(true);
+    expect(carriesInstruction(borrowing(addr(1), [1], { payInterest: true }))).toBe(true);
+    expect(carriesInstruction(borrowing(addr(1), [1], { repayAtDue: true }))).toBe(true);
+    expect(carriesInstruction(borrowing(addr(1), [1], { exit: 1 }))).toBe(true);
+    expect(carriesInstruction(borrowing(addr(1), [1], { pendingExit: 2 }))).toBe(true);
+  });
+  it('nominates from both lifecycles', () => {
+    for (const k of ['StandingInstructionsSet', 'StandingInstructionsCleared', 'ExitInstructionSet', 'ExitInstructionChangeQueued', 'ExitInstructionChangeApplied', 'ExitInstructionChangeCancelled', 'ExitInstructionCleared']) {
+      expect(INSTRUCTION_EVENTS).toContain(k);
+    }
+  });
+});
+
 describe('instructionHolders', () => {
   const row = (kind: string, borrowingId: string | bigint, owner: string) => ({ kind, args: { borrowingId, owner } });
-  it('lets the latest row per borrowing decide, resolves its counted loans, then needs one active', async () => {
+  it('nominates from the rows, decides on-chain, and needs a counted loan active', async () => {
     const rows = [
-      row('StandingInstructionsSet', '1', addr(1).toUpperCase().replace('0X', '0x')),
-      row('StandingInstructionsSet', '2', addr(2)),
-      row('StandingInstructionsCleared', '2', addr(2)),
-      row('StandingInstructionsSet', 3n, addr(3)),
-      row('StandingInstructionsSet', '4', addr(4)),
+      row('StandingInstructionsSet', '1', addr(1)),
+      row('StandingInstructionsSet', '2', addr(2)), // cleared since: the chain says so
+      row('ExitInstructionSet', 3n, addr(3)), // exit only, but its loan is repaid
+      row('ExitInstructionChangeQueued', '4', addr(4)), // a waiting exit change
+      row('ExitInstructionSet', '5', addr(5)), // exit only, on an active loan
+      row('StandingInstructionsCleared', '6', addr(6)), // the last row clears, the chain says set
     ];
     const askedBorrowings: bigint[][] = [];
     const askedLoans: bigint[][] = [];
@@ -66,21 +96,30 @@ describe('instructionHolders', () => {
       rows,
       async (ids) => {
         askedBorrowings.push(ids);
-        // Borrowing 1 counts loans 10 (repaid) and 11 (active); 3 counts 30
-        // (repaid); 4 counts 11 too (one loan asked once).
-        return new Map([['1', [10n, 11n]], ['3', [30n]], ['4', [11n]]]);
+        return new Map([
+          ['1', borrowing(addr(1).toUpperCase().replace('0X', '0x'), [10, 11], { topUp: true })],
+          ['2', borrowing(addr(2), [20])],
+          ['3', borrowing(addr(3), [30], { exit: 1 })],
+          ['4', borrowing(addr(4), [11], { pendingExit: 2 })],
+          ['5', borrowing(addr(5), [50], { exit: 2 })],
+          ['6', borrowing(addr(6), [60], { repayAtDue: true })],
+        ]);
       },
       async (ids) => {
         askedLoans.push(ids);
-        return new Map([['10', false], ['11', true], ['30', false]]);
+        return new Map([['10', false], ['11', true], ['30', false], ['50', true], ['60', true]]);
       },
     );
-    expect(askedBorrowings).toEqual([[1n, 3n, 4n]]);
-    // Loan ids are asked for, never borrowing ids.
-    expect(askedLoans).toEqual([[10n, 11n, 30n]]);
-    expect([...h!].sort()).toEqual([addr(1), addr(4)]);
+    expect(askedBorrowings).toEqual([[1n, 2n, 3n, 4n, 5n, 6n]]);
+    // Loan ids are asked for, never borrowing ids, and a loan once.
+    expect(askedLoans).toEqual([[10n, 11n, 30n, 50n, 60n]]);
+    expect([...h!].sort()).toEqual([addr(1), addr(4), addr(5), addr(6)]);
   });
-  it('ignores a row that names no borrowing (a pre-#3808 loan-keyed row)', async () => {
+  it('counts the borrowing for its current owner, not the wallet a row named', async () => {
+    const h = await instructionHolders([row('ExitInstructionSet', '1', addr(1))], async () => new Map([['1', borrowing(addr(9), [1], { exit: 1 })]]), async () => new Map([['1', true]]));
+    expect([...h!]).toEqual([addr(9)]);
+  });
+  it('ignores a row that names no borrowing', async () => {
     let asked = 0;
     const h = await instructionHolders([{ kind: 'StandingInstructionsSet', args: { loanId: '1', owner: addr(1) } }], async () => {
       asked += 1;
@@ -89,16 +128,15 @@ describe('instructionHolders', () => {
     expect([...h!]).toEqual([]);
     expect(asked).toBe(0);
   });
-  it('is null when the borrowings or the loans cannot be read, and asks nothing when nothing is set', async () => {
+  it('is null when the borrowings or the loans cannot be read, and asks no loan when none is set', async () => {
     const one = [row('StandingInstructionsSet', '1', addr(1))];
     expect(await instructionHolders(one, async () => null, async () => new Map())).toBeNull();
-    expect(await instructionHolders(one, async () => new Map([['1', [5n]]]), async () => null)).toBeNull();
+    expect(await instructionHolders(one, async () => new Map([['1', borrowing(addr(1), [5], { payInterest: true })]]), async () => null)).toBeNull();
     let calls = 0;
     const none = await instructionHolders([], async () => { calls += 1; return new Map(); }, async () => { calls += 1; return new Map(); });
     expect([...none!]).toEqual([]);
-    // A borrowing with no counted loan asks for no loan.
-    const empty = await instructionHolders(one, async () => new Map([['1', []]]), async () => { calls += 1; return new Map(); });
-    expect([...empty!]).toEqual([]);
+    const unset = await instructionHolders(one, async () => new Map([['1', borrowing(addr(1), [5])]]), async () => { calls += 1; return new Map(); });
+    expect([...unset!]).toEqual([]);
     expect(calls).toBe(0);
   });
 });
@@ -141,8 +179,8 @@ function fakeClient(opts: {
   inForce?: Record<number, bigint>;
   loanStatus?: Record<string, number>;
   loans?: Record<string, LoanState>;
-  /** Each borrowing's counted loans. */
-  borrowings?: Record<string, number[]>;
+  /** Each borrowing as `getBorrowing` reads it. */
+  borrowings?: Record<string, BorrowingRead>;
 }) {
   return {
     async readContract({ functionName, args }: { functionName: string; args?: readonly unknown[] }) {
@@ -155,9 +193,9 @@ function fakeClient(opts: {
     },
     async multicall({ contracts }: { contracts: { functionName: string; args: readonly unknown[] }[] }) {
       return contracts.map((c) => {
-        if (c.functionName === 'getBorrowingLoans') {
+        if (c.functionName === 'getBorrowing') {
           const b = opts.borrowings?.[String(c.args[0])];
-          return b === undefined ? { status: 'failure' } : { status: 'success', result: b.map((x) => BigInt(x)) };
+          return b === undefined ? { status: 'failure' } : { status: 'success', result: b };
         }
         if (c.functionName === 'getLoanDetails') {
           const l = opts.loans?.[String(c.args[0])];
@@ -323,15 +361,18 @@ describe('alertChain', () => {
     expect(off.records).toEqual([{ wallet: A, delivered: false }]);
   });
 
-  it('tells a wallet whose only commitment is a standing instruction on a borrowing with an active loan', async () => {
+  it.each([
+    ['a borrower instruction', 'StandingInstructionsSet', { payInterest: true }],
+    ['an exit instruction', 'ExitInstructionSet', { exit: 1 }],
+  ] as const)('tells a wallet whose only commitment is %s on a borrowing with an active loan', async (_label, kind, set) => {
     const sent: Alert[] = [];
     // Borrowing 3 counts loan 7, which is active.
-    const client = fakeClient({ wallets: { [A]: { accepted: [] } }, borrowings: { '3': [7] }, loanStatus: { '7': 0 } });
+    const client = fakeClient({ wallets: { [A]: { accepted: [] } }, borrowings: { '3': borrowing(A, [7], set) }, loanStatus: { '7': 0 } });
     const asked: string[][] = [];
     const ledger = {
       matching: async (_c: number, _k: readonly string[], _arg: string, values: readonly string[]) => {
         asked.push([...values]);
-        return [{ kind: 'StandingInstructionsSet', args: { borrowingId: '3', owner: A } }];
+        return [{ kind, args: { borrowingId: '3', owner: A } }];
       },
     } as unknown as EventLedger;
     const r = await alertChain(CHAIN, deps({ client: client as never, ledger, subscribers: async () => [sub(A)] }, sent));
