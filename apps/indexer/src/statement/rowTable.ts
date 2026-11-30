@@ -130,6 +130,13 @@ export interface RowRule {
    * loan, and the rule makes no row.
    */
   loanArg?: string;
+  /**
+   * The event's figure also holds a part a companion event in the same
+   * transaction states on its own (a handover's payment holds the interest
+   * its LoanInterestPaid states): that part is taken off this rule's amount,
+   * so the money is counted once.
+   */
+  lessSameTx?: { event: string; arg: string };
   /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
   erc20Only?: boolean;
   /** The rule applies only when this holds for the event and its transaction. */
@@ -545,9 +552,12 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
   },
   {
-    id: 'ForcedSaleSettled.lenderPaid',
+    // The borrower's debt paid from the sale is the lender's gross share,
+    // treasury interest share included; the event states the lender's net
+    // receipt only, so the borrower's figure is a named gap.
+    id: 'ForcedSaleSettled.debtPaid',
     event: 'ForcedSaleSettled',
-    amount: { arg: 'lenderPaid' },
+    amount: { unstated: 'A forced sale states what the lender was paid, not the treasury’s share of the interest it recovered, so the whole debt it settled is not stated.' },
     asset: { loan: 'principal' },
     when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
     legs: [
@@ -556,8 +566,16 @@ export const ROW_RULES: readonly RowRule[] = [
         direction: 'out',
         kind: 'Debt settled from sale proceeds',
         side: 'borrower',
-        note: PROCEEDS_NOTE,
       },
+    ],
+  },
+  {
+    id: 'ForcedSaleSettled.lenderPaid',
+    event: 'ForcedSaleSettled',
+    amount: { arg: 'lenderPaid' },
+    asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
+    legs: [
       {
         party: { holder: 'lender' },
         direction: 'in',
@@ -626,7 +644,14 @@ export const ROW_RULES: readonly RowRule[] = [
     when: (a) => Number(a.move) === FALLBACK_MOVE.ToLender,
     legs: [
       { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
-      { party: { holder: 'lender' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Collateral received instead',
+        side: 'lender',
+        // Earlier holders' seller claims are paid from this slice, in kind.
+        lessSellers: true,
+      },
     ],
   },
   // The match moves (MatchToLender, MatchToMatcher) make no row here: the
@@ -778,6 +803,13 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'delivered' } },
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
+  {
+    id: 'SwapToRepayIntentFilled.lenderReceipt',
+    event: 'SwapToRepayIntentFilled',
+    amount: { unstated: 'A filled swap-to-repay order does not state what the lender received beyond its interest.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'lender' }, direction: 'in', kind: 'Loan repaid by collateral swap', side: 'lender' }],
+  },
 
   // A position changing hands.
   {
@@ -802,6 +834,9 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'LoanObligationTransferred',
     amount: { arg: 'shortfallPaid' },
     asset: { loan: 'principal' },
+    // The event's figure is the accrued interest plus the shortfall; the
+    // interest is stated by the same transaction's LoanInterestPaid.
+    lessSameTx: { event: 'LoanInterestPaid', arg: 'gross' },
     legs: [
       { party: { arg: 'originalBorrower' }, direction: 'out', kind: 'Handover shortfall paid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Handover shortfall received', side: 'lender' },

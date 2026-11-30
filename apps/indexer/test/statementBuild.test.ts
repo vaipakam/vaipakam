@@ -87,6 +87,7 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
 /** Arguments that make a rule's `when` hold (the rules without one need none). */
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ForcedSaleSettled.lenderPaid': { kind: 2 },
+  'ForcedSaleSettled.debtPaid': { kind: 2 },
   'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender },
   'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
@@ -568,5 +569,45 @@ describe('statement rows: review round 2 (#4106)', () => {
       ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx }),
     ];
     expect(buildStatement(input(LENDER, events)).rows.find((r) => r.rule === 'BackstopAbsorbedLoan.cashPaid')!.amount).toBe('470');
+  });
+});
+
+describe('statement rows: review round 3 (#4106)', () => {
+  it('names the debt a terminal forced sale settled as a gap, and keeps the lender’s stated receipt', () => {
+    const e = ev('ForcedSaleSettled', { kind: 2, debt: '1100', need: '1100', collateralSold: '9', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', collateralUnsold: '0', covered: true, keeper: BUYER });
+    const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.kind === 'Debt settled from sale proceeds')!;
+    expect(debt.amount).toBeNull();
+    expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'ForcedSaleSettled.lenderPaid')!.amount).toBe('1080');
+  });
+
+  it('takes in-kind seller payouts off a fallback hand-over to the lender, and only in that asset', () => {
+    const tx = '0x' + '3'.repeat(64);
+    const events = [
+      ev('FallbackCustodyMoved', { asset: WETH, amount: '120', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '20', asset: WETH, paid: '20', credited: '0', fullyPaid: true }, { tx }),
+      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '7', netOwed: '7', asset: USDC, paid: '7', credited: '0', fullyPaid: true }, { tx }),
+    ];
+    expect(buildStatement(input(LENDER, events)).rows.find((r) => r.kind === 'Collateral received instead')!.amount).toBe('100');
+    // The borrower handed over the whole slice.
+    expect(buildStatement(input(BORROWER, events)).rows.find((r) => r.kind === 'Collateral handed over')!.amount).toBe('120');
+  });
+
+  it('names the lender’s receipt of a filled swap-to-repay order as a gap', () => {
+    const e = ev('SwapToRepayIntentFilled', { consumed: '9', delivered: '1010' });
+    const row = buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'SwapToRepayIntentFilled.lenderReceipt')!;
+    expect(row).toMatchObject({ kind: 'Loan repaid by collateral swap', amount: null });
+  });
+
+  it('counts an obligation handover’s interest once: the handover row holds the shortfall only', () => {
+    const tx = '0x' + '2'.repeat(64);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('LoanObligationTransferred', { originalBorrower: BORROWER, newBorrower: BUYER, shortfallPaid: '15' }, { tx }),
+    ];
+    const rows = buildStatement(input(BORROWER, events)).rows.map((r) => [r.kind, r.amount]);
+    expect(rows).toEqual([
+      ['Interest paid', '10'],
+      ['Handover shortfall paid', '5'],
+    ]);
   });
 });

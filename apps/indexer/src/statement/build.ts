@@ -306,11 +306,16 @@ function readFee(ref: FeeRef, args: Args): bigint {
   return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
 }
 
-/** What a transaction paid to earlier holders' seller claims on the loan: the gross and its fee. */
-function sellerPayments(tx: TxScope): { gross: bigint; fee: bigint } {
+/**
+ * What a transaction paid to earlier holders' seller claims on the loan in
+ * `asset`: the gross and its fee. A payment in another asset (an in-kind
+ * claim paid in collateral beside a cash receipt) is not this receipt's.
+ */
+function sellerPayments(tx: TxScope, asset: string | null): { gross: bigint; fee: bigint } {
   let gross = 0n;
   let fee = 0n;
   for (const e of tx.events) {
+    if (asset === null || !isAddress(e.args.asset) || lc(e.args.asset) !== asset) continue;
     if (e.name === 'SellerInterestPaid') {
       gross += toBigInt(e.args.gross);
       fee += toBigInt(e.args.gross) - toBigInt(e.args.net);
@@ -436,7 +441,12 @@ function rowsOf(
   vpfi: string | undefined,
 ): StatementRow[] {
   const out: StatementRow[] = [];
-  const baseAmount = readAmount(rule.amount, ev.args, opening);
+  let baseAmount = readAmount(rule.amount, ev.args, opening);
+  if (baseAmount !== null && rule.lessSameTx) {
+    const { event, arg } = rule.lessSameTx;
+    for (const e of tx.events) if (e.name === event) baseAmount -= toBigInt(e.args[arg]);
+    if (baseAmount < 0n) baseAmount = null;
+  }
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);
   const counterAsset = rule.counter ? readAsset(rule.counter.asset, ev.args, opening, vpfi) : null;
@@ -477,7 +487,7 @@ function rowsOf(
       rowCodes.push('seller-share-open');
     }
     if (leg.lessSellers && amount !== null) {
-      const s = sellerPayments(tx);
+      const s = sellerPayments(tx, asset);
       if (s.gross > 0n) {
         amount -= s.gross;
         if (fee !== null) fee -= s.fee;
