@@ -7,6 +7,7 @@ import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {InstantMarketBase} from "../InstantMarketTest.t.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {InstantMarketFacet} from "../../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../../src/facets/InstantFillFacet.sol";
 import {OfferMatchIntentFacet} from "../../src/facets/OfferMatchIntentFacet.sol";
@@ -54,12 +55,14 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         _instantBorrow(2);
     }
 
+    /// @dev The protocol bounds the fills of one instant borrow by the
+    ///      network's per-transaction gas limit (#3811): two fills on an
+    ///      EIP-7825 network, five on a 32M one. Four fills are measured where
+    ///      they can happen, on Arbitrum's chain id; more than five never can,
+    ///      so no larger case is measured.
     function test_gas_instant_borrow_4() public {
+        vm.chainId(42161);
         _instantBorrow(4);
-    }
-
-    function test_gas_instant_borrow_8() public {
-        _instantBorrow(8);
     }
 
     /// @dev `n` Auto-lend slots of {SLOT_SIZE}, each one rate step dearer,
@@ -189,11 +192,15 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         vm.prank(lender2);
         (bool ok,) = address(diamond).call(_setSlotCall());
         assertTrue(ok, "slot set");
+        // A slot lends from the owner's one lending balance per asset (#3811),
+        // so funding a slot is adding to that balance.
         ERC20Mock(mockERC20).mint(lender2, SLOT_SIZE);
+        vm.prank(lender2);
+        ERC20(mockERC20).approve(address(diamond), SLOT_SIZE);
         _measure(
             "slot_fund",
             lender2,
-            abi.encodeCall(LenderIntentFacet.fundLenderIntent, (mockERC20, mockCollateralERC20, 0, SLOT_SIZE))
+            abi.encodeCall(LendingBalanceFacet.addLendingBalance, (mockERC20, SLOT_SIZE))
         );
     }
 

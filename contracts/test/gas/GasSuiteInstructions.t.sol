@@ -6,6 +6,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -54,7 +55,7 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         _measure(
             "instruction_reserve_fund",
             borrower,
-            abi.encodeCall(StandingInstructionFacet.fundLoanReserve, (loanId, PAYMENT, 50 ether))
+            abi.encodeCall(StandingInstructionFacet.fundBorrowingReserve, (0, loanId, PAYMENT, 50 ether))
         );
     }
 
@@ -64,7 +65,7 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
             borrower,
             abi.encodeCall(
                 StandingInstructionFacet.setStandingInstructions,
-                (loanId, StandingInstructionFacet.InstructionInput(1.3e18, 1.6e18, true, false, 0))
+                (0, loanId, StandingInstructionFacet.InstructionInput(1.3e18, 1.6e18, true, false, 0))
             )
         );
     }
@@ -75,21 +76,21 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         // Collateral at 28% of the principal asset's price: the health factor
         // falls from 4.25 to about 1.19, under the 1.3 trigger.
         _priceOnGuard(mockCollateralERC20, int256(280 * 1e8));
-        _measure("instruction_run_topup", runner, abi.encodeCall(StandingInstructionFacet.runCollateralTopUp, (loanId)));
+        _measure("instruction_run_topup", runner, abi.encodeCall(StandingInstructionFacet.runCollateralTopUp, (_borrowing())));
     }
 
     function test_gas_instruction_run_interest() public {
         _fund(PAYMENT, 50 ether);
         _set(0, 0, true, false, 0);
         vm.warp(startTs + 30 days);
-        _measure("instruction_run_interest", runner, abi.encodeCall(StandingInstructionFacet.runInterestPayment, (loanId)));
+        _measure("instruction_run_interest", runner, abi.encodeCall(StandingInstructionFacet.runPayments, (_borrowing())));
     }
 
     function test_gas_instruction_run_due_repay() public {
         _set(0, 0, false, true, 1 hours);
         vm.warp(startTs + 90 days - 1 hours);
         _fund(PAYMENT, 1100 ether);
-        _measure("instruction_run_due_repay", runner, abi.encodeCall(StandingInstructionFacet.runDueRepayment, (loanId)));
+        _measure("instruction_run_due_repay", runner, abi.encodeCall(StandingInstructionFacet.runPayments, (_borrowing())));
     }
 
     function _mintApprove(address asset, uint256 amount) internal {
@@ -101,13 +102,19 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
     function _fund(uint8 kind, uint256 amount) internal {
         _mintApprove(kind == PAYMENT ? mockERC20 : mockCollateralERC20, amount);
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, kind, amount);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, kind, amount);
     }
 
     function _set(uint64 trigger, uint64 target, bool payInterest, bool repayAtDue, uint32 lead) internal {
         vm.prank(borrower);
         StandingInstructionFacet(address(diamond)).setStandingInstructions(
-            loanId, StandingInstructionFacet.InstructionInput(trigger, target, payInterest, repayAtDue, lead)
+            0, loanId, StandingInstructionFacet.InstructionInput(trigger, target, payInterest, repayAtDue, lead)
         );
+    }
+
+    /// @dev The borrowing the loan's reserves and instructions belong to
+    ///      (opened for it by the first fund or set).
+    function _borrowing() internal view returns (uint256) {
+        return BorrowingFacet(address(diamond)).borrowingOf(loanId);
     }
 }
