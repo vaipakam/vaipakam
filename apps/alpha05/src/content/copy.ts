@@ -2977,7 +2977,7 @@ export const copy = {
       ApprovalForAll: B('Permission over a whole NFT collection was set or cleared.'),
       AutoDailyDeducted: B('A daily rental charge was deducted.'),
       AutoExtendBorrowerCapsChangeApplied: B('A waiting raise of a borrowing’s automatic extension limits took effect after its delay.'),
-      AutoExtendBorrowerCapsChangeCancelled: B('A waiting raise of a borrowing’s automatic extension limits was cancelled by a lock or replacement of the account.'),
+      AutoExtendBorrowerCapsChangeCancelled: B('A waiting raise of a borrowing’s automatic extension limits was cancelled by an account lock or replacement.'),
       AutoExtendBorrowerCapsChangeQueued: B('A raise of a borrowing’s automatic extension limits was queued behind the account’s delay.'),
       AutoExtendBorrowerCapsChanged: B('The borrower’s automatic extension limits changed.'),
       AutoExtendLenderCapsChanged: B('The lender’s automatic extension limits changed.'),
