@@ -6,7 +6,7 @@
 
 ## 1. Why
 
-A lender who brings a large amount reads the platform through the habits of other lending products: one place to put money, one rate, money back at any moment. Vaipakam works differently, and a lender who expects the other shape either misreads what they hold or gives up at the eighth transaction of setup. The platform already has every part such a lender needs. What is missing is one page that states the parts as facts, one screen that sets them up in one confirmation, and one statement that reports what each loan paid.
+A lender who brings a large amount reads the platform through the habits of other lending products: one place to put money, one rate, money back at any moment. Vaipakam works differently, and a lender who expects the other shape either misreads what they hold or gives up at the eighth transaction of setup. The platform already has every part such a lender needs. What is missing is one page that states the parts as facts, one screen that sets them up in one confirmation, and one statement of what each loan paid. The statement serves every user, borrowers as well as lenders.
 
 The owner's ruling on the shape: no managed vault for seed lenders, no allocator, and not documentation alone.
 
@@ -98,33 +98,46 @@ Reached from the Lend page, beside the single-pair Auto-lend form, which stays a
 
 A row whose pair already has a slot from this wallet opens as a change of that slot, and the review says the change replaces its terms and clears its instant-market consents, as the protocol does.
 
-## 6. The lender statement
+## 6. The activity statement
 
-A view in the app and two downloads (CSV and JSON), for one wallet, one network and a period in UTC.
+Widened on 2026-11-30 at the owner's request: a statement for every user, lender or borrower, with a CSV download in the app as its main route.
 
-**One block per loan** the wallet held as lender in the period:
+**One row per money event** of the wallet, in a period in UTC, on one network:
 
-| Line | Source |
+| Kind of row | Direction for the wallet |
 | --- | --- |
-| Loan, network, lending asset, collateral, principal, rate, interest mode | the loan's opening event |
-| Opened, due, ended, and how it ended (repaid, repaid late, defaulted, sold, taken over, still open) | lifecycle events |
-| How the wallet came to hold it (opened it, bought it, took it over) and when | position events |
-| Interest received, by payment, each with its date | interest payment and settlement events |
-| The treasury's share taken from that interest | the settlement breakdown |
-| Late fees received | repayment events |
-| Principal returned, or the collateral or proceeds received instead | settlement, default and claim events |
-| Amounts earned and not yet paid at the period's end (a seller claim, an amount held for the lender) | claim events up to the period's end |
-| Rolled back to the lending balance, with the date | the roll event |
+| Principal lent | out |
+| Principal returned to the lender | in |
+| Principal received by the borrower | in |
+| Principal repaid by the borrower | out |
+| Interest received (each payment, with the treasury's share as the row's fee) | in |
+| Interest paid | out |
+| Late fee received or paid | in or out |
+| Opening fee paid | out |
+| Proceeds of a liquidation or a default received by the lender, or collateral received instead | in, with the loan's asset as counter-asset where collateral came in its place |
+| Collateral sold or handed over on the borrower's side, and any extra returned | out, and in |
+| A sale or takeover of a lender position: the price paid or received, and a seller's earned interest when it is paid | out or in |
+| A reward that landed in the vault | in |
 
-Every money line carries its transaction and its place in the block. Totals per lending asset close the statement: interest received, fees taken, late fees, principal lent and principal returned.
+**Columns**, chosen so common accounting tools import the file without rework: date and time (UTC), network, kind, direction, asset, amount, counter-asset, counter-amount, fee, fee asset, value in the unit of account, the unit, loan, the wallet's side of the loan (lender or borrower), transaction hash, place in the block, and a link to the transaction. Amounts are in the asset's own units as decimals. The kind is a plain description of the event and nothing more.
 
-**Amounts not yet paid are as of the period's end**, rebuilt from the events up to that moment, never from the chain's reading on the day of the download, so the same period gives the same statement whenever it is asked for. Where an amount at the period's end cannot be rebuilt from events, the line says so. A statement whose period ends today may add, as a separate line marked with its block, the chain's reading now.
+**The value column.** Each row carries the amount's value in the platform's unit of account at the block of the event, where the price guard gave a price for the asset at that block. Where it gave none, the cell is empty and a reason column says why (no price for this asset, price not trusted at that block, not recorded for events before this build). It is never estimated and never filled from a later price.
 
-**Which loans appear.** Every loan the wallet held as lender at any time in the period, and every loan that paid the wallet as a former lender in the period or owed it a seller claim at the period's end. A wallet that sold a loan before the period and was paid its earned interest inside it sees that payment.
+**Interest that is re-lent** is shown as received on the day it was repaid. The roll moves nothing in or out of the wallet's holdings, so it is not a row.
 
-**What it does not state.** No value in any currency: the index holds no price for each payment. No annual rate "earned": the statement gives amounts and dates and the reader computes. No tax treatment. Rewards are outside it; the Rewards page reports them.
+**Moves between the wallet and its own vault** are not rows: nothing changed hands.
 
-**Unknowns.** Where a line cannot be built (an event the index cannot decode, a gap in its record for the period), the block says which line is missing and why, and the totals are marked as not covering it.
+**Filters:** the period, the asset, the loan. The app's view shows the rows and totals per asset and direction, and offers the CSV and a JSON copy of the same rows.
+
+**A per-loan view** groups the same rows by loan under the loan's terms and dates (opened, due, ended and how). It adds, as of the period's end and rebuilt from events up to that moment, amounts earned and not yet paid. It never reads those from the chain on the day of the download, so one period gives one statement whenever it is asked for. A period that ends today may add the chain's reading now as a separately marked line with its block.
+
+**Which rows appear.** Every money event whose payer or recipient is the wallet, by what the event names, never by who held a position token at the time. A wallet that sold a loan before the period and was paid its earned interest inside it sees that payment.
+
+**Words.** The feature is the "statement" or the "activity export". No row, column or page calls an amount income, gain or loss, names a country, or says how a row is treated for any filing. The statement classifies nothing.
+
+**Unknowns.** Where a row cannot be built (an event the index cannot decode, a gap in its record for the period), the statement says which events are missing and why, and the totals are marked as not covering them.
+
+**Who can read it.** The first cut is an app read for the connected wallet, with the downloads as the way the rows leave the app. The read is not part of the public data feed, and no route lists, ranks or searches addresses. Naming the same rows a public read by address is a later step, taken only by a design that names it, when outside tools ask for it.
 
 ## 7. Second wave: a lowest rate that rises with the term
 
@@ -181,14 +194,15 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 
 ## 10. The statement (index and app)
 
-- A new read on the index, `GET /statements/lender/{address}?chainId=&from=&to=&format=json|csv`, built from `chain_event_log` and the loan rows. No new table in the first cut: the read derives each block from the stored events. If the measured cost of a long period is too high, the builder proposes a derived table with the three last-event columns the index's derived rows carry.
-- The mapping from events to the lines of section 6 is written as one table in the index (event name, the field read, the line it feeds) with a test per row, and a test that fails when a contract event tagged as a loan mutation feeds no line and is not listed as deliberately left out.
-- The treasury share per interest payment comes from the settlement breakdown events. Where a payment's event states only the gross, the line says the share is not stated by the chain for that payment.
-- A loan is selected by position or by payment: the wallet held the lender position token at some time in the period (opened, bought, taken over, sold, transferred), or an event in the period names the wallet as the recipient of a lender-side payment (a seller interest payment, a seller claim closed or withdrawn), or a seller claim of the wallet's was open at the period's end. Money lines are attributed by the recipient the event names, never by who held the token at that time. Terms and lifecycle lines are shown for the whole loan.
-- Amounts not yet paid are computed from events up to the period's last block. The chain's current reading is used only for the separately marked "now" line of a period that ends today.
-- Amounts are in the asset's own units with its decimals. The CSV has one row per money line; the JSON keeps the blocks.
-- The read is public data by wallet, as the loan reads already are. It is paged by loan, and a period longer than one year is refused by name.
-- The app's view renders the JSON and offers both downloads.
+- **One source.** A read on the index, `GET /statements/{address}?chainId=&from=&to=&asset=&loan=&format=json|csv`, returns the rows. The app's view, the CSV and the JSON all come from it.
+- **Rows are derived** from `chain_event_log` and the loan rows through one mapping table in the index: event name, the fields read, the row kind, who pays and who receives. One test per mapping row, and a test that fails when a contract event tagged as a loan mutation, or an event that moves a reward, feeds no row and is not listed as deliberately left out. No rows table in the first cut; if a long period measures too slow the builder proposes a derived table with the three last-event columns the index's derived rows carry.
+- **The price at the event.** A new table keyed by network, block and asset holds the price guard's answer (price, or the refusal's name) in the unit of account, with the unit. At ingest, for each block that holds a mapped money event, the index reads the price guard at that block for each distinct asset in those events, in one batched call. The read is made close to the head as the block is ingested, so it needs no archive node. Cost: one extra call per block that holds a money event, and one small row per asset in it. Events ingested before this build have no stored price and their cells read "not recorded"; the builder may backfill them on a network whose node serves old state, and says which networks were backfilled.
+- **The unit of account** is stored on each price row, so a later change of the unit leaves old rows stated in the unit they were valued in.
+- **The treasury's share** of an interest payment comes from the settlement breakdown events. Where a payment's event states only the gross, the fee cell is empty with the reason.
+- **Selection** is by the payer or recipient the event names. For the per-loan view, a loan is included when it has a row in the period, or the wallet held its position at some time in the period, or a claim of the wallet's on it was open at the period's end. Amounts not yet paid are computed from events up to the period's last block.
+- **Limits.** Paged; a period longer than one year is refused by name; the CSV is streamed.
+- **Scope of the read.** It is an app read and is left out of the public feed's catalogue. It takes one address and returns that address's rows; nothing lists addresses.
+- **Rewards** rows come from the reward claim and delivery events, with the reward's asset and amount. Their value cell follows the same rule: a price where the price guard has one, otherwise empty with the reason.
 
 ## 11. The term floor (contracts, second wave)
 
@@ -204,7 +218,7 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 1. The page: the build fails on a claim whose ledger row is false and on a refused word; the JSON holds exactly the published statements.
 2. The screen: the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; an existing slot with the calm-price check off gets the switch-on step unless off is chosen again; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none.
 3. The fact read: the thresholds; the asking wallet left out; the share against exposure.
-4. The statement: one test per event-to-line row; a loan bought mid-life; a loan sold mid-life; a loan sold before the period and paid as a seller inside it; a default with collateral received; a seller claim open at the period's end and settled before the download, which still reads as open in that period's statement; an undecodable event marks the block and the totals; CSV and JSON agree.
+4. The statement: one test per mapping row; a lender and a borrower of the same loan see mirror rows; a loan bought mid-life; a loan sold mid-life; a loan sold before the period and paid as a seller inside it; a default with collateral received; interest re-lent still shown as received; a reward row; a price stored at ingest appears and a refused price leaves the cell empty with its reason; an event before the build reads "not recorded"; a seller claim open at the period's end and settled before the download still reads as open in that period's per-loan view; an undecodable event marks the statement and the totals; CSV and JSON agree; the filters; no row kind or column uses a refused word.
 5. A live review on the testnet site after deploy, per the standing rule.
 
 ## 13. What is built, by whom, and in what order
@@ -213,7 +227,7 @@ It is refused below a minimum of slots and owners (the same thresholds the slot 
 | --- | --- | --- |
 | The page and its machine copy | #4101 | #3886 (word check, claim ledger); #3811 on a network for sections 1 and 2 |
 | The "Set up lending" screen and the fact read | #4102 | #3811 on a network |
-| The lender statement | #4103 | nothing |
+| The activity statement | #4103 | nothing |
 | The term floor | #4104 | second wave, after the fresh deploy |
 
 The statement can start now. The screen and the page follow the batch's fresh deploy.
@@ -225,6 +239,10 @@ The statement can start now. The screen and the page follow the batch's fresh de
 - **A suggested split or preset portfolios on the screen.** That is guidance. The screen shows records and the lender types every figure.
 - **A new contract entry that sets several slots.** The batch entry already does it with the signer as the caller of every step, so a new entry would add surface and no ability.
 - **The statement computed in the browser from the chain.** It needs an archive node and a scan per loan, and it would differ between devices. The index already stores every event.
+- **Reports by country, or rows sorted into classes for a filing.** Not built: the platform states what happened and classifies nothing.
+- **A price looked up when the statement is asked for.** Needs old chain state for every row and can differ between askings. The price is stored once, as the event is ingested.
+- **An estimate where no price exists.** A figure the platform cannot back; the cell stays empty with its reason.
+- **A public read by address from the first day.** Left for a design that names it, under the public feed's rule for reads that take an address.
 - **A statement table filled as events arrive.** Kept as the fallback if the derived read is too slow; not the first cut, because a derived read cannot drift from the events.
 - **For the term floor: more slots per lender.** Raises the bound every owner step and view walks, to buy steps where a line is wanted.
 - **For the term floor: a table of rate points per slot.** More storage and more to review for the lender; two figures cover the stated need.
@@ -238,6 +256,6 @@ Build the statement first, then the screen and the page when the lending balance
 
 1. Which published configuration fields answer each row of the page's network table, and any row that needs a new published field.
 2. The measured gas of a full setup batch, and the row limit that follows.
-3. Whether any interest payment event lacks the treasury share, and which events the statement lists as deliberately left out.
+3. Whether any interest payment event lacks the treasury share, which events the statement lists as deliberately left out, and the measured cost of the price read at ingest.
 4. The period and thresholds of the "slots like this one" read, where the slot history's own do not fit.
 5. For the term floor: the term a takeover's admission reads the floor at (the remaining term or the base term), confirmed against the takeover's code before the rule is written.
