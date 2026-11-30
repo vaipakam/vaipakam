@@ -1,8 +1,9 @@
 /** #3751 — the rate curve reads refuse an answer that is not the shape asked
  *  for, keep a missing figure missing, and state the rule as the index sent it. */
 import { describe, expect, it } from 'vitest';
+import { getAddress } from 'viem';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
-import { parseRateCurve, parseRateHistory, parseRule, referenceNotPublished } from './curve';
+import { parseRateCurve, parseRateHistory, referenceNotPublished } from './curve';
 import { curveAnswer, historyAnswer } from './curveFixture';
 
 const ASSET = '0x00000000000000000000000000000000000000e1' as const;
@@ -29,6 +30,11 @@ describe('parseRateCurve', () => {
       'figure',
     ]);
     expect(c.ownLoans.rule.points[2]).toEqual({ days: 90, termRange: [61, 135], lookbackDays: 180 });
+    // The lists under the names the index writes them (#4096 round 9: the
+    // page once expected other names and refused every answer).
+    expect(c.ownLoans.rule.interestNotYetCounted).toEqual(['refinance-payoff', 'swap-to-repay', 'partial-repayment']);
+    expect(c.ownLoans.rule.withheldReasons).toEqual(['not-enough-loans', 'history-incomplete', 'wallet-cap-not-met']);
+    expect(parseRateCurve(curveAnswer(84532, '0x00000000000000000000000000000000000000aa', NOW), { chainId: 84532, asset: '0x00000000000000000000000000000000000000AA' }).asset).toBe(getAddress('0x00000000000000000000000000000000000000aa'));
   });
 
   it('refuses an answer for another network or asset', () => {
@@ -39,11 +45,16 @@ describe('parseRateCurve', () => {
   it('refuses a shown point with no median, an unknown state and a nested rule setting', () => {
     const a = curveAnswer(84532, ASSET, NOW);
     (a.ownLoans.terms[1] as { medianBps: number | null }).medianBps = null;
-    expect(() => parseRateCurve(a, { chainId: 84532, asset: ASSET })).toThrow(/shown with no median/);
+    expect(() => parseRateCurve(a, { chainId: 84532, asset: ASSET })).toThrow(/shown without its figures/);
     const b = curveAnswer(84532, ASSET, NOW);
     (b.ownLoans.terms[0] as { state: string }).state = 'zero';
     expect(() => parseRateCurve(b, { chainId: 84532, asset: ASSET })).toThrow(/state/);
-    expect(() => parseRule({ cap: { a: 1 } })).toThrow(/rule setting cap/);
+    const r = curveAnswer(84532, ASSET, NOW);
+    (r.ownLoans.rule as Record<string, unknown>).cap = { a: 1 };
+    expect(() => parseRateCurve(r, { chainId: 84532, asset: ASSET })).toThrow(/rule setting cap/);
+    const w = curveAnswer(84532, ASSET, NOW);
+    (w.ownLoans.terms[0] as { reason: string }).reason = 'quiet-market';
+    expect(() => parseRateCurve(w, { chainId: 84532, asset: ASSET })).toThrow(IndexerUnavailable);
   });
 
   it('keeps an uncomputed asset uncomputed, with no time', () => {
@@ -60,17 +71,15 @@ describe('parseRateCurve', () => {
   });
 });
 
-describe('unconfirmed loans left out', () => {
-  it('reads the count, keeps a missing one missing and refuses one that is not a number', () => {
+describe('loans left out of a point', () => {
+  it('reads each cause, and refuses a computed point that does not state them', () => {
     const c = parseRateCurve(curveAnswer(84532, ASSET, NOW), { chainId: 84532, asset: ASSET });
-    expect(c.ownLoans.terms.map((t) => t.unconfirmedLeftOut)).toEqual([0, 2, 0, 0, 0]);
+    expect(c.ownLoans.terms[1].leftOut).toEqual({ oneAddress: 1, openingPartiesUnknown: 2 });
     const a = curveAnswer(84532, ASSET, NOW);
-    delete (a.ownLoans.terms[1] as Record<string, unknown>).unconfirmedLeftOut;
-    expect(parseRateCurve(a, { chainId: 84532, asset: ASSET }).ownLoans.terms[1].unconfirmedLeftOut).toBeNull();
-    (a.ownLoans.terms[1] as Record<string, unknown>).unconfirmedLeftOut = '3';
+    delete (a.ownLoans.terms[1] as Record<string, unknown>).leftOut;
     expect(() => parseRateCurve(a, { chainId: 84532, asset: ASSET })).toThrow(IndexerUnavailable);
     const h = parseRateHistory(historyAnswer(84532, ASSET, 30, 20_000), { chainId: 84532, asset: ASSET, days: 30 });
-    expect(h.rows.every((r) => typeof r.ownLoans.unconfirmedLeftOut === 'number')).toBe(true);
+    expect(h.rows.every((r) => r.ownLoans.leftOut !== null)).toBe(true);
   });
 });
 
@@ -84,6 +93,6 @@ describe('parseRateHistory', () => {
   });
 
   it('refuses a history for another term', () => {
-    expect(() => parseRateHistory(historyAnswer(84532, ASSET, 90, 20_000), { chainId: 84532, asset: ASSET, days: 30 })).toThrow(/another network, asset or term/);
+    expect(() => parseRateHistory(historyAnswer(84532, ASSET, 90, 20_000), { chainId: 84532, asset: ASSET, days: 30 })).toThrow(/another term/);
   });
 });
