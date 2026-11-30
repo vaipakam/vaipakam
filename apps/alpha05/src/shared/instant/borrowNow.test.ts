@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Log } from 'viem';
 import type { StoredOffer } from '../offers/acceptTerms';
 import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
+  borrowNowCall,
   borrowNowLogs,
+  NEW_BORROWING,
+  previewBorrowCall,
   coverage,
   DEFAULT_BORROW_NOW,
   INSTANT_MARKET,
@@ -31,6 +34,7 @@ const USDC: Hex = '0x00000000000000000000000000000000000000a1';
 const WETH: Hex = '0x00000000000000000000000000000000000000b2';
 const ME: Hex = '0x00000000000000000000000000000000000000c3';
 const L1: Hex = '0x00000000000000000000000000000000000000d4';
+const ZERO_ADDR: Hex = '0x0000000000000000000000000000000000000000';
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000e5';
 
 const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
@@ -216,6 +220,21 @@ describe('the plan', () => {
   });
   it('carries the shown figure as the least the transaction borrows', () => {
     expect(instantRequest(terms, 700n, 99n)).toMatchObject({ minTotal: 700n, validUntil: 99n, amountWanted: 1000n, kind: 0 });
+  });
+  it('encodes against the compiled ABI, for the borrow and its preview, with a new borrowing (#4096)', () => {
+    // Encoding is the check tsc alone missed: a field the contract adds that
+    // the request leaves out throws here, as it did on every borrow.
+    const req = instantRequest(terms, 700n, 99n);
+    const sources = [{ kind: 0, owner: L1, slot: 2, offerId: 0n }, { kind: 1, owner: ZERO_ADDR, slot: 0, offerId: 7n }];
+    const borrow = borrowNowCall(req, sources);
+    const data = encodeFunctionData({ abi: borrow.abi, functionName: borrow.functionName, args: borrow.args });
+    const back = decodeFunctionData({ abi: borrow.abi, data });
+    expect(back.functionName).toBe('borrowInstant');
+    expect(back.args?.[0]).toMatchObject({ borrowingId: NEW_BORROWING, minTotal: 700n, validUntil: 99n, amountWanted: 1000n });
+    const sent = back.args?.[1] as readonly { kind: number; owner: Hex; slot: number; offerId: bigint }[];
+    expect(sent.map((x) => ({ ...x, owner: x.owner.toLowerCase() }))).toEqual(sources);
+    const preview = previewBorrowCall(req, sources, ME);
+    expect(() => encodeFunctionData({ abi: preview.abi, functionName: preview.functionName, args: preview.args })).not.toThrow();
   });
 });
 
