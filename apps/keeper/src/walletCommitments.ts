@@ -34,7 +34,12 @@
 //                position it holds (borrower: auto-extend or auto-refinance
 //                caps on; lender: auto-extend caps on). Each starts a new
 //                term, which the rule refuses (`AutoLifecycleFacet`, and the
-//                refinance's own accept through `LoanFacet`).
+//                refinance's own accept through `LoanFacet`). A borrower's
+//                extension limits waiting out a protected owner's delay
+//                (`getBorrowing`'s `extendCapsPending`, switched on) count
+//                too: they come into force by themselves, so the plan stands
+//                although `getAutoExtendBorrowerCaps` reads only the limits
+//                in force.
 //
 // Not kinds, said so they are not looked for again: a sale listing and the
 // held-payment re-commit and roll ask only the network-closing part of the
@@ -93,6 +98,8 @@ export interface BorrowingRead {
   exitLive: { form: number | bigint };
   exitPending: { form: number | bigint };
   exitPendingAt: number | bigint;
+  extendCapsPending: { enabled: boolean };
+  extendCapsPendingAt: number | bigint;
   countedLoans: readonly (number | bigint)[];
 }
 
@@ -104,6 +111,13 @@ export function carriesInstruction(b: BorrowingRead): boolean {
   if (BigInt(i.topUpTriggerHf) !== 0n || i.payInterest || i.repayAtDue) return true;
   if (Number(b.exitLive.form) !== 0) return true;
   return BigInt(b.exitPendingAt) !== 0n && Number(b.exitPending.form) !== 0;
+}
+
+/** Whether a borrowing has extension limits switched on waiting out the
+ *  owner's delay: a due-date plan that will be in force on its own unless the
+ *  owner clears it. Pure. */
+export function waitsForExtendPlan(b: BorrowingRead): boolean {
+  return BigInt(b.extendCapsPendingAt) !== 0n && b.extendCapsPending.enabled;
 }
 
 export interface CommitmentSources {
@@ -204,11 +218,13 @@ export async function readWalletCommitments(src: CommitmentSources, wallet: Addr
 
     let instructions = false;
     const ids = [...borrowings];
-    for (let i = 0; i < ids.length && !instructions; i += BORROWING_BATCH) {
+    for (let i = 0; i < ids.length && !(instructions && plans); i += BORROWING_BATCH) {
       const part = ids.slice(i, i + BORROWING_BATCH);
       // eslint-disable-next-line no-await-in-loop
       const r = (await batch(src, 'its borrowings', part.map((id) => ({ functionName: 'getBorrowing', args: [id] })))) as BorrowingRead[];
-      instructions = r.some((b) => b.owner.toLowerCase() === w && b.countedLoans.length > 0 && carriesInstruction(b));
+      const own = r.filter((b) => b.owner.toLowerCase() === w && b.countedLoans.length > 0);
+      if (own.some(carriesInstruction)) instructions = true;
+      if (own.some(waitsForExtendPlan)) plans = true;
     }
 
     return { commitments: { offers, autoLend, instructions, plans } };

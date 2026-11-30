@@ -5,7 +5,7 @@
  */
 import type { Address } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { carriesInstruction, d1SignedOfferSigners, LOAN_BATCH, PAGE, readWalletCommitments } from '../src/walletCommitments';
+import { carriesInstruction, d1SignedOfferSigners, LOAN_BATCH, PAGE, readWalletCommitments, waitsForExtendPlan } from '../src/walletCommitments';
 import { addr, borrowing, fakeClient, NOW, type FakeChain } from './helpers/fakeCommitmentChain';
 import { createSharedD1 } from './helpers/schemas';
 
@@ -82,6 +82,23 @@ describe('readWalletCommitments', () => {
     expect(await read({ wallets: { [A]: { accepted: [], positions: [[7, 70]] } }, loans, borrowings: { '3': borrowing(A, [7], set) } }).result).toEqual({
       commitments: { ...none, instructions: true },
     });
+  });
+
+  it('counts extension limits waiting out the owner delay as a due-date plan, not limits in force alone', async () => {
+    expect(waitsForExtendPlan(borrowing(A, [7]))).toBe(false);
+    expect(waitsForExtendPlan(borrowing(A, [7], { pendingExtend: true }))).toBe(true);
+    // A waiting change that switches the limits OFF is no plan.
+    expect(waitsForExtendPlan({ ...borrowing(A, [7]), extendCapsPendingAt: BigInt(NOW + 3600) })).toBe(false);
+    expect(carriesInstruction(borrowing(A, [7], { pendingExtend: true }))).toBe(false);
+    // The loan's caps in force are off, so only the borrowing says so.
+    const loans = { '7': { status: 0, lenderTokenId: 71, borrowerTokenId: 70, borrowing: 3 } };
+    const w = { [A]: { accepted: [], positions: [[7, 70]] as [number, number][] } };
+    expect(await read({ wallets: w, loans, borrowings: { '3': borrowing(A, [7], { pendingExtend: true }) } }).result).toEqual({
+      commitments: { ...none, plans: true },
+    });
+    // Not the owner's borrowing, or one counting no loan: nothing.
+    expect(await read({ wallets: w, loans, borrowings: { '3': borrowing(addr(9), [7], { pendingExtend: true }) } }).result).toEqual({ commitments: none });
+    expect(await read({ wallets: w, loans, borrowings: { '3': borrowing(A, [], { pendingExtend: true }) } }).result).toEqual({ commitments: none });
   });
 
   it('does not count a borrowing it does not own, one with no counted loan, or one reached as the lender', async () => {

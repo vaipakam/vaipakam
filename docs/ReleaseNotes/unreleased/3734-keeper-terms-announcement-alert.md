@@ -12,7 +12,8 @@ alerts on each network, and tells those that hold something the change
 affects (an open offer, on the book or signed off it, an active Auto-lend
 slot, standing instructions on a borrowing it owns, the exit instruction
 among them, or a loan whose position it holds that is set to extend or
-to refinance at its due date on its side) and have not yet accepted a version that will count. The
+to refinance at its due date on its side, extension limits still waiting
+out a protected account's delay included) and have not yet accepted a version that will count. The
 message names the version, the date it comes into force (UTC), what stops
 until the wallet accepts, and what does not, each only for what the wallet
 holds: a loan set to extend or roll runs to its agreed end, and a standing instruction keeps running as set,

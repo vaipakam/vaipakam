@@ -39,13 +39,15 @@ export interface LoanState {
 export const borrowing = (
   owner: string,
   loans: number[],
-  set: Partial<{ topUp: boolean; payInterest: boolean; repayAtDue: boolean; exit: number; pendingExit: number }> = {},
+  set: Partial<{ topUp: boolean; payInterest: boolean; repayAtDue: boolean; exit: number; pendingExit: number; pendingExtend: boolean }> = {},
 ): BorrowingRead => ({
   owner,
   instructions: { topUpTriggerHf: set.topUp ? 1_200_000_000_000_000_000n : 0n, payInterest: set.payInterest ?? false, repayAtDue: set.repayAtDue ?? false },
   exitLive: { form: set.exit ?? 0 },
   exitPending: { form: set.pendingExit ?? 0 },
   exitPendingAt: set.pendingExit ? BigInt(NOW + 3600) : 0n,
+  extendCapsPending: { enabled: set.pendingExtend ?? false },
+  extendCapsPendingAt: set.pendingExtend ? BigInt(NOW + 3600) : 0n,
   countedLoans: loans.map(BigInt),
 });
 
