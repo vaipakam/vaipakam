@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "Sicherheit gekauft",
         "collateralHandedOver": "Sicherheit übergeben",
-        "collateralReceivedLiquidation": "Sicherheit erhalten (Liquidation)",
-        "collateralReceivedMatch": "Sicherheit erhalten (Abgleich)",
+        "collateralHandedOverMatch": "Sicherheit übergeben (Abgleich)",
         "collateralReceivedInstead": "Stattdessen Sicherheit erhalten",
+        "collateralReceivedLiquidation": "Sicherheit erhalten (Liquidation)",
         "collateralSaleProceedsReceived": "Erlös aus dem Sicherheitenverkauf erhalten",
         "collateralSold": "Sicherheit verkauft",
         "debtPaidAsLiquidator": "Schuld als Liquidator bezahlt",
@@ -4304,6 +4304,7 @@
         "interestPaid": "Zinsen bezahlt",
         "interestReceived": "Zinsen erhalten",
         "interestReversed": "Zinsen storniert (zu wenig eingegangen)",
+        "internalMatchProceedsReceived": "Erlös aus internem Abgleich erhalten",
         "keeperBonusReceived": "Keeper-Bonus erhalten",
         "keeperRewardReceived": "Keeper-Belohnung erhalten",
         "lateFeePaid": "Verzugsgebühr bezahlt",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "Erlös aus Liquidation oder Ausfall erhalten",
         "loanPaidOffByRefinance": "Darlehen durch Refinanzierung abgelöst",
         "loanRepaidByCollateralSwap": "Darlehen durch Sicherheitentausch zurückgezahlt",
+        "matchIncentiveReceived": "Abgleich-Anreiz erhalten",
         "matcherFeeReceived": "Matcher-Gebühr erhalten",
         "notificationFeePaid": "Benachrichtigungsgebühr bezahlt",
         "openingFeePaid": "Eröffnungsgebühr bezahlt",
@@ -4344,6 +4346,7 @@
         "holderDerived": "Abgeleitet: Das Ereignis nennt nur das Darlehen. Diese Wallet ist daher als Zahler oder Empfänger eingetragen, weil sie zum Zeitpunkt des Ereignisses diese Seite des Darlehens hielt.",
         "holderUncertain": "Gleichstand: Die Darlehensseite hat in derselben Sekunde wie dieses Ereignis den Inhaber gewechselt, und der Index kann nicht feststellen, welcher Inhaber es war. Diese Wallet hielt sie möglicherweise nicht.",
         "unreadEvent": "Ein Ereignis in dieser Transaktion konnte vom Index nicht gelesen werden, daher ist diese Zeile möglicherweise unvollständig.",
+        "sellerShareOpen": "Ein Verkäuferanspruch eines früheren Inhabers dieses Kredits war nach dieser Zahlung noch offen: Ein Teil dieses Betrags geht an diesen Inhaber, wenn der Anspruch später bezahlt wird, und steht in dessen eigenen Zeilen.",
         "indexReach": "Der Index hat dieses Netzwerk bis Block {{block}} gelesen. Spätere Ereignisse sind noch nicht in diesem Kontoauszug.",
         "participantsIncomplete": "Der Index erfasst noch, welche Wallets ältere Ereignisse nennen. Ereignisse, die diese Wallet, aber kein von ihr gehaltenes Darlehen nennen, können fehlen.",
         "unreadCoverage": "Ungelesene Ereignisse werden ab Block {{block}} erfasst. Ein ungelesenes Ereignis davor würde hier nicht markiert."
@@ -4371,8 +4374,7 @@
         "open": "Am Ende des Zeitraums noch offen",
         "closed": "Geschlossen am {{date}}",
         "sellerClaim": "Ihr Verkäuferanspruch: {{paid}} bezahlt von {{owed}} geschuldet",
-        "sellerClaimOpen": "Noch offen",
-        "heldForLender": "Für den Kreditgeber gehalten und noch nicht beansprucht"
+        "sellerClaimOpen": "Noch offen"
       }
     }
   },

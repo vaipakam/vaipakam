@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "担保を購入",
         "collateralHandedOver": "担保を引き渡し",
-        "collateralReceivedLiquidation": "担保を受領（清算）",
-        "collateralReceivedMatch": "担保を受領（マッチ）",
+        "collateralHandedOverMatch": "担保を引き渡し（マッチ）",
         "collateralReceivedInstead": "代わりに担保を受領",
+        "collateralReceivedLiquidation": "担保を受領（清算）",
         "collateralSaleProceedsReceived": "担保売却代金を受領",
         "collateralSold": "担保を売却",
         "debtPaidAsLiquidator": "清算人として債務を支払い",
@@ -4304,6 +4304,7 @@
         "interestPaid": "利息を支払い",
         "interestReceived": "利息を受領",
         "interestReversed": "利息を取り消し（不足して到着）",
+        "internalMatchProceedsReceived": "内部マッチの代金を受領",
         "keeperBonusReceived": "キーパーボーナスを受領",
         "keeperRewardReceived": "キーパー報酬を受領",
         "lateFeePaid": "延滞手数料を支払い",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "清算またはデフォルトの代金を受領",
         "loanPaidOffByRefinance": "借り換えでローンを完済",
         "loanRepaidByCollateralSwap": "担保スワップでローンを返済",
+        "matchIncentiveReceived": "マッチのインセンティブを受領",
         "matcherFeeReceived": "マッチャー手数料を受領",
         "notificationFeePaid": "通知手数料を支払い",
         "openingFeePaid": "開設手数料を支払い",
@@ -4344,6 +4346,7 @@
         "holderDerived": "推定：イベントはローンのみを示しているため、このウォレットはイベント時点でそのローンの側を保有していたことから支払者または受取者とされています。",
         "holderUncertain": "同時：このイベントと同じ秒にローンの側の保有者が変わり、インデックスはどちらの保有者かを判断できません。このウォレットが保有していなかった可能性があります。",
         "unreadEvent": "このトランザクション内のイベントをインデックスが読み取れなかったため、この行は不完全な可能性があります。",
+        "sellerShareOpen": "この支払いの後も、このローンの以前の保有者の売り手請求が未決済でした。この金額の一部は、その請求が支払われる際にその保有者に渡り、その保有者自身の行に記載されます。",
         "indexReach": "インデックスはこのネットワークをブロック {{block}} まで読み取りました。それ以降のイベントはまだこの明細に含まれていません。",
         "participantsIncomplete": "インデックスは古いイベントがどのウォレットを示すかをまだ記録中です。このウォレットを示すが、保有していたローンを示さないイベントが欠けている可能性があります。",
         "unreadCoverage": "読み取れなかったイベントはブロック {{block}} 以降で記録されています。それより前の読み取れなかったイベントはここに印が付きません。"
@@ -4371,8 +4374,7 @@
         "open": "期間終了時点でまだ継続中",
         "closed": "{{date}} に終了",
         "sellerClaim": "あなたの売り手請求：{{owed}} のうち {{paid}} を支払い済み",
-        "sellerClaimOpen": "未完了",
-        "heldForLender": "貸し手のために保持され、まだ請求されていない分"
+        "sellerClaimOpen": "未完了"
       }
     }
   },

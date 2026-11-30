@@ -204,18 +204,6 @@ function LoanViewPanel({ page }: { page: StatementPage }) {
           {v.sellerClaim.open ? ` · ${s.sellerClaimOpen}` : ''}
         </p>
       ) : null}
-      {v.heldForLender.length > 0 ? (
-        <>
-          <p>{s.heldForLender}</p>
-          <ul>
-            {v.heldForLender.map((h) => (
-              <li key={h.asset}>
-                <TokenAmount asset={h.asset} units={h.amount} />
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
     </section>
   );
 }

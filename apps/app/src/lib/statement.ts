@@ -19,6 +19,7 @@ export type StatementMarkCode =
   | 'holder-derived'
   | 'holder-uncertain'
   | 'unread-event'
+  | 'seller-share-open'
   | 'index-reach'
   | 'participants-incomplete'
   | 'unread-coverage';
@@ -27,6 +28,7 @@ export const MARK_CODES: readonly StatementMarkCode[] = [
   'holder-derived',
   'holder-uncertain',
   'unread-event',
+  'seller-share-open',
   'index-reach',
   'participants-incomplete',
   'unread-coverage',
@@ -117,7 +119,6 @@ export interface StatementLoanView {
   sides: string[];
   closed: { status: number; at: number } | null;
   sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
-  heldForLender: Array<{ asset: string; amount: string }>;
 }
 
 export interface StatementPage {
@@ -322,8 +323,8 @@ export function joinPages(pages: readonly StatementPage[]): StatementPage | null
 export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Collateral bought': 'collateralBought',
   'Collateral handed over': 'collateralHandedOver',
+  'Collateral handed over (match)': 'collateralHandedOverMatch',
   'Collateral received (liquidation)': 'collateralReceivedLiquidation',
-  'Collateral received (match)': 'collateralReceivedMatch',
   'Collateral received instead': 'collateralReceivedInstead',
   'Collateral sale proceeds received': 'collateralSaleProceedsReceived',
   'Collateral sold': 'collateralSold',
@@ -339,6 +340,7 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Interest paid': 'interestPaid',
   'Interest received': 'interestReceived',
   'Interest reversed (arrived short)': 'interestReversed',
+  'Internal match proceeds received': 'internalMatchProceedsReceived',
   'Keeper bonus received': 'keeperBonusReceived',
   'Keeper reward received': 'keeperRewardReceived',
   'Late fee paid': 'lateFeePaid',
@@ -348,6 +350,7 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Liquidation or default proceeds received': 'liquidationOrDefaultProceedsReceived',
   'Loan paid off by refinance': 'loanPaidOffByRefinance',
   'Loan repaid by collateral swap': 'loanRepaidByCollateralSwap',
+  'Match incentive received': 'matchIncentiveReceived',
   'Matcher fee received': 'matcherFeeReceived',
   'Notification fee paid': 'notificationFeePaid',
   'Opening fee paid': 'openingFeePaid',
@@ -382,6 +385,7 @@ export const MARK_KEYS: Readonly<Record<StatementMarkCode, string>> = {
   'holder-derived': 'holderDerived',
   'holder-uncertain': 'holderUncertain',
   'unread-event': 'unreadEvent',
+  'seller-share-open': 'sellerShareOpen',
   'index-reach': 'indexReach',
   'participants-incomplete': 'participantsIncomplete',
   'unread-coverage': 'unreadCoverage',

@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "购入抵押品",
         "collateralHandedOver": "交出抵押品",
-        "collateralReceivedLiquidation": "收到抵押品（清算）",
-        "collateralReceivedMatch": "收到抵押品（撮合）",
+        "collateralHandedOverMatch": "交出抵押品（撮合）",
         "collateralReceivedInstead": "改为收到抵押品",
+        "collateralReceivedLiquidation": "收到抵押品（清算）",
         "collateralSaleProceedsReceived": "收到抵押品出售所得",
         "collateralSold": "出售抵押品",
         "debtPaidAsLiquidator": "作为清算人支付债务",
@@ -4304,6 +4304,7 @@
         "interestPaid": "支付利息",
         "interestReceived": "收到利息",
         "interestReversed": "利息冲回（到账不足）",
+        "internalMatchProceedsReceived": "收到内部撮合所得",
         "keeperBonusReceived": "收到 keeper 奖励金",
         "keeperRewardReceived": "收到 keeper 奖励",
         "lateFeePaid": "支付逾期费",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "收到清算或违约所得",
         "loanPaidOffByRefinance": "通过再融资还清贷款",
         "loanRepaidByCollateralSwap": "通过抵押品兑换偿还贷款",
+        "matchIncentiveReceived": "收到撮合激励",
         "matcherFeeReceived": "收到撮合方费用",
         "notificationFeePaid": "支付通知费",
         "openingFeePaid": "支付开立费",
@@ -4344,6 +4346,7 @@
         "holderDerived": "推定：事件只指明了贷款，因此此钱包被列为付款方或收款方，因为它在事件发生时持有该贷款的这一方。",
         "holderUncertain": "同时：贷款的这一方在与此事件同一秒内易手，索引无法判断是哪位持有人。此钱包可能并未持有。",
         "unreadEvent": "此交易中有一个事件索引无法读取，因此此行可能不完整。",
+        "sellerShareOpen": "此次付款后，该贷款前一持有人的卖方索偿仍未结清：此金额的一部分将在该索偿支付时归该持有人，并记在其自己的行中。",
         "indexReach": "索引已读取此网络至区块 {{block}}。之后的事件尚未列入此对账单。",
         "participantsIncomplete": "索引仍在记录旧事件指明了哪些钱包。指明此钱包但未指明其持有贷款的事件可能缺失。",
         "unreadCoverage": "未读取的事件从区块 {{block}} 起记录。此前的未读取事件不会在此标记。"
@@ -4371,8 +4374,7 @@
         "open": "期间结束时仍未结清",
         "closed": "于 {{date}} 结束",
         "sellerClaim": "你的卖方债权：应得 {{owed}}，已付 {{paid}}",
-        "sellerClaimOpen": "仍未结清",
-        "heldForLender": "为出借方保留且尚未领取"
+        "sellerClaimOpen": "仍未结清"
       }
     }
   },

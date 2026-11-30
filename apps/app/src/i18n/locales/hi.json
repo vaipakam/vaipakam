@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "कोलैटरल खरीदा",
         "collateralHandedOver": "कोलैटरल सौंपा",
-        "collateralReceivedLiquidation": "कोलैटरल प्राप्त (परिसमापन)",
-        "collateralReceivedMatch": "कोलैटरल प्राप्त (मिलान)",
+        "collateralHandedOverMatch": "कोलैटरल सौंपा (मिलान)",
         "collateralReceivedInstead": "बदले में कोलैटरल प्राप्त",
+        "collateralReceivedLiquidation": "कोलैटरल प्राप्त (परिसमापन)",
         "collateralSaleProceedsReceived": "कोलैटरल बिक्री की राशि प्राप्त",
         "collateralSold": "कोलैटरल बेचा",
         "debtPaidAsLiquidator": "परिसमापक के रूप में ऋण चुकाया",
@@ -4304,6 +4304,7 @@
         "interestPaid": "ब्याज चुकाया",
         "interestReceived": "ब्याज प्राप्त",
         "interestReversed": "ब्याज उलटा गया (कम पहुँचा)",
+        "internalMatchProceedsReceived": "आंतरिक मिलान की राशि प्राप्त",
         "keeperBonusReceived": "कीपर बोनस प्राप्त",
         "keeperRewardReceived": "कीपर रिवॉर्ड प्राप्त",
         "lateFeePaid": "विलंब शुल्क चुकाया",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "परिसमापन या डिफ़ॉल्ट की राशि प्राप्त",
         "loanPaidOffByRefinance": "पुनर्वित्त से ऋण चुकता",
         "loanRepaidByCollateralSwap": "कोलैटरल स्वैप से ऋण चुकाया",
+        "matchIncentiveReceived": "मिलान प्रोत्साहन प्राप्त",
         "matcherFeeReceived": "मैचर शुल्क प्राप्त",
         "notificationFeePaid": "सूचना शुल्क चुकाया",
         "openingFeePaid": "आरंभ शुल्क चुकाया",
@@ -4344,6 +4346,7 @@
         "holderDerived": "अनुमानित: इवेंट केवल ऋण का नाम बताता है, इसलिए इस वॉलेट को भुगतानकर्ता या प्राप्तकर्ता माना गया है क्योंकि इवेंट के समय उसके पास ऋण का वह पक्ष था।",
         "holderUncertain": "बराबरी: ऋण का यह पक्ष इस इवेंट के उसी सेकंड में दूसरे धारक के पास गया, और इंडेक्स नहीं बता सकता कि धारक कौन था। हो सकता है यह वॉलेट उसका धारक न रहा हो।",
         "unreadEvent": "इस लेन-देन का एक इवेंट इंडेक्स नहीं पढ़ सका, इसलिए यह पंक्ति अपूर्ण हो सकती है।",
+        "sellerShareOpen": "इस भुगतान के बाद भी इस ऋण के पिछले धारक का विक्रेता दावा खुला था: इस राशि का एक हिस्सा उस दावे के भुगतान पर उस धारक को जाता है, जो उसकी अपनी पंक्तियों में दिखाया गया है।",
         "indexReach": "इंडेक्स ने इस नेटवर्क को ब्लॉक {{block}} तक पढ़ा है। उसके बाद के इवेंट अभी इस विवरण में नहीं हैं।",
         "participantsIncomplete": "इंडेक्स अभी दर्ज कर रहा है कि पुराने इवेंट किन वॉलेट का नाम लेते हैं। जो इवेंट इस वॉलेट का नाम लेते हैं पर इसके किसी ऋण का नहीं, वे छूट सकते हैं।",
         "unreadCoverage": "न पढ़े गए इवेंट ब्लॉक {{block}} से दर्ज होते हैं। उससे पहले का न पढ़ा गया इवेंट यहाँ चिह्नित नहीं होगा।"
@@ -4371,8 +4374,7 @@
         "open": "अवधि के अंत में अभी भी खुला",
         "closed": "{{date}} को बंद हुआ",
         "sellerClaim": "आपका विक्रेता दावा: {{owed}} बकाया में से {{paid}} चुकाया गया",
-        "sellerClaimOpen": "अभी खुला",
-        "heldForLender": "ऋणदाता के लिए रखा गया और अभी दावा नहीं किया गया"
+        "sellerClaimOpen": "अभी खुला"
       }
     }
   },

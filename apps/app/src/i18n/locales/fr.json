@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "Garantie achetée",
         "collateralHandedOver": "Garantie remise",
-        "collateralReceivedLiquidation": "Garantie reçue (liquidation)",
-        "collateralReceivedMatch": "Garantie reçue (appariement)",
+        "collateralHandedOverMatch": "Garantie remise (appariement)",
         "collateralReceivedInstead": "Garantie reçue à la place",
+        "collateralReceivedLiquidation": "Garantie reçue (liquidation)",
         "collateralSaleProceedsReceived": "Produit de la vente de garantie reçu",
         "collateralSold": "Garantie vendue",
         "debtPaidAsLiquidator": "Dette payée en tant que liquidateur",
@@ -4304,6 +4304,7 @@
         "interestPaid": "Intérêts payés",
         "interestReceived": "Intérêts reçus",
         "interestReversed": "Intérêts annulés (arrivés en moins)",
+        "internalMatchProceedsReceived": "Produit d’appariement interne reçu",
         "keeperBonusReceived": "Bonus de keeper reçu",
         "keeperRewardReceived": "Récompense de keeper reçue",
         "lateFeePaid": "Pénalité de retard payée",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "Produit de liquidation ou de défaut reçu",
         "loanPaidOffByRefinance": "Prêt soldé par refinancement",
         "loanRepaidByCollateralSwap": "Prêt remboursé par échange de garantie",
+        "matchIncentiveReceived": "Incitation d’appariement reçue",
         "matcherFeeReceived": "Frais d’apparieur reçus",
         "notificationFeePaid": "Frais de notification payés",
         "openingFeePaid": "Frais d’ouverture payés",
@@ -4344,6 +4346,7 @@
         "holderDerived": "Déduit : l’événement ne nomme que le prêt, donc ce portefeuille figure comme payeur ou bénéficiaire parce qu’il détenait ce côté du prêt au moment de l’événement.",
         "holderUncertain": "Égalité : le côté du prêt a changé de détenteur dans la même seconde que cet événement, et l’index ne peut pas savoir lequel c’était. Ce portefeuille ne le détenait peut-être pas.",
         "unreadEvent": "Un événement de cette transaction n’a pas pu être lu par l’index ; cette ligne peut donc être incomplète.",
+        "sellerShareOpen": "Une créance de vendeur d’un ancien détenteur de ce prêt restait ouverte après ce paiement : une partie de ce montant revient à ce détenteur lorsque la créance est payée, et figure dans ses propres lignes.",
         "indexReach": "L’index a lu ce réseau jusqu’au bloc {{block}}. Les événements suivants ne figurent pas encore dans ce relevé.",
         "participantsIncomplete": "L’index enregistre encore quels portefeuilles les anciens événements nomment. Des événements qui nomment ce portefeuille mais aucun prêt qu’il détenait peuvent manquer.",
         "unreadCoverage": "Les événements non lus sont enregistrés à partir du bloc {{block}}. Un événement non lu antérieur ne serait pas marqué ici."
@@ -4371,8 +4374,7 @@
         "open": "Toujours ouvert à la fin de la période",
         "closed": "Clôturé le {{date}}",
         "sellerClaim": "Votre créance de vendeur : {{paid}} payé sur {{owed}} dû",
-        "sellerClaimOpen": "Toujours ouverte",
-        "heldForLender": "Conservé pour le prêteur et pas encore réclamé"
+        "sellerClaimOpen": "Toujours ouverte"
       }
     }
   },

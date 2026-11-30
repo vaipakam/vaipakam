@@ -114,7 +114,6 @@ async function stubStatement(page: Page, seen: URL[]) {
                 sides: ['lender'],
                 closed: null,
                 sellerClaim: null,
-                heldForLender: [],
               },
       }),
     });

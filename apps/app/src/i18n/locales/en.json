@@ -4282,8 +4282,8 @@
       "kinds": {
         "collateralBought": "Collateral bought",
         "collateralHandedOver": "Collateral handed over",
+        "collateralHandedOverMatch": "Collateral handed over (match)",
         "collateralReceivedLiquidation": "Collateral received (liquidation)",
-        "collateralReceivedMatch": "Collateral received (match)",
         "collateralReceivedInstead": "Collateral received instead",
         "collateralSaleProceedsReceived": "Collateral sale proceeds received",
         "collateralSold": "Collateral sold",
@@ -4299,6 +4299,7 @@
         "interestPaid": "Interest paid",
         "interestReceived": "Interest received",
         "interestReversed": "Interest reversed (arrived short)",
+        "internalMatchProceedsReceived": "Internal match proceeds received",
         "keeperBonusReceived": "Keeper bonus received",
         "keeperRewardReceived": "Keeper reward received",
         "lateFeePaid": "Late fee paid",
@@ -4308,6 +4309,7 @@
         "liquidationOrDefaultProceedsReceived": "Liquidation or default proceeds received",
         "loanPaidOffByRefinance": "Loan paid off by refinance",
         "loanRepaidByCollateralSwap": "Loan repaid by collateral swap",
+        "matchIncentiveReceived": "Match incentive received",
         "matcherFeeReceived": "Matcher fee received",
         "notificationFeePaid": "Notification fee paid",
         "openingFeePaid": "Opening fee paid",
@@ -4339,6 +4341,7 @@
         "holderDerived": "Derived: the event names only the loan, so this wallet is placed as payer or recipient because it held that side of the loan at the event.",
         "holderUncertain": "Tie: the loan side changed hands in the same second as this event, and the index cannot tell which holder it was. This wallet may not have held it.",
         "unreadEvent": "An event in this transaction could not be read by the index, so this row may be incomplete.",
+        "sellerShareOpen": "An earlier holder’s seller claim on this loan was still open after this payment: part of this amount goes to that holder when the claim is paid later, stated in their own rows.",
         "indexReach": "The index has read this network to block {{block}}. Events after it are not in this statement yet.",
         "participantsIncomplete": "The index is still recording which wallets older events name. Events that name this wallet but no loan it held may be missing.",
         "unreadCoverage": "Unread events are recorded from block {{block}}. An unread event before it would not be marked here."
@@ -4366,8 +4369,7 @@
         "open": "Still open at the end of the period",
         "closed": "Closed on {{date}}",
         "sellerClaim": "Your seller claim: {{paid}} paid of {{owed}} owed",
-        "sellerClaimOpen": "Still open",
-        "heldForLender": "Held for the lender and not yet claimed"
+        "sellerClaimOpen": "Still open"
       }
     },
     "copyAddress": {

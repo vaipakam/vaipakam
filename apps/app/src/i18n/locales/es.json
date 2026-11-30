@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "Garantía comprada",
         "collateralHandedOver": "Garantía entregada",
-        "collateralReceivedLiquidation": "Garantía recibida (liquidación)",
-        "collateralReceivedMatch": "Garantía recibida (emparejamiento)",
+        "collateralHandedOverMatch": "Garantía entregada (emparejamiento)",
         "collateralReceivedInstead": "Garantía recibida en su lugar",
+        "collateralReceivedLiquidation": "Garantía recibida (liquidación)",
         "collateralSaleProceedsReceived": "Importe de la venta de garantía recibido",
         "collateralSold": "Garantía vendida",
         "debtPaidAsLiquidator": "Deuda pagada como liquidador",
@@ -4304,6 +4304,7 @@
         "interestPaid": "Intereses pagados",
         "interestReceived": "Intereses recibidos",
         "interestReversed": "Intereses revertidos (llegaron de menos)",
+        "internalMatchProceedsReceived": "Importe de emparejamiento interno recibido",
         "keeperBonusReceived": "Bonificación de keeper recibida",
         "keeperRewardReceived": "Recompensa de keeper recibida",
         "lateFeePaid": "Recargo por demora pagado",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "Importe de liquidación o impago recibido",
         "loanPaidOffByRefinance": "Préstamo saldado por refinanciación",
         "loanRepaidByCollateralSwap": "Préstamo devuelto mediante canje de garantía",
+        "matchIncentiveReceived": "Incentivo de emparejamiento recibido",
         "matcherFeeReceived": "Comisión de emparejador recibida",
         "notificationFeePaid": "Comisión de notificación pagada",
         "openingFeePaid": "Comisión de apertura pagada",
@@ -4344,6 +4346,7 @@
         "holderDerived": "Derivado: el evento solo nombra el préstamo, así que esta cartera figura como pagadora o receptora porque tenía ese lado del préstamo en el momento del evento.",
         "holderUncertain": "Empate: el lado del préstamo cambió de titular en el mismo segundo que este evento y el índice no puede saber cuál era. Puede que esta cartera no lo tuviera.",
         "unreadEvent": "Un evento de esta transacción no pudo ser leído por el índice, así que esta fila puede estar incompleta.",
+        "sellerShareOpen": "La reclamación de vendedor de un titular anterior de este préstamo seguía abierta después de este pago: parte de este importe irá a ese titular cuando se pague la reclamación, y figura en sus propias filas.",
         "indexReach": "El índice ha leído esta red hasta el bloque {{block}}. Los eventos posteriores aún no están en este extracto.",
         "participantsIncomplete": "El índice todavía está registrando qué carteras nombran los eventos antiguos. Pueden faltar eventos que nombran esta cartera pero ningún préstamo que tuviera.",
         "unreadCoverage": "Los eventos no leídos se registran desde el bloque {{block}}. Un evento no leído anterior no se marcaría aquí."
@@ -4371,8 +4374,7 @@
         "open": "Aún abierto al final del periodo",
         "closed": "Cerrado el {{date}}",
         "sellerClaim": "Tu reclamación de vendedor: {{paid}} pagado de {{owed}} adeudado",
-        "sellerClaimOpen": "Aún abierta",
-        "heldForLender": "Retenido para el prestamista y aún no reclamado"
+        "sellerClaimOpen": "Aún abierta"
       }
     }
   },

@@ -4287,9 +4287,9 @@
       "kinds": {
         "collateralBought": "شراء ضمان",
         "collateralHandedOver": "تسليم ضمان",
-        "collateralReceivedLiquidation": "استلام ضمان (تصفية)",
-        "collateralReceivedMatch": "استلام ضمان (مطابقة)",
+        "collateralHandedOverMatch": "تسليم ضمان (مطابقة)",
         "collateralReceivedInstead": "استلام ضمان بدلًا من ذلك",
+        "collateralReceivedLiquidation": "استلام ضمان (تصفية)",
         "collateralSaleProceedsReceived": "استلام عائد بيع الضمان",
         "collateralSold": "بيع ضمان",
         "debtPaidAsLiquidator": "دفع الدين بصفتك مُصفّيًا",
@@ -4304,6 +4304,7 @@
         "interestPaid": "دفع الفائدة",
         "interestReceived": "استلام الفائدة",
         "interestReversed": "عكس الفائدة (وصلت ناقصة)",
+        "internalMatchProceedsReceived": "استلام عائد المطابقة الداخلية",
         "keeperBonusReceived": "استلام مكافأة الحارس",
         "keeperRewardReceived": "استلام جائزة الحارس",
         "lateFeePaid": "دفع رسوم التأخير",
@@ -4313,6 +4314,7 @@
         "liquidationOrDefaultProceedsReceived": "استلام عائد التصفية أو التعثر",
         "loanPaidOffByRefinance": "سداد القرض بإعادة التمويل",
         "loanRepaidByCollateralSwap": "سداد القرض بمبادلة الضمان",
+        "matchIncentiveReceived": "استلام حافز المطابقة",
         "matcherFeeReceived": "استلام رسوم المُطابِق",
         "notificationFeePaid": "دفع رسوم الإشعارات",
         "openingFeePaid": "دفع رسوم الفتح",
@@ -4344,6 +4346,7 @@
         "holderDerived": "مُستنتج: يذكر الحدث القرض فقط، لذلك تُعدّ هذه المحفظة دافعة أو مستلمة لأنها كانت تحمل ذلك الجانب من القرض وقت الحدث.",
         "holderUncertain": "تزامن: انتقل جانب القرض إلى حامل آخر في الثانية نفسها لهذا الحدث، ولا يستطيع الفهرس معرفة الحامل. ربما لم تكن هذه المحفظة تحمله.",
         "unreadEvent": "تعذّر على الفهرس قراءة حدث في هذه المعاملة، لذا قد يكون هذا السطر غير مكتمل.",
+        "sellerShareOpen": "ظلت مطالبة البائع لحامل سابق لهذا القرض مفتوحة بعد هذه الدفعة: يذهب جزء من هذا المبلغ إلى ذلك الحامل عند دفع المطالبة لاحقًا، ويظهر في صفوفه الخاصة.",
         "indexReach": "قرأ الفهرس هذه الشبكة حتى الكتلة {{block}}. الأحداث اللاحقة ليست في كشف الحساب هذا بعد.",
         "participantsIncomplete": "لا يزال الفهرس يسجّل المحافظ التي تذكرها الأحداث القديمة. قد تكون أحداث تذكر هذه المحفظة دون أي قرض تحمله مفقودة.",
         "unreadCoverage": "تُسجَّل الأحداث غير المقروءة بدءًا من الكتلة {{block}}. لن يُوسَم هنا حدث غير مقروء قبلها."
@@ -4371,8 +4374,7 @@
         "open": "لا يزال مفتوحًا في نهاية الفترة",
         "closed": "أُغلق في {{date}}",
         "sellerClaim": "مطالبتك بصفتك بائعًا: دُفع {{paid}} من أصل {{owed}} مستحق",
-        "sellerClaimOpen": "لا تزال مفتوحة",
-        "heldForLender": "محتجز للمُقرض ولم يُطالَب به بعد"
+        "sellerClaimOpen": "لا تزال مفتوحة"
       }
     }
   },
