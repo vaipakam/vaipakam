@@ -958,32 +958,52 @@ async function listActiveIntents(
   // each one's active slots, with what each could lend now, are one more
   // read. A slot that could lend nothing now is left out.
   const stop = readsOver(ctx, overBudget);
-  const balances = await walkRegistry(ctx, 'getFundedBalances', INTENT_SCAN_PAGE, run, stop, (r) => ({
-    owner: r['owner'] as Address,
-    lendingAsset: r['lendingAsset'] as Address,
-  }));
   const out: LenderIntentSummary[] = [];
-  for (const b of balances) {
-    if (stop()) break;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const slots = (await ctx.client.readContract({
-        address: ctx.diamond,
-        abi: MATCHER_ABI,
-        functionName: 'getOwnerAssetSlots',
-        args: [b.owner, b.lendingAsset],
-      })) as readonly Record<string, unknown>[];
-      for (const s of slots) {
-        const i = liftIntent(s);
-        if (i.couldFill > 0n) out.push(i);
-      }
-    } catch (err) {
-      console.error(
-        `[matcher] chain=${ctx.chainId} getOwnerAssetSlots owner=${b.owner} asset=${b.lendingAsset} failed: ${summarizeFailure(err, 200)}`,
-      );
-    }
-  }
+  // Each page of balances has its slots read before the next page is listed
+  // (#2572 r8/r9, the order `listActiveOffers` keeps). Listing every balance
+  // first and reading slots after left a run whose cutoff passed during the
+  // listing with balances and no slots: the slot loop stopped on the same
+  // check at once, and Auto-lend filled nothing on any run that reached the
+  // cutoff. A page's slots are read whole even if the cutoff passes
+  // meanwhile: it is a bounded read, and stopping inside it would discard the
+  // page the walk already paid for.
+  await walkRegistry(
+    ctx,
+    'getFundedBalances',
+    INTENT_SCAN_PAGE,
+    run,
+    stop,
+    (r) => ({
+      owner: r['owner'] as Address,
+      lendingAsset: r['lendingAsset'] as Address,
+    }),
+    async (page) => {
+      for (const b of page) out.push(...(await readBalanceSlots(ctx, b)));
+    },
+  );
   return out;
+}
+
+/** One funded lending balance's active slots that could lend now (#3811). A
+ *  failed read is logged and yields nothing for that balance only. */
+async function readBalanceSlots(
+  ctx: KeeperContext,
+  b: { owner: Address; lendingAsset: Address },
+): Promise<LenderIntentSummary[]> {
+  try {
+    const slots = (await ctx.client.readContract({
+      address: ctx.diamond,
+      abi: MATCHER_ABI,
+      functionName: 'getOwnerAssetSlots',
+      args: [b.owner, b.lendingAsset],
+    })) as readonly Record<string, unknown>[];
+    return slots.map(liftIntent).filter((i) => i.couldFill > 0n);
+  } catch (err) {
+    console.error(
+      `[matcher] chain=${ctx.chainId} getOwnerAssetSlots owner=${b.owner} asset=${b.lendingAsset} failed: ${summarizeFailure(err, 200)}`,
+    );
+    return [];
+  }
 }
 
 /** When a read phase that feeds sends must stop: the pass's own budget, or
@@ -999,7 +1019,9 @@ function readsOver(ctx: KeeperContext, overBudget: () => boolean): () => boolean
  *  (#2572 r8/r9, `runWindow.ts` rule 2), stopping once `stop()` holds. From
  *  offset 0 every run, a registry the budget cut short left its tail
  *  unreached run after run, and a full first page read only for its size
- *  would do the same to everything after it. */
+ *  would do the same to everything after it. `onPage`, when given, consumes
+ *  each page before the next is read, so a walk the cutoff stops still
+ *  leaves the pages it read consumed. */
 async function walkRegistry<T>(
   ctx: KeeperContext,
   functionName: 'getFundedBalances' | 'getRollableIntentLoans',
@@ -1007,9 +1029,12 @@ async function walkRegistry<T>(
   run: number,
   stop: () => boolean,
   lift: (row: Record<string, unknown>) => T,
+  onPage?: (page: T[]) => Promise<void>,
 ): Promise<T[]> {
   const out: T[] = [];
   const read = async (offset: bigint, limit: bigint): Promise<bigint | null> => {
+    let page: T[];
+    let size: bigint;
     // A zero limit returns no rows and the registry's size (MetricsFacet).
     try {
       const [rows, total] = (await ctx.client.readContract({
@@ -1018,14 +1043,17 @@ async function walkRegistry<T>(
         functionName,
         args: [offset, limit],
       })) as readonly [readonly Record<string, unknown>[], bigint];
-      for (const r of rows) out.push(lift(r));
-      return total;
+      page = rows.map(lift);
+      size = total;
     } catch (err) {
       console.error(
         `[matcher] chain=${ctx.chainId} ${functionName} offset=${Number(offset)} failed: ${summarizeFailure(err, 200)}`,
       );
       return null;
     }
+    out.push(...page);
+    if (onPage && page.length > 0) await onPage(page);
+    return size;
   };
   if (stop()) return out;
   const total = await read(0n, 0n);
