@@ -219,6 +219,38 @@ export function collateralLegOf(bag: TermsBag): CollateralLeg {
   return { kind: 'erc20', asset: bag.collateralAsset, amount: bag.collateralAmount, amountMax: bag.collateralAmountMax };
 }
 
+/**
+ * An amount of an ERC-20 as the row can state it. `shown` is exact, in the
+ * token's own decimals and symbol. `unread` means the token is named but its
+ * decimals are not known (still loading, or the read failed): base units
+ * under the normal label would misstate the amount by the token's whole scale
+ * (1 USDC would read as 1000000), so none is shown. Null when the row states
+ * nothing for it.
+ */
+export type AmountText = { kind: 'shown'; text: string } | { kind: 'unread'; asset: string } | null;
+
+/** What one amount field says. */
+export type AmountStatement =
+  | { kind: 'one'; text: string }
+  | { kind: 'range'; min: string; max: string }
+  | { kind: 'unread'; asset: string }
+  | null;
+
+/**
+ * The one rule for an amount field: if either bound's token decimals are not
+ * known, the field says the amount is not shown (a range is never half
+ * shown); otherwise an offer's range reads as its bounds and anything else
+ * as its one figure.
+ */
+export function amountStatementOf(min: AmountText, max: AmountText, isRange: boolean): AmountStatement {
+  if (min?.kind === 'unread') return { kind: 'unread', asset: min.asset };
+  if (max?.kind === 'unread') return { kind: 'unread', asset: max.asset };
+  if (min?.kind === 'shown' && max?.kind === 'shown' && isRange) return { kind: 'range', min: min.text, max: max.text };
+  if (min?.kind === 'shown') return { kind: 'one', text: min.text };
+  if (max?.kind === 'shown') return { kind: 'one', text: max.text };
+  return null;
+}
+
 /** Basis points as a percent with two decimals: 1250 → "12.50". */
 export function pctOfBps(bps: number): string {
   const sign = bps < 0 ? '-' : '';

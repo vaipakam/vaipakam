@@ -1130,6 +1130,11 @@ const copySource = {
       rented: tmpl('Rented: {{nft}}', ['nft']),
       dailyFee: tmpl('Daily fee: {{value}}', ['value']),
       dailyFeeRange: tmpl('Daily fee: {{min}} to {{max}}', ['min', 'max']),
+      // A token named but its decimals not known yet (loading, or the read
+      // failed): the amount is not shown, never in base units.
+      amountUnread: tmpl('Amount: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
+      dailyFeeUnread: tmpl('Daily fee: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
+      collateralUnread: tmpl('Collateral: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
       dailyFeeNotStated: 'This event does not name the token the daily fee is paid in, so the fee is not shown here.',
       notYou: 'Not you? Review your account in Settings now.',
     },

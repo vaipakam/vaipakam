@@ -534,6 +534,9 @@
         "rented": "Rented: {{nft}}",
         "dailyFee": "Daily fee: {{value}}",
         "dailyFeeRange": "Daily fee: {{min}} to {{max}}",
+        "amountUnread": "Amount: not shown, because this app has not read the decimals of token {{asset}}.",
+        "dailyFeeUnread": "Daily fee: not shown, because this app has not read the decimals of token {{asset}}.",
+        "collateralUnread": "Collateral: not shown, because this app has not read the decimals of token {{asset}}.",
         "dailyFeeNotStated": "This event does not name the token the daily fee is paid in, so the fee is not shown here.",
         "notYou": "Not you? Review your account in Settings now."
       },

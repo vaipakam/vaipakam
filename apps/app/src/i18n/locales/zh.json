@@ -516,6 +516,9 @@
         "rented": "租用：{{nft}}",
         "dailyFee": "每日费用：{{value}}",
         "dailyFeeRange": "每日费用：{{min}} 至 {{max}}",
+        "amountUnread": "金额：未显示，因为本应用尚未读取代币 {{asset}} 的小数位数。",
+        "dailyFeeUnread": "每日费用：未显示，因为本应用尚未读取代币 {{asset}} 的小数位数。",
+        "collateralUnread": "抵押品：未显示，因为本应用尚未读取代币 {{asset}} 的小数位数。",
         "dailyFeeNotStated": "此事件未注明每日费用以哪种代币支付，因此此处不显示该费用。",
         "notYou": "不是你本人？请立即在设置中检查你的账户。"
       },

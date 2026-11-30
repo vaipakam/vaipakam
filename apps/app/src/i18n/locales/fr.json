@@ -516,6 +516,9 @@
         "rented": "Loué : {{nft}}",
         "dailyFee": "Frais journaliers : {{value}}",
         "dailyFeeRange": "Frais journaliers : de {{min}} à {{max}}",
+        "amountUnread": "Montant : non affiché, car cette application n’a pas lu les décimales du jeton {{asset}}.",
+        "dailyFeeUnread": "Frais journaliers : non affichés, car cette application n’a pas lu les décimales du jeton {{asset}}.",
+        "collateralUnread": "Garantie : non affichée, car cette application n’a pas lu les décimales du jeton {{asset}}.",
         "dailyFeeNotStated": "Cet événement n’indique pas le jeton dans lequel les frais journaliers sont payés, ils ne sont donc pas affichés ici.",
         "notYou": "Ce n’était pas vous ? Vérifiez votre compte dans Paramètres maintenant."
       },

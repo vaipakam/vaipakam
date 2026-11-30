@@ -516,6 +516,9 @@
         "rented": "Alquilado: {{nft}}",
         "dailyFee": "Tarifa diaria: {{value}}",
         "dailyFeeRange": "Tarifa diaria: de {{min}} a {{max}}",
+        "amountUnread": "Importe: no se muestra, porque esta app no ha leído los decimales del token {{asset}}.",
+        "dailyFeeUnread": "Tarifa diaria: no se muestra, porque esta app no ha leído los decimales del token {{asset}}.",
+        "collateralUnread": "Garantía: no se muestra, porque esta app no ha leído los decimales del token {{asset}}.",
         "dailyFeeNotStated": "Este evento no indica el token en que se paga la tarifa diaria, así que la tarifa no se muestra aquí.",
         "notYou": "¿No fuiste tú? Revisa tu cuenta en Ajustes ahora."
       },

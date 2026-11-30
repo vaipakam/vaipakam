@@ -23,6 +23,8 @@ import {
   statesIntegrator,
   termsBagOf,
   warningsOf,
+  amountStatementOf,
+  type AmountText,
   type NftLeg,
   type TermsBag,
 } from '../lib/termsNotification';
@@ -38,19 +40,35 @@ function useAssetName(asset: string | undefined, assetType: number | undefined):
 }
 
 /**
- * An amount of an ERC-20, exact when the token's decimals are known. Only
- * ever called with a TOKEN: an NFT leg has no amount (its figure is its id
- * and quantity, {@link nftText}), and an NFT rental's daily fee is an
+ * An amount of an ERC-20 as the row can state it (see {@link AmountText}).
+ * Only ever called with a TOKEN: an NFT leg has no amount (its figure is its
+ * id and quantity, {@link nftText}), and an NFT rental's daily fee is an
  * amount of its payment token, never of the NFT.
  */
-function useTokenAmountText(raw: string | undefined, asset: string | undefined): string | null {
+function useTokenAmountText(raw: string | undefined, asset: string | undefined): AmountText {
   const meta = useTokenMeta(asset);
   // No token named (an offer edit, or a rental offer's fee): base units of an
   // unnamed token would read as a figure it is not, so no amount is shown.
   if (raw === undefined || asset === undefined) return null;
-  // A token whose decimals are not known yet shows its base units, not a guess.
-  const figure = meta.data ? formatTokenAmountExact(raw, meta.data.decimals) : raw;
-  return `${figure} ${meta.data?.symbol ?? shortAddr(asset)}`;
+  // Decimals not known (still loading, or the read failed): never base units.
+  if (!meta.data) return { kind: 'unread', asset: shortAddr(asset) };
+  return { kind: 'shown', text: `${formatTokenAmountExact(raw, meta.data.decimals)} ${meta.data.symbol}` };
+}
+
+type AmountField = 'amount' | 'dailyFee' | 'collateral';
+
+/** The line for one amount field, by the one rule in {@link amountStatementOf}. */
+function amountLines(field: AmountField, min: AmountText, max: AmountText, isRange: boolean): string[] {
+  const t = copy.notifications.terms;
+  const st = amountStatementOf(min, max, isRange);
+  if (st === null) return [];
+  if (st.kind === 'unread') {
+    return [{ amount: t.amountUnread, dailyFee: t.dailyFeeUnread, collateral: t.collateralUnread }[field](st.asset)];
+  }
+  if (st.kind === 'range') {
+    return [{ amount: t.amountRange, dailyFee: t.dailyFeeRange, collateral: t.collateralRange }[field](st.min, st.max)];
+  }
+  return [{ amount: t.amount, dailyFee: t.dailyFee, collateral: t.collateral }[field](st.text)];
 }
 
 /** An NFT leg: the collection, its id when stated, and an ERC-1155's quantity. */
@@ -174,22 +192,18 @@ export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
     if (bag.offerId !== undefined) lines.push(t.offerRef(bag.offerId));
     if (lend.kind === 'rental') {
       if (lend.nft) lines.push(t.rented(nftText(lend.nft)));
-      const feeRange = amount !== null && amountMax !== null && lend.dailyFeeMax !== lend.dailyFee;
-      if (feeRange) lines.push(t.dailyFeeRange(amount, amountMax));
-      else if (amount !== null) lines.push(t.dailyFee(amount));
-      else if (amountMax !== null) lines.push(t.dailyFee(amountMax));
       // The fee is stated but its token is not (an offer): never a bare figure.
-      else if (lend.dailyFee !== undefined && lend.feeAsset === undefined) lines.push(t.dailyFeeNotStated);
-    } else if (amount !== null && amountMax !== null && lend.amountMax !== lend.amount) {
+      if (lend.dailyFee !== undefined && lend.feeAsset === undefined) lines.push(t.dailyFeeNotStated);
+      else lines.push(...amountLines('dailyFee', amount, amountMax, lend.dailyFeeMax !== lend.dailyFee));
+    } else {
       // A range on an offer reads as its bounds; a loan has one amount.
-      lines.push(t.amountRange(amount, amountMax));
+      lines.push(...amountLines('amount', amount, amountMax, lend.amountMax !== lend.amount));
     }
-    else if (amount !== null) lines.push(t.amount(amount));
-    else if (amountMax !== null) lines.push(t.amount(amountMax));
     if (collLeg.kind === 'nft') {
       if (collLeg.nft) lines.push(t.collateral(nftText(collLeg.nft)));
-    } else if (coll !== null && collMax !== null && collLeg.amountMax !== collLeg.amount) lines.push(t.collateralRange(coll, collMax));
-    else if (coll !== null) lines.push(t.collateral(coll));
+    } else {
+      lines.push(...amountLines('collateral', coll, collMax, collLeg.amountMax !== collLeg.amount));
+    }
     lines.push(...rateLines(bag));
     if (bag.durationDays !== undefined) lines.push(t.term(bag.durationDays));
     if (bag.dueAt !== undefined) lines.push(t.due(formatDate(bag.dueAt)));

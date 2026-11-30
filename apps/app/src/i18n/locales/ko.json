@@ -516,6 +516,9 @@
         "rented": "대여 대상: {{nft}}",
         "dailyFee": "일일 수수료: {{value}}",
         "dailyFeeRange": "일일 수수료: {{min}}~{{max}}",
+        "amountUnread": "금액: 이 앱이 토큰 {{asset}}의 소수 자릿수를 읽지 못해 표시하지 않습니다.",
+        "dailyFeeUnread": "일일 수수료: 이 앱이 토큰 {{asset}}의 소수 자릿수를 읽지 못해 표시하지 않습니다.",
+        "collateralUnread": "담보: 이 앱이 토큰 {{asset}}의 소수 자릿수를 읽지 못해 표시하지 않습니다.",
         "dailyFeeNotStated": "이 이벤트에는 일일 수수료를 지불하는 토큰이 명시되어 있지 않아 수수료를 여기에 표시하지 않습니다.",
         "notYou": "본인이 아니라면 지금 설정에서 계정을 확인하세요."
       },

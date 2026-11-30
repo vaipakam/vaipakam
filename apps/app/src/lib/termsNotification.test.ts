@@ -1,6 +1,7 @@
 import { SMALL_VALUE_NUMERAIRE } from '@vaipakam/lib/termsAlertNotifications';
 import { describe, expect, it } from 'vitest';
 import {
+  amountStatementOf,
   collateralLegOf,
   hasProtectionRow,
   lendLegOf,
@@ -80,6 +81,17 @@ describe('#3719 — reading a terms bag', () => {
     // An offer edit names no asset: the leg has amounts and no token.
     const edit = termsBagOf(row('offer_terms', { step: 'edited', amount: '1', amountMax: '2' }))!;
     expect(lendLegOf(edit)).toEqual({ kind: 'erc20', asset: undefined, amount: '1', amountMax: '2' });
+  });
+
+  it('never states an amount whose token decimals are not known; a range is never half shown', () => {
+    const shown = (text: string) => ({ kind: 'shown' as const, text });
+    const unread = { kind: 'unread' as const, asset: '0x0000…0Ab1' };
+    expect(amountStatementOf(unread, null, false)).toEqual({ kind: 'unread', asset: '0x0000…0Ab1' });
+    expect(amountStatementOf(shown('1 USDC'), unread, true)).toEqual({ kind: 'unread', asset: '0x0000…0Ab1' });
+    expect(amountStatementOf(shown('1 USDC'), shown('2 USDC'), true)).toEqual({ kind: 'range', min: '1 USDC', max: '2 USDC' });
+    expect(amountStatementOf(shown('1 USDC'), shown('1 USDC'), false)).toEqual({ kind: 'one', text: '1 USDC' });
+    expect(amountStatementOf(null, shown('2 USDC'), false)).toEqual({ kind: 'one', text: '2 USDC' });
+    expect(amountStatementOf(null, null, false)).toBeNull();
   });
 
   it('reads rates and margins as percents', () => {

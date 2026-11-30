@@ -516,6 +516,9 @@
         "rented": "Gemietet: {{nft}}",
         "dailyFee": "Tagesgebühr: {{value}}",
         "dailyFeeRange": "Tagesgebühr: {{min}} bis {{max}}",
+        "amountUnread": "Betrag: nicht angezeigt, weil diese App die Dezimalstellen des Tokens {{asset}} nicht gelesen hat.",
+        "dailyFeeUnread": "Tagesgebühr: nicht angezeigt, weil diese App die Dezimalstellen des Tokens {{asset}} nicht gelesen hat.",
+        "collateralUnread": "Sicherheit: nicht angezeigt, weil diese App die Dezimalstellen des Tokens {{asset}} nicht gelesen hat.",
         "dailyFeeNotStated": "Dieses Ereignis nennt nicht den Token, in dem die Tagesgebühr gezahlt wird, daher wird die Gebühr hier nicht angezeigt.",
         "notYou": "Waren Sie das nicht? Prüfen Sie jetzt Ihr Konto in den Einstellungen."
       },
