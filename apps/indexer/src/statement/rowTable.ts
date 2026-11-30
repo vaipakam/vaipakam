@@ -451,6 +451,9 @@ export function parkedReleaseAtSale(tx: TxScope): boolean {
   return false;
 }
 
+const CONSOLIDATION_NOTE =
+  'The figure is what the new holder’s vault received; for a token that charges on transfer, more left the previous holder’s vault.';
+
 const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
 
 // ─── The table ─────────────────────────────────────────────────────────────
@@ -1537,6 +1540,43 @@ export const ROW_RULES: readonly RowRule[] = [
     },
     legs: [{ party: { arg: 'account' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
   },
+  // A position token that changed hands takes its backing with it: the
+  // previous holder's vault sends it to the new holder's. The event states
+  // what the new holder's vault received.
+  {
+    id: 'CollateralConsolidated.borrowerSide',
+    event: 'CollateralConsolidated',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => !(a.isLenderSide === true || a.isLenderSide === 'true'),
+    legs: [
+      {
+        party: { arg: 'from' },
+        direction: 'out',
+        kind: 'Collateral moved to the position’s new holder',
+        side: 'borrower',
+        note: CONSOLIDATION_NOTE + ' Any extra held for the borrower moved with it and is not stated by this event.',
+      },
+      {
+        party: { arg: 'to' },
+        direction: 'in',
+        kind: 'Collateral received with the position',
+        side: 'borrower',
+        note: CONSOLIDATION_NOTE + ' Any extra held for the borrower moved with it and is not stated by this event.',
+      },
+    ],
+  },
+  {
+    id: 'CollateralConsolidated.lenderSide',
+    event: 'CollateralConsolidated',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => a.isLenderSide === true || a.isLenderSide === 'true',
+    legs: [
+      { party: { arg: 'from' }, direction: 'out', kind: 'Held funds moved to the position’s new holder', side: 'lender', note: CONSOLIDATION_NOTE },
+      { party: { arg: 'to' }, direction: 'in', kind: 'Held funds received with the position', side: 'lender', note: CONSOLIDATION_NOTE },
+    ],
+  },
   {
     id: 'PerkPurchased.vpfiSpent',
     event: 'PerkPurchased',
@@ -1640,7 +1680,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   StandingInstructionsCleared: 'A setting; moves nothing.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
   PartialCollateralWithdrawn: 'Collateral released inside the borrower’s own vault.',
-  CollateralConsolidated: 'Collateral moved between vaults of positions the same wallet holds.',
   // Rolls and re-commits: the money stays behind the owner's own instruction.
   IntentLoanRolled: 'A roll moves nothing in or out of the owner’s holdings; the repayment was shown when made.',
   HeldRecommittedToIntent: 'A re-commit moves nothing in or out of the owner’s holdings.',

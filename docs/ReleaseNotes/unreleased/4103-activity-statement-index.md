@@ -34,6 +34,8 @@ A twelfth pass pairs events of one transaction by their order in its log rather 
 
 A thirteenth pass fixes four more cases. Interest the platform held for a lender and released to them at a sale is no longer counted a second time. A seller payment that reached the vault short now says so on its row. An integrator's share is placed with the payout account registered when it was paid, not with the integrator's id. And a quiet period no longer reads a loan's whole history, so a long history can no longer make every statement too busy to build.
 
+A fourteenth pass shows a position's backing following its token to a new holder: the collateral, or the lender's held funds, appears as a move out of the previous holder's vault and into the new holder's. Any extra held for the borrower that moves at the same time is noted as not stated by the event.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.

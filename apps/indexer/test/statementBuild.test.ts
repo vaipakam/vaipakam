@@ -108,6 +108,7 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
   'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
   'IntegratorShareSettled.amount': { delivered: true, integrator: INTEGRATOR_ID },
+  'CollateralConsolidated.lenderSide': { isLenderSide: true },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
   'FallbackCustodyMoved.retrySold': { move: FALLBACK_MOVE.RetryPulled },
@@ -1109,5 +1110,17 @@ describe('statement rows: review round 13 (#4106)', () => {
     expect(amounts(A)).toEqual(['25']);
     expect(amounts(B)).toEqual(['30']);
     expect(amounts(ID)).toEqual([]);
+  });
+});
+
+describe('statement rows: review round 14 (#4106)', () => {
+  it('states a consolidation as a move out of the previous holder and into the new one', () => {
+    const NEW = '0x' + 'd1'.repeat(20);
+    const moved = ev('CollateralConsolidated', { loanId: '1', isLenderSide: false, from: BORROWER, to: NEW, asset: WETH, amount: '700' });
+    const out = buildStatement(input(BORROWER, [moved])).rows;
+    expect(out.map((r) => [r.kind, r.direction, r.asset, r.amount])).toEqual([['Collateral moved to the position’s new holder', 'out', WETH, '700']]);
+    const inn = buildStatement(input(NEW, [moved])).rows;
+    expect(inn.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Collateral received with the position', 'in', '700']]);
+    expect(inn[0]!.note).toContain('not stated by this event');
   });
 });
