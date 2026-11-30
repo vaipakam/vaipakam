@@ -252,7 +252,9 @@ function isRow(v: unknown): v is StatementRow {
     isStrOrNull(v.unit) &&
     (v.valueReason === null || (VALUE_REASONS as readonly unknown[]).includes(v.valueReason)) &&
     Array.isArray(v.markCodes) &&
-    Array.isArray(v.marks)
+    v.markCodes.every((c) => typeof c === 'string') &&
+    Array.isArray(v.marks) &&
+    v.marks.every((t) => typeof t === 'string')
   );
 }
 

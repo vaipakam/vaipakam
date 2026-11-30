@@ -109,9 +109,10 @@ function StatementRowView({ row, explorer }: { row: StatementRow; explorer: stri
         {kindText(row.kind)}
         {row.markCodes.length > 0 ? (
           <>
-            {row.markCodes.map((c) => (
+            {row.markCodes.map((c, i) => (
               <span key={c} className="row-sub" style={{ display: 'block' }}>
-                {markText({ code: c, block: null, text: '' })}
+                {/* A code this app does not know keeps the indexer's own text. */}
+                {markText({ code: c, block: null, text: row.marks[i] ?? c })}
               </span>
             ))}
           </>

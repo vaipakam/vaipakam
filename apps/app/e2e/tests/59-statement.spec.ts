@@ -101,6 +101,9 @@ async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
             value: null,
             valueReason: 'amount not stated',
             priceDetail: 'The events do not state the opening fee charged on this loan.',
+            // A mark this app does not know: its own text is shown.
+            marks: ['A newer note the app has no words for.'],
+            markCodes: ['a-newer-mark'],
           }),
         ],
         nextAfter: null,
@@ -149,6 +152,7 @@ test('the statement shows values, empty cells with reasons, marks and the downlo
   await expect(page.getByText(/No event states this amount/)).toBeVisible();
   // The derived row says so; the statement's own mark is listed.
   await expect(page.getByText(/^Derived:/)).toHaveCount(1);
+  await expect(page.getByText('A newer note the app has no words for.')).toBeVisible();
   await expect(page.getByText(/to block 100/)).toBeVisible();
   // Totals and the per-loan view.
   await expect(page.getByText('Incomplete', { exact: false }).first()).toBeVisible();
