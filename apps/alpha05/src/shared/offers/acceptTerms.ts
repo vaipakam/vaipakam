@@ -10,6 +10,7 @@
  * The type list below is the contract's typehash, field for field; the unit
  * test reads `LibAcceptTerms.sol` and refuses any drift.
  */
+import type { AcceptTerms } from '../abi/contractStructs';
 import { encodeAbiParameters, keccak256 } from 'viem';
 import { TX_DEADLINE_SECONDS } from '@vaipakam/lib/txDeadline';
 
@@ -112,48 +113,9 @@ export interface StoredOffer {
   creatorFull: boolean;
 }
 
-export type AcceptTermsMessage = {
-  acceptor: Hex;
-  offerCreator: Hex;
-  offerKey: Hex;
-  offerType: number;
-  lendingAsset: Hex;
-  collateralAsset: Hex;
-  amount: bigint;
-  collateralAmount: bigint;
-  interestRateBps: bigint;
-  durationDays: bigint;
-  tokenId: bigint;
-  collateralTokenId: bigint;
-  quantity: bigint;
-  collateralQuantity: bigint;
-  assetType: number;
-  collateralAssetType: number;
-  prepayAsset: Hex;
-  useFullTermInterest: boolean;
-  allowsPartialRepay: boolean;
-  allowsPrepayListing: boolean;
-  allowsParallelSale: boolean;
-  refinanceTargetLoanId: bigint;
-  linkedLoanId: bigint;
-  parallelSaleOrderHash: Hex;
-  periodicInterestCadence: number;
-  riskAndTermsConsent: boolean;
-  acknowledgedIlliquidLendingAsset: Hex;
-  acknowledgedIlliquidCollateralAsset: Hex;
-  nonce: bigint;
-  deadline: bigint;
-  riskTermsHash: Hex;
-  acceptorFull: boolean;
-  acceptorMaxCStar: bigint;
-  acceptorAllowFullDowngrade: boolean;
-  /** The integrator named for a fee share (#3682): the one a kit link
-   *  carried (#3773) and the reader kept, else none. */
-  integrator: Hex;
-  /** #3713 — the taker confirmed a rate outside the warning band around the
-   *  term average; this app does not ask yet, so a rate outside is refused. */
-  rateFarFromAverageAcknowledged: boolean;
-};
+/** `LibAcceptTerms.AcceptTerms`, typed from the compiled ABI (#4096): the
+ *  message the acceptor signs and `acceptOffer` takes. */
+export type AcceptTermsMessage = AcceptTerms;
 
 /** A direct offer's key: the offer id, ABI-encoded and hashed. */
 export function directOfferKey(offerId: bigint): Hex {

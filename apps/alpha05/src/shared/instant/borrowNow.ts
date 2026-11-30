@@ -24,6 +24,7 @@
  */
 import { decodeEventLog, formatUnits, type Abi, type Log, type PublicClient } from 'viem';
 import { InstantMarketFacetABI } from '@vaipakam/contracts/abis';
+import type { InstantBorrowRequest, InstantBorrowResult, InstantPreviewResult, InstantSource } from '../abi/contractStructs';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
@@ -40,13 +41,10 @@ export const MAX_SOURCES = 16;
 /** `InstantMarketFacet.KIND_FIXED`: the only kind the market fills today. */
 export const KIND_FIXED = 0;
 
-export interface InstantSource {
-  /** 0 = an Auto-lend slot (`owner`, `slot`); 1 = a lender offer (`offerId`). */
-  kind: 0 | 1;
-  owner: Hex;
-  slot: number;
-  offerId: bigint;
-}
+/** One source as `borrowInstant` takes it: kind 0 = an Auto-lend slot
+ *  (`owner`, `slot`), kind 1 = a lender offer (`offerId`). Typed from the
+ *  compiled ABI, so the struct cannot drift from the contract. */
+export type { InstantSource };
 
 /** A source with what the app read about it, to order the list. */
 export interface Candidate {
@@ -251,20 +249,11 @@ export interface BorrowNowTerms {
   order: SourceOrder;
 }
 
-export interface InstantBorrowRequest {
-  lendingAsset: Hex;
-  collateralAsset: Hex;
-  amountWanted: bigint;
-  collateralOffered: bigint;
-  kind: number;
-  termDays: number;
-  maxRateBps: bigint;
-  allowsPartialRepay: boolean;
-  minTotal: bigint;
-  validUntil: bigint;
-  riskAndTermsConsent: boolean;
-  rateFarFromAverageAcknowledged: boolean;
-}
+/** The request `borrowInstant` and its preview take, typed from the compiled ABI. */
+export type { InstantBorrowRequest };
+
+/** `borrowingId` for a request that starts a new borrowing (#3808). */
+export const NEW_BORROWING = 0n;
 
 /** The request as the call carries it. `minTotal` is the least the
  *  borrower accepts: 0 for the question "what would fill", the figure shown
@@ -283,6 +272,7 @@ export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: 
     validUntil,
     riskAndTermsConsent: true,
     rateFarFromAverageAcknowledged: false,
+    borrowingId: NEW_BORROWING,
   };
 }
 
@@ -307,7 +297,7 @@ export interface BorrowNowPlan {
 
 /** The plan from `borrowInstant`'s result. */
 export function planFrom(result: unknown, sources: readonly InstantSource[]): BorrowNowPlan {
-  const [, fills] = result as readonly [bigint, readonly { sourceIndex: bigint; loanId: bigint; amount: bigint; rateBps: bigint; collateral: bigint }[]];
+  const [, fills] = result as InstantBorrowResult;
   const out: PlannedFill[] = fills.map((f) => ({ source: sources[Number(f.sourceIndex)]!, amount: f.amount, rateBps: f.rateBps, collateral: f.collateral }));
   return { fills: out, total: out.reduce((s, f) => s + f.amount, 0n), collateralLocked: out.reduce((s, f) => s + f.collateral, 0n) };
 }
@@ -331,13 +321,7 @@ export function previewBorrowCall(req: InstantBorrowRequest, sources: readonly I
 
 /** The preview from `previewBorrowInstant`'s result. */
 export function previewFrom(result: unknown, sources: readonly InstantSource[]): BorrowPreview {
-  const [fills, skipped, , fromVault, fromWallet] = result as readonly [
-    readonly { sourceIndex: bigint; amount: bigint; rateBps: bigint; collateral: bigint }[],
-    readonly { sourceIndex: bigint; reason: Hex }[],
-    bigint,
-    bigint,
-    bigint,
-  ];
+  const [fills, skipped, , fromVault, fromWallet] = result as InstantPreviewResult;
   // A preview naming a source the app did not send is refused, never read
   // as some other source.
   const at = (i: bigint): InstantSource => {

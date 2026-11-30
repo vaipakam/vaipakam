@@ -34,6 +34,7 @@ import { LenderIntentFacetABI, LenderIntentViewFacetABI, LendingBalanceFacetABI,
 import { CONFIG, RISK_PREVIEW } from '../offers/reads';
 import { readIntentGates, type IntentGate } from '../offers/intents';
 import { batchCall, type BatchStep } from '../tx/batch';
+import type { SetLenderIntentArgs } from '../abi/contractStructs';
 import { parseAmount, parseDays, parseRateBps, type ParseError } from '../post/postModel';
 import { presetSteps, type EffectivePreset, type LendPreset } from './preset';
 
@@ -295,7 +296,7 @@ export function setupSteps(
         // re-set of the same floor needs none.
         { linkKind: base?.linkKind ?? 0, linkMarginBps: base?.linkMarginBps ?? 0, rateFarFromAverageAcknowledged: false },
         validUntil,
-      ],
+      ] satisfies SetLenderIntentArgs,
     },
   ];
   if (p.fund > 0n) steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [draft.lending, p.fund] });
