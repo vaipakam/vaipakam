@@ -1545,6 +1545,11 @@ mainnet deploy.
 | B8 | Never statements watched live, and the response drills | Section 21.6, the watcher list, the drill records | #3961 | Watchers armed on every chain; each drill's record names the present design, holders and host | Mainnet |
 | B9 | First-time user tests | Section 21.7, the mistake lists | #3962 | Every finding answered | Mainnet |
 | B10 | The feature ledger: every function, design, screen, pass and decision ends in a statement, and the human pass | Section 23, the ledger file in the folder | #3965 | Every item of every list has an outcome; the check green on the tagged commit; every finding of the human pass answered | Tag |
+| C1 | The phase manifest: every contract in one phase, and nothing in the phase 1 build that calls a later phase | `AuditReadinessDesign.md` section 4 | #4111 | The leave-out check green; the phase 1 catalogue passes on the phase 1 build alone | Tag |
+| C2 | The change table: every route by which code, a pointer, a limit or a setting can change has a row and a class | `AuditReadinessDesign.md` section 5 | #4112 | The check green on the tagged commit; the security read of the route list recorded | Tag, and the chain reading at each deploy |
+| C3 | The lock steps, built and tested | `AuditReadinessDesign.md` section 5.4 | #4113 | Each step's tests pass; the published conditions are in the table | Tag |
+| C4 | The audit pack, with the timeline | `AuditReadinessDesign.md` sections 6 and 7 | #4114 | The pack generated at the tagged commit | Tag |
+| C5 | Review funding: who applies, the firm checked against each programme's own list, the share of the cost the platform pays, each programme's status at the time of applying | The owner's private record | #4114 | The owner's recorded decision | Before any engagement is signed |
 
 **How a row cannot be missed.**
 
