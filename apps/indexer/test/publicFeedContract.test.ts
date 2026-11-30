@@ -224,7 +224,7 @@ describe('(a) each route takes only the parameters it lists', () => {
 
   it('pins the parameters the feed fixes itself', () => {
     expect(Object.fromEntries(FEED_ROUTES.filter((r) => r.fixed).map((r) => [r.path, r.fixed]))).toEqual({
-      '/offers/active': { excludeExpired: '1', excludeUnknownExpiry: '1' },
+      '/offers/active': { excludeExpired: '1', excludeUnknownExpiry: '1', excludeTakeoverOffers: '1' },
     });
   });
 

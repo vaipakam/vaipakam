@@ -97,6 +97,9 @@ export const ACCEPT_ERROR_NAMES = [
   'NetworkClosing',
   // #3805 — whoever holds the offer's position token now is flagged.
   'SanctionedOfferHolder',
+  // #3844 — an offer posted for one named loan's obligation handover; only
+  // that handover consumes it.
+  'TakeoverOffer',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -171,6 +174,7 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   RateRangeEmpty: 'rateRangeEmpty',
   NetworkClosing: 'networkClosing',
   SanctionedOfferHolder: 'flaggedHolder',
+  TakeoverOffer: 'takeoverOffer',
 };
 
 /**

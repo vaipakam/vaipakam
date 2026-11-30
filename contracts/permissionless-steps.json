@@ -104,10 +104,6 @@
       "class": "user",
       "why": "the lender lists its own loan"
     },
-    "EarlyWithdrawalSettleFacet.completeLoanSale(uint256)": {
-      "class": "user",
-      "why": "completes the lender's own sale; an accepted sale offer completes it automatically"
-    },
     "EncumbranceMutateFacet.refreshTierExclusion(uint256[])": {
       "class": "keeper",
       "pass": "protocolUpkeep",
@@ -190,9 +186,15 @@
       "class": "user",
       "why": "the slot owner's own instant-market consents"
     },
+    "InstantTakeoverFacet.sellToSlot(uint256,address,uint8,uint256,uint64)": {
+      "class": "gap",
+      "issue": "#3790",
+      "why": "the holder sells its own position to a slot that buys existing loans at the slot's price; anyone else may run it only under the holder's live AtPrice instruction, which pays the holder exactly its price. The keeper pass that runs live instructions is the keeper thread's, after K2, shipped disarmed"
+    },
     "InstantTakeoverFacet.takeoverInstant(uint256,address,uint8,uint64)": {
-      "class": "user",
-      "why": "the lender hands its own loan to a consenting slot; the caller is gated by the direct-sale verdict (the holder, or a keeper holding the holder's direct-sale mandate)"
+      "class": "gap",
+      "issue": "#3790",
+      "why": "the holder hands its own loan to a consenting slot at face value; anyone else may run it only under the holder's live FaceValue instruction. The keeper pass that runs live instructions is the keeper thread's, after K2, shipped disarmed"
     },
     "LenderIntentFacet.rollIntentLoan(uint256)": {
       "class": "keeper",
@@ -267,6 +269,10 @@
     "OfferCreateFacet.createOfferWithPermit(struct:LibVaipakam.CreateOfferParams,struct:ISignatureTransfer.PermitTransferFrom,bytes,uint64)": {
       "class": "user",
       "why": "the offer creator's own offer"
+    },
+    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64)": {
+      "class": "user",
+      "why": "the creator posts its own borrower offer, with its own collateral, naming the loan whose obligation it offers to take over; it serves the creator alone, so no keeper is owed"
     },
     "OfferCreateFacet.getUserVault(address)": {
       "class": "user",
@@ -1181,6 +1187,31 @@
     "ProfileFacet.setOfferKeeperEnabled(uint256,address,bool)": {
       "class": "user",
       "why": "the holder of an open offer's position token chooses the keepers that may act on its own offer. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "LenderAdvanceFacet.setAdvanceSlot(address,address,uint8,bool,uint16)": {
+      "class": "user",
+      "why": "a slot owner sets or clears its own slot's consent to advance on loans; no step waits on it"
+    },
+    "LenderAdvanceFacet.takeAdvance(uint256,address,uint8,uint256,uint256,uint256,uint64)": {
+      "class": "user",
+      "why": "the lender position's holder borrows against its own position (refused for anyone else by the rule the entry runs); no step waits on it"
+    },
+    "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool)": {
+      "class": "user",
+      "why": "a slot owner sets or clears its own slot's consent to buy existing loans; no step waits on it"
+    },
+    "LenderCashOutFacet.previewSellNow(uint256,address,struct:LenderCashOutFacet.CashSource[],uint256)": {
+      "class": "user",
+      "why": "a preview read by eth_call: it runs the fills and unwinds each, so nothing it does remains"
+    },
+    "LenderCashOutFacet.sellNow(uint256,struct:LenderCashOutFacet.CashSource[],uint256,uint256,uint64)": {
+      "class": "user",
+      "why": "the holder's own sale of its position, run through each route's own checks; any other caller is refused; no step waits on it"
+    },
+    "LenderSideFacet.payAdvance(uint256)": {
+      "class": "gap",
+      "issue": "#3760",
+      "why": "moves what was set aside for an advance into its slot owner's vault; the amounts are the same whoever calls and whenever, and the holder's own claim runs it too. The keeper pass is to be built, disarmed, by the keeper thread"
     },
     "RateReference.update(address)": {
       "class": "keeper",

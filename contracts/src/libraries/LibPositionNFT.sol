@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibReentrancyGuard} from "./LibReentrancyGuard.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /// @dev The PositionNFT surface the Diamond reaches (#3205). Declared here
 ///      rather than imported from the contract so every facet that reads a
@@ -19,6 +20,7 @@ interface IPositionNFTCore {
     function holderOf(uint256 tokenId) external view returns (address);
     function transferCount(uint256 tokenId) external view returns (uint256);
     function isLocked(address holder) external view returns (bool);
+    function lockEpochOf(address holder) external view returns (uint256);
     function balanceOf(address holder) external view returns (uint256);
     function tokenOfOwnerByIndex(address holder, uint256 index) external view returns (uint256);
     function mint(address to, uint256 tokenId) external;
@@ -175,6 +177,20 @@ library LibPositionNFT {
         assembly {
             es.slot := position
         }
+    }
+
+    /// @notice #3667 part A — the platform's own position tokens are not an
+    ///         asset it admits: not an offer's or a standing intent's lending
+    ///         or collateral asset (a rental's asset is its lending asset), and
+    ///         not a plain vault deposit (SecondaryDebtMarketDesign §4). A
+    ///         position held by a vault has no wallet to claim it, and pledging
+    ///         one is a later owner decision, so the safe state is a refusal.
+    ///         The one check every admission point calls.
+    /// @dev    The record's address is the one the Diamond was wired with,
+    ///         never a per-call setting. Before it is wired nothing is one.
+    function requireNotPositionToken(address asset) internal view {
+        address record = _storage().core;
+        if (record != address(0) && asset == record) revert IVaipakamErrors.PositionTokenNotAccepted();
     }
 
     // ─── #3413 transfer cooldown, #3710 state number ─────────────────────
@@ -399,6 +415,13 @@ library LibPositionNFT {
     function isHolderLocked(address holder) internal view returns (bool) {
         address a = _storage().core;
         return a != address(0) && IPositionNFTCore(a).isLocked(holder);
+    }
+
+    /// @notice `holder`'s lock count at the core: rises on every lock
+    ///         (#3790 K2). 0 with no core installed.
+    function lockEpochOf(address holder) internal view returns (uint256) {
+        address a = _storage().core;
+        return a == address(0) ? 0 : IPositionNFTCore(a).lockEpochOf(holder);
     }
 
     // ─── Mint and retire ─────────────────────────────────────────────────

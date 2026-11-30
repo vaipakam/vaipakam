@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -288,19 +289,6 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         return (uint64(o), uint64(c), pausedAsset);
     }
 
-    /// @notice #3618 follow-up — the latest new end an extension may give
-    ///         `loanId` because of the lend-until time of the intent that made
-    ///         it, or 0 when none binds (not an intent loan, no lend-until
-    ///         time, or the intent's owner no longer holds the lender
-    ///         position). `extendLoanInPlace` refuses a later end with
-    ///         {AutoExtendPastLendUntil}; a keeper folds this into the caps'
-    ///         expiry bound when it sizes an extension.
-    /// @param  loanId The loan.
-    /// @return lendUntil The bound, or 0.
-    function getAutoExtendLendUntil(uint256 loanId) external view returns (uint64 lendUntil) {
-        return LibIntentTerms.extensionBound(LibVaipakam.storageSlot().loans[loanId]);
-    }
-
     /// @dev The one statement of the extension window (#2738),
     ///      {LibAutoExtend}, read by the executor and by
     ///      {getAutoExtendWindow}.
@@ -438,6 +426,12 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // (its holder, or the holder's replacement once one retired it).
         LibTerms.requireMayOpen(LibProtectedAccount.manager(borrowerNftOwner));
         LibTerms.requireMayOpen(LibProtectedAccount.manager(lenderNftOwner));
+
+        // #3760 — never while an advance is open on the lender position: its
+        // repayment rests on the loan's due date (LenderCashOutDesign §6.5).
+        // Money already set aside for a closed advance waits for the slot
+        // owner whatever the due date, so it does not refuse the extension.
+        LibAdvance.requireNoOpenAdvance(s, loanId);
 
         // ── Both-side cap consent + staleness fence ──────────────────
         // Borrowing A ruling 2 — the borrower's limits are the borrowing's

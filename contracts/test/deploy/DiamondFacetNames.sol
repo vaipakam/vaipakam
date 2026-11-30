@@ -169,8 +169,10 @@ abstract contract DiamondFacetNames {
     ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
     ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
     ///      `RewardStagingViewFacet` (EIP-170).
-    ///      147 → 148 with `FlashLoanFacet` (#3748, flash lending on a lender's lending balance).
-    function cutFacetNames() internal pure returns (string[148] memory) {
+    ///      147 → 151 with `LenderCashOutFacet`, `LenderAdvanceFacet` and
+    ///      `LenderSideFacet` (#3760) and `PositionWorthFacet` (#3667 part D).
+    ///      151 → 152 with `FlashLoanFacet` (#3748, flash lending on a lender's lending balance).
+    function cutFacetNames() internal pure returns (string[152] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -381,6 +383,11 @@ abstract contract DiamondFacetNames {
             // #3902 — split off near-full facets (EIP-170).
             "EarlyWithdrawalSettleFacet",
             "RewardStagingViewFacet",
+            "LenderCashOutFacet",
+            "LenderAdvanceFacet",
+            "LenderSideFacet",
+            // The one public read of a position's worth (#3667 part D).
+            "PositionWorthFacet",
             // Flash lending on a lender's lending balance (#3748).
             "FlashLoanFacet",
             "SwapToRepayFacet",

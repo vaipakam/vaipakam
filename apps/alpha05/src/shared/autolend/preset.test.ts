@@ -55,15 +55,20 @@ describe('relendState (#3761 §3.2)', () => {
     expect(relendPreselected(s, 'running')).toBe(true);
   });
 
+  it('clears a retired bit the keeper still holds, which the protocol would refuse to take back', () => {
+    const s = relendState(settings(true, [{ keeper: KEEPER, actions: 0x01 | 0x08 | (1 << 6) }]), KEEPER, false);
+    expect(s).toEqual({ kind: 'grant', changes: [{ kind: 'actions', keeper: KEEPER, actions: (1 << 6) | AUTO_ROLL }], regain: [], kept: 1 << 6 });
+  });
+
   it('is given when access is on and the keeper already holds the roll', () => {
     expect(relendState(settings(true, [{ keeper: KEEPER, actions: AUTO_ROLL }]), KEEPER, false)).toEqual({ kind: 'given' });
   });
 
   it('is not pre-selected where access is off and other keepers are approved, and lists them', () => {
-    const s = relendState(settings(false, [{ keeper: OTHER, actions: 1 << 0 }]), KEEPER, false);
+    const s = relendState(settings(false, [{ keeper: OTHER, actions: 1 << 5 }]), KEEPER, false);
     expect(s.kind).toBe('grant');
     if (s.kind !== 'grant') return;
-    expect(s.regain).toEqual([{ keeper: OTHER, actions: 1 << 0 }]);
+    expect(s.regain).toEqual([{ keeper: OTHER, actions: 1 << 5 }]);
     expect(relendPreselected(s, 'running')).toBe(false);
   });
 
@@ -75,7 +80,7 @@ describe('relendState (#3761 §3.2)', () => {
   });
 
   it('states a full whitelist rather than build a call the protocol refuses', () => {
-    const five = ['6', '7', '8', '9', 'a'].map((n) => ({ keeper: `0x${n.repeat(40)}` as Hex, actions: 1 }));
+    const five = ['6', '7', '8', '9', 'a'].map((n) => ({ keeper: `0x${n.repeat(40)}` as Hex, actions: 0x20 }));
     expect(relendState(settings(true, five), KEEPER, false)).toEqual({ kind: 'full' });
   });
 });
@@ -87,7 +92,7 @@ describe('openingPreset', () => {
   it('opens on the remembered choices, and never on re-lending where access would bring others back', () => {
     const remembered = { ...PRESELECTED, takeover: false };
     expect(openingPreset(remembered, null)).toEqual(remembered);
-    const regain = relendState(settings(false, [{ keeper: OTHER, actions: 1 }]), KEEPER, false);
+    const regain = relendState(settings(false, [{ keeper: OTHER, actions: 0x20 }]), KEEPER, false);
     expect(openingPreset(null, regain).relend).toBe(false);
   });
   it('opens on re-lending only where the keeper runs the roll step (#3763 rule 7)', () => {
@@ -129,12 +134,12 @@ describe('effectivePreset (#3761 §3.1)', () => {
   it('sends no keeper change when switched off, given, or unconfirmed', () => {
     expect(effectivePreset({ ...PRESELECTED, relend: false }, grant, 'available', null)).toMatchObject({ keeper: [], relend: 'off' });
     expect(effectivePreset(PRESELECTED, { kind: 'given' }, 'available', null)).toMatchObject({ keeper: [], relend: 'given' });
-    const regain = relendState(settings(false, [{ keeper: OTHER, actions: 1 }]), KEEPER, false);
+    const regain = relendState(settings(false, [{ keeper: OTHER, actions: 0x20 }]), KEEPER, false);
     expect(effectivePreset(PRESELECTED, regain, 'available', null)).toMatchObject({ keeper: [], relend: 'unconfirmed' });
     if (regain.kind !== 'grant') throw new Error('grant');
     expect(effectivePreset(PRESELECTED, regain, 'available', regainKey(regain.regain))).toMatchObject({ relend: 'granted' });
     // A list that moved after the confirmation is not the list confirmed.
-    expect(effectivePreset(PRESELECTED, regain, 'available', regainKey([{ keeper: OTHER, actions: 3 }]))).toMatchObject({ relend: 'unconfirmed' });
+    expect(effectivePreset(PRESELECTED, regain, 'available', regainKey([{ keeper: OTHER, actions: 0x60 }]))).toMatchObject({ relend: 'unconfirmed' });
   });
 });
 

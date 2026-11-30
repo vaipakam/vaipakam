@@ -69,6 +69,10 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
@@ -718,7 +722,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](149);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1400,8 +1404,30 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRewardStagingViewFacetSelectors()
         });
-        // #3748 — flash lending on a lender's lending balance.
+        // #3760 — lender cash-out: the door, the advance, the order of payment.
         cuts[148] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderCashOutFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderCashOutFacetSelectors()
+        });
+        cuts[149] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderAdvanceFacetSelectors()
+        });
+        cuts[150] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderSideFacetSelectors()
+        });
+        // #3667 part D — the one public read of a position's worth.
+        cuts[151] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPositionWorthFacetSelectors()
+        });
+        // #3748 — flash lending on a lender's lending balance.
+        cuts[152] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFlashLoanFacetSelectors()

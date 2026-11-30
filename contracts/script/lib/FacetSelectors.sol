@@ -466,7 +466,7 @@ library FacetSelectors {
         s[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
-    /// @notice Full external selector surface of {FallbackCustodyFacet} (8).
+    /// @notice Full external selector surface of {FallbackCustodyFacet} (9).
     ///
     /// @dev    #1566 slice 2. The fallback flows - entering the fallback, the
     ///         retried swap and the disposal of the fallback collateral - moved
@@ -487,7 +487,7 @@ library FacetSelectors {
     ///         refresh and the tests cannot disagree about the surface, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function fallbackCustody() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = FallbackCustodyFacet.enterFallback.selector;
         s[1] = FallbackCustodyFacet.retryFallbackSwap.selector;
         s[2] = FallbackCustodyFacet.disposeFallbackCustody.selector;
@@ -497,6 +497,8 @@ library FacetSelectors {
         s[5] = FallbackCustodyFacet.getFallbackEnd.selector;
         s[6] = FallbackCustodyFacet.setFallbackEndWaitDays.selector;
         s[7] = FallbackCustodyFacet.getFallbackEndWaitDays.selector;
+        // #3760 — the retry's distribution, moved off ClaimFacet.
+        s[8] = FallbackCustodyFacet.distributeRetryProceeds.selector;
     }
 
     /// @notice Full external selector surface of {SwapAttemptFacet} (1).

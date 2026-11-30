@@ -29,7 +29,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { chainValidUntil } from '../tx/deadline';
 import { isRevert } from '../tx/simulate';
 import { VPFITokenFacetABI } from '@vaipakam/contracts/abis';
-import { changeCall, networkKeeper, PROFILE_ABI, MAX_KEEPERS, readKeeperSettings, type KeeperChange, type KeeperGrant, type KeeperSettings } from '../keepers/keepers';
+import { changeCall, liveActions, networkKeeper, PROFILE_ABI, MAX_KEEPERS, readKeeperSettings, type KeeperChange, type KeeperGrant, type KeeperSettings } from '../keepers/keepers';
 import type { BatchStep } from '../tx/batch';
 import { readKeeperSteps, ROLL_STEP, runnerState, type RunnerState } from '../keepers/keeperSteps';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -84,8 +84,10 @@ export type RelendState =
   /** The changes the batch would carry. `regain` lists every keeper approval
    *  that switching keeper access back on would bring back (empty when access
    *  is on or nothing is approved); a non-empty list must be confirmed.
-   *  `kept` is every other action the platform's keeper already holds: the
-   *  batch adds the roll beside them and removes none. */
+   *  `kept` is every other grantable action the platform's keeper already
+   *  holds: the batch adds the roll beside them and removes none of them. A
+   *  retired bit it still holds grants nothing and is refused on the way
+   *  back, so the batch clears it. */
   | { kind: 'grant'; changes: KeeperChange[]; regain: KeeperGrant[]; kept: number };
 
 /** The re-lend line's state from the wallet's keeper settings. */
@@ -101,10 +103,10 @@ export function relendState(settings: KeeperSettings | null, keeper: Hex | null,
     if (settings.keepers.length >= MAX_KEEPERS) return { kind: 'full' };
     changes.push({ kind: 'approve', keeper, actions: AUTO_ROLL });
   } else if (!holdsRoll) {
-    changes.push({ kind: 'actions', keeper, actions: grant.actions | AUTO_ROLL });
+    changes.push({ kind: 'actions', keeper, actions: liveActions(grant.actions) | AUTO_ROLL });
   }
   if (!settings.access) changes.push({ kind: 'access', on: true });
-  const kept = grant !== null ? grant.actions & ~AUTO_ROLL : 0;
+  const kept = grant !== null ? liveActions(grant.actions) & ~AUTO_ROLL : 0;
   return { kind: 'grant', changes, regain: settings.access ? [] : settings.keepers, kept };
 }
 

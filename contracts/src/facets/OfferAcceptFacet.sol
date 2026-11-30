@@ -75,7 +75,7 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
  *
  *      On accept, initiates the loan via cross-facet call to
  *      {LoanFacet.initiateLoan} and auto-completes any linked lender-sale
- *      vehicle ({EarlyWithdrawalSettleFacet.completeLoanSale}) or borrower-offset
+ *      vehicle ({EarlyWithdrawalSettleFacet.completeLoanSaleInternal}) or borrower-offset
  *      offer ({PrecloseOffsetFacet.completeOffset}) atomically.
  */
 contract OfferAcceptFacet is
@@ -820,6 +820,9 @@ contract OfferAcceptFacet is
         if (s.collectionOffer[offerId].set.kind != LibVaipakam.CollateralSetKind.None) {
             revert CollectionParentNotFillable(offerId);
         }
+        // #3844 — an offer posted to take over a loan's obligation is consumed
+        // only by that loan's handover, never opened into a new loan.
+        if (s.takeoverOfferLoan[offerId] != 0) revert TakeoverOfferNotFillable(offerId);
         // T-407-C (#566) Codex P1 — a partially-filled offer (amountFilled
         // > 0 but not yet dust-closed, so accepted == false) is a
         // matchOffers-managed entity: the matcher consumes its remaining
@@ -2058,7 +2061,13 @@ contract OfferAcceptFacet is
         // #3744 — the holder of the offer's position token (the creator side
         // of the loan, once the token moved) is flagged by the sanctions
         // oracle. APPENDED.
-        SanctionedOfferHolder
+        SanctionedOfferHolder,
+        // #3844 — the offer was posted to take over a loan's obligation
+        // (`OfferCreateFacet.createTakeoverOffer`); only that loan's handover
+        // consumes it, so `_acceptOffer` reverts `TakeoverOfferNotFillable`.
+        // Ordered where `_acceptOffer` orders it, beside the collection-parent
+        // refusal. APPENDED.
+        TakeoverOffer
     }
 
     /// @notice Projection of the loan that would land if the supplied

@@ -6,7 +6,7 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
-import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
+import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
@@ -89,10 +89,6 @@ contract EarlyWithdrawalFacet is
     ///         its stored/economic identity unified, so it can't be safely sold
     ///         until the held VPFI is resolved. See LenderSaleVehicleRedesign.md D1.
     error SalePositionNotConsolidatable();
-    /// @notice A keeper listed a lender's loan above the loan's own rate
-    ///         (#3353 keeper scope, G9). The seller pays any above-rate
-    ///         shortfall out of the sale, so only the holder may choose one.
-    error KeeperSaleRateAbove(uint256 saleRateBps, uint256 loanRateBps);
     /// @notice Lender-sale lifecycle (design item 1 + borrower action window) —
     ///         the seller-chosen listing window is outside the permitted
     ///         [MIN_SALE_LISTING_SECONDS, MAX_SALE_LISTING_SECONDS] range, or,
@@ -218,9 +214,8 @@ contract EarlyWithdrawalFacet is
         // the verdict reports:
         //   • the global and per-asset pauses; the Tier-1 screens of the caller
         //     and of the lender-position holder (#819 — the proceeds settle to
-        //     the holder, and a keeper caller would leave it unscreened);
-        //   • who may list (Phase 6): the current lender-NFT owner, or a keeper
-        //     authorised for the InitEarlyWithdraw action;
+        //     the holder);
+        //   • who may list: the current lender-NFT owner only (#3790 K2);
         //   • an Active loan with an ERC-20 principal (NFT rental sale is not
         //     supported) and ERC-20 collateral (#951 — the vehicle escrows no
         //     collateral; NFT-collateral sale is #974);
@@ -244,23 +239,12 @@ contract EarlyWithdrawalFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // The exiting lender (current lender-NFT holder) is the sale offer's
-        // real creator — proceeds and cancel authority bind to them, NOT to a
-        // keeper caller (#951). The verdict has authorised the caller; a
-        // keeper's action is charged against its service capacity (#1219).
+        // creator; the verdict has refused every other caller (#3790 K2: a
+        // listing is a price decision, the holder's alone).
         address seller = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        if (msg.sender != seller && msg.sender != address(this)) {
-            LibServiceCapacity.chargeKeeper();
-        }
         // #3339 — a seller under the holder lock lists at the loan's own rate
         // or below (the completion re-checks the shortfall itself).
         LibProtectedAccount.requireLockedSaleRate(seller, interestRateBps, loan.interestRateBps);
-        // #3353 keeper scope (G9) — a listing above the loan's own rate makes
-        // the seller pay the difference to the buyer out of the sale, so that
-        // price is the holder's to choose, never a keeper's: a keeper-started
-        // listing is at the loan's own rate or below.
-        if (msg.sender != seller && interestRateBps > loan.interestRateBps) {
-            revert KeeperSaleRateAbove(interestRateBps, loan.interestRateBps);
-        }
 
         // #951 (redesign D1) — consolidate the lender position to its CURRENT
         // holder (the seller) BEFORE listing, re-anchoring both `loan.lender` and
@@ -273,12 +257,15 @@ contract EarlyWithdrawalFacet is
         // D1/D2). `Tier1Strict` reverts on a sanctioned current holder — matching
         // this entry's Tier-1 gate. A position carrying unreserved held-for-lender
         // VPFI can't be consolidated (#597) and therefore can't be sold yet.
+        // Run on ConsolidationFacet (the orchestrator is inlined once there,
+        // the #658 pattern), so this facet keeps its EIP-170 room.
         if (
-            LibConsolidation.consolidateToHolder(
-                loanId,
-                /* isLenderSide */ true,
-                LibConsolidation.Ctx.Tier1Strict
-            ) == LibConsolidation.Result.Skipped
+            abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(ConsolidationFacet.consolidateStrictInternal, (loanId, true)), bytes4(0)
+                ),
+                (uint8)
+            ) == uint8(LibConsolidation.Result.Skipped)
         ) {
             revert SalePositionNotConsolidatable();
         }

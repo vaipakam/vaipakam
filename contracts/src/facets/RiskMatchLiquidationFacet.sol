@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -942,7 +943,10 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 unpaid = loan.principal;
         LibInterestLedger.writeOffPrincipal(s, loan);
         if (lenderProceeds > 0) {
-            s.heldForLender[loan.id] += lenderProceeds;
+            // #3760 — through the one lender-side writer: an open advance
+            // takes its part; the held store and the reservation carry the
+            // holder's.
+            lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
             if (loan.principalAsset == s.vpfiToken) {
                 LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.principalAsset, lenderProceeds);
@@ -964,19 +968,25 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             );
             LibSanctionedLock.endMoveOut(s);
             LibLoanCollateral.reduce(loan, dust);
-            if (loan.collateralAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.collateralAsset, dust);
-            }
         }
         LibEncumbrance.releaseCollateralLien(loan.id);
-        s.lenderClaims[loan.id] = LibVaipakam.ClaimInfo({
+        // #3760 — the final row through the one writer: the loan ends here, so
+        // an open advance closes, taking its part of the dust in kind and
+        // stating anything still unpaid as its shortfall.
+        uint256 dustKept = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
             asset: dust > 0 ? loan.collateralAsset : loan.principalAsset,
             amount: dust,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
             claimed: false
-        });
+        }));
+        // VPFI has a user-facing exit from the vault: reserve the holder's
+        // part of the dust until the claim (the advance's part is reserved by
+        // the host under its own lien).
+        if (dust > 0 && loan.collateralAsset == s.vpfiToken) {
+            LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.collateralAsset, dustKept);
+        }
         // #1132 — both holders' fail-closed markers at the terminal host.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -1110,14 +1120,16 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // holder claims them via `claimAsLender` (NFT-owner-gated,
                 // sanctions-checked), which also burns the lender NFT and
                 // settles the loan once the borrower side clears.
-                LibVaipakam.storageSlot().lenderClaims[loan.id] = LibVaipakam.ClaimInfo({
+                // #3760 — through the one lender-side writer; the holder's part
+                // is what the row keeps and what is reserved below.
+                lenderProceeds = LibLenderSide.setFinal(LibVaipakam.storageSlot(), loan.id, LibVaipakam.ClaimInfo({
                     asset: loan.principalAsset,
                     amount: lenderProceeds,
                     assetType: LibVaipakam.AssetType.ERC20,
                     tokenId: 0,
                     quantity: 0,
                     claimed: false
-                });
+                }));
                 // #998 S10 (#1006 / #1132) — both holders' fail-closed markers
                 // (lender for the `lenderClaims` row above, borrower for any
                 // `_retainInternalMatchResidual` over-collateralized residual) are
@@ -1148,7 +1160,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // `heldForLender` is the same accumulator Preclose uses; the
                 // adds compose.)
                 LibVaipakam.Storage storage sa = LibVaipakam.storageSlot();
-                sa.heldForLender[loan.id] += lenderProceeds;
+                lenderProceeds = LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
                 // #998 S10 (#1006) — a PARTIAL internal match parks this leg's
                 // lender proceeds into `heldForLender` for a LATER terminal claim.
                 // The match is HF-gated (oracle up here), so record the frozen
@@ -1201,14 +1213,14 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // `_payLeg` deposited into `loan.lender`'s vault). This
                 // overwrites any stale at-fallback snapshot lender claim
                 // with the match proceeds owed to the current holder.
-                s.lenderClaims[loan.id] = LibVaipakam.ClaimInfo({
+                lenderProceeds = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
                     asset: loan.principalAsset,
                     amount: lenderProceeds,
                     assetType: LibVaipakam.AssetType.ERC20,
                     tokenId: 0,
                     quantity: 0,
                     claimed: false
-                });
+                }));
                 // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
                 // recorded centrally at the `InternalMatched` transition (terminalize).
                 // #585 — VPFI proceeds reservation (see the Active branch).
@@ -1295,7 +1307,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // BOTH the matched principal and the residual. See the Active
             // partial branch.
             if (lenderProceeds > 0) {
-                s.heldForLender[loan.id] += lenderProceeds;
+                lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
                 // #998 S10 (#1006) — same as the Active partial branch: record the
                 // frozen marker now (match is HF-gated, oracle up) since these
                 // held proceeds are claimed at a LATER terminal that can run during
@@ -1396,14 +1408,15 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // leg was already stamped at the `heldForLender +=` above.
                 // The matched proceeds already exited; the lender's collateral
                 // claim is the row's dust (zero when the row is empty).
-                s.lenderClaims[loan.id] = LibVaipakam.ClaimInfo({
+                // #3760 — through the one lender-side writer.
+                LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
                     asset: loan.collateralAsset,
                     amount: row,
                     assetType: LibVaipakam.AssetType.ERC20,
                     tokenId: 0,
                     quantity: 0,
                     claimed: false
-                });
+                }));
                 // Fallback shortfall written off — loan terminal. #1808 — the
                 // owed principal is kept, so a seller claim on this loan still
                 // ranks behind the holder's principal.
@@ -1475,8 +1488,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             snap.borrowerCollateral = newCollat - lenderSlice - treasurySlice;
             snap.treasuryPrincipalDue = _scaleDown(snap.treasuryPrincipalDue, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
 
-            LibVaipakam.ClaimInfo storage lenderClaim = s.lenderClaims[loan.id];
-            lenderClaim.amount = snap.lenderCollateral;
+            LibLenderSide.setFinalAmount(s, loan.id, snap.lenderCollateral);
             LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loan.id];
             borrowerClaim.amount = snap.borrowerCollateral;
             borrowerClaim.claimed = snap.borrowerCollateral == 0;

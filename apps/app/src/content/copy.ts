@@ -2166,8 +2166,8 @@ const copySource = {
   transferOb: {
     title: 'Hand this loan to another borrower',
     blurb:
-      'Another borrower with a matching standing borrow request can take over this debt. They pledge their own collateral (at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
-    pickLabel: 'Matching borrow requests',
+      'Another borrower can take over this debt by posting a borrow request for this loan. They pledge their own collateral (at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
+    pickLabel: 'Borrow requests posted for this loan',
     candidateLine: tmpl(
       'Request #{{offerId}} — {{rate}} yearly for {{duration}}, pledging {{collateral}}',
       ['offerId', 'rate', 'duration', 'collateral'],
@@ -2183,8 +2183,8 @@ const copySource = {
     selected: tmpl('Handing over to request #{{offerId}}.', ['offerId']),
     changePick: 'Pick a different request',
     noneFound:
-      'No standing borrow request currently matches this loan (same assets, enough collateral, and a term that ends before your due date). Check back later — or use another path above.',
-    checking: 'Looking for matching borrow requests…',
+      'No borrow request posted for this loan fits it right now (same assets, enough collateral, and a term that ends before your due date). Only a request posted for this loan can take it over. Check back later — or use another path above.',
+    checking: 'Looking for borrow requests posted for this loan…',
     bookUnavailable:
       'We couldn’t load the request book right now — retrying. The other paths above stay available.',
     action: 'Review handover',
@@ -3578,7 +3578,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you — start an early close, extend a loan, list a position for sale. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3587,34 +3587,11 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      initPreclose: {
-        label: 'Start closing a loan early for me',
-        side: 'acts on loans you borrowed',
-        blurb:
-          'Begin any early-close path on a loan where you are the borrower. The payoff still comes from your wallet under your standing approvals.',
-      },
-      completeOffset: {
-        label: 'Finish an offset close for me',
-        side: 'acts on loans you borrowed',
-        blurb: 'Complete a preclose-by-offset once its offer has been accepted.',
-      },
       extend: {
         label: 'Extend a loan in place for me',
         side: 'acts on loans you borrowed',
         blurb:
           'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
-      },
-      initEarlyWithdraw: {
-        label: 'List my loan position for sale',
-        side: 'acts on loans you funded',
-        blurb:
-          'Start a lender early exit by listing a loan you funded. The proceeds still pay only you.',
-      },
-      completeLoanSale: {
-        label: 'Finish a position sale for me',
-        side: 'acts on loans you funded',
-        blurb:
-          'Complete an accepted position sale, moving the loan to its buyer. The payment still routes only to you.',
       },
     },
     enabledOn:
@@ -3632,6 +3609,8 @@ const copySource = {
     revoked: 'Keeper revoked — it can no longer act for you anywhere.',
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
+    retiredBitsNote:
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
@@ -6648,6 +6627,8 @@ const copySource = {
       // whatever either side's Terms standing. Open loans run to their end.
       networkClosing:
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
+      takeoverOffer:
+        'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
@@ -7089,6 +7070,7 @@ const copySource = {
       BorrowerFundsClaimed: 'Collateral claimed',
       OffsetCompleted: 'Loan offset',
       OffsetOfferCreated: 'Offset offer created',
+      TakeoverOfferPosted: 'Takeover offer posted',
       LoanSold: 'Loan sold',
       LoanSaleCompleted: 'Loan sale completed',
       LoanSaleOfferLinked: 'Loan listed for sale',
@@ -7134,6 +7116,7 @@ const copySource = {
       InstantLoanOpened: 'Loan started by an instant borrow',
       InstantSlotSet: 'Instant market settings updated',
       InstantTakenOver: 'Loan taken over by another lender',
+      LoanSoldToSlot: 'Loan sold to an Auto-lend buyer',
       ReadyMoved: 'Ready balance updated',
       ReadyTopUpRequested: 'Ready balance top-up requested',
       ReadyTopUpCancelled: 'Ready balance top-up cancelled',
@@ -7162,6 +7145,20 @@ const copySource = {
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoRefinanceCapsChanged: 'Automatic refinance limits updated',
+      AdvanceTaken: 'Advance taken',
+      AdvanceRepaidByHolder: 'Advance repaid',
+      AdvancePaidFromPosition: 'Advance repaid from a loan payment',
+      AdvancePaidOut: 'Advance paid out',
+      AdvancePayoutDeferred: 'Advance payout deferred',
+      AdvanceClosed: 'Advance closed',
+      AdvanceInKindSplit: 'Collateral split with an advance',
+      AdvanceSlotSet: 'Advance consent updated',
+      BuyingSlotSet: 'Loan-buying consent updated',
+      SaleInstructionSet: 'Sale instruction set',
+      SaleInstructionCleared: 'Sale instruction cleared',
+      AdvancesEnabledSet: 'Advances switched on or off',
+      SellNowFilled: 'Position sold',
+      SellNowSourceSkipped: 'Buyer skipped',
       BorrowingReserveFunded: 'Borrowing reserve funded',
       BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
       BorrowingOpened: 'Borrowing opened',
