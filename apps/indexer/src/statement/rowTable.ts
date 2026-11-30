@@ -448,7 +448,25 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
   let anchor: number | null = null;
   if (tx.events[self]?.name === 'LoanInterestPaid') anchor = self;
   else for (const [lipAt, by] of interestPairs(tx)) if (by === self) anchor = lipAt;
-  return all.filter((i) => ownInterestEventOf(tx, i) === anchor);
+  // An event with no interest payment of its own takes only the seller
+  // payments of its own operation: from where its payment starts, and after
+  // any lender sale before it (a sale closes an operation of its own).
+  let from = 0;
+  if (anchor === null) {
+    from = paymentStart(tx, self);
+    for (let j = self - 1; j >= from; j--) {
+      if (LENDER_SALES.has(tx.events[j]!.name)) {
+        from = j + 1;
+        break;
+      }
+    }
+  }
+  return all.filter(
+    (i) =>
+      // A release at a sale of interest held for the lender pays no claim,
+      // so it is never taken off any payment.
+      !parkedReleaseAtSale({ events: tx.events, self: i }) && i >= from && ownInterestEventOf(tx, i) === anchor,
+  );
 }
 
 /**

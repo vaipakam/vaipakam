@@ -1209,6 +1209,19 @@ describe('statement rows: parked interest released at a sale (#4106 follow-up)',
 });
 
 describe('statement rows: review round 26 (#4106)', () => {
+  it('does not take a sale’s release of held interest off a collateral sale batched after it', () => {
+    const tx = '0x' + '79'.repeat(32);
+    const events = [
+      // The lender position is sold: 20 held for the lender is released to the seller ...
+      ev('SellerInterestPaid', { seller: LENDER, asset: USDC, gross: '20', net: '20', credited: '20' }, { tx }),
+      ev('LoanSaleCompleted', {}, { tx }),
+      // ... then the collateral listing fills: 100 to the new lender.
+      ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '10', borrowerAmount: '40', lender: BUYER, borrower: BORROWER }, { tx }),
+    ];
+    const got = buildStatement(input(BUYER, events, { acquisitions: holders(BUYER) })).rows.filter((r) => r.event === 'CollateralSaleProceedsSplit' && r.direction === 'in');
+    expect(got.map((r) => r.amount)).toEqual(['100']);
+  });
+
   it('pairs each richer statement with its own payment’s interest when two payments carry the same gross', () => {
     // A partial repayment of 10 interest, a lender sale, then a full repayment of 10 interest.
     const tx = {
