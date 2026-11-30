@@ -129,7 +129,14 @@ async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
                 sides: ['lender'],
                 closed: { status: 2, at: Date.parse('2026-04-15T00:00:00Z') / 1000 },
                 // A seller claim in a token the page cannot read: base units, labelled, with the asset.
-                sellerClaim: { grossOwed: '1234567', grossPaid: '0', open: true },
+                // Its terminal close is stated apart, as it paid: here in kind
+                // (the collateral), short of the full claim.
+                sellerClaim: {
+                  grossOwed: '1234567',
+                  grossPaid: '0',
+                  paidAtClose: [{ asset: '0x' + 'dd'.repeat(20), paid: '5', grossOwed: '1000000', netOwed: '980000', fullyPaid: false }],
+                  open: false,
+                },
               },
       }),
     });
@@ -172,6 +179,9 @@ test('the statement shows values, empty cells with reasons, marks and the downlo
   await expect(page.getByText('Due date: not stated at opening')).toBeVisible();
   await expect(page.getByText('Ended on 2026-04-15: defaulted or liquidated')).toBeVisible();
   await expect(page.getByText(/1234567 base units of/)).toBeVisible();
+  // The close: what it paid, in its own asset, beside what the claim still owed then.
+  await expect(page.getByText(/Paid when the claim closed: 5 base units of/)).toBeVisible();
+  await expect(page.getByText(/still owed then, before the fee: 1000000 base units of .* after the fee: 980000 base units of .* Not paid in full/)).toBeVisible();
   // The CSV is the same statement as a file.
   const csv = await page.getByRole('link', { name: /Download CSV/ }).getAttribute('href');
   expect(new URL(csv!).searchParams.get('format')).toBe('csv');

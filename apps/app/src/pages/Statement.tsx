@@ -227,6 +227,17 @@ function LoanViewPanel({ page }: { page: StatementPage }) {
           {v.sellerClaim.open ? ` · ${s.sellerClaimOpen}` : ''}
         </p>
       ) : null}
+      {/* Each close as it paid: in its own asset (the collateral for an
+          in-kind close), on the claim's net figure, beside what the claim
+          still owed then. Never added to the amount paid while open. */}
+      {v.sellerClaim?.paidAtClose.map((c, i) => (
+        <p key={i}>
+          {s.sellerClaimClosePaid} <TokenAmount asset={c.asset === 'unknown' ? null : c.asset} units={c.paid} /> ·{' '}
+          {s.sellerClaimCloseGross} <TokenAmount asset={claimAsset} units={c.grossOwed} /> · {s.sellerClaimCloseNet}{' '}
+          <TokenAmount asset={claimAsset} units={c.netOwed} />
+          {c.fullyPaid ? '' : ` · ${s.sellerClaimCloseShort}`}
+        </p>
+      ))}
     </section>
   );
 }

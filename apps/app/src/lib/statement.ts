@@ -105,6 +105,16 @@ export interface StatementMark {
   text: string;
 }
 
+/** One terminal close of a seller claim, as the close stated it. */
+export interface StatementSellerClaimClose {
+  /** The asset paid in ('unknown' where the index could not read it). */
+  asset: string;
+  paid: string;
+  grossOwed: string;
+  netOwed: string;
+  fullyPaid: boolean;
+}
+
 export interface StatementLoanView {
   loanId: number;
   terms: {
@@ -118,7 +128,19 @@ export interface StatementLoanView {
   } | null;
   sides: string[];
   closed: { status: number; at: number } | null;
-  sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
+  /**
+   * The wallet's seller claim on the loan. `grossPaid` is what was paid while
+   * the loan was open (gross, in the lending asset); each terminal close is
+   * stated apart, as it paid (on the claim's net figure, in its own asset,
+   * the collateral for an in-kind close), beside what the claim still owed
+   * then before and after the fee. The two are never added together.
+   */
+  sellerClaim: {
+    grossOwed: string;
+    grossPaid: string;
+    paidAtClose: StatementSellerClaimClose[];
+    open: boolean;
+  } | null;
 }
 
 export interface StatementPage {
@@ -284,6 +306,17 @@ function isTotal(v: unknown): v is StatementTotal {
 }
 
 
+function isSellerClaimClose(c: unknown): c is StatementSellerClaimClose {
+  return (
+    isObj(c) &&
+    typeof c.asset === 'string' &&
+    typeof c.paid === 'string' &&
+    typeof c.grossOwed === 'string' &&
+    typeof c.netOwed === 'string' &&
+    typeof c.fullyPaid === 'boolean'
+  );
+}
+
 /** The per-loan view, every nested field checked, so a malformed one never reaches the page. */
 export function isLoanView(v: unknown): v is StatementLoanView {
   if (!isObj(v) || typeof v.loanId !== 'number') return false;
@@ -291,7 +324,14 @@ export function isLoanView(v: unknown): v is StatementLoanView {
   if (v.closed !== null && !(isObj(v.closed) && typeof v.closed.status === 'number' && typeof v.closed.at === 'number')) return false;
   if (
     v.sellerClaim !== null &&
-    !(isObj(v.sellerClaim) && typeof v.sellerClaim.grossOwed === 'string' && typeof v.sellerClaim.grossPaid === 'string' && typeof v.sellerClaim.open === 'boolean')
+    !(
+      isObj(v.sellerClaim) &&
+      typeof v.sellerClaim.grossOwed === 'string' &&
+      typeof v.sellerClaim.grossPaid === 'string' &&
+      typeof v.sellerClaim.open === 'boolean' &&
+      Array.isArray(v.sellerClaim.paidAtClose) &&
+      v.sellerClaim.paidAtClose.every(isSellerClaimClose)
+    )
   ) {
     return false;
   }
@@ -360,8 +400,11 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Collateral bought': 'collateralBought',
   'Collateral handed over': 'collateralHandedOver',
   'Collateral handed over (match)': 'collateralHandedOverMatch',
+  'Collateral moved to the position’s new holder': 'collateralMovedToNewHolder',
+  'Collateral received': 'collateralReceived',
   'Collateral received (liquidation)': 'collateralReceivedLiquidation',
   'Collateral received instead': 'collateralReceivedInstead',
+  'Collateral received with the position': 'collateralReceivedWithBorrowing',
   'Collateral sale proceeds received': 'collateralSaleProceedsReceived',
   'Collateral sold': 'collateralSold',
   'Debt paid as liquidator': 'debtPaidAsLiquidator',
@@ -370,8 +413,11 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Debt settled from sale proceeds': 'debtSettledFromSaleProceeds',
   'Extension fee paid': 'extensionFeePaid',
   'Extra returned': 'extraReturned',
+  'Fee tariff paid in VPFI': 'feeTariffPaidInVpfi',
   'Handover shortfall paid': 'handoverShortfallPaid',
   'Handover shortfall received': 'handoverShortfallReceived',
+  'Held funds moved to the position’s new holder': 'heldFundsMovedToNewHolder',
+  'Held funds received with the position': 'heldFundsReceivedWithPosition',
   'Integrator share received': 'integratorShareReceived',
   'Interest paid': 'interestPaid',
   'Interest received': 'interestReceived',
@@ -390,17 +436,22 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Matcher fee received': 'matcherFeeReceived',
   'Notification fee paid': 'notificationFeePaid',
   'Opening fee paid': 'openingFeePaid',
+  'Perk paid in VPFI': 'perkPaidInVpfi',
   'Principal lent': 'principalLent',
   'Principal received': 'principalReceived',
   'Principal repaid': 'principalRepaid',
+  'Principal repaid by collateral swap': 'principalRepaidByCollateralSwap',
   'Principal returned': 'principalReturned',
+  'Received from another wallet’s vault': 'receivedFromAnotherVault',
   'Referral share received': 'referralShareReceived',
   'Rental fee paid': 'rentalFeePaid',
   'Rental fee received': 'rentalFeeReceived',
   'Reward received': 'rewardReceived',
   'Sale handling fee and keeper bonus paid': 'saleHandlingFeePaid',
   'Sale shortfall paid': 'saleShortfallPaid',
+  'Sale shortfall received': 'saleShortfallReceived',
   'Seller interest received': 'sellerInterestReceived',
+  'Sent from the vault to another wallet': 'sentToAnotherWallet',
   'Treasury fee paid in VPFI': 'treasuryFeePaidInVpfi',
 };
 

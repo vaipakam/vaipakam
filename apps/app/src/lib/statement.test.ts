@@ -125,10 +125,23 @@ describe('the statement request and answer', () => {
   it('checks the per-loan view down to its nested fields', () => {
     const view = { loanId: 7, sides: ['lender'], closed: null, sellerClaim: null, terms: null };
     expect(readStatementPage(page({ loanView: view }))?.loanView).toEqual(view);
+    const claimed = {
+      ...view,
+      sellerClaim: {
+        grossOwed: '100',
+        grossPaid: '20',
+        paidAtClose: [{ asset: USDC, paid: '76', grossOwed: '80', netOwed: '76', fullyPaid: true }],
+        open: false,
+      },
+    };
+    expect(readStatementPage(page({ loanView: claimed }))?.loanView).toEqual(claimed);
     for (const bad of [
       { loanId: 7, sides: [] },
       { ...view, closed: { status: 'repaid', at: 1 } },
-      { ...view, sellerClaim: { grossOwed: 1, grossPaid: '0', open: true } },
+      { ...view, sellerClaim: { grossOwed: 1, grossPaid: '0', paidAtClose: [], open: true } },
+      // A claim without its closes, or with a close missing a figure.
+      { ...view, sellerClaim: { grossOwed: '1', grossPaid: '0', open: true } },
+      { ...view, sellerClaim: { grossOwed: '1', grossPaid: '0', paidAtClose: [{ asset: USDC, paid: '1', grossOwed: '1', fullyPaid: true }], open: false } },
       { ...view, terms: { principalAsset: 5 } },
       { ...view, sides: [1] },
     ]) {
