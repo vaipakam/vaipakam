@@ -49,6 +49,10 @@ export interface LoanOpening {
   collateralAsset: string | null;
   prepayAsset: string | null;
   collateralAmount: string | null;
+  /** The collateral's kind: 0 = ERC-20, 1 = ERC-721, 2 = ERC-1155. */
+  collateralAssetType: number | null;
+  /** An ERC-1155 collateral's token count. */
+  collateralQuantity: string | null;
   /** 0 = an ERC-20 principal. */
   assetType: number | null;
   interestRateBps: number | null;
@@ -272,7 +276,20 @@ function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
   if ('unstated' in ref) return null;
   if ('diff' in ref) return toBigInt(args[ref.diff.from]) - toBigInt(args[ref.diff.less]);
-  return opening?.collateralAmount ? toBigInt(opening.collateralAmount) : null;
+  return collateralUnits(opening);
+}
+
+/**
+ * The loan's whole collateral as its opening stated it, in the collateral's
+ * own units: one token for an ERC-721, the token count for an ERC-1155, the
+ * amount for an ERC-20. None when the opening does not state it.
+ */
+function collateralUnits(opening: LoanOpening | undefined): bigint | null {
+  if (!opening) return null;
+  if (opening.collateralAssetType === 1) return 1n;
+  if (opening.collateralAssetType === 2) return opening.collateralQuantity ? toBigInt(opening.collateralQuantity) : null;
+  if (opening.collateralAssetType === 0) return opening.collateralAmount ? toBigInt(opening.collateralAmount) : null;
+  return null;
 }
 
 function readAsset(ref: AssetRef, args: Args, opening: LoanOpening | undefined, vpfi: string | undefined): string | null {
@@ -310,24 +327,54 @@ function loanIdArg(v: unknown): number | null {
   return n > 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
 }
 
+/** One open seller claim on a loan, as the events state it: its seller and what is still owed. */
+interface OpenSellerClaim {
+  seller: string;
+  owed: bigint;
+}
+
+const SELLER_CLAIM_KINDS = new Set(['SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed']);
+
 /**
- * Whether a seller claim on `loanId` is still open once `ev`'s transaction is
- * done: a claim opens with SellerInterestClaimRecorded and ends with
+ * The open seller claims on `loanId` after the events `upTo` accepts, replayed
+ * the way the contract keeps them: a sale adds to the last claim when it is
+ * the same seller's (the event's grossOwed is then that claim's new total),
+ * else opens a new one; a payout pays the oldest claims first, and a claim
+ * paid in full is dropped with no event of its own (only its
+ * SellerInterestPaid); a terminal close ends a claim with
  * SellerInterestClaimClosed. The route loads these events for the wallet's
  * loans over all time, so a claim opened before the period is seen.
  */
-export function sellerClaimOpenAfter(events: readonly StatementEvent[], loanId: number, ev: StatementEvent): boolean {
-  const open = new Set<string>();
-  const upTo = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
+function openSellerClaims(
+  events: readonly StatementEvent[],
+  loanId: number,
+  upTo: (e: StatementEvent) => boolean,
+): OpenSellerClaim[] {
+  const claims: OpenSellerClaim[] = [];
   const ordered = events
-    .filter((e) => e.loanId === loanId && (e.kind === 'SellerInterestClaimRecorded' || e.kind === 'SellerInterestClaimClosed') && upTo(e))
+    .filter((e) => e.loanId === loanId && SELLER_CLAIM_KINDS.has(e.kind) && upTo(e))
     .sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
   for (const e of ordered) {
     const seller = isAddress(e.args.seller) ? lc(e.args.seller) : '';
-    if (e.kind === 'SellerInterestClaimRecorded') open.add(seller);
-    else open.delete(seller);
+    const at = claims.findIndex((c) => c.seller === seller);
+    if (e.kind === 'SellerInterestClaimRecorded') {
+      const last = claims[claims.length - 1];
+      if (last && last.seller === seller) last.owed = toBigInt(e.args.grossOwed);
+      else claims.push({ seller, owed: toBigInt(e.args.grossOwed) });
+    } else if (at >= 0 && e.kind === 'SellerInterestPaid') {
+      claims[at]!.owed -= toBigInt(e.args.gross);
+      if (claims[at]!.owed <= 0n) claims.splice(at, 1);
+    } else if (at >= 0) {
+      claims.splice(at, 1);
+    }
   }
-  return open.size > 0;
+  return claims;
+}
+
+/** Whether a seller claim on `loanId` is still open once `ev`'s transaction is done. */
+export function sellerClaimOpenAfter(events: readonly StatementEvent[], loanId: number, ev: StatementEvent): boolean {
+  const upTo = (e: StatementEvent) => e.block < ev.block || (e.block === ev.block && (e.txHash === ev.txHash || e.logIndex <= ev.logIndex));
+  return openSellerClaims(events, loanId, upTo).length > 0;
 }
 
 /** Builds the statement. `vpfi` is the platform token on the network. */
@@ -533,7 +580,11 @@ export interface LoanView {
   sides: LoanSide[];
   /** The loan's closing status edge (its LoanStatus value) at or before the period end, if any. */
   closed: { status: number; at: number } | null;
-  /** The wallet's seller claim on the loan at the period end: gross owed and paid, from events. */
+  /**
+   * The wallet's seller claim on the loan at the period end, from events:
+   * everything its sales added to it (gross), everything paid against it, and
+   * whether any of it is still owed.
+   */
   sellerClaim: { grossOwed: string; grossPaid: string; open: boolean } | null;
   // No held-for-lender balance: it moves on paths that emit no event of their
   // own (a sale's funding, a seller-claim payout, a consolidation), so it
@@ -551,26 +602,23 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
     .sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
   const sides = [...new Set(input.acquisitions.filter((a) => a.loanId === loanId && a.wallet === me && a.fromAt < input.to).map((a) => a.role))].sort() as LoanSide[];
   let closed: LoanView['closed'] = null;
+  // The wallet's seller claim: everything its sales added, everything paid
+  // against it, and whether any of it is still open at the period end.
   let owed: bigint | null = null;
   let paid = 0n;
-  let claimOpen = false;
   for (const e of events) {
     if (e.kind === 'LoanStatusChanged' && closed === null && !OPEN_STATUSES.has(Number(e.args.to))) {
       closed = { status: Number(e.args.to), at: e.blockAt };
     }
     const seller = isAddress(e.args.seller) ? lc(e.args.seller) : null;
-    if (e.kind === 'SellerInterestClaimRecorded' && seller === me) {
-      owed = toBigInt(e.args.grossOwed);
-      claimOpen = true;
-    } else if (e.kind === 'SellerInterestPaid' && seller === me) {
-      paid += toBigInt(e.args.gross);
-    } else if (e.kind === 'SellerInterestClaimClosed' && seller === me) {
-      owed = toBigInt(e.args.grossOwed);
-      paid += toBigInt(e.args.paid);
-      // A close settles the claim for good: what it did not pay is not owed any more.
-      claimOpen = false;
-    }
+    if (seller !== me) continue;
+    if (e.kind === 'SellerInterestClaimRecorded') owed = (owed ?? 0n) + toBigInt(e.args.grossAdded);
+    else if (e.kind === 'SellerInterestPaid') paid += toBigInt(e.args.gross);
+    else if (e.kind === 'SellerInterestClaimClosed') paid += toBigInt(e.args.paid);
   }
+  // A claim paid in full mid-loan is dropped with no close event, and a
+  // terminal close ends it whatever it did not pay: open means still owed.
+  const claimOpen = openSellerClaims(events, loanId, () => true).some((c) => c.seller === me);
   return {
     loanId,
     terms: input.openings.get(loanId) ?? null,

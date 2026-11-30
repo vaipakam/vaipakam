@@ -98,7 +98,7 @@ function setup() {
   event({ block: 10, at: T0, tx: '0x10', kind: 'LoanInitiated', loanId: 1, args: { loanId: '1', offerId: '1', lender: ME, borrower: BORROWER, principal: '1000000000', collateralAmount: '1' }, wallets: [ME, BORROWER] });
   event({
     block: 10, at: T0, tx: '0x10', kind: 'LoanInitiatedDetails', loanId: null,
-    args: { loanId: '1', lender: ME, borrower: BORROWER, details: { principalAsset: USDC, collateralAsset: WETH, prepayAsset: '0x' + '0'.repeat(40), collateralAmount: '1', assetType: 0, interestRateBps: 800, durationDays: 30, dueTimestamp: T0 + 30 * DAY } },
+    args: { loanId: '1', lender: ME, borrower: BORROWER, details: { principalAsset: USDC, collateralAsset: WETH, prepayAsset: '0x' + '0'.repeat(40), collateralAmount: '1', collateralAssetType: 0, assetType: 0, interestRateBps: 800, durationDays: 30, dueTimestamp: T0 + 30 * DAY } },
   });
   event({ block: 200, at: T0 + 30 * DAY, tx: '0x20', kind: 'LoanSettlementBreakdown', loanId: 1, args: { loanId: '1', principal: '1000000000', interest: '6575342', lateFee: '0', treasuryShare: '131506' }, undecodedBeside: true });
   // A reward that names ME and no loan.
@@ -107,7 +107,7 @@ function setup() {
   insert('statement_prices', { chain_id: CHAIN, block_number: 10, asset: USDC, status: 'priced', price: '100000000', price_decimals: 8, asset_decimals: 6, unit: 'USD', block_at: T0 });
   insert('statement_prices', { chain_id: CHAIN, block_number: 200, asset: USDC, status: 'refused', reason: 'StalePriceData', asset_decimals: 6, unit: 'USD', block_at: T0 + 30 * DAY });
   const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
-  return { env };
+  return { env, event, insert };
 }
 
 const get = (env: Env, qs: string, addr = ME) => handleStatement(new Request(`https://x/statements/${addr}?${qs}`), env, addr);
@@ -164,6 +164,28 @@ describe('GET /statements/{address}', () => {
     const byLoan = (await (await get(env, `${base}&loan=1`)).json()) as { rows: Row[]; loanView: Row };
     expect(byLoan.rows.length).toBe(3);
     expect(byLoan.loanView).toMatchObject({ loanId: 1, sides: ['lender'] });
+  });
+
+  it('finds a match that names the filtered loan second, for its matcher, with that loan\'s opening', async () => {
+    const { env, event } = setup();
+    const MATCHER = '0x' + 'a3'.repeat(20);
+    event({
+      block: 20, at: T0 + DAY, tx: '0x40', kind: 'LoanInitiatedDetails', loanId: null,
+      args: { loanId: '2', lender: BORROWER, borrower: ME, details: { principalAsset: WETH, collateralAsset: USDC, prepayAsset: '0x' + '0'.repeat(40), collateralAmount: '9', collateralAssetType: 0, assetType: 0, interestRateBps: 800, durationDays: 30, dueTimestamp: T0 + 31 * DAY } },
+    });
+    event({
+      block: 150, at: T0 + 20 * DAY, tx: '0x50', kind: 'InternalMatchExecuted', loanId: 1,
+      args: { loanIdA: '1', loanIdB: '2', loanIdC: '0', matcher: MATCHER, notionalA: '100', notionalB: '40', notionalC: '0', incentivePaidA: '3', incentivePaidB: '2', incentivePaidC: '0' },
+      wallets: [MATCHER],
+    });
+    const base = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const onB = (await (await get(env, `${base}&loan=2`, MATCHER)).json()) as { rows: Row[] };
+    expect(onB.rows.map((r) => [r.loanId, r.kind, r.asset, r.amount])).toEqual([[2, 'Match incentive received', WETH, '2']]);
+    const all = (await (await get(env, base, MATCHER)).json()) as { rows: Row[] };
+    expect(all.rows.map((r) => [r.loanId, r.asset, r.amount])).toEqual([
+      [1, USDC, '3'],
+      [2, WETH, '2'],
+    ]);
   });
 
   it('states the marks of an empty statement in its CSV', async () => {

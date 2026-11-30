@@ -55,7 +55,10 @@ export type AmountRef =
   | { arg: string }
   /** The sum of several fields. */
   | { sum: readonly string[] }
-  /** The loan's collateral amount as its opening stated it. */
+  /**
+   * The loan's whole collateral as its opening stated it, in its own units
+   * (one token for an ERC-721, the token count for an ERC-1155).
+   */
   | { loan: 'collateralAmount' }
   /** The difference of two fields (`from` - `less`). */
   | { diff: { from: string; less: string } }
@@ -462,6 +465,15 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'proceeds' } },
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
+  {
+    // The liquidator is paid a bonus out of the sale proceeds; the event
+    // names the liquidator but not the bonus, so the row is a named gap.
+    id: 'LoanPartiallyLiquidated.liquidatorBonus',
+    event: 'LoanPartiallyLiquidated',
+    amount: { unstated: 'A partial liquidation does not state the bonus its liquidator was paid.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'liquidator' }, direction: 'in', kind: 'Keeper bonus received', side: null }],
+  },
 
   // Seller claims: interest a former lender earned, paid after the sale.
   {
@@ -639,6 +651,7 @@ export const ROW_RULES: readonly RowRule[] = [
         direction: 'in',
         kind: 'Liquidation or default proceeds received',
         side: 'lender',
+        lessSellers: true,
         note: 'Paid by the backstop for the lender’s share of the collateral.',
       },
     ],

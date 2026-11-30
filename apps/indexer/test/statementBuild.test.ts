@@ -38,6 +38,8 @@ const opening = (over: Partial<LoanOpening> = {}): LoanOpening => ({
   collateralAsset: WETH,
   prepayAsset: PREPAY,
   collateralAmount: '5000',
+  collateralAssetType: 0,
+  collateralQuantity: null,
   assetType: 0,
   interestRateBps: 500,
   durationDays: 30,
@@ -505,5 +507,66 @@ describe('statement rows: review round 1 (#4106)', () => {
     const closedSameTx = ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx: repayTx, block: 120 });
     const done = buildStatement(input(LENDER, [recorded, repayEv, closedSameTx])).rows.find((r) => r.kind === 'Interest received')!;
     expect(done.markCodes).toEqual(['holder-derived']);
+  });
+});
+
+describe('statement rows: review round 2 (#4106)', () => {
+  it('states a collateral sale in the collateral\'s own units: one token for an ERC-721, the count for an ERC-1155', () => {
+    const sale = ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '900', lenderAmount: '800', treasuryAmount: '10', borrowerAmount: '90', lender: LENDER, borrower: BORROWER });
+    const sold = (o: Partial<LoanOpening>) =>
+      buildStatement(input(BORROWER, [sale], { openings: new Map([[1, opening(o)]]) })).rows.find((r) => r.kind === 'Collateral sold')?.amount;
+    expect(sold({ collateralAssetType: 1, collateralAmount: '0', collateralQuantity: '0' })).toBe('1');
+    expect(sold({ collateralAssetType: 2, collateralAmount: '0', collateralQuantity: '7' })).toBe('7');
+    expect(sold({ collateralAssetType: 0, collateralAmount: '5000' })).toBe('5000');
+    // An opening that does not say what the collateral is states no amount.
+    expect(sold({ collateralAssetType: null })).toBeNull();
+  });
+
+  it('closes a seller claim paid in full mid-loan, which ends with no close event', () => {
+    const recorded = ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '30', grossOwed: '30', openClaims: '1' }, { block: 50 });
+    const tx1 = '0x' + '6'.repeat(64);
+    const tx2 = '0x' + '5'.repeat(64);
+    const pay1 = ev('LoanSettlementBreakdown', { principal: '0', interest: '40', lateFee: '0', treasuryShare: '0' }, { tx: tx1, block: 60 });
+    const part = ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '20', net: '20', credited: '0' }, { tx: tx1, block: 60 });
+    const pay2 = ev('LoanSettlementBreakdown', { principal: '0', interest: '50', lateFee: '0', treasuryShare: '0' }, { tx: tx2, block: 70 });
+    const rest = ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '10', net: '10', credited: '0' }, { tx: tx2, block: 70 });
+    const events = [recorded, pay1, part, pay2, rest];
+    const rows = buildStatement(input(LENDER, events)).rows.filter((r) => r.kind === 'Interest received').sort((a, b) => Number(a.amount) - Number(b.amount));
+    expect(rows.map((r) => r.amount)).toEqual(['20', '40']);
+    // The first payment paid part of the claim: the rest is still owed.
+    expect(rows[0]!.markCodes).toContain('seller-share-open');
+    // The second paid the rest: the claim is gone, no mark.
+    expect(rows[1]!.markCodes).not.toContain('seller-share-open');
+    // The seller's own view: owed in full, paid in full, not open.
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '30', grossPaid: '30', open: false });
+  });
+
+  it('pays the oldest claim first when one seller has two', () => {
+    const OTHER = '0x' + 'c4'.repeat(20);
+    const events = [
+      ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '10', grossOwed: '10', openClaims: '1' }, { block: 50 }),
+      ev('SellerInterestClaimRecorded', { seller: OTHER, grossAdded: '5', grossOwed: '5', openClaims: '2' }, { block: 51 }),
+      ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '8', grossOwed: '8', openClaims: '3' }, { block: 52 }),
+      ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '10', net: '10', credited: '0' }, { block: 60 }),
+      ev('SellerInterestPaid', { seller: OTHER, asset: USDC, gross: '5', net: '5', credited: '0' }, { block: 60 }),
+    ];
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', open: true });
+    expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', open: false });
+  });
+
+  it('states a partial liquidation\'s bonus as a receipt for its liquidator, with no amount', () => {
+    const LIQ = '0x' + 'c5'.repeat(20);
+    const e = ev('LoanPartiallyLiquidated', { liquidator: LIQ, fractionBps: '2000', swappedCollateral: '100', proceeds: '90', principalRepaid: '80', interestRepaid: '5', hfAfter: '0' });
+    const row = buildStatement(input(LIQ, [e])).rows.find((r) => r.rule === 'LoanPartiallyLiquidated.liquidatorBonus')!;
+    expect(row).toMatchObject({ kind: 'Keeper bonus received', direction: 'in', amount: null, asset: USDC });
+  });
+
+  it('takes the sellers\' share out of a backstop buyout, like every other lender receipt', () => {
+    const tx = '0x' + '4'.repeat(64);
+    const events = [
+      ev('BackstopAbsorbedLoan', { lenderNftOwner: LENDER, cashPaid: '500' }, { tx }),
+      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx }),
+    ];
+    expect(buildStatement(input(LENDER, events)).rows.find((r) => r.rule === 'BackstopAbsorbedLoan.cashPaid')!.amount).toBe('470');
   });
 });

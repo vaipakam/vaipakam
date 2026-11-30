@@ -41,6 +41,7 @@ import {
   type StoredPrice,
 } from './build';
 import { csvStream } from './csv';
+import { LOAN_ARGS_BY_EVENT } from './rowTable';
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 /** One year and a day, so a calendar year with a leap day fits. */
@@ -190,6 +191,8 @@ export function openingOf(args: Record<string, unknown>, at: number): LoanOpenin
     collateralAsset: zero(str(d.collateralAsset)),
     prepayAsset: zero(str(d.prepayAsset)),
     collateralAmount: d.collateralAmount === undefined ? null : String(d.collateralAmount),
+    collateralAssetType: int(d.collateralAssetType),
+    collateralQuantity: d.collateralQuantity === undefined ? null : String(d.collateralQuantity),
     assetType: int(d.assetType),
     interestRateBps: int(d.interestRateBps),
     durationDays: int(d.durationDays),
@@ -216,9 +219,14 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
   const namedLoanFilter =
     p.loanId !== undefined
       ? ` AND (e.loan_id = ? OR (e.loan_id IS NULL AND json_valid(e.args_json)
-               AND CAST(json_extract(e.args_json, '$.loanId') AS INTEGER) = ?))`
+               AND CAST(json_extract(e.args_json, '$.loanId') AS INTEGER) = ?)
+             OR (e.kind = 'InternalMatchExecuted' AND json_valid(e.args_json)
+               AND (CAST(json_extract(e.args_json, '$.loanIdB') AS INTEGER) = ?
+                 OR CAST(json_extract(e.args_json, '$.loanIdC') AS INTEGER) = ?)))`
       : '';
-  const namedLoanBinds = p.loanId !== undefined ? [p.loanId, p.loanId] : [];
+  // An internal match is filed under its first loan, so a match that names
+  // the filtered loan second or third is found by those fields.
+  const namedLoanBinds = p.loanId !== undefined ? [p.loanId, p.loanId, p.loanId, p.loanId] : [];
   try {
     const [cursorRes, loansRes, namedRes, partStateRes, coverageRes, newestRes] = await env.DB.batch([
       env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(p.chainId, CURSOR_KIND),
@@ -246,7 +254,16 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     const named = (namedRes!.results as EventRow[]).map(toEvent).filter((e): e is StatementEvent => e !== null);
     if (named.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     const loanIds = new Set<number>((loansRes!.results as Array<{ loan_id: number }>).map((r) => r.loan_id));
-    for (const e of named) if (e.loanId !== null) loanIds.add(e.loanId);
+    for (const e of named) {
+      if (e.loanId !== null) loanIds.add(e.loanId);
+      // An event that settles several loans (an internal match) names the
+      // others in its own fields; a matcher holds none of them, so their
+      // openings are read from these.
+      for (const f of LOAN_ARGS_BY_EVENT.get(e.kind) ?? []) {
+        const id = int(e.args[f]);
+        if (id !== null && id > 0) loanIds.add(id);
+      }
+    }
     if (p.loanId !== undefined) {
       for (const id of [...loanIds]) if (id !== p.loanId) loanIds.delete(id);
     }
@@ -284,15 +301,16 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
            FROM loan_participants
           WHERE chain_id = ? AND loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
       ).bind(p.chainId, loansJson),
-      // The loans' seller claims from the beginning, so a receipt can say
-      // whether a claim opened before the period was still open after it.
+      // The loans' seller claims from the beginning (opened, paid, closed),
+      // so a receipt can say whether a claim opened before the period was
+      // still open after it.
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
            LEFT JOIN chain_event_log c
              ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
           WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestClaimClosed')
+            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed')
             AND e.block_at < ?
           LIMIT ?`,
       ).bind(p.chainId, loansJson, p.to, MAX_EVENTS + 1),
