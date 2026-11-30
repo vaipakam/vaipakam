@@ -1266,7 +1266,25 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'LoanSold',
     amount: { arg: 'shortfallPaid' },
     asset: { loan: 'principal' },
-    legs: [{ party: { arg: 'originalLender' }, direction: 'out', kind: 'Sale shortfall paid', side: 'lender' }],
+    // The seller pays the buyer's higher rate over the remaining term out of
+    // the sale; it is placed in the buyer's held balance on the loan.
+    legs: [
+      { party: { arg: 'originalLender' }, direction: 'out', kind: 'Sale shortfall paid', side: 'lender' },
+      { party: { arg: 'newLender' }, direction: 'in', kind: 'Sale shortfall received', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanSaleCompleted.shortfall',
+    event: 'LoanSaleCompleted',
+    // A listed sale pays the same rate shortfall (out of the buyer's proceeds,
+    // or from the seller's wallet when completed by hand) into the buyer's
+    // held balance; its event does not state the figure.
+    amount: { unstated: 'A listed sale does not state its rate shortfall. There may be none.' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'originalLender' }, direction: 'out', kind: 'Sale shortfall paid', side: 'lender' },
+      { party: { arg: 'newLender' }, direction: 'in', kind: 'Sale shortfall received', side: 'lender' },
+    ],
   },
   {
     id: 'LoanObligationTransferred.shortfallPaid',

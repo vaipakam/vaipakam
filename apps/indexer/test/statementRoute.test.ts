@@ -207,6 +207,25 @@ describe('GET /statements/{address}', () => {
     expect(body.rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Received from another wallet’s vault', 'in', '500']]);
   });
 
+  it('keeps a loan settlement’s loan-free companion under a loan filter', async () => {
+    const { env, event } = setup();
+    // The borrower's collateral sale on loan 1 parks the treasury share it could not pay.
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '10' }, wallets: [BORROWER] });
+    event({
+      block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'CollateralSaleProceedsSplit', loanId: 1,
+      args: { loanId: '1', asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '40', lender: ME, borrower: BORROWER },
+      wallets: [ME, BORROWER],
+    });
+    const base = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const debt = async (qs: string) => {
+      const body = (await (await get(env, qs, BORROWER)).json()) as { rows: Row[] };
+      const r = body.rows.find((x) => x.rule === 'CollateralSaleProceedsSplit.debt')!;
+      return [r.amount, r.fee];
+    };
+    expect(await debt(base)).toEqual(['110', '10']);
+    expect(await debt(`${base}&loan=1`)).toEqual(['110', '10']);
+  });
+
   it('finds an integrator share for the registered payout account, which the share does not name', async () => {
     const { env, event } = setup();
     const ID = '0x' + 'c1'.repeat(20);
