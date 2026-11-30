@@ -1595,3 +1595,39 @@ describe('statement rows: review round 30 (#4106)', () => {
     expect(rows.map((r) => r.amount)).toEqual(['45', '50']);
   });
 });
+
+describe('statement rows: review round 31 (#4106)', () => {
+  it('finds a batched close’s settlement by its statement, across the status change a repayment states in between', () => {
+    const tx = '0x' + '84'.repeat(32);
+    const recorded = ev('SellerInterestClaimRecorded', { seller: BUYER, grossAdded: '20', grossOwed: '20', openClaims: '1' }, { block: 50 });
+    const events = [
+      recorded,
+      ev('LoanInterestPaid', { asset: USDC, gross: '100' }, { tx, block: 120 }),
+      ev('LoanSettlementBreakdown', { principal: '1000', interest: '100', lateFee: '0', treasuryShare: '5' }, { tx, block: 120 }),
+      // RepayFacet terminalizes between the breakdown and LoanRepaid.
+      ev('LoanStatusChanged', { from: 0, to: 1 }, { tx, block: 120 }),
+      ev('LoanRepaid', { repayer: BORROWER, interestPaid: '100', lateFeePaid: '0' }, { tx, block: 120 }),
+      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '20', netOwed: '19', asset: USDC, paid: '19', credited: '19', fullyPaid: true }, { tx, block: 120 }),
+    ];
+    const row = buildStatement(input(LENDER, events)).rows.find((r) => r.kind === 'Interest received')!;
+    expect([row.amount, row.fee, row.markCodes.includes('seller-share-open')]).toEqual(['81', '5', false]);
+  });
+
+  it('gives a close to a terminal repayment of no interest, never to a partial repayment before it', () => {
+    const tx = {
+      events: [
+        { name: 'LoanInterestPaid', args: { gross: '10' } },
+        { name: 'PartialRepaid', args: {} },
+        { name: 'LoanSettlementBreakdown', args: { interest: '0', lateFee: '0' } },
+        { name: 'LoanStatusChanged', args: {} },
+        { name: 'LoanRepaid', args: {} },
+        { name: 'SellerInterestClaimClosed', args: {} },
+      ],
+    };
+    // The partial repayment's own payment takes no part of the close.
+    expect(sellerPaymentsOf({ ...tx, self: 0 })).toEqual([]);
+    expect(sellerPaymentsOf({ ...tx, self: 1 })).toEqual([]);
+    // The terminal repayment's own statement takes it.
+    expect(sellerPaymentsOf({ ...tx, self: 2 })).toEqual([5]);
+  });
+});
