@@ -1124,3 +1124,36 @@ describe('statement rows: review round 14 (#4106)', () => {
     expect(inn[0]!.note).toContain('not stated by this event');
   });
 });
+
+describe('statement rows: review round 15 (#4106)', () => {
+  it('keeps an earlier payment’s interest when a later settlement in the transaction paid none', () => {
+    const tx = '0x' + '15'.repeat(32);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '900' }, { tx }),
+      ev('LiquidationDiscounted', { liquidator: BUYER, totalDebt: '900', collateralSeized: '60', borrowerSurplus: '0' }, { tx }),
+    ];
+    const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.direction === 'in');
+    expect(got.map((r) => [r.rule, r.amount])).toEqual([
+      ['LoanInterestPaid.gross', '10'],
+      ['PartialRepaid.amountRepaid', '100'],
+      ['LiquidationDiscounted.totalDebt', '900'],
+    ]);
+  });
+
+  it('still lets a settlement that paid interest cover its own interest statement', () => {
+    const tx = '0x' + '16'.repeat(32);
+    const events = [
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '900' }, { tx }),
+      ev('LoanInterestPaid', { asset: USDC, gross: '4' }, { tx }),
+      ev('LiquidationDiscounted', { liquidator: BUYER, totalDebt: '904', collateralSeized: '60', borrowerSurplus: '0' }, { tx }),
+    ];
+    const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.direction === 'in');
+    expect(got.map((r) => [r.rule, r.amount])).toEqual([
+      ['LoanInterestPaid.gross', '10'],
+      ['PartialRepaid.amountRepaid', '100'],
+      ['LiquidationDiscounted.totalDebt', '904'],
+    ]);
+  });
+});

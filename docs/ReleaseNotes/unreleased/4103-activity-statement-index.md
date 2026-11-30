@@ -36,6 +36,8 @@ A thirteenth pass fixes four more cases. Interest the platform held for a lender
 
 A fourteenth pass shows a position's backing following its token to a new holder: the collateral, or the lender's held funds, appears as a move out of the previous holder's vault and into the new holder's. Any extra held for the borrower that moves at the same time is noted as not stated by the event.
 
+A fifteenth pass makes one rule decide which interest a settlement covers: a payment's own interest is the one stated after the previous payment in the same transaction ended. A liquidation that paid no interest, after a partial repayment in the same transaction, no longer hides that repayment's interest.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.

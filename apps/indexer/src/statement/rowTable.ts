@@ -325,11 +325,14 @@ const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as 
  *  - a LoanSettlementBreakdown covers the one whose gross is its interest
  *    plus its late fee, and an InterestPaymentBooked the one whose gross is
  *    what it recovered (the figure each passes on);
- *  - a one-figure settlement or a terminal forced sale covers the LAST one
- *    still uncovered: it ends the loan, so no payment on the loan can come
- *    after it in the transaction, and its own interest statement is the last.
+ *  - a one-figure settlement or a terminal forced sale covers its OWN
+ *    payment's one: each payment states its LoanInterestPaid first and then
+ *    its own event, so that is a LoanInterestPaid after the previous
+ *    payment's end and before the settlement. A settlement that paid no
+ *    interest emits none and so covers none: an earlier payment's event in
+ *    the transaction stays that payment's own.
  *    A richer statement whose figure matches none covers the last uncovered
- *    one too, so one payment is never counted twice.
+ *    one before it, so one payment is never counted twice.
  *
  * Returns the places (in `tx.events`) of the covered ones.
  */
@@ -344,14 +347,16 @@ export function coveredInterest(tx: TxScope): Set<number> {
 export function interestPairs(tx: TxScope): Map<number, number> {
   const covered = new Map<number, number>();
   const lip = tx.events.flatMap((e, i) => (e.name === 'LoanInterestPaid' ? [i] : []));
-  const unpaired: number[] = [];
+  // Each unpaired statement, with the first place its own LoanInterestPaid
+  // may sit at.
+  const unpaired: { by: number; from: number }[] = [];
   const claimBy = (by: number, gross: bigint) => {
     // A payment of no interest emits no LoanInterestPaid, so it claims none:
     // an earlier payment's event in the same transaction stays its own.
     if (gross === 0n) return;
     const i = lip.find((j) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
     if (i !== undefined) covered.set(i, by);
-    else unpaired.push(by);
+    else unpaired.push({ by, from: 0 });
   };
   tx.events.forEach((e, by) => {
     if (e.name === 'LoanSettlementBreakdown') claimBy(by, num(e.args.interest) + num(e.args.lateFee));
@@ -360,14 +365,16 @@ export function interestPairs(tx: TxScope): Map<number, number> {
       (ONE_FIGURE_SETTLEMENTS as readonly string[]).includes(e.name) ||
       (e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC)
     )
-      unpaired.push(by);
+      // Its own payment's LoanInterestPaid, if it paid interest: one after
+      // the previous payment's end. None there means it paid none.
+      unpaired.push({ by, from: paymentStart(tx, by) });
   });
-  // A richer statement whose figure matched none still covers one: the last
-  // uncovered, so a payment is never counted twice.
-  for (const by of unpaired) {
-    const i = [...lip].reverse().find((j) => !covered.has(j));
-    if (i === undefined) break;
-    covered.set(i, by);
+  // Each unpaired statement covers the last uncovered LoanInterestPaid in its
+  // reach (before it, and from where its payment can start), so a payment is
+  // never counted twice and never takes another payment's event.
+  for (const { by, from } of unpaired) {
+    const i = [...lip].reverse().find((j) => j >= from && j < by && !covered.has(j));
+    if (i !== undefined) covered.set(i, by);
   }
   return covered;
 }
@@ -415,6 +422,15 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
 ]);
 
 /**
+ * Where the payment stated by the event at `at` starts: just after the last
+ * payment end before it in the transaction (0 when none).
+ */
+function paymentStart(tx: TxScope, at: number): number {
+  for (let i = at - 1; i >= 0; i--) if (INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) return i + 1;
+  return 0;
+}
+
+/**
  * The interest the payment stated by the event at `self` paid, from its own
  * LoanInterestPaid: those after the previous payment's end in the
  * transaction. 0 when it paid none (a payment of no interest emits none);
@@ -422,13 +438,7 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
  */
 export function ownInterestOf(tx: TxScope): bigint | null {
   if (tx.self === undefined || tx.self < 0) return null;
-  let from = 0;
-  for (let i = tx.self - 1; i >= 0; i--) {
-    if (INTEREST_PAYMENT_ENDS.has(tx.events[i]!.name)) {
-      from = i + 1;
-      break;
-    }
-  }
+  const from = paymentStart(tx, tx.self);
   const own = tx.events.slice(from, tx.self).filter((e) => e.name === 'LoanInterestPaid');
   if (own.length > 1) return null;
   return own.length === 1 ? num(own[0]!.args.gross) : 0n;
