@@ -93,6 +93,7 @@ export function blockPriceAssets(
       if (vpfi && isAddress(vpfi)) out.add(lower(vpfi));
       return;
     }
+    if ('unstated' in ref) return;
     if ('arg' in ref) {
       const v = args[ref.arg];
       if (isAddress(v) && lower(v) !== ZERO) out.add(lower(v));

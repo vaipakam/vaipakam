@@ -103,7 +103,9 @@ export type AssetRef =
   /** A rental's prepaid asset. */
   | { loan: 'prepay' }
   /** The platform token on this network. */
-  | 'vpfi';
+  | 'vpfi'
+  /** No event the statement reads names the asset; the reason is shown. */
+  | { unstated: string };
 
 /** The fee cell of a row: the treasury's share taken out of the amount. */
 export type FeeRef =
@@ -405,11 +407,7 @@ export function sellerPaymentsOf(tx: TxScope): number[] {
   let anchor: number | null = null;
   if (tx.events[self]?.name === 'LoanInterestPaid') anchor = self;
   else for (const [lipAt, by] of interestPairs(tx)) if (by === self) anchor = lipAt;
-  const ownerOf = (i: number) => {
-    for (let j = i - 1; j >= 0; j--) if (tx.events[j]!.name === 'LoanInterestPaid') return j;
-    return null;
-  };
-  return all.filter((i) => ownerOf(i) === anchor);
+  return all.filter((i) => ownInterestEventOf(tx, i) === anchor);
 }
 
 /**
@@ -429,6 +427,19 @@ const INTEREST_PAYMENT_ENDS = new Set<string>([
   'ForcedSaleSettled',
   ...ONE_FIGURE_SETTLEMENTS,
 ]);
+
+/**
+ * The place of the LoanInterestPaid of the payment the event at `at` belongs
+ * to: the last one before it, inside its own payment (after the previous
+ * payment's end). Null when its payment stated none: a payment pays its
+ * seller claims right after its LoanInterestPaid, so a seller payment with
+ * none belongs to no interest payment (a release, or an in-kind hand-over).
+ */
+function ownInterestEventOf(tx: TxScope, at: number): number | null {
+  const from = paymentStart(tx, at);
+  for (let j = at - 1; j >= from; j--) if (tx.events[j]!.name === 'LoanInterestPaid') return j;
+  return null;
+}
 
 /**
  * Where the payment stated by the event at `at` starts: just after the last
@@ -465,7 +476,9 @@ const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver
  */
 export function parkedReleaseAtSale(tx: TxScope): boolean {
   if (tx.self === undefined || tx.self < 0) return false;
-  for (let i = 0; i < tx.self; i++) if (tx.events[i]!.name === 'LoanInterestPaid') return false;
+  // An earlier operation's payment in the transaction (a reserve payment
+  // before the sale) has ended before this one starts, so it does not count.
+  if (ownInterestEventOf(tx, tx.self) !== null) return false;
   for (let j = tx.self + 1; j < tx.events.length; j++) if (LENDER_SALES.has(tx.events[j]!.name)) return true;
   return false;
 }
@@ -1445,6 +1458,16 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { arg: 'amount' },
     asset: { arg: 'principalAsset' },
     legs: [{ party: { arg: 'borrower' }, direction: 'in', kind: 'Collateral sale proceeds received', side: 'borrower' }],
+  },
+  {
+    // The collateral that left the offer maker's vault for that sale. No
+    // loan exists, so no loan opening names it, and the sale's events do not.
+    id: 'OfferSaleProceedsCredited.collateral',
+    event: 'OfferSaleProceedsCredited',
+    amount: { unstated: 'A sale made before the offer was taken does not state the collateral it sold.' },
+    asset: { unstated: 'A sale made before the offer was taken does not state the collateral it sold.' },
+    counter: { asset: { arg: 'principalAsset' }, amount: { arg: 'amount' } },
+    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
 
   // Fees.

@@ -40,6 +40,8 @@ A fifteenth pass makes one rule decide which interest a settlement covers: a pay
 
 A sixteenth pass handles funds held for later. Interest released to a selling lender at the sale, which was held for them earlier, no longer counts as a payment against their seller claim in the per-loan view. At a collateral sale whose treasury share was refused and held in the borrower's vault, the held share now appears in the debt paid and its fee; its later release is not a second charge.
 
+A seventeenth pass keeps a payment made earlier in the same transaction apart from a sale's release of held interest, so neither changes the other's figure. A collateral listing sold before its offer was taken now also shows the collateral that left the seller's vault, as a row whose asset and amount are marked not stated.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.

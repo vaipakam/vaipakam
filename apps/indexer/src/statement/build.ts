@@ -351,6 +351,7 @@ function replacedBefore(list: readonly StatementEvent[] | undefined, ev: Stateme
 function readAsset(ref: AssetRef, args: Args, opening: LoanOpening | undefined, vpfi: string | undefined): string | null {
   let v: unknown;
   if (ref === 'vpfi') v = vpfi;
+  else if ('unstated' in ref) return null;
   else if ('arg' in ref) v = args[ref.arg];
   else v = ref.loan === 'principal' ? opening?.principalAsset : ref.loan === 'collateral' ? opening?.collateralAsset : opening?.prepayAsset;
   return isAddress(v) && lc(v) !== ZERO ? lc(v) : null;
@@ -674,10 +675,12 @@ function rowsOf(
     let value: string | null = null;
     let valueReason: ValueReason | null = null;
     let priceDetail: string | null = null;
-    if (asset === null) valueReason = 'asset unknown';
-    else if ('unstated' in rule.amount) {
+    if ('unstated' in rule.amount) {
       valueReason = 'amount not stated';
       priceDetail = rule.amount.unstated;
+    } else if (asset === null) {
+      valueReason = 'asset unknown';
+      if (rule.asset !== 'vpfi' && 'unstated' in rule.asset) priceDetail = rule.asset.unstated;
     } else if (amount === null) valueReason = 'amount unknown';
     else if (!price) valueReason = 'not recorded';
     else if (price.status === 'pending') valueReason = 'price not read yet';

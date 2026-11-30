@@ -211,7 +211,9 @@ describe('statement rows: one test per mapping row', () => {
           expect(row!.priceDetail).toBe(rule.amount.unstated);
         }
         expect(row!.side).toBe(leg.side);
-        expect(row!.asset).not.toBeNull();
+        // An asset no event names is stated as unknown, never guessed.
+        if (rule.asset !== 'vpfi' && 'unstated' in rule.asset) expect(row!.asset).toBeNull();
+        else expect(row!.asset).not.toBeNull();
         if (leg.fee) expect(row!.fee).not.toBeNull();
         // A party the event does not name is derived, and the row says so.
         expect(row!.markCodes.includes('holder-derived')).toBe('holder' in leg.party);
@@ -862,6 +864,7 @@ describe('statement rows: review round 6 (#4106)', () => {
     const e = [ev('OfferSaleProceedsCredited', { offerId: '7', borrower: BORROWER, principalAsset: USDC, amount: '321' }, { loanId: null })];
     expect(buildStatement(input(BORROWER, e)).rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
       ['Collateral sale proceeds received', 'in', '321', USDC],
+      ['Collateral sold', 'out', null, null],
     ]);
   });
 
@@ -1205,5 +1208,31 @@ describe('statement rows: a refused treasury share at a collateral sale (#4106 f
     const e = [ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '10', borrowerAmount: '40', lender: LENDER, borrower: BORROWER })];
     const debt = buildStatement(input(BORROWER, e)).rows.find((r) => r.rule === 'CollateralSaleProceedsSplit.debt');
     expect([debt!.amount, debt!.fee]).toEqual(['110', '10']);
+  });
+});
+
+describe('statement rows: review round 17 (#4106)', () => {
+  it('keeps a reserve payment before a sale apart from the sale’s release of held interest', () => {
+    const tx = '0x' + '76'.repeat(32);
+    const SELLER = LENDER;
+    const events = [
+      // A reserve payment of 10 interest on the open loan.
+      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('InterestPaymentBooked', { source: 1, asset: USDC, gross: '10', recovered: '10', lenderPaid: '10', treasuryPaid: '0', settled: '10' }, { tx }),
+      // Then the lender sells: 20 held earlier is released to it.
+      ev('SellerInterestPaid', { seller: SELLER, asset: USDC, gross: '20', net: '20', credited: '20' }, { tx }),
+      ev('LoanSaleCompleted', {}, { tx }),
+    ];
+    const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.direction === 'in' && r.asset === USDC);
+    expect(got.map((r) => [r.rule, r.amount])).toEqual([['InterestPaymentBooked.recovered', '10']]);
+  });
+
+  it('states the collateral an offer sold before it was taken as a row with an unstated asset', () => {
+    const e = [ev('OfferSaleProceedsCredited', { offerId: '7', borrower: BORROWER, principalAsset: USDC, amount: '500' }, { loanId: null })];
+    const rows = buildStatement(input(BORROWER, e)).rows;
+    expect(rows.map((r) => [r.rule, r.direction, r.asset, r.amount, r.valueReason])).toEqual([
+      ['OfferSaleProceedsCredited.amount', 'in', USDC, '500', expect.anything()],
+      ['OfferSaleProceedsCredited.collateral', 'out', null, null, 'amount not stated'],
+    ]);
   });
 });
