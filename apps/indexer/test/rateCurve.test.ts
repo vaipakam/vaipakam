@@ -43,6 +43,7 @@ function loan(over: LoanOver = {}): CurveLoanRow {
     init_rate_bps: 500,
     init_duration_days: 30,
     init_terms_unbacked: 0,
+    init_rate_from_link: 0,
     ...rest,
   };
 }
@@ -99,7 +100,7 @@ describe('rate curve: which loans count', () => {
     expect(OWN_LOANS_RULE.minBorrowers).toBe(5);
   });
 
-  it('leaves out open, defaulted, one-address, unconfirmed, too-young and unpaid loans', () => {
+  it('leaves out open, defaulted, one-address, unconfirmed, rate-linked, link-unknown, too-young and unpaid loans', () => {
     const { rows, pay } = market(5, () => 500);
     const extra = [
       // Open, and defaulted or liquidated (later settled or not): no status
@@ -108,10 +109,12 @@ describe('rate curve: which loans count', () => {
       loan({ repaidAt: null, init_rate_bps: 9_000 }),
       loan({ lender: addr(77), borrower: addr(77), init_rate_bps: 9_000 }),
       loan({ init_terms_unbacked: 1, init_rate_bps: 9_000 }),
+      loan({ init_rate_from_link: 1, init_rate_bps: 9_000 }),
+      loan({ init_rate_from_link: null, init_rate_bps: 9_000 }),
       loan({ start_at: NOW - 2 * DAY, repaidAt: NOW - DAY, init_rate_bps: 9_000 }),
       loan({ init_rate_bps: 9_000 }), // repaid, but no interest recorded
     ];
-    for (const e of extra.slice(0, 5)) pay.set(e.loan_id, 10_000n);
+    for (const e of extra.slice(0, 7)) pay.set(e.loan_id, 10_000n);
     const f = point(ownLoansCurve([...rows, ...extra], pay, REPAID, NOW), 30);
     expect(f.loans).toBe(5);
     expect(f.p75Bps).toBe(500);
@@ -361,6 +364,13 @@ describe('rate curve against the migrated schema', () => {
           BASE, id, id, lender, borrower, USDC, addr(99), now - 40 * DAY, now - 10 * DAY, now,
           i < 6 ? 400 + i * 100 : 9_000, lender, borrower,
         );
+      // The opening event: no rate link (loan_id NULL on these rows, 0058).
+      h.db
+        .prepare(
+          `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+           VALUES (?, ?, 9, ?, 'LoanInitiatedDetails', NULL, NULL, ?, ?)`,
+        )
+        .run(BASE, id, `0x${id}`, JSON.stringify({ loanId: String(id), details: { interestRateBps: '500', rateFromLink: false } }), now - 40 * DAY);
       h.db
         .prepare(
           `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
@@ -381,6 +391,49 @@ describe('rate curve against the migrated schema', () => {
     }
     return h;
   }
+
+  it('leaves out a repaid loan whose opening event says a rate link set its rate (#4096 r7)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded(now);
+    // Two more two-party repaid loans at 9000 bps: one rate-linked, one whose
+    // opening event is not held. Counted, either would move the 75th.
+    for (const [id, details] of [[8, { rateFromLink: true }], [9, null]] as const) {
+      h.db
+        .prepare(
+          `INSERT INTO loans (chain_id, loan_id, offer_id, status, lender, borrower, principal,
+             collateral_amount, lending_asset, collateral_asset, duration_days, start_block, start_at,
+             terminal_at, updated_at, init_rate_bps, init_duration_days, init_terms_unbacked,
+             init_principal, init_principal_unbacked, init_lender, init_borrower)
+           VALUES (?, ?, ?, 'settled', ?, ?, '1000', '2000', ?, ?, 30, 1, ?, ?, ?, 9000, 30, 0, '1000', 0, ?, ?)`,
+        )
+        .run(BASE, id, id, addr(30 + id), addr(600 + id), USDC, addr(99), now - 40 * DAY, now - 10 * DAY, now, addr(30 + id), addr(600 + id));
+      if (details) {
+        h.db
+          .prepare(
+            `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+             VALUES (?, ?, 9, ?, 'LoanInitiatedDetails', NULL, NULL, ?, ?)`,
+          )
+          .run(BASE, id, `0x${id}`, JSON.stringify({ loanId: String(id), details }), now - 40 * DAY);
+      }
+      for (const [li, kind, args] of [
+        [0, 'LoanSettlementBreakdown', { loanId: String(id), interest: '5000' }],
+        [1, 'LoanStatusChanged', { loanId: String(id), from: 0, to: 1 }],
+      ] as const) {
+        h.db
+          .prepare(
+            `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          )
+          .run(BASE, id, li, `0x${id}`, kind, id, JSON.stringify(args), now - 10 * DAY);
+      }
+    }
+    await refreshRateCurveForChain(h.d1 as D1Database, BASE, now);
+    const env = { DB: h.d1, RATE_CURVE_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    const res = await handleRateCurve(new Request(`https://x/rates/curve?chainId=${BASE}&asset=${USDC}`), env);
+    const body = (await res.json()) as any;
+    expect(body.ownLoans.terms.find((t: any) => t.days === 30)).toMatchObject({ state: 'shown', loans: 6, p75Bps: 800 });
+    expect(body.ownLoans.rule.excludes).toEqual(expect.arrayContaining(['linked-rate-loans', 'opening-event-not-held']));
+  });
 
   it('writes the daily rows and serves both halves labelled apart', async () => {
     const now = Math.floor(Date.now() / 1000);

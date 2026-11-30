@@ -24,9 +24,12 @@
  *      loans are out for now: an open loan would weigh only by interest it
  *      has already paid mid-loan, and the indexer does not yet keep that
  *      figure for every route. Defaults and liquidations are out: their
- *      interest may never have been paid. A loan whose rate came from a
- *      link is out too; no such loan exists on any deployment yet, so the
- *      rule has nothing to remove until the link kind is built.
+ *      interest may never have been paid. A loan whose opening rate came
+ *      from a rate link is out too, read from its opening event
+ *      (`LoanInitiatedDetails.rateFromLink`, see `init_rate_from_link`): a
+ *      linked rate was set by the link, not agreed between the parties. A
+ *      loan whose opening event the indexer does not hold is out with it,
+ *      since whether its rate was linked is not known.
  *   2. Weight: the interest PAID on the loan, so every unit of weight has
  *      paid the yield fee. Read from the settlement events the indexer
  *      already records (see `paidInterestOf`). A loan whose closing route
@@ -103,6 +106,10 @@ export interface CurveLoanRow {
    *  not established. */
   init_lender: string | null;
   init_borrower: string | null;
+  /** Whether the loan's opening event (`LoanInitiatedDetails`) says its rate
+   *  came from a rate link: 1 yes, 0 no, null = that event is not held, so
+   *  it is not known. Only 0 is counted. */
+  init_rate_from_link: number | null;
 }
 
 /** One event the indexer recorded for a loan: an interest payment, or a
@@ -262,6 +269,9 @@ export function classifyLoan(
   asOf: number,
 ): LoanVerdict {
   if (row.init_terms_unbacked !== 0) return null;
+  // A rate set by a rate link is not a rate the parties agreed; an unknown
+  // answer is out with it (rule step 1).
+  if (row.init_rate_from_link !== 0) return null;
   const rate = row.init_rate_bps;
   if (rate == null || rate < 0) return null;
   if (row.start_at > asOf - OWN_LOANS_RULE.minAgeDays * 86_400) return null;

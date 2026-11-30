@@ -144,7 +144,17 @@ export async function refreshRateCurveForChain(
     .prepare(
       `SELECT loan_id, lender, borrower, start_at,
               init_rate_bps, init_duration_days, init_terms_unbacked, lending_asset,
-              init_lender, init_borrower
+              init_lender, init_borrower,
+              -- The opening event's rate-link flag, through the same
+              -- indexed probe reverifyInitTerms uses (0058): 1 linked,
+              -- 0 not (an event from before links counts as 0), NULL when
+              -- the event is not held.
+              (SELECT CASE WHEN json_extract(ae.args_json, '$.details.rateFromLink') = 1 THEN 1 ELSE 0 END
+                 FROM activity_events ae
+                WHERE ae.chain_id = loans.chain_id
+                  AND ae.kind = 'LoanInitiatedDetails'
+                  AND CAST(json_extract(ae.args_json, '$.loanId') AS INTEGER) = loans.loan_id
+                LIMIT 1) AS init_rate_from_link
          FROM loans
         WHERE chain_id = ? AND start_at >= ? AND is_sale_vehicle = 0
           AND asset_type = 0 AND collateral_asset_type = 0
@@ -311,6 +321,7 @@ export function ruleStatement() {
       'open-loans',
       'defaulted-or-liquidated-loans',
       'linked-rate-loans',
+      'opening-event-not-held',
       'one-address-at-opening',
       'opening-parties-unknown',
       'unconfirmed-terms',
