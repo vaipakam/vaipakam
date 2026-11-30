@@ -6,6 +6,7 @@ import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -276,6 +277,45 @@ contract SwapToRepayFacetTest is SetupTest {
     // ── ─────────────────────────────────────────────────────── ──
     // Test #5 — Partial blocked when allowsPartialRepay = false
     // ── ─────────────────────────────────────────────────────── ──
+
+    /// Wave 2 review P2-b — a swap part repayment after the due date pays the
+    /// late fee on the principal it retires, by the one late-fee rule: what
+    /// the swap leaves after the interest pays principal and the fee on that
+    /// principal together, never principal alone.
+    function test_swapToRepayPartial_afterDueDate_paysLateFeeOnRetiredPrincipal() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(1);
+        uint256 maturity = l.startTime + l.durationDays * 1 days;
+        vm.warp(maturity + 1 days + 1); // 150 bps
+
+        vm.recordLogs();
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(
+            1, 250 ether, _adapterTryList(1), type(uint64).max
+        );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 retired;
+        uint256 lateFee;
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != SwapToRepayPartialFacet.PartialRepayLateFee.selector) continue;
+            uint256 from;
+            (retired, lateFee, from) = abi.decode(logs[i].data, (uint256, uint256, uint256));
+            assertEq(from, maturity, "measured from the due date");
+            seen = true;
+        }
+        assertTrue(seen, "late fee stated");
+        assertEq(lateFee, (retired * 150) / 10_000, "the one rule on the principal retired");
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(1).principal,
+            LOAN_PRINCIPAL - retired,
+            "principal falls by what was retired"
+        );
+        // Principal plus its fee fit in what the swap left after the interest.
+        assertLt(retired + lateFee, 250 ether, "inside the swap output");
+        assertGt(retired + lateFee, 240 ether, "and uses the rest of it (the interest is a few ether)");
+    }
 
     function test_swapToRepayPartial_RevertWhen_AllowsPartialRepayFalse() public {
         _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);

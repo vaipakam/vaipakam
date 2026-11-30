@@ -136,12 +136,20 @@ export function remainingInterestSecondsOf(live: LoanLive, at: bigint): bigint {
  *  day late, capped at 5%. Both the repay and the #1189 preclose/refinance
  *  grace-window paths charge exactly this. */
 export function lateFeeAt(live: LoanLive, ts: bigint): bigint {
+  return lateFeeOnPrincipalAt(live, live.principal, ts);
+}
+
+/** Mirrors LibVaipakam.lateFeeOnPrincipal: the late fee on `principal` of
+ *  the loan's principal at `ts`, at the rate {@link lateFeeAt} charges the
+ *  whole. A partial repayment after the due date pays it on the principal
+ *  it retires. */
+export function lateFeeOnPrincipalAt(live: LoanLive, principal: bigint, ts: bigint): bigint {
   const endTime = loanEndTimeOf(live, ts);
   if (ts <= endTime) return 0n;
   const daysLate = (ts - endTime) / 86_400n;
   let feeBps = 100n + daysLate * 50n;
   if (feeBps > 500n) feeBps = 500n;
-  return (live.principal * feeBps) / 10_000n;
+  return (principal * feeBps) / 10_000n;
 }
 
 /** The refinance old-lender payoff AS OF `asOf` (chain time). The
