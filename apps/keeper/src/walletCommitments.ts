@@ -113,7 +113,12 @@ export interface CommitmentSources {
   signedOffers: ReadonlySet<string> | null;
 }
 
-class Unread extends Error {}
+/** A source that could not be read, named (`what`, already formatted through
+ *  `shortErr` where it carries a cause). Not an Error: it is the read's own
+ *  outcome, never a caught value turned into text. */
+class Unread {
+  constructor(readonly what: string) {}
+}
 
 type Res = { status: string; result?: unknown; error?: unknown };
 
@@ -208,7 +213,7 @@ export async function readWalletCommitments(src: CommitmentSources, wallet: Addr
 
     return { commitments: { offers, autoLend, instructions, plans } };
   } catch (err) {
-    if (err instanceof Unread) return { unread: err.message };
+    if (err instanceof Unread) return { unread: err.what };
     return { unread: `its commitments (${shortErr(err)})` };
   }
 }
