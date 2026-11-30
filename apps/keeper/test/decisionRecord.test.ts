@@ -142,6 +142,21 @@ describe('pass runs', () => {
     expect(runs[1]).toMatchObject({ pass: 'liquidator', ended: 'failed', failure: 'Error: boom at withheld' });
   });
 
+  it("a failure's RPC URL, provider key and all, never reaches the run row", async () => {
+    const KEY = 'k3yk3yk3yk3yk3yk3yk3yk3y';
+    const rpcError = new Error(`HTTP request failed.\n\nURL: https://base-sepolia.g.alchemy.com/v2/${KEY}\nRequest body: {}`);
+    rpcError.name = 'HttpRequestError';
+    await expect(
+      recordedRun('liquidator', async () => {
+        throw rpcError;
+      }),
+    ).rejects.toThrow('HTTP request failed');
+    const [run] = rows<{ failure: string }>('SELECT failure FROM keeper_pass_run');
+    expect(run.failure).toContain('HttpRequestError: HTTP request failed.');
+    expect(run.failure).not.toContain(KEY);
+    expect(run.failure).not.toContain('alchemy');
+  });
+
   it('outside a run nothing is recorded', async () => {
     recordDecision({ chainId: CHAIN, subject: 1, outcome: 'acted', reason: 'x' });
     noteRead({ chainId: CHAIN, feed: 'f', count: 1 });
