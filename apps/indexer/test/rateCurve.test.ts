@@ -7,6 +7,7 @@ import {
   lookbackDays,
   ownLoansCurve,
   paidInterestOf,
+  repaidAtOf,
   weightedQuantile,
   type CurveLoanRow,
   type PaidInterestEvent,
@@ -19,24 +20,29 @@ const NOW = 1_800_000_000;
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
 
 let nextId = 1;
-function loan(over: Partial<CurveLoanRow> = {}): CurveLoanRow {
+/** When each test loan was closed by repayment (its status edge to Repaid);
+ *  absent = its history shows no such close. */
+const REPAID = new Map<number, number>();
+type LoanOver = Partial<CurveLoanRow> & { repaidAt?: number | null };
+function loan(over: LoanOver = {}): CurveLoanRow {
   // The opening parties default to the lender and borrower given, so a row
   // reads as a loan nobody has sold or handed over (#3879).
   const lender = over.lender ?? addr(1);
   const borrower = over.borrower ?? addr(1001);
+  const { repaidAt = NOW - 10 * DAY, ...rest } = over;
+  const id = nextId++;
+  if (repaidAt !== null) REPAID.set(id, repaidAt);
   return {
-    loan_id: nextId++,
+    loan_id: id,
     lender,
     borrower,
     init_lender: 'init_lender' in over ? (over.init_lender ?? null) : lender,
     init_borrower: 'init_borrower' in over ? (over.init_borrower ?? null) : borrower,
-    status: 'repaid',
     start_at: NOW - 40 * DAY,
-    terminal_at: NOW - 10 * DAY,
     init_rate_bps: 500,
     init_duration_days: 30,
     init_terms_unbacked: 0,
-    ...over,
+    ...rest,
   };
 }
 
@@ -75,7 +81,7 @@ describe('rate curve: terms and look-backs', () => {
 describe('rate curve: which loans count', () => {
   it('shows a point with five distinct lenders and borrowers', () => {
     const { rows, pay } = market(5, (i) => 400 + i * 100);
-    const f = point(ownLoansCurve(rows, pay, NOW), 30);
+    const f = point(ownLoansCurve(rows, pay, REPAID, NOW), 30);
     expect(f.state).toBe('shown');
     expect(f.loans).toBe(5);
     expect([f.p25Bps, f.medianBps, f.p75Bps]).toEqual([500, 600, 700]);
@@ -84,7 +90,7 @@ describe('rate curve: which loans count', () => {
   it('withholds below five lenders or five borrowers', () => {
     const { rows, pay } = market(5, () => 500);
     rows[4].init_lender = rows[3].init_lender; // four distinct lenders
-    const f = point(ownLoansCurve(rows, pay, NOW), 30);
+    const f = point(ownLoansCurve(rows, pay, REPAID, NOW), 30);
     expect(f.state).toBe('withheld');
     expect(f.reason).toBe('not-enough-loans');
     expect(f.p25Bps).toBeNull();
@@ -95,15 +101,17 @@ describe('rate curve: which loans count', () => {
   it('leaves out open, defaulted, one-address, unconfirmed, too-young and unpaid loans', () => {
     const { rows, pay } = market(5, () => 500);
     const extra = [
-      loan({ status: 'active', terminal_at: null, init_rate_bps: 9_000 }),
-      loan({ status: 'defaulted', init_rate_bps: 9_000 }),
+      // Open, and defaulted or liquidated (later settled or not): no status
+      // edge to Repaid in the history.
+      loan({ repaidAt: null, init_rate_bps: 9_000 }),
+      loan({ repaidAt: null, init_rate_bps: 9_000 }),
       loan({ lender: addr(77), borrower: addr(77), init_rate_bps: 9_000 }),
       loan({ init_terms_unbacked: 1, init_rate_bps: 9_000 }),
-      loan({ start_at: NOW - 2 * DAY, terminal_at: NOW - DAY, init_rate_bps: 9_000 }),
+      loan({ start_at: NOW - 2 * DAY, repaidAt: NOW - DAY, init_rate_bps: 9_000 }),
       loan({ init_rate_bps: 9_000 }), // repaid, but no interest recorded
     ];
     for (const e of extra.slice(0, 5)) pay.set(e.loan_id, 10_000n);
-    const f = point(ownLoansCurve([...rows, ...extra], pay, NOW), 30);
+    const f = point(ownLoansCurve([...rows, ...extra], pay, REPAID, NOW), 30);
     expect(f.loans).toBe(5);
     expect(f.p75Bps).toBe(500);
   });
@@ -114,9 +122,9 @@ describe('rate curve: which loans count', () => {
       const one = loan({ lender: addr(77), borrower: addr(77), init_rate_bps: 9_000 });
       const unknown = loan({ init_lender: null, init_rate_bps: 9_000 });
       // A one-address loan that fails another test is not in scope at all.
-      const oneOpen = loan({ lender: addr(78), borrower: addr(78), status: 'active', terminal_at: null });
+      const oneOpen = loan({ lender: addr(78), borrower: addr(78), repaidAt: null });
       for (const e of [one, unknown, oneOpen]) pay.set(e.loan_id, 10_000n);
-      const f = point(ownLoansCurve([...rows, one, unknown, oneOpen], pay, NOW), 30);
+      const f = point(ownLoansCurve([...rows, one, unknown, oneOpen], pay, REPAID, NOW), 30);
       expect(f.loans).toBe(5);
       expect(f.p75Bps).toBe(500);
       expect(f.oneAddress).toBe(1);
@@ -132,7 +140,7 @@ describe('rate curve: which loans count', () => {
       // different lender stays out.
       const sold = loan({ lender: addr(90), borrower: addr(91), init_lender: addr(91), init_borrower: addr(91), init_rate_bps: 9_000 });
       pay.set(sold.loan_id, 10_000n);
-      const f = point(ownLoansCurve([...rows, sold], pay, NOW), 30);
+      const f = point(ownLoansCurve([...rows, sold], pay, REPAID, NOW), 30);
       expect(f.loans).toBe(5);
       expect(f.state).toBe('shown');
       expect(f.oneAddress).toBe(1);
@@ -149,27 +157,64 @@ describe('rate curve: which loans count', () => {
 
   it('counts a loan repaid AFTER the as-of time as not yet closed on that day', () => {
     const { rows, pay } = market(5, () => 500);
-    const asOf = NOW - 20 * DAY; // before every terminal_at (NOW - 10d)
-    expect(point(ownLoansCurve(rows, pay, asOf), 30).loans).toBe(0);
+    const asOf = NOW - 20 * DAY; // before every repayment (NOW - 10d)
+    expect(point(ownLoansCurve(rows, pay, REPAID, asOf), 30).loans).toBe(0);
   });
 
   it('respects each point\'s own look-back', () => {
     const { rows, pay } = market(5, () => 500);
     for (const r of rows) {
       r.start_at = NOW - 100 * DAY;
-      r.terminal_at = NOW - 60 * DAY;
+      REPAID.set(r.loan_id, NOW - 60 * DAY);
     }
-    expect(point(ownLoansCurve(rows, pay, NOW), 30).loans).toBe(0); // 90-day look-back
+    expect(point(ownLoansCurve(rows, pay, REPAID, NOW), 30).loans).toBe(0); // 90-day look-back
     for (const r of rows) r.init_duration_days = 100;
-    expect(point(ownLoansCurve(rows, pay, NOW), 90).loans).toBe(5); // 180-day look-back
+    expect(point(ownLoansCurve(rows, pay, REPAID, NOW), 90).loans).toBe(5); // 180-day look-back
   });
 
   it('withholds a point whose look-back reaches before a truncated scan', () => {
     const { rows, pay } = market(5, () => 500);
     const coveredFrom = NOW - 60 * DAY;
-    const f = point(ownLoansCurve(rows, pay, NOW, coveredFrom), 30);
+    const f = point(ownLoansCurve(rows, pay, REPAID, NOW, coveredFrom), 30);
     expect(f.state).toBe('withheld');
     expect(f.reason).toBe('history-incomplete');
+  });
+});
+
+describe('rate curve: closed by repayment, from the lifecycle history', () => {
+  const edge = (loan_id: number, from: number, to: number, block_at: number | null): PaidInterestEvent => ({
+    loan_id,
+    kind: 'LoanStatusChanged',
+    args_json: JSON.stringify({ loanId: String(loan_id), from, to }),
+    block_at,
+  });
+
+  it('dates the close by the edge to Repaid, and ignores the later edge to Settled', () => {
+    const m = repaidAtOf([
+      edge(1, 0, 1, 100),
+      edge(1, 1, 3, 900), // both sides claimed later
+      edge(2, 0, 2, 200), // defaulted
+      edge(2, 2, 3, 300), // then settled
+      edge(3, 0, 4, 50), // fallback pending
+      edge(3, 4, 2, 60), // then defaulted
+      edge(4, 0, 1, null), // block time unknown: dates nothing
+    ]);
+    expect(m.get(1)).toBe(100);
+    expect(m.has(2)).toBe(false);
+    expect(m.has(3)).toBe(false);
+    expect(m.has(4)).toBe(false);
+  });
+
+  it('keeps a fully claimed repayment on the curve, and keeps a settled default off it', () => {
+    const { rows, pay } = market(5, () => 500);
+    // A default that later settled carries a large interest figure from its
+    // settlement events, but no edge to Repaid.
+    const settledDefault = loan({ repaidAt: null, init_rate_bps: 9_000 });
+    pay.set(settledDefault.loan_id, 10_000n);
+    const f = point(ownLoansCurve([...rows, settledDefault], pay, REPAID, NOW), 30);
+    expect(f.state).toBe('shown');
+    expect(f.loans).toBe(5);
+    expect(f.p75Bps).toBe(500);
   });
 });
 
@@ -177,7 +222,7 @@ describe('rate curve: weight is interest paid', () => {
   it('weighs by interest paid, so a large payer moves the median', () => {
     const { rows, pay } = market(6, (i) => 400 + i * 100);
     pay.set(rows[5].loan_id, 1_000n); // the 900 bps loan paid far more
-    const f = point(ownLoansCurve(rows, pay, NOW), 30);
+    const f = point(ownLoansCurve(rows, pay, REPAID, NOW), 30);
     expect(f.medianBps).toBeGreaterThan(600);
   });
 
@@ -278,7 +323,7 @@ describe('rate curve against the migrated schema', () => {
              collateral_amount, lending_asset, collateral_asset, duration_days, start_block, start_at,
              terminal_at, updated_at, init_rate_bps, init_duration_days, init_terms_unbacked,
              init_principal, init_principal_unbacked, init_lender, init_borrower)
-           VALUES (?, ?, ?, 'repaid', ?, ?, '1000', '2000', ?, ?, 30, 1, ?, ?, ?, ?, 30, 0, '1000', 0, ?, ?)`,
+           VALUES (?, ?, ?, 'settled', ?, ?, '1000', '2000', ?, ?, 30, 1, ?, ?, ?, ?, 30, 0, '1000', 0, ?, ?)`,
         )
         .run(
           BASE, id, id, lender, borrower, USDC, addr(99), now - 40 * DAY, now - 10 * DAY, now,
@@ -290,6 +335,17 @@ describe('rate curve against the migrated schema', () => {
            VALUES (?, ?, 0, ?, 'LoanSettlementBreakdown', ?, NULL, ?, ?)`,
         )
         .run(BASE, id, `0x${id}`, id, JSON.stringify({ loanId: String(id), interest: '50' }), now - 10 * DAY);
+      // The lifecycle history: repaid at the settlement, then both sides
+      // claimed, so the row reads `settled` (#4096 r1: such a loan dropped
+      // off the curve while the pass read the row's status).
+      for (const [li, to, at] of [[1, 1, now - 10 * DAY], [2, 3, now - 2 * DAY]] as const) {
+        h.db
+          .prepare(
+            `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+             VALUES (?, ?, ?, ?, 'LoanStatusChanged', ?, NULL, ?, ?)`,
+          )
+          .run(BASE, id, li, `0x${id}`, id, JSON.stringify({ loanId: String(id), from: to === 1 ? 0 : 1, to }), at);
+      }
     }
     return h;
   }

@@ -15,7 +15,12 @@
  *      a loan with one address on both sides, or whose opening parties are
  *      unknown, is left out and counted on its own line per point),
  *      started inside the point's look-back, at least the
- *      minimum age old, and CLOSED BY REPAYMENT by the as-of time. Open
+ *      minimum age old, and CLOSED BY REPAYMENT by the as-of time: the
+ *      loan's lifecycle history holds its status edge to Repaid
+ *      (`LoanStatusChanged`, see `repaidAtOf`) at or before then. The
+ *      loan row's current status is NOT read: once both sides claim, the
+ *      row moves on to `settled` and its terminal time to the claim, and
+ *      `settled` alone does not say how a loan ended. Open
  *      loans are out for now: an open loan would weigh only by interest it
  *      has already paid mid-loan, and the indexer does not yet keep that
  *      figure for every route. Defaults and liquidations are out: their
@@ -85,9 +90,7 @@ export interface CurveLoanRow {
   loan_id: number;
   lender: string;
   borrower: string;
-  status: string;
   start_at: number;
-  terminal_at: number | null;
   init_rate_bps: number | null;
   init_duration_days: number | null;
   init_terms_unbacked: number | null;
@@ -97,7 +100,8 @@ export interface CurveLoanRow {
   init_borrower: string | null;
 }
 
-/** One interest payment the indexer recorded for a loan. */
+/** One event the indexer recorded for a loan: an interest payment, or a
+ *  status edge (`REPAID_EDGE_KIND`). */
 export interface PaidInterestEvent {
   loan_id: number;
   kind: string;
@@ -123,6 +127,40 @@ export const PAID_INTEREST_FIELDS: Readonly<Record<string, string>> = Object.fre
     InterestPaymentBooked: 'settled',
   }),
 );
+
+/**
+ * The lifecycle event that dates a loan's close by repayment: its status
+ * edge to Repaid. `LibLifecycle` emits `LoanStatusChanged` on every edge of
+ * every real loan (the sale vehicle's edges are silent, and the curve never
+ * reads a vehicle), and each repayment route reaches Repaid exactly once;
+ * defaults, liquidations and internal matches take other edges, and the
+ * later Repaid -> Settled edge does not move this date.
+ */
+export const REPAID_EDGE_KIND = 'LoanStatusChanged';
+/** `LoanStatus.Repaid` on chain. */
+export const LOAN_STATUS_REPAID = 1;
+
+/**
+ * When each loan was closed by repayment, from its status edge to Repaid.
+ * An edge whose block time the index does not hold dates nothing, so its
+ * loan is not counted (never placed by a guessed time).
+ */
+export function repaidAtOf(events: PaidInterestEvent[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const e of events) {
+    if (e.kind !== REPAID_EDGE_KIND || e.block_at == null) continue;
+    let to: number;
+    try {
+      to = Number((JSON.parse(e.args_json) as Record<string, unknown>).to);
+    } catch {
+      continue;
+    }
+    if (to !== LOAN_STATUS_REPAID) continue;
+    const prior = out.get(e.loan_id);
+    if (prior === undefined || e.block_at < prior) out.set(e.loan_id, e.block_at);
+  }
+  return out;
+}
 
 /** Interest paid per loan up to `asOf`, from the recorded events. */
 export function paidInterestOf(events: PaidInterestEvent[], asOf: number): Map<number, bigint> {
@@ -197,7 +235,9 @@ export type LoanVerdict =
 
 /**
  * Rule steps 1 and 2 for one loan as of `asOf` (unix seconds). `paid` is
- * the interest paid on it up to `asOf`. The counting rule's party test runs
+ * the interest paid on it up to `asOf`; `repaidAt` is when its lifecycle
+ * history shows it closed by repayment (`repaidAtOf`), undefined when it
+ * shows no such close. The counting rule's party test runs
  * LAST, so a loan is counted as left out only when it met every other test
  * and would otherwise have been counted.
  */
@@ -205,6 +245,7 @@ export function classifyLoan(
   row: CurveLoanRow,
   term: CurveTerm,
   paid: bigint | undefined,
+  repaidAt: number | undefined,
   asOf: number,
 ): LoanVerdict {
   if (row.init_terms_unbacked !== 0) return null;
@@ -212,8 +253,8 @@ export function classifyLoan(
   if (rate == null || rate < 0) return null;
   if (row.start_at > asOf - OWN_LOANS_RULE.minAgeDays * 86_400) return null;
   if (row.start_at < asOf - lookbackDays(term) * 86_400) return null;
-  // Closed by repayment by `asOf`.
-  if (row.status !== 'repaid' || row.terminal_at == null || row.terminal_at > asOf) return null;
+  // Closed by repayment by `asOf`, from the lifecycle history.
+  if (repaidAt === undefined || repaidAt > asOf) return null;
   if (paid === undefined || paid <= 0n) return null;
   // Only the RATIO between loans of one asset matters, so a float is
   // precise enough for the weight.
@@ -236,9 +277,10 @@ export function loanWeight(
   row: CurveLoanRow,
   term: CurveTerm,
   paid: bigint | undefined,
+  repaidAt: number | undefined,
   asOf: number,
 ): Weighted | null {
-  const v = classifyLoan(row, term, paid, asOf);
+  const v = classifyLoan(row, term, paid, repaidAt, asOf);
   return v?.kind === 'counted' ? v.weight : null;
 }
 
@@ -297,6 +339,8 @@ export function weightedQuantile(items: { rate: number; weight: number }[], q: n
 export function ownLoansCurve(
   rows: CurveLoanRow[],
   paid: Map<number, bigint>,
+  /** When each loan was closed by repayment (`repaidAtOf`). */
+  repaidAt: Map<number, number>,
   asOf: number,
   /** The earliest loan start the caller's scan is complete from; a point
    *  whose look-back reaches before it is withheld. Omit = complete. */
@@ -308,7 +352,7 @@ export function ownLoansCurve(
   for (const row of rows) {
     const term = row.init_duration_days == null ? null : curveTermFor(row.init_duration_days);
     if (term === null) continue;
-    const v = classifyLoan(row, term, paid.get(row.loan_id), asOf);
+    const v = classifyLoan(row, term, paid.get(row.loan_id), repaidAt.get(row.loan_id), asOf);
     if (!v) continue;
     if (v.kind === 'left-out') {
       const c = leftOut.get(term) ?? { oneAddress: 0, openingPartiesUnknown: 0 };
