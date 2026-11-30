@@ -4847,10 +4847,12 @@ contract RiskFacetTest is Test {
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
             abi.encode(HF_SCALE - 1)
         );
-        // Mark sequencer unhealthy — the partial path's first check.
+        // Mark sequencer unhealthy — the partial path's first check. Since
+        // #4003 the entries ask the recording read, which also records a
+        // recovery; it answers what the view would.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(false)
         );
 
@@ -5010,9 +5012,10 @@ contract RiskFacetTest is Test {
     function testTriggerLiquidationDiscounted_RevertsSequencerUnhealthy() public {
         uint256 loanId = createAndAcceptOffer();
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
+        // The entry asks the recording read (#4003).
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(false)
         );
         vm.expectRevert(RiskDiscountedLiquidationFacet.SequencerUnhealthy.selector);
