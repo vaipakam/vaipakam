@@ -7076,6 +7076,7 @@ const copySource = {
       LoanInitiatedDetails: 'Loan started',
       LoanRepaid: 'Loan repaid',
       PartialRepaid: 'Partial repayment',
+      PartialRepayLateFee: 'Late fee on a partial repayment',
       LoanSettled: 'Loan settled',
       LoanSettlementBreakdown: 'Loan settled',
       LoanDefaulted: 'Loan defaulted',

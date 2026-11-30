@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "ローン開始",
         "LoanRepaid": "ローン返済済み",
         "PartialRepaid": "部分返済",
+        "PartialRepayLateFee": "部分返済の延滞料",
         "LoanSettled": "ローン決済済み",
         "LoanSettlementBreakdown": "ローン決済済み",
         "LoanDefaulted": "ローンがデフォルト",

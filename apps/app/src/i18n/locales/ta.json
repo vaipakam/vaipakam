@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "கடன் தொடங்கப்பட்டது",
         "LoanRepaid": "கடன் திருப்பிச் செலுத்தப்பட்டது",
         "PartialRepaid": "பகுதி திருப்பிச் செலுத்தல்",
+        "PartialRepayLateFee": "பகுதி திருப்பிச் செலுத்தலுக்கான தாமதக் கட்டணம்",
         "LoanSettled": "கடன் தீர்க்கப்பட்டது",
         "LoanSettlementBreakdown": "கடன் தீர்க்கப்பட்டது",
         "LoanDefaulted": "கடன் தவறியது",

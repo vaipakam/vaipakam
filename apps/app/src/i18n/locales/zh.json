@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "贷款已开始",
         "LoanRepaid": "贷款已偿还",
         "PartialRepaid": "部分还款",
+        "PartialRepayLateFee": "部分还款滞纳金",
         "LoanSettled": "贷款已结算",
         "LoanSettlementBreakdown": "贷款已结算",
         "LoanDefaulted": "贷款已违约",

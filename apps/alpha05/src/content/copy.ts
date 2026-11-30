@@ -3114,6 +3114,7 @@ export const copy = {
       ParallelSaleReleaseConsolidationDeferred: B('Moving held collateral together after a sale was deferred.'),
       PartialCollateralWithdrawn: B('Part of a loan’s collateral was withdrawn.'),
       PartialRepaid: B('Part of a loan was repaid.'),
+      PartialRepayLateFee: B('A late fee was paid on the principal a partial repayment retired after the due date.'),
       PaymentCreditedToVault: B('A payment was credited to a vault.'),
       PayoutCancelled: B('A queued payout was cancelled.'),
       PayoutCosigned: B('A queued payout was co-signed.'),

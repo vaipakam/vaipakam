@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "Kredit gestartet",
         "LoanRepaid": "Kredit zurückgezahlt",
         "PartialRepaid": "Teilrückzahlung",
+        "PartialRepayLateFee": "Verzugsgebühr auf eine Teilrückzahlung",
         "LoanSettled": "Kredit abgerechnet",
         "LoanSettlementBreakdown": "Kredit abgerechnet",
         "LoanDefaulted": "Kredit ausgefallen",

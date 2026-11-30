@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "Préstamo iniciado",
         "LoanRepaid": "Préstamo reembolsado",
         "PartialRepaid": "Reembolso parcial",
+        "PartialRepayLateFee": "Recargo por demora en un reembolso parcial",
         "LoanSettled": "Préstamo saldado",
         "LoanSettlementBreakdown": "Préstamo saldado",
         "LoanDefaulted": "Préstamo en default",

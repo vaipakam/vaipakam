@@ -62,6 +62,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
+  // The late fee a partial repayment after the due date pays on the
+  // principal it retires; a companion of PartialRepaid, so it never
+  // represents the transaction on its own.
+  PartialRepayLateFee: { label: 'Late fee on a partial repayment', category: 'loan-repay', priority: 20 },
   LoanSettled: { label: 'Loan settled', category: 'loan-close', priority: 85 },
   // Companion breakdown of a settle — low priority so it never
   // represents a tx that also emitted the real LoanSettled.

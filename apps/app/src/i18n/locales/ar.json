@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "بدأ loan",
         "LoanRepaid": "تم سداد loan",
         "PartialRepaid": "سداد جزئي",
+        "PartialRepayLateFee": "رسوم تأخير على السداد الجزئي",
         "LoanSettled": "تمت تسوية loan",
         "LoanSettlementBreakdown": "تمت تسوية loan",
         "LoanDefaulted": "loan تعثر",

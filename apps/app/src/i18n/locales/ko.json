@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "loan 시작됨",
         "LoanRepaid": "대출 상환됨",
         "PartialRepaid": "부분 상환",
+        "PartialRepayLateFee": "부분 상환 연체료",
         "LoanSettled": "대출 정산됨",
         "LoanSettlementBreakdown": "대출 정산됨",
         "LoanDefaulted": "대출 채무 불이행",

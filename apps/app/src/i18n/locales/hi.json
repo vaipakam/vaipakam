@@ -2805,6 +2805,7 @@
         "LoanInitiatedDetails": "Loan शुरू हुआ",
         "LoanRepaid": "Loan repay हुआ",
         "PartialRepaid": "Partial repayment",
+        "PartialRepayLateFee": "आंशिक पुनर्भुगतान पर विलंब शुल्क",
         "LoanSettled": "Loan settle हुआ",
         "LoanSettlementBreakdown": "Loan settle हुआ",
         "LoanDefaulted": "Loan default हुआ",
