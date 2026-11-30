@@ -147,6 +147,15 @@ export interface RowLeg {
   lessSellers?: boolean;
   /** A short statement attached to the row, for an amount the chain states only in part. */
   note?: string;
+  /**
+   * An incoming leg paid out of another wallet's vault, whose event states
+   * what LEFT that vault: the row's figure is what ARRIVED, read from the
+   * companion VaultOutflow of this class that names the loan (`ref`), the
+   * row's party (`to`), its asset and the event's figure. A token that
+   * charges on transfer makes the two differ, and the row then says so; with
+   * no such outflow indexed, the row states no figure.
+   */
+  deliveredBy?: { outflowClass: number };
 }
 
 /** What the builder knows about the transaction an event is in, on the same loan. */
@@ -276,6 +285,7 @@ const REFERRAL_PAID = 0;
 /** VaultOutflowTypes.OutflowClass members the statement reads from VaultOutflow. */
 const OUTFLOW_OWNER = 0;
 const OUTFLOW_OWNER_ALLOWLISTED = 1;
+const OUTFLOW_LIQUIDATION_BUYER = 9;
 const OUTFLOW_RECOVERY = 16;
 
 const lower = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
@@ -1069,7 +1079,15 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'totalDebt' } },
     legs: [
       { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
-      { party: { arg: 'recipient' }, direction: 'in', kind: 'Collateral received (liquidation)', side: null },
+      {
+        party: { arg: 'recipient' },
+        direction: 'in',
+        kind: 'Collateral received (liquidation)',
+        side: null,
+        // The event states what left the borrower's vault; the recipient's
+        // receipt is what the vault move measured arriving.
+        deliveredBy: { outflowClass: OUTFLOW_LIQUIDATION_BUYER },
+      },
     ],
   },
   {

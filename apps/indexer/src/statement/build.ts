@@ -568,6 +568,36 @@ function parkedShareBefore(
 }
 
 /**
+ * What arrived for `to` from the vault move that paid the leg `ev` states:
+ * the last VaultOutflow of class `outflowClass` before `ev` in its
+ * transaction that names the loan (`ref`), `to`, the asset and the figure
+ * the event states as sent. Null when none is indexed.
+ */
+function deliveredTo(
+  events: readonly StatementEvent[],
+  ev: StatementEvent,
+  loanId: number | null,
+  to: string,
+  asset: string | null,
+  sent: bigint,
+  outflowClass: number,
+): bigint | null {
+  if (loanId === null || asset === null) return null;
+  let found: bigint | null = null;
+  let at = -1;
+  for (const e of byTx(events).get(ev.txHash) ?? []) {
+    if (e.kind !== 'VaultOutflow' || e.block !== ev.block || e.logIndex >= ev.logIndex) continue;
+    const a = e.args;
+    if (Number(a.class_) !== outflowClass || toBigInt(a.ref) !== BigInt(loanId)) continue;
+    if (!isAddress(a.to) || lc(a.to) !== to || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
+    if (toBigInt(a.amount) !== sent || e.logIndex < at) continue;
+    at = e.logIndex;
+    found = toBigInt(a.delivered);
+  }
+  return found;
+}
+
+/**
  * Whether the SellerInterestPaid `e` releases, at a sale, interest the platform
  * held for the lender: no payment against a seller claim, so it is left out of
  * every claim figure. Read against `events` (one loan's, in log order).
@@ -792,6 +822,18 @@ function rowsOf(
         note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
           .filter(Boolean)
           .join(' ');
+      }
+    }
+    if (leg.deliveredBy && amount !== null) {
+      const arrived = deliveredTo(input.events, ev, loanId, me, asset, amount, leg.deliveredBy.outflowClass);
+      if (arrived === null) {
+        note = [note, 'What arrived is not stated: no vault move delivering it is in the index.'].filter(Boolean).join(' ');
+        amount = null;
+      } else {
+        if (arrived < amount) {
+          note = [note, `The vault sent ${amount}; ${arrived} arrived, the rest was lost in the transfer.`].filter(Boolean).join(' ');
+        }
+        amount = arrived;
       }
     }
     if (amount !== null && amount < 0n) amount = null;

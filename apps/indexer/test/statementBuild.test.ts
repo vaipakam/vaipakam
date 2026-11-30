@@ -130,6 +130,14 @@ const COMPANIONS: Record<string, () => StatementEvent[]> = {
   'PaymentCreditedToVault.fromAnotherWallet': () => [
     ev('VaultOutflow', { owner: BUYER, asset: USDC, amount: '500', delivered: '500', to: '0x' + 'f2'.repeat(20), class_: 16 }),
   ],
+  // The vault move that delivered the seized collateral to the recipient
+  // (the rule's second leg's party), stated before the liquidation.
+  'LiquidationDiscounted.collateralSeized': () => [
+    {
+      ...ev('VaultOutflow', { owner: BORROWER, asset: WETH, amount: '1111', delivered: '1111', to: '0x' + '11'.repeat(20), class_: 9, ref: '1' }, { loanId: null }),
+      logIndex: -1,
+    },
+  ],
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -1516,5 +1524,35 @@ describe('statement rows: review round 28 (#4106)', () => {
     };
     expect(sellerPaymentsOf({ ...tx, self: 2 })).toEqual([4]);
     expect(sellerPaymentsOf({ ...tx, self: 0 })).toEqual([]);
+  });
+});
+
+describe('statement rows: review round 29 (#4106)', () => {
+  const LIQ = '0x' + 'c6'.repeat(20);
+  const tx = '0x' + '81'.repeat(32);
+  const outflow = (delivered: string) =>
+    // The vault move to the liquidation buyer: filed under no loan, `ref` names it.
+    ev('VaultOutflow', { owner: BORROWER, vault: '0x' + '99'.repeat(20), asset: WETH, tokenId: '0', amount: '100', delivered, to: LIQ, class_: 9, reason: 0, ref: '1' }, { tx, loanId: null });
+  const liquidation = () =>
+    ev('LiquidationDiscounted', { liquidator: LIQ, recipient: LIQ, tier: 1, discountBps: 500, totalDebt: '900', collateralSeized: '100', borrowerSurplus: '0' }, { tx });
+  const received = (events: StatementEvent[]) =>
+    buildStatement(input(LIQ, events)).rows.find((r) => r.rule === 'LiquidationDiscounted.collateralSeized' && r.direction === 'in')!;
+
+  it('states what reached a discounted liquidation’s recipient, and the shortfall, apart from what the borrower handed over', () => {
+    const out = outflow('90');
+    const liq = liquidation();
+    const row = received([out, liq]);
+    expect(row.amount).toBe('90');
+    expect(row.note).toContain('The vault sent 100; 90 arrived');
+    // The borrower's debit stays what left their vault.
+    const handed = buildStatement(input(BORROWER, [out, liq])).rows.find((r) => r.kind === 'Collateral handed over')!;
+    expect(handed.amount).toBe('100');
+  });
+
+  it('states a full delivery plainly, and no figure when the vault move is not indexed', () => {
+    expect(received([outflow('100'), liquidation()])).toMatchObject({ amount: '100', note: null });
+    const none = received([liquidation()]);
+    expect(none.amount).toBeNull();
+    expect(none.note).toContain('What arrived is not stated');
   });
 });
