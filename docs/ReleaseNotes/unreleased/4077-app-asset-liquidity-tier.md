@@ -1,4 +1,4 @@
-## Indexer, agent and app — a pasted token's line comes from the platform's own liquidity tier (PR #<n>)
+## Indexer, agent and app — a pasted token's line comes from the platform's own liquidity tier (PR #4079)
 
 When a user pastes a token address that isn't on the suggested list, the connected app now states the platform's own liquidity tier for it. The tier is read live on chain: the tier the token's pools measure, the platform's confidence cap for the token (tier 1 until its off-chain liquidity check raises it, so it is never presented as a check that ran), and the lower of the two, which is the one that applies. Tier 0 is stated as a depth reading only: whether a token counts as liquid and how a default settles are separate rules, so the line promises neither. A tier that can't be read says so and is never shown as 0.
 

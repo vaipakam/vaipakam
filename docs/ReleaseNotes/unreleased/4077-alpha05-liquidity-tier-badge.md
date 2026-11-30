@@ -1,4 +1,4 @@
-# Asset trust badge from the protocol's own liquidity tier (alpha05)
+## Asset trust badge from the protocol's own liquidity tier (alpha05) (PR #4082)
 
 Advances #4077.
 
