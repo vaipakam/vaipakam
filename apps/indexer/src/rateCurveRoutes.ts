@@ -30,6 +30,18 @@ import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { NO_CROSS_MEAN, NO_VALUE_TOTAL, ONE_ADDRESS_RULE } from './figureRules';
 import {
+  RATE_CURVE_NOTICE,
+  RATE_CURVE_OWN_LOANS_SOURCE,
+  RATE_CURVE_REFERENCE_SOURCE,
+  RATE_REFERENCE_NOT_PUBLISHED,
+  type RateCurveAnswerWire,
+  type RateCurveHistoryAnswerWire,
+  type RateCurveOwnFigure,
+  type RateCurveOwnState,
+  type RateCurveReferenceFigure,
+  type RateCurveRuleWire,
+} from '@vaipakam/lib/rateCurveAnswer';
+import {
   CURVE_TERMS,
   MAX_LOOKBACK_DAYS,
   OWN_LOANS_RULE,
@@ -66,12 +78,11 @@ export const EVENT_SCAN_CAP = 40_000;
  *  one write. */
 export const RATE_CURVE_D1_PER_CHAIN = 4;
 
-/** The reference half's state until the term-average view exists. */
-export const REFERENCE_NOT_PUBLISHED = 'not-published';
-
-/** The sentence-free notice key every response carries; the page renders
- *  it as "observed averages, not advice, a forecast or an offer". */
-export const CURVE_NOTICE = 'observed-averages-not-advice-forecast-or-offer';
+/** The reference half's state until the term-average view exists, and the
+ *  notice key every response carries. Both live in the shared answer shape
+ *  (`@vaipakam/lib/rateCurveAnswer`), which every reader parses with. */
+export const REFERENCE_NOT_PUBLISHED = RATE_REFERENCE_NOT_PUBLISHED;
+export const CURVE_NOTICE = RATE_CURVE_NOTICE;
 
 interface CurveRow {
   asset: string;
@@ -312,9 +323,11 @@ export function handleRateCurvePreflight(): Response {
 }
 
 /** The rule as a response states it: every setting, each point's duration
- *  range and look-back, and what is counted. */
+ *  range and look-back, and what is counted. Typed against the shared
+ *  answer shape; a new list belongs in `RATE_CURVE_RULE_LISTS` there, and
+ *  a new setting must be a scalar (the reader refuses anything else). */
 export function ruleStatement() {
-  return {
+  const rule = {
     ...OWN_LOANS_RULE,
     provisional: true,
     excludes: [
@@ -343,11 +356,13 @@ export function ruleStatement() {
       lookbackDays: lookbackDays(days),
     })),
   };
+  return rule satisfies RateCurveRuleWire;
 }
 
-function ownOf(r: CurveRow) {
+function ownOf(r: CurveRow): RateCurveOwnFigure {
   return {
-    state: r.own_state,
+    // The pass writes only the shared states (`curveRowJson`).
+    state: r.own_state as RateCurveOwnState,
     reason: r.own_reason,
     p25Bps: r.own_p25_bps,
     medianBps: r.own_median_bps,
@@ -359,7 +374,7 @@ function ownOf(r: CurveRow) {
   };
 }
 
-function referenceOf(r: CurveRow) {
+function referenceOf(r: CurveRow): RateCurveReferenceFigure {
   return {
     state: r.ref_state,
     valueBps: r.ref_value_bps,
@@ -404,7 +419,7 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
       .all<CurveRow>();
     const rows = res.results ?? [];
     const byTerm = new Map(rows.map((r) => [r.term_days, r]));
-    return json({
+    const answer: RateCurveAnswerWire = {
       chainId,
       asset,
       notice: CURVE_NOTICE,
@@ -414,7 +429,7 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
       day: rows[0]?.day ?? null,
       asOf: rows.length ? Math.max(...rows.map((r) => r.computed_at)) : null,
       reference: {
-        source: 'outside-rate-reference',
+        source: RATE_CURVE_REFERENCE_SOURCE,
         terms: CURVE_TERMS.map((days) => {
           const r = byTerm.get(days);
           return r
@@ -423,17 +438,29 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
         }),
       },
       ownLoans: {
-        source: 'platform-repaid-loans',
+        source: RATE_CURVE_OWN_LOANS_SOURCE,
         rule: ruleStatement(),
         terms: CURVE_TERMS.map((days: CurveTerm) => {
           const r = byTerm.get(days);
           const range = { days, termRange: TERM_RANGES[days], lookbackDays: lookbackDays(days) };
           return r
             ? { ...range, ...ownOf(r) }
-            : { ...range, state: 'not-computed', reason: null, p25Bps: null, medianBps: null, p75Bps: null, loans: 0, lenders: 0, borrowers: 0 };
+            : {
+                ...range,
+                state: 'not-computed',
+                reason: null,
+                p25Bps: null,
+                medianBps: null,
+                p75Bps: null,
+                loans: 0,
+                lenders: 0,
+                borrowers: 0,
+                leftOut: null,
+              };
         }),
       },
-    });
+    };
+    return json(answer);
   } catch (err) {
     console.error('[rateCurve] curve read failed', redactedError(err));
     return json({ error: 'rate-curve-failed' }, 500, 'no-store');
@@ -465,7 +492,7 @@ export async function handleRateCurveHistory(req: Request, env: Env): Promise<Re
     )
       .bind(chainId, asset, days, since)
       .all<CurveRow>();
-    return json({
+    const answer: RateCurveHistoryAnswerWire = {
       chainId,
       asset,
       days,
@@ -480,7 +507,8 @@ export async function handleRateCurveHistory(req: Request, env: Env): Promise<Re
         reference: referenceOf(r),
         ownLoans: ownOf(r),
       })),
-    });
+    };
+    return json(answer);
   } catch (err) {
     console.error('[rateCurve] history read failed', redactedError(err));
     return json({ error: 'rate-curve-history-failed' }, 500, 'no-store');
