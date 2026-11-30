@@ -2,6 +2,7 @@
  * #3734 — the Terms announcement alert: which wallets are told, once, and
  * what the run says about the rest.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
 import type { ChainConfig } from '../src/env';
@@ -10,6 +11,7 @@ import type { EventLedger } from '../src/eventLedger';
 import {
   WALLETS_PER_RUN,
   alertChain,
+  d1TermsAlertStore,
   dailyBudget,
   describeReport,
   instructionHolders,
@@ -20,6 +22,8 @@ import {
   type ChainDeps,
   type TermsAlertStore,
 } from '../src/termsAnnouncementAlert';
+import type { KeeperD1 } from '../src/env';
+import { createSqliteD1 } from './helpers/sqliteD1';
 
 const NOW = 1_800_000_000;
 const CHAIN = { id: 84532, name: 'Base Sepolia', rpc: 'http://x', diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
@@ -47,26 +51,54 @@ describe('versionsToConfirm', () => {
 });
 
 describe('instructionHolders', () => {
-  const row = (kind: string, loanId: string, owner: string) => ({ kind, args: { loanId, owner } });
-  it('lets the latest row per loan decide, then needs the loan active', async () => {
+  const row = (kind: string, borrowingId: string | bigint, owner: string) => ({ kind, args: { borrowingId, owner } });
+  it('lets the latest row per borrowing decide, resolves its counted loans, then needs one active', async () => {
     const rows = [
       row('StandingInstructionsSet', '1', addr(1).toUpperCase().replace('0X', '0x')),
       row('StandingInstructionsSet', '2', addr(2)),
       row('StandingInstructionsCleared', '2', addr(2)),
-      row('StandingInstructionsSet', '3', addr(3)),
+      row('StandingInstructionsSet', 3n, addr(3)),
+      row('StandingInstructionsSet', '4', addr(4)),
     ];
-    const asked: bigint[][] = [];
-    const h = await instructionHolders(rows, async (ids) => {
-      asked.push(ids);
-      return new Map([['1', true], ['3', false]]);
-    });
-    expect(asked).toEqual([[1n, 3n]]);
-    expect([...h!]).toEqual([addr(1)]);
+    const askedBorrowings: bigint[][] = [];
+    const askedLoans: bigint[][] = [];
+    const h = await instructionHolders(
+      rows,
+      async (ids) => {
+        askedBorrowings.push(ids);
+        // Borrowing 1 counts loans 10 (repaid) and 11 (active); 3 counts 30
+        // (repaid); 4 counts 11 too (one loan asked once).
+        return new Map([['1', [10n, 11n]], ['3', [30n]], ['4', [11n]]]);
+      },
+      async (ids) => {
+        askedLoans.push(ids);
+        return new Map([['10', false], ['11', true], ['30', false]]);
+      },
+    );
+    expect(askedBorrowings).toEqual([[1n, 3n, 4n]]);
+    // Loan ids are asked for, never borrowing ids.
+    expect(askedLoans).toEqual([[10n, 11n, 30n]]);
+    expect([...h!].sort()).toEqual([addr(1), addr(4)]);
   });
-  it('is null when the loans cannot be read, and asks nothing when no loan has a set row', async () => {
-    expect(await instructionHolders([row('StandingInstructionsSet', '1', addr(1))], async () => null)).toBeNull();
+  it('ignores a row that names no borrowing (a pre-#3808 loan-keyed row)', async () => {
+    let asked = 0;
+    const h = await instructionHolders([{ kind: 'StandingInstructionsSet', args: { loanId: '1', owner: addr(1) } }], async () => {
+      asked += 1;
+      return new Map();
+    }, async () => new Map());
+    expect([...h!]).toEqual([]);
+    expect(asked).toBe(0);
+  });
+  it('is null when the borrowings or the loans cannot be read, and asks nothing when nothing is set', async () => {
+    const one = [row('StandingInstructionsSet', '1', addr(1))];
+    expect(await instructionHolders(one, async () => null, async () => new Map())).toBeNull();
+    expect(await instructionHolders(one, async () => new Map([['1', [5n]]]), async () => null)).toBeNull();
     let calls = 0;
-    expect([...(await instructionHolders([], async () => { calls += 1; return new Map(); }))!]).toEqual([]);
+    const none = await instructionHolders([], async () => { calls += 1; return new Map(); }, async () => { calls += 1; return new Map(); });
+    expect([...none!]).toEqual([]);
+    // A borrowing with no counted loan asks for no loan.
+    const empty = await instructionHolders(one, async () => new Map([['1', []]]), async () => { calls += 1; return new Map(); });
+    expect([...empty!]).toEqual([]);
     expect(calls).toBe(0);
   });
 });
@@ -109,6 +141,8 @@ function fakeClient(opts: {
   inForce?: Record<number, bigint>;
   loanStatus?: Record<string, number>;
   loans?: Record<string, LoanState>;
+  /** Each borrowing's counted loans. */
+  borrowings?: Record<string, number[]>;
 }) {
   return {
     async readContract({ functionName, args }: { functionName: string; args?: readonly unknown[] }) {
@@ -121,6 +155,10 @@ function fakeClient(opts: {
     },
     async multicall({ contracts }: { contracts: { functionName: string; args: readonly unknown[] }[] }) {
       return contracts.map((c) => {
+        if (c.functionName === 'getBorrowingLoans') {
+          const b = opts.borrowings?.[String(c.args[0])];
+          return b === undefined ? { status: 'failure' } : { status: 'success', result: b.map((x) => BigInt(x)) };
+        }
         if (c.functionName === 'getLoanDetails') {
           const l = opts.loans?.[String(c.args[0])];
           if (l) return { status: 'success', result: { status: l.status, lenderTokenId: BigInt(l.lenderTokenId), borrowerTokenId: BigInt(l.borrowerTokenId) } };
@@ -148,13 +186,18 @@ function fakeClient(opts: {
   };
 }
 
+/** An in-memory store keyed like the D1 one: per announcement (version and
+ *  date). `seed.alerted` are wallets seen for the default announcement. */
 function memStore(seed: { alerted?: string[]; deliveredToday?: number } = {}) {
   const records: { wallet: string; delivered: boolean }[] = [];
+  const seen = new Map<string, Set<string>>([[`5:${NOW + 86_400}`, new Set(seed.alerted ?? [])]]);
+  const key = (a: { version: number; effectiveAt: number }) => `${a.version}:${a.effectiveAt}`;
   const store: TermsAlertStore = {
-    alerted: async () => new Set(seed.alerted ?? []),
+    alerted: async (_c, _d, a) => new Set(seen.get(key(a)) ?? []),
     deliveredSince: async () => seed.deliveredToday ?? 0,
-    record: async (_c, _d, _v, wallet, _at, wasDelivered) => {
+    record: async (_c, _d, a, wallet, _at, wasDelivered) => {
       records.push({ wallet, delivered: wasDelivered });
+      seen.set(key(a), (seen.get(key(a)) ?? new Set()).add(wallet));
     },
   };
   return { store, records };
@@ -228,6 +271,23 @@ describe('alertChain', () => {
     expect(r.idle).toContain('every subscribed wallet has been seen');
   });
 
+  it('tells a wallet again when the version is withdrawn and announced again with a new date', async () => {
+    const { store, records } = memStore();
+    const first = fakeClient({ wallets: { [A]: { accepted: [], offers: 1 } } });
+    const r1 = await alertChain(CHAIN, deps({ client: first as never, store, subscribers: async () => [sub(A)] }));
+    expect(r1.sent).toBe(1);
+    // Same announcement again: already told.
+    const again = await alertChain(CHAIN, deps({ client: first as never, store, subscribers: async () => [sub(A)] }));
+    expect(again.idle).toContain('every subscribed wallet has been seen');
+    // Same version, a new date: a new notice.
+    const later = fakeClient({ announcement: [5, '0x', BigInt(NOW + 10 * 86_400), 4, false], wallets: { [A]: { accepted: [], offers: 1 } } });
+    const sent: Alert[] = [];
+    const r2 = await alertChain(CHAIN, deps({ client: later as never, store, subscribers: async () => [sub(A)] }, sent));
+    expect(r2.sent).toBe(1);
+    expect((sent[0].telegram?.message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
+    expect(records).toHaveLength(2);
+  });
+
   it('stops at the day budget and says how many wait', async () => {
     const { store } = memStore({ deliveredToday: 499 });
     const sent: Alert[] = [];
@@ -263,14 +323,15 @@ describe('alertChain', () => {
     expect(off.records).toEqual([{ wallet: A, delivered: false }]);
   });
 
-  it('tells a wallet whose only commitment is a standing instruction on an active loan', async () => {
+  it('tells a wallet whose only commitment is a standing instruction on a borrowing with an active loan', async () => {
     const sent: Alert[] = [];
-    const client = fakeClient({ wallets: { [A]: { accepted: [] } }, loanStatus: { '7': 0 } });
+    // Borrowing 3 counts loan 7, which is active.
+    const client = fakeClient({ wallets: { [A]: { accepted: [] } }, borrowings: { '3': [7] }, loanStatus: { '7': 0 } });
     const asked: string[][] = [];
     const ledger = {
       matching: async (_c: number, _k: readonly string[], _arg: string, values: readonly string[]) => {
         asked.push([...values]);
-        return [{ kind: 'StandingInstructionsSet', args: { loanId: '7', owner: A } }];
+        return [{ kind: 'StandingInstructionsSet', args: { borrowingId: '3', owner: A } }];
       },
     } as unknown as EventLedger;
     const r = await alertChain(CHAIN, deps({ client: client as never, ledger, subscribers: async () => [sub(A)] }, sent));
@@ -335,5 +396,25 @@ describe('nextLook', () => {
     expect(nextLook({ ...base, sent: 3 }, 1000)).toBe(1000 + QUIET_SEC);
     // Nothing went out (every delivery left to retry): no tight loop.
     expect(nextLook({ ...base, retry: 60, waiting: 12 }, 1000)).toBe(1000 + QUIET_SEC);
+  });
+});
+
+describe('the alert record on its migration DDL', () => {
+  const DDL = readFileSync(new URL('../migrations/0011_terms_alert_sent.sql', import.meta.url), 'utf8');
+  const a = { version: 5, effectiveAt: NOW + 86_400, minVersion: 4 };
+
+  it('keys a wallet by the announcement, version and date, and counts the delivered ones', async () => {
+    const { d1 } = createSqliteD1([DDL]);
+    const store = d1TermsAlertStore(d1 as unknown as KeeperD1);
+    const D = CHAIN.diamond as string;
+    await store.record(CHAIN.id, D.toUpperCase(), a, addr(1).toUpperCase(), NOW, true);
+    await store.record(CHAIN.id, D, a, addr(1), NOW + 1, false); // the same notice: kept as first written
+    await store.record(CHAIN.id, D, a, addr(2), NOW, false);
+    expect([...(await store.alerted(CHAIN.id, D, a))].sort()).toEqual([addr(1), addr(2)]);
+    // The same version announced again with a new date: nobody has heard it.
+    expect([...(await store.alerted(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }))]).toEqual([]);
+    expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(1);
+    await store.record(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }, addr(1), NOW + 2, true);
+    expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(2);
   });
 });
