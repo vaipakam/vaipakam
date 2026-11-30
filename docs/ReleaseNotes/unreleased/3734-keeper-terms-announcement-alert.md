@@ -10,7 +10,7 @@ hour (and again the next minute while wallets are still waiting) while an
 announcement is in its notice period. It looks at the wallets subscribed to
 alerts on each network, and tells those that hold something the change
 affects (an open offer, an active Auto-lend slot, standing instructions on
-an active loan, or a loan whose position it holds that is set to extend or
+a borrowing with an active loan, or a loan whose position it holds that is set to extend or
 to refinance at its due date on its side) and have not yet accepted a version that will count. The
 message names the version, the date it comes into force (UTC), what stops
 until the wallet accepts, and what does not, each only for what the wallet
@@ -20,7 +20,9 @@ one off is always open. Accepting is the wallet's own
 small transaction; the keeper accepts nothing for anyone and writes nothing
 on-chain.
 
-Each wallet is told once per announcement. A delivery that may succeed later
+Each wallet is told once per announcement. An announcement is its version
+and its date, so a version withdrawn and announced again with a new date is
+told again. A delivery that may succeed later
 is tried again on the next run. A run looks at no more than 60 wallets, and
 a daily limit per network (500 delivered alerts by default) bounds the whole
 pass; a run that reaches it says how many wallets wait for the next day. The

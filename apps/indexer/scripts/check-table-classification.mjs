@@ -398,8 +398,8 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
-      'table re-sends at most one alert per committed wallet for each announced version still ' +
-      'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'table re-sends at most one alert per committed wallet for each announcement (version and ' +
+      'date) still pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
       'Terms banner still shows',
   },
   keeper_pass_run: {

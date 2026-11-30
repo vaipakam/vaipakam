@@ -18,16 +18,19 @@
 //   2. The candidates are the wallets subscribed to alerts on the chain
 //      (`user_thresholds`, the same subscriptions the other user alerts go
 //      to), less those already alerted for this announcement on this Diamond
-//      (the keeper-private `terms_alert_sent`). At most WALLETS_PER_RUN are
+//      (the keeper-private `terms_alert_sent`). An announcement is its
+//      version AND its date: one withdrawn and announced again at the same
+//      version with a new date is a new notice, and every wallet hears it. At most WALLETS_PER_RUN are
 //      looked at a run, rotated, so a large list is covered over a few runs.
 //   3. A candidate that has already accepted a version that will count (from
 //      the new minimum up to the announced version, a withdrawn one never
 //      counting) needs nothing and is skipped.
 //   4. Its commitments are read from the chain: open offers
 //      (`getUserActiveOffers`), active Auto-lend slots
-//      (`getLenderIntentsByOwner`), and standing instructions on an active loan
-//      (nominated by the indexer's `StandingInstructionsSet` /
-//      `StandingInstructionsCleared` rows, the loan's status read on-chain),
+//      (`getLenderIntentsByOwner`), standing instructions on a borrowing with
+//      an active loan (nominated by the indexer's `StandingInstructionsSet` /
+//      `StandingInstructionsCleared` rows, which name the borrowing; its
+//      counted loans read with `getBorrowingLoans`, their status on-chain),
 //      and due-date plans on the loans whose positions it holds
 //      (`getUserPositionLoansPaginated`, then each loan's auto-extend and
 //      auto-refinance caps on the wallet's side, `holdsDueDatePlan`). A
@@ -39,7 +42,7 @@
 //      runs to its agreed end; a standing instruction keeps running as set,
 //      setting or changing one waits for acceptance, and switching one off
 //      is always open). One delivered
-//      alert per wallet per announcement; a delivery that may succeed later is
+//      alert per wallet per announcement (version and date); a delivery that may succeed later is
 //      left unrecorded and tried again.
 //
 // One daily budget per network (TERMS_ALERT_DAILY_BUDGET, default 500
@@ -51,7 +54,7 @@
 // KEEPER_ENABLED + TERMS_ALERT_ENABLED. Ships disarmed.
 
 import { createPublicClient, getAddress, http, type Abi, type Address, type PublicClient } from 'viem';
-import { AutoLifecycleSettingsFacetABI, LegalFacetABI, LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
+import { AutoLifecycleSettingsFacetABI, BorrowingFacetABI, LegalFacetABI, LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { formatTermsAnnounced } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env, KeeperD1 } from './env';
@@ -86,6 +89,7 @@ const ABI = [
   ),
   ...(LenderIntentViewFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLenderIntentsByOwner'),
   ...(LoanFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getLoanDetails'),
+  ...(BorrowingFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'getBorrowingLoans'),
 ] as Abi;
 
 /** A pending announcement, as `getAnnouncedTos` reads. */
@@ -140,13 +144,15 @@ export async function holdsDueDatePlan(
   return false;
 }
 
-/** The keeper-private record of alerts sent (`terms_alert_sent`). */
+/** The keeper-private record of alerts sent (`terms_alert_sent`). An
+ *  announcement is keyed by its version AND its date, so a withdrawn version
+ *  announced again with a new date is a new notice. */
 export interface TermsAlertStore {
-  /** Wallets (lowercase) already alerted for `version` on this Diamond. */
-  alerted(chainId: number, diamond: string, version: number): Promise<Set<string>>;
+  /** Wallets (lowercase) already alerted for announcement `a` on this Diamond. */
+  alerted(chainId: number, diamond: string, a: Announcement): Promise<Set<string>>;
   /** Delivered alerts on this chain and Diamond since `since` (unix s). */
   deliveredSince(chainId: number, diamond: string, since: number): Promise<number>;
-  record(chainId: number, diamond: string, version: number, wallet: string, at: number, wasDelivered: boolean): Promise<void>;
+  record(chainId: number, diamond: string, a: Announcement, wallet: string, at: number, wasDelivered: boolean): Promise<void>;
 }
 
 export interface ChainDeps {
@@ -198,25 +204,33 @@ export function versionsToConfirm(accepted: readonly number[], a: Announcement):
   return { counts: false, confirm: inRange };
 }
 
-/** Which wallets hold standing instructions on an active loan, from the
- *  ledger rows (oldest first): the latest row per loan decides, and the loan's
- *  status is checked by `loanActive`. Keys are lowercase wallets. */
+/** Which wallets hold standing instructions on a borrowing with an active
+ *  loan, from the ledger rows (oldest first). The rows name the borrowing
+ *  (`borrowingId`); the latest row per borrowing decides. The borrowings
+ *  still set are resolved to their counted loans by `countedLoans`, and an
+ *  owner counts when any of those loans is active (`loanActive`). Keys are
+ *  lowercase wallets. Null when a read failed (never read as "none"). */
 export async function instructionHolders(
   rows: readonly { kind: string; args: Record<string, unknown> }[],
+  countedLoans: (borrowingIds: bigint[]) => Promise<Map<string, bigint[]> | null>,
   loanActive: (loanIds: bigint[]) => Promise<Map<string, boolean> | null>,
 ): Promise<Set<string> | null> {
   const latest = new Map<string, { set: boolean; owner: string }>();
   for (const r of rows) {
-    const id = r.args.loanId;
+    const id = r.args.borrowingId;
     const owner = r.args.owner;
-    if ((typeof id !== 'string' && typeof id !== 'number') || typeof owner !== 'string') continue;
+    if ((typeof id !== 'string' && typeof id !== 'number' && typeof id !== 'bigint') || typeof owner !== 'string') continue;
     latest.set(String(id), { set: r.kind === 'StandingInstructionsSet', owner: owner.toLowerCase() });
   }
   const open = [...latest].filter(([, v]) => v.set);
   if (open.length === 0) return new Set();
-  const active = await loanActive(open.map(([id]) => BigInt(id)));
+  const loans = await countedLoans(open.map(([id]) => BigInt(id)));
+  if (loans === null) return null;
+  const loanIds = [...new Set(open.flatMap(([id]) => (loans.get(id) ?? []).map(String)))];
+  if (loanIds.length === 0) return new Set();
+  const active = await loanActive(loanIds.map((id) => BigInt(id)));
   if (active === null) return null;
-  return new Set(open.filter(([id]) => active.get(id) === true).map(([, v]) => v.owner));
+  return new Set(open.filter(([id]) => (loans.get(id) ?? []).some((l) => active.get(String(l)) === true)).map(([, v]) => v.owner));
 }
 
 /** One chain's run. */
@@ -243,7 +257,7 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
   let subs: UserThresholds[];
   try {
     budgetLeft = deps.budget - (await deps.store.deliveredSince(chain.id, diamond, dayStart));
-    alerted = await deps.store.alerted(chain.id, diamond, a.version);
+    alerted = await deps.store.alerted(chain.id, diamond, a);
     subs = await deps.subscribers();
   } catch (err) {
     rep.idle = `the alert record or the subscriptions could not be read (${shortErr(err)})`;
@@ -254,7 +268,7 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
     deps.run,
   );
   if (pending.length === 0) {
-    rep.idle = `every subscribed wallet has been seen for version ${a.version}`;
+    rep.idle = `every subscribed wallet has been seen for version ${a.version} (in force from ${a.effectiveAt})`;
     return rep;
   }
   if (budgetLeft <= 0) {
@@ -285,20 +299,36 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
   let holders: Set<string> | null = null;
   if (rows === null) rep.unread.push('the event ledger (standing instructions not counted this run)');
   else {
-    holders = await instructionHolders(rows, async (ids) => {
-      const r = await deps.client.multicall({
-        contracts: ids.map((id) => ({ address: diamond, abi: ABI, functionName: 'getLoanDetails', args: [id] })) as never,
-        allowFailure: true,
-      });
-      const out = new Map<string, boolean>();
-      for (let i = 0; i < ids.length; i++) {
-        const x = r[i] as { status: string; result?: { status: number | bigint } };
-        if (x.status !== 'success' || x.result === undefined) return null;
-        out.set(String(ids[i]), Number(x.result.status) === LOAN_ACTIVE);
-      }
-      return out;
-    });
-    if (holders === null) rep.unread.push('the loans behind standing instructions (not counted this run)');
+    holders = await instructionHolders(
+      rows,
+      async (ids) => {
+        const r = await deps.client.multicall({
+          contracts: ids.map((id) => ({ address: diamond, abi: ABI, functionName: 'getBorrowingLoans', args: [id] })) as never,
+          allowFailure: true,
+        });
+        const out = new Map<string, bigint[]>();
+        for (let i = 0; i < ids.length; i++) {
+          const x = r[i] as { status: string; result?: readonly (bigint | number)[] };
+          if (x.status !== 'success' || x.result === undefined) return null;
+          out.set(String(ids[i]), x.result.map((l) => BigInt(l)));
+        }
+        return out;
+      },
+      async (ids) => {
+        const r = await deps.client.multicall({
+          contracts: ids.map((id) => ({ address: diamond, abi: ABI, functionName: 'getLoanDetails', args: [id] })) as never,
+          allowFailure: true,
+        });
+        const out = new Map<string, boolean>();
+        for (let i = 0; i < ids.length; i++) {
+          const x = r[i] as { status: string; result?: { status: number | bigint } };
+          if (x.status !== 'success' || x.result === undefined) return null;
+          out.set(String(ids[i]), Number(x.result.status) === LOAN_ACTIVE);
+        }
+        return out;
+      },
+    );
+    if (holders === null) rep.unread.push('the borrowings and loans behind standing instructions (not counted this run)');
   }
 
   for (let i = 0; i < batch.length; i++) {
@@ -378,7 +408,7 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
     if (ok) rep.sent += 1;
     else rep.unreachable += 1;
     // eslint-disable-next-line no-await-in-loop
-    await deps.store.record(chain.id, diamond, a.version, wallet, deps.nowSec, ok);
+    await deps.store.record(chain.id, diamond, a, wallet, deps.nowSec, ok);
   }
   return rep;
 }
@@ -415,10 +445,10 @@ export function dailyBudget(raw: string | undefined): { value: number; malformed
 /** The keeper-private store over `terms_alert_sent`. */
 export function d1TermsAlertStore(db: KeeperD1): TermsAlertStore {
   return {
-    async alerted(chainId, diamond, version) {
+    async alerted(chainId, diamond, a) {
       const r = await db
-        .prepare(`SELECT wallet FROM terms_alert_sent WHERE chain_id = ?1 AND diamond = ?2 AND version = ?3`)
-        .bind(chainId, diamond.toLowerCase(), version)
+        .prepare(`SELECT wallet FROM terms_alert_sent WHERE chain_id = ?1 AND diamond = ?2 AND version = ?3 AND effective_at = ?4`)
+        .bind(chainId, diamond.toLowerCase(), a.version, a.effectiveAt)
         .all<{ wallet: string }>();
       return new Set((r.results ?? []).map((x) => x.wallet));
     },
@@ -429,14 +459,14 @@ export function d1TermsAlertStore(db: KeeperD1): TermsAlertStore {
         .first<{ n: number }>();
       return Number(r?.n ?? 0);
     },
-    async record(chainId, diamond, version, wallet, at, wasDelivered) {
+    async record(chainId, diamond, a, wallet, at, wasDelivered) {
       await db
         .prepare(
-          `INSERT INTO terms_alert_sent (chain_id, diamond, version, wallet, sent_at, delivered)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-           ON CONFLICT(chain_id, diamond, version, wallet) DO NOTHING`,
+          `INSERT INTO terms_alert_sent (chain_id, diamond, version, effective_at, wallet, sent_at, delivered)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           ON CONFLICT(chain_id, diamond, version, effective_at, wallet) DO NOTHING`,
         )
-        .bind(chainId, diamond.toLowerCase(), version, wallet.toLowerCase(), at, wasDelivered ? 1 : 0)
+        .bind(chainId, diamond.toLowerCase(), a.version, a.effectiveAt, wallet.toLowerCase(), at, wasDelivered ? 1 : 0)
         .run();
     },
   };
