@@ -1,0 +1,930 @@
+/**
+ * #4103 — the activity statement's ONE mapping from contract events to
+ * statement rows (LenderKitDesign §6, §10).
+ *
+ * WHAT A ROW IS. One money event of one wallet: an amount of an asset that
+ * left the wallet's holdings (`out`) or reached them (`in`), on one network,
+ * at one event. The wallet's holdings are its wallet AND its own vault: a
+ * move between the two is not a row (nothing changed hands), and neither is
+ * a claim that moves an amount already shown at its settlement, nor a roll
+ * that puts repaid money back behind the owner's own instruction.
+ *
+ * HOW THIS TABLE IS READ. Each event name maps to a list of rules. A rule
+ * reads ONE amount from the event (or a sum of its fields, or the loan's own
+ * record) and states who pays it and who receives it as LEGS. A leg names
+ * its party in one of two ways:
+ *
+ *  - `{ arg }`: the event names the party. This is the rule wherever the
+ *    event carries one (design §6: rows are selected by the payer or
+ *    recipient the event names, never by who held a position token).
+ *  - `{ holder }`: the event names no party, and the amount is the loan's
+ *    debt or the loan's lender side by construction: a settlement statement
+ *    like `LoanSettlementBreakdown` or `LoanInterestPaid` carries only the
+ *    loan id. The party is then the holder of that side's position at the
+ *    event, from the index's participation record. Every such rule is listed
+ *    by `holderNamedRules()` so the statement can say which rows rest on it.
+ *
+ * Amounts are GROSS: an interest row is the interest the payment was for,
+ * and the treasury's share is the row's fee (taken out of it before it
+ * reached the lender). Where a route's events state no share, the fee cell
+ * is empty with its reason.
+ *
+ * WHAT IS LEFT OUT. `LEFT_OUT` names every event the coverage test requires
+ * a decision on (every event filed under a loan, and every event tagged as a
+ * loan mutation, a claim mutation or a reward claim) that feeds no row, each
+ * with its reason. `test/statementRowTable.test.ts` fails on an event in
+ * neither table, on a table entry for an event the ABI no longer has, and on
+ * an event in both.
+ *
+ * WORDS. A row's kind is a plain description of what moved. No kind calls an
+ * amount income, gain or loss, and none classifies a row for a filing.
+ */
+
+/** The wallet's side of the loan for a leg, or null where no loan side applies (a reward). */
+export type LoanSide = 'lender' | 'borrower';
+export type Direction = 'in' | 'out';
+
+/** An event's decoded arguments, as `activity_events.args_json` stores them (bigints as strings). */
+export type Args = Record<string, unknown>;
+
+/** Who a leg's party is. */
+export type PartyRef = { arg: string } | { holder: LoanSide };
+
+/** Where a rule's amount comes from. */
+export type AmountRef =
+  | { arg: string }
+  /** The sum of several fields. */
+  | { sum: readonly string[] }
+  /** The loan's collateral amount as its opening stated it. */
+  | { loan: 'collateralAmount' };
+
+/** Which asset a rule's amount is in. */
+export type AssetRef =
+  | { arg: string }
+  /** The loan's principal asset (lending asset). */
+  | { loan: 'principal' }
+  | { loan: 'collateral' }
+  /** A rental's prepaid asset. */
+  | { loan: 'prepay' }
+  /** The platform token on this network. */
+  | 'vpfi';
+
+/** The fee cell of a row: the treasury's share taken out of the amount. */
+export type FeeRef =
+  /** A field of the same event. */
+  | { arg: string }
+  /** The sum of several fields of the same event. */
+  | { sum: readonly string[] }
+  /** The difference of two fields of the same event (`from` - `less`). */
+  | { diff: { from: string; less: string } };
+
+export interface RowLeg {
+  party: PartyRef;
+  direction: Direction;
+  /** The plain description of what moved, from this party's point of view. */
+  kind: string;
+  /** The party's side of the loan, or null where no loan side applies. */
+  side: LoanSide | null;
+  /** The fee applies to this leg (the lender side's receipt, normally). */
+  fee?: FeeRef;
+  /**
+   * The lender holder's receipt on a sold loan: the parts the same
+   * transaction paid to earlier holders' seller claims are theirs, stated by
+   * their own rows, and are taken off this leg's amount and fee.
+   */
+  lessSellers?: boolean;
+  /** A short statement attached to the row, for an amount the chain states only in part. */
+  note?: string;
+}
+
+/** What the builder knows about the transaction an event is in, on the same loan. */
+export interface TxScope {
+  /** Every decoded event in the same transaction on the same loan, in log order. */
+  events: ReadonlyArray<{ name: string; args: Args }>;
+}
+
+export interface RowRule {
+  /** Stable id: `<Event>.<field or label>`. The per-row tests and the CSV's `rule` column name it. */
+  id: string;
+  event: string;
+  amount: AmountRef;
+  asset: AssetRef;
+  /** The counter-asset: what came in the amount's place, or what the amount bought. */
+  counter?: { asset: AssetRef; amount?: AmountRef };
+  legs: readonly RowLeg[];
+  /** Only for a loan whose principal is an ERC-20 (a rental's principal is a token, not an amount). */
+  erc20Only?: boolean;
+  /** The rule applies only when this holds for the event and its transaction. */
+  when?: (args: Args, tx: TxScope) => boolean;
+}
+
+// ─── Helpers the rules share ───────────────────────────────────────────────
+
+const sameTx = (tx: TxScope, ...names: string[]) => tx.events.some((e) => names.includes(e.name));
+const num = (v: unknown): bigint => {
+  try {
+    return BigInt(String(v ?? '0'));
+  } catch {
+    return 0n;
+  }
+};
+
+/** ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement — the one kind that keeps the loan open. */
+const FORCED_SALE_PERIODIC = 0;
+/** LibFallbackCustody.Move. */
+export const FALLBACK_MOVE = {
+  Entered: 0,
+  ToTreasury: 1,
+  ToLender: 2,
+  ToBackstop: 3,
+  RetainedForBorrower: 4,
+  RetryPulled: 5,
+  RetryRestored: 6,
+  MatchToLender: 7,
+  MatchToMatcher: 8,
+  ReturnedToPledge: 9,
+} as const;
+/** LibVaipakam.RewardDelivery.SanctionsHeld: set apart, not delivered. */
+const REWARD_SANCTIONS_HELD = 3;
+/** LibReferral.Outcome.Paid. */
+const REFERRAL_PAID = 0;
+
+/**
+ * The events that state a terminal settlement's lender proceeds as ONE
+ * figure (principal and interest together). In their transaction the
+ * fallback interest statement (`LoanInterestPaid`) is not a row on the
+ * side the proceeds row covers, so the payment is not shown twice.
+ */
+const ONE_FIGURE_SETTLEMENTS = [
+  'LiquidationDiscounted',
+  'CollateralSaleProceedsSplit',
+  'BackstopAbsorbedLoan',
+  'OwedAtInternalMatchRecorded',
+  'RefinancePayoffSettled',
+] as const;
+
+const terminalForcedSale = (tx: TxScope) =>
+  tx.events.some((e) => e.name === 'ForcedSaleSettled' && Number(e.args.kind) !== FORCED_SALE_PERIODIC);
+
+/** The richer statements of one interest payment, which take precedence over `LoanInterestPaid`. */
+const RICHER_INTEREST = ['LoanSettlementBreakdown', 'InterestPaymentBooked'] as const;
+
+const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
+
+// ─── The table ─────────────────────────────────────────────────────────────
+
+export const ROW_RULES: readonly RowRule[] = [
+  // Opening.
+  {
+    id: 'LoanInitiated.principal',
+    event: 'LoanInitiated',
+    amount: { arg: 'principal' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { arg: 'lender' }, direction: 'out', kind: 'Principal lent', side: 'lender' },
+      {
+        party: { arg: 'borrower' },
+        direction: 'in',
+        kind: 'Principal received',
+        side: 'borrower',
+        note: 'Before the opening fee, which the events do not state per loan.',
+      },
+    ],
+  },
+
+  // A repayment or a direct close, stated in full by its breakdown.
+  {
+    id: 'LoanSettlementBreakdown.principal',
+    event: 'LoanSettlementBreakdown',
+    amount: { arg: 'principal' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanSettlementBreakdown.interest',
+    event: 'LoanSettlementBreakdown',
+    amount: { arg: 'interest' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        fee: { arg: 'treasuryShare' },
+        lessSellers: true,
+        note: 'The fee is the treasury share of the interest and the late fee together.',
+      },
+    ],
+  },
+  {
+    id: 'LoanSettlementBreakdown.lateFee',
+    event: 'LoanSettlementBreakdown',
+    amount: { arg: 'lateFee' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Late fee paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Late fee received',
+        side: 'lender',
+        note: 'Its treasury share is in the fee of the interest row of the same payment.',
+      },
+    ],
+  },
+
+  // A partial repayment's principal; its interest is in LoanInterestPaid.
+  {
+    id: 'PartialRepaid.amountRepaid',
+    event: 'PartialRepaid',
+    amount: { arg: 'amountRepaid' },
+    asset: { loan: 'principal' },
+    erc20Only: true,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+
+  // Interest on an open loan, booked with its split.
+  {
+    id: 'InterestPaymentBooked.recovered',
+    event: 'InterestPaymentBooked',
+    amount: { arg: 'recovered' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        fee: { arg: 'treasuryPaid' },
+        lessSellers: true,
+      },
+    ],
+  },
+
+  // The one per-payment interest statement, for the routes with no richer one.
+  {
+    id: 'LoanInterestPaid.gross',
+    event: 'LoanInterestPaid',
+    amount: { arg: 'gross' },
+    asset: { arg: 'asset' },
+    when: (_a, tx) => !sameTx(tx, ...RICHER_INTEREST, ...ONE_FIGURE_SETTLEMENTS) && !terminalForcedSale(tx),
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Interest paid',
+        side: 'borrower',
+        note: 'May include a late fee: this route does not state it apart.',
+      },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        lessSellers: true,
+        note: 'May include a late fee: this route does not state it apart.',
+      },
+    ],
+  },
+  {
+    id: 'LoanInterestUndelivered.gross',
+    event: 'LoanInterestUndelivered',
+    amount: { arg: 'gross' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { holder: 'lender' },
+        direction: 'out',
+        kind: 'Interest reversed (arrived short)',
+        side: 'lender',
+        note: 'Part of an interest row above did not arrive and is still owed on the loan.',
+      },
+    ],
+  },
+  {
+    id: 'LoanPartiallyLiquidated.interestRepaid',
+    event: 'LoanPartiallyLiquidated',
+    amount: { arg: 'interestRepaid' },
+    asset: { loan: 'principal' },
+    when: (_a, tx) => !sameTx(tx, 'LoanInterestPaid'),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Interest received',
+        side: 'lender',
+        lessSellers: true,
+      },
+    ],
+  },
+  {
+    id: 'LoanPartiallyLiquidated.principalRepaid',
+    event: 'LoanPartiallyLiquidated',
+    amount: { arg: 'principalRepaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanPartiallyLiquidated.swappedCollateral',
+    event: 'LoanPartiallyLiquidated',
+    amount: { arg: 'swappedCollateral' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'proceeds' } },
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+
+  // Seller claims: interest a former lender earned, paid after the sale.
+  {
+    id: 'SellerInterestPaid.gross',
+    event: 'SellerInterestPaid',
+    amount: { arg: 'gross' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { arg: 'seller' },
+        direction: 'in',
+        kind: 'Seller interest received',
+        side: 'lender',
+        fee: { diff: { from: 'gross', less: 'net' } },
+      },
+    ],
+  },
+  {
+    id: 'SellerInterestClaimClosed.paid',
+    event: 'SellerInterestClaimClosed',
+    amount: { arg: 'paid' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { arg: 'seller' },
+        direction: 'in',
+        kind: 'Seller interest received',
+        side: 'lender',
+        note: 'Paid at the loan’s close, net of the treasury share, in the asset the close recovered.',
+      },
+    ],
+  },
+
+  // Forced sales: every figure is stated (ForcedSaleFacet).
+  {
+    id: 'ForcedSaleSettled.collateralSold',
+    event: 'ForcedSaleSettled',
+    amount: { arg: 'collateralSold' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'proceeds' } },
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    id: 'ForcedSaleSettled.saleCosts',
+    event: 'ForcedSaleSettled',
+    amount: { sum: ['handlingFee', 'keeperBonus'] },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Sale handling fee and keeper bonus paid',
+        side: 'borrower',
+      },
+    ],
+  },
+  {
+    id: 'ForcedSaleSettled.keeperBonus',
+    event: 'ForcedSaleSettled',
+    amount: { arg: 'keeperBonus' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper bonus received', side: null }],
+  },
+  {
+    id: 'ForcedSaleSettled.borrowerExtra',
+    event: 'ForcedSaleSettled',
+    amount: { arg: 'borrowerExtra' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+  {
+    id: 'ForcedSaleSettled.lenderPaid',
+    event: 'ForcedSaleSettled',
+    amount: { arg: 'lenderPaid' },
+    asset: { loan: 'principal' },
+    when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Debt settled from sale proceeds',
+        side: 'borrower',
+        note: PROCEEDS_NOTE,
+      },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Liquidation or default proceeds received',
+        side: 'lender',
+        lessSellers: true,
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+
+  // The discounted liquidation: the liquidator pays the debt for the collateral.
+  {
+    id: 'LiquidationDiscounted.collateralSeized',
+    event: 'LiquidationDiscounted',
+    amount: { arg: 'collateralSeized' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'totalDebt' } },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      { party: { arg: 'recipient' }, direction: 'in', kind: 'Collateral received (liquidation)', side: null },
+    ],
+  },
+  {
+    id: 'LiquidationDiscounted.totalDebt',
+    event: 'LiquidationDiscounted',
+    amount: { arg: 'totalDebt' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'liquidator' }, direction: 'out', kind: 'Debt paid as liquidator', side: null },
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Debt settled by liquidation',
+        side: 'borrower',
+        note: PROCEEDS_NOTE,
+      },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Liquidation or default proceeds received',
+        side: 'lender',
+        lessSellers: true,
+        note: `${PROCEEDS_NOTE} The treasury's share of the interest comes out of it and is not stated.`,
+      },
+    ],
+  },
+  {
+    id: 'LiquidationDiscounted.borrowerSurplus',
+    event: 'LiquidationDiscounted',
+    amount: { arg: 'borrowerSurplus' },
+    asset: { loan: 'collateral' },
+    legs: [{ party: { holder: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+
+  // The fallback: collateral handed over in place of a sale.
+  {
+    id: 'FallbackCustodyMoved.toLender',
+    event: 'FallbackCustodyMoved',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    counter: { asset: { loan: 'principal' } },
+    when: (a) => [FALLBACK_MOVE.ToLender, FALLBACK_MOVE.MatchToLender].includes(Number(a.move) as 2 | 7),
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      { party: { arg: 'counterparty' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
+    ],
+  },
+  {
+    id: 'FallbackCustodyMoved.toMatcher',
+    event: 'FallbackCustodyMoved',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => Number(a.move) === FALLBACK_MOVE.MatchToMatcher,
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      { party: { arg: 'counterparty' }, direction: 'in', kind: 'Collateral received (match)', side: null },
+    ],
+  },
+  {
+    id: 'FallbackCustodyMoved.toTreasuryOrBackstop',
+    event: 'FallbackCustodyMoved',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => [FALLBACK_MOVE.ToTreasury, FALLBACK_MOVE.ToBackstop].includes(Number(a.move) as 1 | 3),
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
+  },
+  {
+    id: 'BackstopAbsorbedLoan.cashPaid',
+    event: 'BackstopAbsorbedLoan',
+    amount: { arg: 'cashPaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      {
+        party: { arg: 'lenderNftOwner' },
+        direction: 'in',
+        kind: 'Liquidation or default proceeds received',
+        side: 'lender',
+        note: 'Paid by the backstop for the lender’s share of the collateral.',
+      },
+    ],
+  },
+  {
+    id: 'OwedAtInternalMatchRecorded.lenderProceeds',
+    event: 'OwedAtInternalMatchRecorded',
+    amount: { arg: 'lenderProceeds' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Liquidation or default proceeds received',
+        side: 'lender',
+        lessSellers: true,
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+  {
+    id: 'OwedAtInternalMatchRecorded.debt',
+    event: 'OwedAtInternalMatchRecorded',
+    amount: { sum: ['principal', 'interest', 'lateFee'] },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Debt settled by internal match',
+        side: 'borrower',
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+
+  // A collateral sale through a listing (either listing type).
+  {
+    id: 'CollateralSaleProceedsSplit.lenderAmount',
+    event: 'CollateralSaleProceedsSplit',
+    amount: { arg: 'lenderAmount' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { arg: 'lender' },
+        direction: 'in',
+        kind: 'Collateral sale proceeds received',
+        side: 'lender',
+        lessSellers: true,
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+  {
+    id: 'CollateralSaleProceedsSplit.debt',
+    event: 'CollateralSaleProceedsSplit',
+    amount: { sum: ['lenderAmount', 'treasuryAmount'] },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { arg: 'borrower' },
+        direction: 'out',
+        kind: 'Debt settled from sale proceeds',
+        side: 'borrower',
+        fee: { arg: 'treasuryAmount' },
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+  {
+    id: 'CollateralSaleProceedsSplit.borrowerAmount',
+    event: 'CollateralSaleProceedsSplit',
+    amount: { arg: 'borrowerAmount' },
+    asset: { arg: 'asset' },
+    legs: [{ party: { arg: 'borrower' }, direction: 'in', kind: 'Extra returned', side: 'borrower' }],
+  },
+  {
+    id: 'CollateralSaleProceedsSplit.collateral',
+    event: 'CollateralSaleProceedsSplit',
+    amount: { loan: 'collateralAmount' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { arg: 'asset' }, amount: { arg: 'proceeds' } },
+    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+
+  // A refinance pays the old loan off (filed under the OLD loan).
+  {
+    id: 'RefinancePayoffSettled.payoff',
+    event: 'RefinancePayoffSettled',
+    amount: { sum: ['newLenderToOldLender', 'borrowerToOldLender'] },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { holder: 'borrower' },
+        direction: 'out',
+        kind: 'Loan paid off by refinance',
+        side: 'borrower',
+        fee: { arg: 'borrowerToTreasury' },
+        note: `${PROCEEDS_NOTE} The new loan's principal paid part of it.`,
+      },
+      {
+        party: { holder: 'lender' },
+        direction: 'in',
+        kind: 'Loan paid off by refinance',
+        side: 'lender',
+        lessSellers: true,
+        note: PROCEEDS_NOTE,
+      },
+    ],
+  },
+
+  // Swap-to-repay: the collateral sold for the repayment.
+  {
+    id: 'SwapToRepayExecuted.collateralIn',
+    event: 'SwapToRepayExecuted',
+    amount: { arg: 'collateralIn' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'principalOut' } },
+    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    id: 'SwapToRepayPartialExecuted.collateralIn',
+    event: 'SwapToRepayPartialExecuted',
+    amount: { arg: 'collateralIn' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'principalOut' } },
+    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+  {
+    id: 'SwapToRepayPartialExecuted.partialPrincipal',
+    event: 'SwapToRepayPartialExecuted',
+    amount: { arg: 'partialPrincipal' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
+    ],
+  },
+  {
+    id: 'SwapToRepayIntentFilled.consumed',
+    event: 'SwapToRepayIntentFilled',
+    amount: { arg: 'consumed' },
+    asset: { loan: 'collateral' },
+    counter: { asset: { loan: 'principal' }, amount: { arg: 'delivered' } },
+    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
+  },
+
+  // A position changing hands.
+  {
+    id: 'InstantTakenOver.principalPaid',
+    event: 'InstantTakenOver',
+    amount: { arg: 'principalPaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'incomingLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' },
+      { party: { arg: 'outgoingLender' }, direction: 'in', kind: 'Lender position sold', side: 'lender' },
+    ],
+  },
+  {
+    id: 'LoanSold.shortfallPaid',
+    event: 'LoanSold',
+    amount: { arg: 'shortfallPaid' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'originalLender' }, direction: 'out', kind: 'Sale shortfall paid', side: 'lender' }],
+  },
+  {
+    id: 'LoanObligationTransferred.shortfallPaid',
+    event: 'LoanObligationTransferred',
+    amount: { arg: 'shortfallPaid' },
+    asset: { loan: 'principal' },
+    legs: [
+      { party: { arg: 'originalBorrower' }, direction: 'out', kind: 'Handover shortfall paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Handover shortfall received', side: 'lender' },
+    ],
+  },
+
+  // A rental's daily fee, from the renter's prepaid amount.
+  {
+    id: 'AutoDailyDeducted.dayFeeDeducted',
+    event: 'AutoDailyDeducted',
+    amount: { arg: 'dayFeeDeducted' },
+    asset: { loan: 'prepay' },
+    legs: [
+      { party: { holder: 'borrower' }, direction: 'out', kind: 'Rental fee paid', side: 'borrower' },
+      { party: { holder: 'lender' }, direction: 'in', kind: 'Rental fee received', side: 'lender' },
+    ],
+  },
+
+  // Fees.
+  {
+    id: 'ExtensionFeeCharged.fee',
+    event: 'ExtensionFeeCharged',
+    amount: { arg: 'fee' },
+    asset: { arg: 'asset' },
+    legs: [{ party: { arg: 'payer' }, direction: 'out', kind: 'Extension fee paid', side: 'borrower' }],
+  },
+  {
+    id: 'VPFIYieldFeeDiscountApplied.vpfiDeducted',
+    event: 'VPFIYieldFeeDiscountApplied',
+    amount: { arg: 'vpfiDeducted' },
+    asset: 'vpfi',
+    legs: [{ party: { arg: 'lender' }, direction: 'out', kind: 'Treasury fee paid in VPFI', side: 'lender' }],
+  },
+  {
+    id: 'NotificationFeeBilled.vpfiAmount',
+    event: 'NotificationFeeBilled',
+    amount: { arg: 'vpfiAmount' },
+    asset: 'vpfi',
+    legs: [{ party: { arg: 'payer' }, direction: 'out', kind: 'Notification fee paid', side: null }],
+  },
+  {
+    id: 'OfferMatched.lifMatcherFee',
+    event: 'OfferMatched',
+    amount: { arg: 'lifMatcherFee' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'matcher' }, direction: 'in', kind: 'Matcher fee received', side: null }],
+  },
+  {
+    id: 'IntegratorShareSettled.amount',
+    event: 'IntegratorShareSettled',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => a.delivered === true || a.delivered === 'true',
+    legs: [{ party: { arg: 'integrator' }, direction: 'in', kind: 'Integrator share received', side: null }],
+  },
+  {
+    id: 'ReferralShareSettled.share',
+    event: 'ReferralShareSettled',
+    amount: { arg: 'share' },
+    asset: { arg: 'asset' },
+    when: (a) => Number(a.outcome) === REFERRAL_PAID,
+    legs: [{ party: { arg: 'inviter' }, direction: 'in', kind: 'Referral share received', side: null }],
+  },
+
+  // Rewards that reached the wallet or its vault.
+  {
+    id: 'InteractionRewardsClaimed.amount',
+    event: 'InteractionRewardsClaimed',
+    amount: { arg: 'amount' },
+    asset: 'vpfi',
+    legs: [{ party: { arg: 'user' }, direction: 'in', kind: 'Reward received', side: null }],
+  },
+  {
+    id: 'StagingDelivered.amount',
+    event: 'StagingDelivered',
+    amount: { arg: 'amount' },
+    asset: 'vpfi',
+    when: (a) => Number(a.venue) !== REWARD_SANCTIONS_HELD,
+    legs: [{ party: { arg: 'user' }, direction: 'in', kind: 'Reward received', side: null }],
+  },
+  {
+    id: 'KeeperRewardPaid.vpfiPaid',
+    event: 'KeeperRewardPaid',
+    amount: { arg: 'vpfiPaid' },
+    asset: 'vpfi',
+    legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper reward received', side: null }],
+  },
+];
+
+/**
+ * Events that feed no row, each with its reason. The coverage test requires
+ * every event filed under a loan, and every event tagged as a loan, claim or
+ * reward-claim mutation, to be here or in ROW_RULES.
+ */
+export const LEFT_OUT: Readonly<Record<string, string>> = {
+  // Opening and terms.
+  LoanInitiatedDetails: 'The loan’s terms; the statement reads them for the per-loan view and the assets, and the amount is LoanInitiated’s.',
+  OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
+  SignedOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
+  SignedOfferMatched: 'Opens the loan whose LoanInitiated states the amounts.',
+  SignedCollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
+  CollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
+  IntentMatched: 'Opens the loan whose LoanInitiated states the amounts.',
+  IntentPriorityFill: 'Opens the loan whose LoanInitiated states the amounts.',
+  InstantLoanOpened: 'Opens the loan whose LoanInitiated states the amounts.',
+  BackstopFilled: 'Opens the loan whose LoanInitiated states the amounts.',
+  FeeEntitlementStamped: 'Records which fee tariff applies; the fee charged is not stated per loan.',
+  FeeEntitlementRepriced: 'Records which fee tariff applies; moves nothing.',
+  LenderEntryStamped: 'Records a discount tier; moves nothing.',
+  TierExclusionUpdated: 'Records a discount tier input; moves nothing.',
+  // Status and lifecycle.
+  LoanStatusChanged: 'A status change; the amounts are stated by the settlement events of the same transaction.',
+  LoanRepaid: 'Its interest and late fee are stated again, with the treasury share, by LoanSettlementBreakdown.',
+  LoanPreclosedDirect: 'Its interest is stated again, with the treasury share, by LoanSettlementBreakdown.',
+  LoanSettled: 'A status change; moves nothing.',
+  LoanDefaulted: 'A status change; the amounts are stated by the settlement events of the same transaction.',
+  LoanFallbackPending: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
+  LiquidationFallback: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
+  LiquidationFallbackSplit: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
+  LiquidationFallbackOracleUnavailable: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
+  LoanCuredFromFallback: 'The collateral stays in the borrower’s own vault.',
+  HFLiquidationTriggered: 'The sale’s figures are stated by ForcedSaleSettled in the same transaction.',
+  PeriodicInterestAutoLiquidated: 'The sale’s figures are stated by ForcedSaleSettled and InterestPaymentBooked in the same transaction.',
+  PeriodicInterestSettled: 'A period checkpoint; the payments were stated when they were made.',
+  RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
+  ForcedSaleFallbackDeferred: 'A sale that did not happen; moves nothing.',
+  OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
+  LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
+  ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
+  LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
+  OffsetCompleted: 'The close of an offset; the amounts are stated by the settlement events of the same transaction.',
+  InternalMatchExecuted: 'A match; the amounts are stated by OwedAtInternalMatchRecorded and FallbackCustodyMoved.',
+  RefinancePayoffPulled: 'The wallet’s share of a payoff stated in full by RefinancePayoffSettled.',
+  OffsetOfferCreated: 'An offer; moves nothing until accepted.',
+  LoanSaleOfferLinked: 'A listing; moves nothing.',
+  LoanSaleListingTornDown: 'A listing removed; moves nothing.',
+  LoanSaleCompleted: 'The listed sale’s price is not stated by its events; the statement names the gap on the loan.',
+  ParallelSaleReleaseConsolidationDeferred: 'A deferred step; moves nothing.',
+  // Claims and held amounts: the amount was shown at its settlement.
+  LenderFundsClaimed: 'A claim moves an amount already shown at the settlement that owed it.',
+  BorrowerFundsClaimed: 'A claim moves the borrower’s own collateral or an amount already shown at its settlement.',
+  BorrowerSurplusClaimed: 'A claim moves an amount already shown at the settlement that owed it.',
+  HeldForLenderClaimed: 'A claim moves an amount already shown at the payment that owed it.',
+  LenderPaymentHeld: 'Where a payment already shown as received waits for the holder.',
+  BorrowerHeldExtraPaid: 'Pays an extra already shown at the sale that produced it.',
+  SellerInterestClaimRecorded: 'Interest earned and not yet paid; the per-loan view shows it, and it is a row when paid.',
+  SellerInterestWithdrawn: 'A seller moving what already reached their own vault.',
+  LenderBackstopOptInSet: 'A consent; moves nothing.',
+  SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
+  SettlementLegReleased: 'The parked leg of a settlement already stated.',
+  SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
+  ClaimRetryExecuted: 'A retried sale; the amounts are stated by FallbackCustodyMoved and the claims.',
+  BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
+  // Standing instructions and reserves inside the holder's own vault.
+  LoanReserveFunded: 'Money set aside inside the holder’s own vault.',
+  LoanReserveWithdrawn: 'Money released inside the holder’s own vault.',
+  InterestPaidFromReserve: 'Its split is stated by InterestPaymentBooked in the same transaction.',
+  RepaymentLegsFromReserve: 'Its split is stated by LoanSettlementBreakdown in the same transaction.',
+  DueRepaymentRun: 'Runs a repayment whose events state the amounts.',
+  CollateralTopUpRun: 'Collateral pledged from the holder’s own vault.',
+  InterestPaymentAttemptFailed: 'A payment that did not happen.',
+  StandingInstructionSkipped: 'A step that did not run.',
+  StandingInstructionsSet: 'A setting; moves nothing.',
+  StandingInstructionsCleared: 'A setting; moves nothing.',
+  CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
+  PartialCollateralWithdrawn: 'Collateral released inside the borrower’s own vault.',
+  CollateralConsolidated: 'Collateral moved between vaults of positions the same wallet holds.',
+  // Rolls and re-commits: the money stays behind the owner's own instruction.
+  IntentLoanRolled: 'A roll moves nothing in or out of the owner’s holdings; the repayment was shown when made.',
+  HeldRecommittedToIntent: 'A re-commit moves nothing in or out of the owner’s holdings.',
+  // Swaps whose amounts are stated by another event of the same fill.
+  SwapToRepayIntentLotPulled: 'The lot of a fill whose SwapToRepayIntentFilled states what was sold.',
+  SwapToRepayIntentCommitted: 'An order; moves nothing until filled.',
+  SwapToRepayIntentCancelled: 'An order cancelled; moves nothing.',
+  SwapToRepayIntentForceCancelled: 'An order cancelled; moves nothing.',
+  SwapAdapterAttempted: 'A step of a sale whose settlement events state the amounts.',
+  SwapAdapterSucceeded: 'A step of a sale whose settlement events state the amounts.',
+  SwapAllAdaptersFailed: 'A sale that did not happen.',
+  InternalMatchRefusedShortDelivery: 'A match that did not happen.',
+  // Listings.
+  AutoListOptOutCleared: 'A setting; moves nothing.',
+  PrepayListingPosted: 'A listing; moves nothing.',
+  PrepayListingUpdated: 'A listing; moves nothing.',
+  PrepayListingCanceled: 'A listing removed; moves nothing.',
+  PrepayListingMatched: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
+  PrepaySaleListingSynced: 'A check; moves nothing.',
+  PrepayCollateralSaleSettled: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
+  // Settings and keepers.
+  AutoExtendBorrowerCapsChanged: 'A setting; moves nothing.',
+  AutoExtendLenderCapsChanged: 'A setting; moves nothing.',
+  AutoRefinanceCapsChanged: 'A setting; moves nothing.',
+  LoanKeeperEnabled: 'A setting; moves nothing.',
+  VaultRentalUpdated: 'Who may use a rented token; moves no money.',
+  // Rewards: the delivery is stated by InteractionRewardsClaimed / StagingDelivered.
+  RewardDeliveredToVault: 'States the venue of a reward already shown by InteractionRewardsClaimed.',
+  RewardEntryForfeitSettled: 'A reward entry closed without paying the user.',
+  RewardEntryExpired: 'A reward entry that lapsed without paying the user.',
+  RewardEntryExpiryArmed: 'A reward entry’s expiry schedule; moves nothing.',
+  RewardEntryExpiryBegun: 'A reward entry’s expiry schedule; moves nothing.',
+  RewardEntryHorizonStamped: 'A reward entry’s horizon; moves nothing.',
+  RewardSanctionsEvidenceCleared: 'A screening record; moves nothing.',
+  RewardSanctionsEvidenceRecorded: 'A screening record; moves nothing.',
+  RewardSanctionsHeldApart: 'A reward set apart, not delivered; a later claim that delivers it is a row.',
+  RewardSanctionsHeldReleased: 'A release whose delivery is stated by InteractionRewardsClaimed.',
+  RewardSanctionsWindowRecorded: 'A screening record; moves nothing.',
+};
+
+/** The rules of one event. */
+export function rulesFor(event: string): readonly RowRule[] {
+  return RULES_BY_EVENT.get(event) ?? [];
+}
+
+const RULES_BY_EVENT: ReadonlyMap<string, readonly RowRule[]> = (() => {
+  const m = new Map<string, RowRule[]>();
+  for (const r of ROW_RULES) m.set(r.event, [...(m.get(r.event) ?? []), r]);
+  return m;
+})();
+
+/** Every event that feeds at least one row. */
+export const MAPPED_EVENTS: ReadonlySet<string> = new Set(ROW_RULES.map((r) => r.event));
+
+/** The rules whose party, on some leg, is the position holder rather than a party the event names. */
+export function holderNamedRules(): string[] {
+  return ROW_RULES.filter((r) => r.legs.some((l) => 'holder' in l.party)).map((r) => r.id);
+}
+
+export { num as toBigInt, sameTx };
