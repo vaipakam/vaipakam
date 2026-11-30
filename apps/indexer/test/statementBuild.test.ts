@@ -104,8 +104,16 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'ClaimRetryExecuted.borrower': { succeeded: true },
   'LoanSettlementBreakdown.lateFee': { interest: '5' },
   'LoanSettlementBreakdown.lateFeeOnly': { interest: '0' },
+  'PaymentCreditedToVault.fromAnotherWallet': { amount: '500' },
   'VaultOutflow.sent': { class_: 16 },
   'VaultOutflow.received': { class_: 16 },
+};
+
+/** Same-transaction companions a rule's `when` needs (the rules without one need none). */
+const COMPANIONS: Record<string, () => StatementEvent[]> = {
+  'PaymentCreditedToVault.fromAnotherWallet': () => [
+    ev('VaultOutflow', { owner: BUYER, asset: USDC, amount: '500', delivered: '500', to: '0x' + 'f2'.repeat(20), class_: 16 }),
+  ],
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -168,9 +176,10 @@ describe('statement rows: one test per mapping row', () => {
     it(rule.id, () => {
       const { args, parties } = fixtureArgs(rule);
       const e = ev(rule.event, args);
+      const companions = COMPANIONS[rule.id]?.() ?? [];
       for (const leg of rule.legs) {
         const wallet = 'arg' in leg.party ? parties[leg.party.arg]! : leg.party.holder === 'lender' ? LENDER : BORROWER;
-        const st = buildStatement(input(wallet, [e], loanFor(rule)), VPFI);
+        const st = buildStatement(input(wallet, [e, ...companions], loanFor(rule)), VPFI);
         const row = st.rows.find((r) => r.rule === rule.id && r.kind === leg.kind && r.direction === leg.direction);
         expect(row, `${rule.id} / ${leg.kind} for ${wallet}`).toBeDefined();
         expect(row!.amount).toBe(expectedAmount(rule, args));
@@ -946,5 +955,36 @@ describe('statement rows: review round 9 (#4106)', () => {
     const t = Date.now();
     expect(buildStatement(input(LENDER, many)).rows).toHaveLength(20_000);
     expect(Date.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe('statement rows: review round 10 (#4106)', () => {
+  const PROTECTED = '0x' + 'a8'.repeat(20);
+  const ITS_VAULT = '0x' + 'f8'.repeat(20);
+
+  it('credits a recovery move redirected into a protected account’s vault to that account', () => {
+    const events = [
+      ev('PaymentCreditedToVault', { account: PROTECTED, asset: USDC, tokenId: '0', amount: '100', received: '97' }, { loanId: null }),
+      ev('VaultOutflow', { owner: LENDER, asset: USDC, tokenId: '0', amount: '100', delivered: '97', to: ITS_VAULT, class_: 16, reason: 0, ref: '0' }, { loanId: null }),
+    ];
+    expect(buildStatement(input(PROTECTED, events)).rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Received from another wallet’s vault', 'in', '97']]);
+    // The vault contract is never treated as a wallet that received it.
+    expect(buildStatement(input(ITS_VAULT, events)).rows).toEqual([]);
+    expect(buildStatement(input(LENDER, events)).rows.map((r) => [r.direction, r.amount])).toEqual([['out', '100']]);
+  });
+
+  it('leaves a loan payout credited to a protected vault to its settlement', () => {
+    const credit = ev('PaymentCreditedToVault', { account: PROTECTED, asset: USDC, tokenId: '0', amount: '100', received: '100' }, { loanId: null });
+    expect(buildStatement(input(PROTECTED, [credit])).rows).toEqual([]);
+  });
+
+  it('gives the bidder of a listing fill the collateral it bought', () => {
+    const nft = { openings: new Map([[1, opening({ assetType: 1, collateralAsset: WETH, collateralAmount: '1', collateralAssetType: 1 })]]) };
+    const e = ev('PrepayListingMatched', { bidder: BUYER, paymentToken: USDC, offerValue: '900', bidderFeeTotal: '20' });
+    const rows = buildStatement(input(BUYER, [e], nft)).rows;
+    expect(rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
+      ['Collateral bought', 'out', '900', USDC],
+      ['Collateral received', 'in', '1', WETH],
+    ]);
   });
 });

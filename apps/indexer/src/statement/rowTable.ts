@@ -217,21 +217,33 @@ const REWARD_SANCTIONS_HELD = 3;
 /** LibReferral.Outcome.Paid. */
 const REFERRAL_PAID = 0;
 /** VaultOutflowTypes.OutflowClass members the statement reads from VaultOutflow. */
+const OUTFLOW_OWNER = 0;
 const OUTFLOW_OWNER_ALLOWLISTED = 1;
 const OUTFLOW_RECOVERY = 16;
 
+const lower = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
+
 /**
  * Whether a VaultOutflow moved the owner's money to ANOTHER wallet: a
- * protected account's recovery move, or an owner withdrawal to an allowlisted
- * address that is not the owner's own. Every other class pays a loan or fee
- * leg its own settlement event states, or the owner's own wallet.
+ * protected account's recovery move, or an owner payout to an address that is
+ * not the owner's own (an allowlisted address, or a different payee). Every
+ * other class pays a loan or fee leg its own settlement event states.
  */
 const outflowToAnotherWallet = (a: Args): boolean => {
   const c = Number(a.class_);
-  const to = typeof a.to === 'string' ? a.to.toLowerCase() : '';
-  const owner = typeof a.owner === 'string' ? a.owner.toLowerCase() : '';
-  return c === OUTFLOW_RECOVERY || (c === OUTFLOW_OWNER_ALLOWLISTED && to !== '' && to !== owner);
+  const to = lower(a.to);
+  if (c === OUTFLOW_RECOVERY) return true;
+  return (c === OUTFLOW_OWNER || c === OUTFLOW_OWNER_ALLOWLISTED) && to !== '' && to !== lower(a.owner);
 };
+
+/**
+ * A payment to a protected account's wallet is credited to that account's
+ * vault instead: the VaultOutflow then names the vault as `to`, and the
+ * same transaction's PaymentCreditedToVault names the account and what its
+ * vault received. The two are paired by asset and amount.
+ */
+const creditedFor = (outflow: Args, credit: Args): boolean =>
+  lower(credit.asset) === lower(outflow.asset) && num(credit.amount) === num(outflow.amount);
 
 /**
  * The events that state a terminal settlement's lender proceeds as ONE
@@ -1128,7 +1140,7 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'PrepayListingMatched',
     amount: { arg: 'offerValue' },
     asset: { arg: 'paymentToken' },
-    counter: { asset: { loan: 'collateral' } },
+    counter: { asset: { loan: 'collateral' }, amount: { loan: 'collateralAmount' } },
     legs: [
       {
         party: { arg: 'bidder' },
@@ -1139,6 +1151,15 @@ export const ROW_RULES: readonly RowRule[] = [
         note: 'Includes the marketplace fees, stated in the fee cell.',
       },
     ],
+  },
+
+  {
+    // The listing sells the whole collateral token to the bidder.
+    id: 'PrepayListingMatched.collateral',
+    event: 'PrepayListingMatched',
+    amount: { loan: 'collateralAmount' },
+    asset: { loan: 'collateral' },
+    legs: [{ party: { arg: 'bidder' }, direction: 'in', kind: 'Collateral received', side: null }],
   },
 
   // A rental's daily fee, from the renter's prepaid amount.
@@ -1401,8 +1422,19 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'VaultOutflow',
     amount: { arg: 'delivered' },
     asset: { arg: 'asset' },
-    when: (a) => outflowToAnotherWallet(a),
+    // A redirected payment's receipt is the PaymentCreditedToVault row below.
+    when: (a, tx) => outflowToAnotherWallet(a) && !tx.events.some((e) => e.name === 'PaymentCreditedToVault' && creditedFor(a, e.args)),
     legs: [{ party: { arg: 'to' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
+  },
+  {
+    id: 'PaymentCreditedToVault.fromAnotherWallet',
+    event: 'PaymentCreditedToVault',
+    amount: { arg: 'received' },
+    asset: { arg: 'asset' },
+    // Only a credit of a move stated by VaultOutflow.sent: a loan payout
+    // credited the same way is already stated by its settlement.
+    when: (a, tx) => tx.events.some((e) => e.name === 'VaultOutflow' && outflowToAnotherWallet(e.args) && creditedFor(e.args, a)),
+    legs: [{ party: { arg: 'account' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
   },
   {
     id: 'PerkPurchased.vpfiSpent',
@@ -1565,7 +1597,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PayoutCancelled: 'A queued withdrawal cancelled; nothing left the vault.',
   PayoutCosigned: 'A co-signature; moves nothing.',
   PayoutHeldInVault: 'A payout kept in the account’s own vault; the payment is stated by its settlement.',
-  PaymentCreditedToVault: 'Where a payment already stated by its settlement landed.',
   TreasuryShareParked: 'A treasury share already stated as a fee, waiting in the payer’s own vault.',
   TreasuryShareReleased: 'A treasury share already stated as a fee, leaving the payer’s own vault.',
   ReadyMoved: 'A move inside the wallet’s own vault.',

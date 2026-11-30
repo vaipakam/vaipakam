@@ -26,6 +26,8 @@ An eighth pass added the VPFI fee tariff each opted-in party pays at opening, wh
 
 A ninth pass made the table's coverage check require a decision on every event a wallet's statement can load, not only on loan events, which brought in about eighty more events: most are settings or moves inside a wallet's own vault and are listed with their reason. Money a vault sends to a different wallet, such as a protected account's recovery move or a withdrawal to an allowed address, is now a row on both wallets, each with its own figure. A partial liquidation now shows the borrower's handling fee and liquidator bonus, and a perk bought with VPFI shows the VPFI spent. Building a statement with many receipts no longer slows down with its size.
 
+A tenth pass credits a move into a protected account's vault to that account rather than to its vault contract, and gives the bidder of a listing fill a row for the collateral it bought.
+
 Advances #4103. The app's statement view, filters, downloads and per-loan view follow in a separate pull request.
 
 Some money moves are known to happen but no event states their amount: the borrower's opening fee, the price of a listed or direct loan sale, and what a full swap-to-repay returns to the lender. Each appears as a row with an empty amount and the reason "amount not stated", so the statement shows the move without inventing a figure, and the totals it falls in are marked incomplete. A bidder's payment for a listed collateral sale is a row of its own, with the marketplace fees in the fee cell.
