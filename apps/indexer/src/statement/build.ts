@@ -302,25 +302,50 @@ function namedPayer(refs: ReadonlyArray<{ event: string; arg: string }>, tx: TxS
   return null;
 }
 
-function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined): bigint | null {
+function readAmount(ref: AmountRef, args: Args, opening: LoanOpening | undefined, replaced = false): bigint | null {
   if ('arg' in ref) return args[ref.arg] === undefined ? null : toBigInt(args[ref.arg]);
   if ('sum' in ref) return ref.sum.reduce((s, f) => s + toBigInt(args[f]), 0n);
   if ('unstated' in ref) return null;
   if ('diff' in ref) return diffOf(ref.diff, args);
-  return collateralUnits(opening);
+  return collateralUnits(opening, replaced);
 }
 
 /**
- * The loan's whole collateral as its opening stated it, in the collateral's
- * own units: one token for an ERC-721, the token count for an ERC-1155, the
- * amount for an ERC-20. None when the opening does not state it.
+ * The loan's whole collateral token at the event, in its own units, where the
+ * index can state it: one token for an ERC-721; for an ERC-1155 the count the
+ * opening stated, while no obligation handover has replaced the collateral
+ * (a handover takes the incoming borrower's token and count, and its event
+ * does not state the count). None otherwise, so the amount reads as unknown:
+ * an ERC-20 loan's collateral is resized by several routes that no event
+ * states as a total at the time of a later sale.
  */
-function collateralUnits(opening: LoanOpening | undefined): bigint | null {
+function collateralUnits(opening: LoanOpening | undefined, replaced: boolean): bigint | null {
   if (!opening) return null;
   if (opening.collateralAssetType === 1) return 1n;
-  if (opening.collateralAssetType === 2) return opening.collateralQuantity ? toBigInt(opening.collateralQuantity) : null;
-  if (opening.collateralAssetType === 0) return opening.collateralAmount ? toBigInt(opening.collateralAmount) : null;
+  if (opening.collateralAssetType === 2 && !replaced) {
+    return opening.collateralQuantity ? toBigInt(opening.collateralQuantity) : null;
+  }
   return null;
+}
+
+/** The events that replace a loan's collateral after its opening. */
+const COLLATERAL_REPLACED_BY = new Set(['LoanObligationTransferred']);
+
+/** Each loan's collateral replacements, in log order. */
+function replacementsByLoan(events: readonly StatementEvent[]): Map<number, StatementEvent[]> {
+  const out = new Map<number, StatementEvent[]>();
+  for (const e of events) {
+    if (e.loanId === null || !COLLATERAL_REPLACED_BY.has(e.kind)) continue;
+    const list = out.get(e.loanId);
+    if (list) list.push(e);
+    else out.set(e.loanId, [e]);
+  }
+  return out;
+}
+
+/** Whether a replacement of the loan's collateral came before `ev`. */
+function replacedBefore(list: readonly StatementEvent[] | undefined, ev: StatementEvent): boolean {
+  return (list ?? []).some((e) => e.block < ev.block || (e.block === ev.block && e.logIndex < ev.logIndex));
 }
 
 function readAsset(ref: AssetRef, args: Args, opening: LoanOpening | undefined, vpfi: string | undefined): string | null {
@@ -451,6 +476,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
     }
   }
   const claimEvents = sellerClaimEventsByLoan(input.events);
+  const replacements = replacementsByLoan(input.events);
   const seen = new Set<string>();
   for (const ev of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
     const evKey = `${ev.block}|${ev.logIndex}`;
@@ -474,7 +500,8 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       if (rule.rentalOnly && opening && opening.assetType === 0) continue;
-      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents)) {
+      const replaced = loanId !== null && replacedBefore(replacements.get(loanId), ev);
+      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents, replaced)) {
         row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
         rows.push(row);
       }
@@ -494,9 +521,10 @@ function rowsOf(
   me: string,
   vpfi: string | undefined,
   claimEvents: ReadonlyMap<number, StatementEvent[]>,
+  replaced: boolean,
 ): StatementRow[] {
   const out: StatementRow[] = [];
-  let baseAmount = readAmount(rule.amount, ev.args, opening);
+  let baseAmount = readAmount(rule.amount, ev.args, opening, replaced);
   if (baseAmount !== null && rule.lessSameTx) {
     const { event, arg } = rule.lessSameTx;
     for (const e of tx.events) if (e.name === event) baseAmount -= toBigInt(e.args[arg]);
@@ -505,7 +533,7 @@ function rowsOf(
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);
   const counterAsset = rule.counter ? readAsset(rule.counter.asset, ev.args, opening, vpfi) : null;
-  const counterAmount = rule.counter?.amount ? readAmount(rule.counter.amount, ev.args, opening) : null;
+  const counterAmount = rule.counter?.amount ? readAmount(rule.counter.amount, ev.args, opening, replaced) : null;
   for (const leg of rule.legs) {
     const rowMarks: string[] = [];
     const rowCodes: MarkCode[] = [];

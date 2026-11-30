@@ -85,8 +85,17 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
 // ─── One test per mapping row ─────────────────────────────────────────────
 
 /** The fixture loan a rule applies to: a rental for a rental-only rule. */
-const loanFor = (rule: RowRule): Partial<StatementInput> =>
-  rule.rentalOnly ? { openings: new Map([[1, opening({ assetType: 1 })]]) } : {};
+// A rule that states the collateral token sold reads its count from an
+// ERC-1155 opening; an ERC-20 loan's collateral at a sale is not stated.
+const loanFor = (rule: RowRule): Partial<StatementInput> => {
+  const sellsToken = 'loan' in rule.amount;
+  if (!rule.rentalOnly && !sellsToken) return {};
+  return {
+    openings: new Map([
+      [1, opening({ ...(rule.rentalOnly ? { assetType: 1 } : {}), ...(sellsToken ? { collateralAssetType: 2, collateralQuantity: '5000' } : {}) })],
+    ]),
+  };
+};
 
 /** Arguments that make a rule's `when` hold (the rules without one need none). */
 const WHEN_ARGS: Record<string, Record<string, unknown>> = {
@@ -542,7 +551,9 @@ describe('statement rows: review round 2 (#4106)', () => {
       buildStatement(input(BORROWER, [sale], { openings: new Map([[1, opening(o)]]) })).rows.find((r) => r.kind === 'Collateral sold')?.amount;
     expect(sold({ collateralAssetType: 1, collateralAmount: '0', collateralQuantity: '0' })).toBe('1');
     expect(sold({ collateralAssetType: 2, collateralAmount: '0', collateralQuantity: '7' })).toBe('7');
-    expect(sold({ collateralAssetType: 0, collateralAmount: '5000' })).toBe('5000');
+    // An ERC-20 loan's collateral is resized by routes no event states as a
+    // total at the sale (round 11): the amount is unknown, never the opening's.
+    expect(sold({ collateralAssetType: 0, collateralAmount: '5000' })).toBeNull();
     // An opening that does not say what the collateral is states no amount.
     expect(sold({ collateralAssetType: null })).toBeNull();
   });
@@ -986,5 +997,21 @@ describe('statement rows: review round 10 (#4106)', () => {
       ['Collateral bought', 'out', '900', USDC],
       ['Collateral received', 'in', '1', WETH],
     ]);
+  });
+});
+
+describe('statement rows: review round 11 (#4106)', () => {
+  it('states no collateral count for a sale after a handover replaced an ERC-1155 collateral', () => {
+    const handover = ev('LoanObligationTransferred', { loanId: '1', originalBorrower: BORROWER, newBorrower: BUYER, shortfallPaid: '0', newCollateralAmount: '0' }, { block: 90, tx: '0x' + '1'.repeat(64) });
+    const sale = ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '900', lenderAmount: '800', treasuryAmount: '10', borrowerAmount: '90', lender: LENDER, borrower: BORROWER });
+    const sold = (o: Partial<LoanOpening>, events: StatementEvent[]) =>
+      buildStatement(input(BORROWER, events, { openings: new Map([[1, opening(o)]]) })).rows.find((r) => r.kind === 'Collateral sold');
+    const erc1155 = { collateralAssetType: 2, collateralAmount: '0', collateralQuantity: '7' };
+    expect(sold(erc1155, [sale])?.amount).toBe('7');
+    const after = sold(erc1155, [handover, sale])!;
+    expect(after.amount).toBeNull();
+    expect(after.valueReason).toBe('amount unknown');
+    // An ERC-721 is one token whatever replaced it.
+    expect(sold({ collateralAssetType: 1, collateralAmount: '0', collateralQuantity: '0' }, [handover, sale])?.amount).toBe('1');
   });
 });

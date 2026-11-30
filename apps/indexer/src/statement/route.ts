@@ -268,8 +268,15 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       for (const id of [...loanIds]) if (id !== p.loanId) loanIds.delete(id);
     }
     const loansJson = JSON.stringify([...loanIds]);
+    // A wallet's event outside any loan can be stated only beside its
+    // same-transaction companions (a payment redirected into a protected
+    // account's vault is stated with the vault outflow that sent it), and
+    // those companions are filed under other wallets.
+    const companionTxs = named.filter((e) => e.loanId === null);
+    const companionBlocksJson = JSON.stringify([...new Set(companionTxs.map((e) => e.block))]);
+    const companionTxsJson = JSON.stringify([...new Set(companionTxs.map((e) => e.txHash))]);
 
-    const [scopedRes, payloadRes, openingRes, acqRes, sellerRes, matchRes] = await env.DB.batch([
+    const [scopedRes, payloadRes, openingRes, acqRes, sellerRes, matchRes, companionRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
@@ -303,14 +310,15 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       ).bind(p.chainId, loansJson),
       // The loans' seller claims from the beginning (opened, paid, closed),
       // so a receipt can say whether a claim opened before the period was
-      // still open after it.
+      // still open after it; and their obligation handovers, so a sale in the
+      // period knows the collateral was replaced before it.
       env.DB.prepare(
         `SELECT ${EVENT_COLUMNS}
            FROM activity_events e INDEXED BY idx_activity_chain_loan
            LEFT JOIN chain_event_log c
              ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
           WHERE e.chain_id = ? AND e.loan_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed')
+            AND e.kind IN ('SellerInterestClaimRecorded', 'SellerInterestPaid', 'SellerInterestClaimClosed', 'LoanObligationTransferred')
             AND e.block_at < ?
           LIMIT ?`,
       ).bind(p.chainId, loansJson, p.to, MAX_EVENTS + 1),
@@ -327,12 +335,23 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
             AND e.block_at >= ? AND e.block_at < ?
           LIMIT ?`,
       ).bind(p.chainId, loansJson, loansJson, eventsFrom, p.to, MAX_EVENTS + 1),
+      // The same-transaction companions of the wallet's events outside any loan.
+      env.DB.prepare(
+        `SELECT ${EVENT_COLUMNS}
+           FROM activity_events e
+           LEFT JOIN chain_event_log c
+             ON c.chain_id = e.chain_id AND c.block_number = e.block_number AND c.log_index = e.log_index
+          WHERE e.chain_id = ? AND e.block_number IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+            AND e.tx_hash IN (SELECT value FROM json_each(?)) AND e.loan_id IS NULL
+          LIMIT ?`,
+      ).bind(p.chainId, companionBlocksJson, companionTxsJson, MAX_EVENTS + 1),
     ]);
     const loanEvents = [
       ...(scopedRes!.results as EventRow[]),
       ...(payloadRes!.results as EventRow[]),
       ...(sellerRes!.results as EventRow[]),
       ...(matchRes!.results as EventRow[]),
+      ...(companionRes!.results as EventRow[]),
     ];
     if (loanEvents.length > MAX_EVENTS) return json({ error: 'period-too-busy' }, 400);
     const byKey = new Map<string, StatementEvent>();
