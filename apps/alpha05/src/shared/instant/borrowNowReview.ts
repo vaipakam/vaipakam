@@ -69,6 +69,7 @@ export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTer
   const consented = allocateSlots(
     consenting.filter((x): x is (typeof eligible)[number] => x !== null),
     intents.balances,
+    t.amount,
   );
   const fromOffers = await Promise.all(
     offers.ids.map((id) => readOffer(c, diamond, id).then((o) => offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),

@@ -125,6 +125,23 @@ describe('eligibleSlots + allocateSlots', () => {
   });
 });
 
+describe('allocateSlots against the amount wanted', () => {
+  it('leaves out a cheaper slot whose smallest fill is above the request, so its sibling keeps the balance', () => {
+    const cheapBigMin = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 100n });
+    const dearSmallMin = intent({ slot: 1, minRateBps: 600n, couldFill: 100n, minFillAmount: 1n });
+    const balances = new Map([[balanceKey(L1, USDC), 100n]]);
+    expect(allocateSlots([cheapBigMin, dearSmallMin], balances, 50n)).toEqual([
+      { source: { kind: 0, owner: L1, slot: 1, offerId: 0n }, rateBps: 600n, room: 50n },
+    ]);
+  });
+  it('caps each room at the request, leaving the rest of the balance to the next slot', () => {
+    const a = intent({ slot: 0, minRateBps: 500n, couldFill: 100n, minFillAmount: 1n });
+    const b = intent({ slot: 1, minRateBps: 600n, couldFill: 100n, minFillAmount: 1n });
+    const balances = new Map([[balanceKey(L1, USDC), 100n]]);
+    expect(allocateSlots([a, b], balances, 60n).map((c) => c.room)).toEqual([60n, 40n]);
+  });
+});
+
 describe('offerCandidate', () => {
   it('takes an open lender offer that charges by time, at or under the limit', () => {
     expect(offerCandidate(7n, offer(), USDC, WETH, ME, 800n, WANT)).toEqual({

@@ -99,8 +99,17 @@ export function eligibleSlots(
  * covers to its smallest fill is left out rather than handed to the protocol
  * to skip. An owner whose balance was not read is taken at each slot's own
  * figure, which the protocol still bounds.
+ *
+ * `wanted` is the amount the borrower asks for. The protocol never fills a
+ * slot past what is still wanted, so a slot's room is first capped at it:
+ * a slot whose smallest fill is above the whole request can never fill and
+ * is left out, keeping the shared balance for a sibling that can.
  */
-export function allocateSlots(consenting: readonly IntentSummary[], balances: ReadonlyMap<string, bigint> = new Map()): Candidate[] {
+export function allocateSlots(
+  consenting: readonly IntentSummary[],
+  balances: ReadonlyMap<string, bigint> = new Map(),
+  wanted?: bigint,
+): Candidate[] {
   // Cheapest first, so the shared balance goes to the slot the borrower pays least.
   const ordered = [...consenting].sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
   const left = new Map<string, bigint>();
@@ -109,6 +118,7 @@ export function allocateSlots(consenting: readonly IntentSummary[], balances: Re
     const key = balanceKey(i.owner, i.lendingAsset);
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
     let room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
+    if (wanted !== undefined && wanted < room) room = wanted;
     const remaining = left.get(key) ?? balances.get(key);
     if (remaining !== undefined && remaining < room) room = remaining;
     if (room === 0n || room < i.minFillAmount) continue;
