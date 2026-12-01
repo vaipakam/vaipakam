@@ -28,7 +28,7 @@
 - **The Diamond's facets**, by a cut from its owner (the timelock after handover). A facet runs in the Diamond's storage, so one new facet can write any stored figure. Locking some facets and leaving the cut open therefore bounds nothing: this was ruled on 2026-11-19.
 - **Settings**, by role-gated setters: about 260 role or owner checks across 47 facets. Many carry limits in the code; the limits are not listed in one place.
 - **Switches**, in the same setters.
-- **Thirteen upgradeable (UUPS) contracts**: the token and its cross-network contracts, the backstop vault, the aggregator adapter and the collateral listing executor. Of these, phase 1 deploys none; phase 1b brings the token and the cross-network contracts its tier message needs; phase 2 brings the rest.
+- **Thirteen upgradeable (UUPS) contracts**: the token and its cross-network contracts, the backstop vault, the aggregator adapter and the collateral listing executor. Of these, phase 1 deploys none; phase 1b brings the token and the cross-network contracts its tier message needs; phase 2 brings the remaining cross-network contracts of recycling and the reward programme; the backstop vault, the aggregator adapter and the collateral listing executor stay in their later phases.
 
 **What does not exist yet**
 
