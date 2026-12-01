@@ -66,6 +66,8 @@ export interface CancelOffer {
   creator: Hex;
   /** The offer's position token; 0 while none is live. */
   positionTokenId: bigint;
+  /** The loan a refinance request would replace; 0 for any other offer. */
+  refinanceTargetLoanId: bigint;
   offerType: number;
   accepted: boolean;
   assetType: number;
@@ -97,11 +99,12 @@ export interface CancelFacts {
   /** The running loan a sale or offset listing is tied to; null unread. */
   linkedLoanId: bigint | null;
   paused: boolean | null;
-  /** #3744 — who holds the offer's position token, and so whose vault the
-   *  return reaches: the creator while no token is live; null unread (or a
-   *  token that no longer answers). */
-  holder: Hex | null;
-  /** The holder's mode. */
+  /** #3744 — whose vault the return reaches: whoever holds the offer's
+   *  position token, or the creator while no token is live and always for a
+   *  refinance request (its token carries nothing to a holder); null unread
+   *  (or a token that no longer answers). */
+  payee: Hex | null;
+  /** The payee's mode. */
   protection: Protection | null;
   chainNow: number | null;
 }
@@ -190,9 +193,14 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
   const live = offer !== null && offer.id === offerId ? { ...offer, rentalBufferBpsAtCreate: Number(offer.rentalBufferBpsAtCreate) } : null;
-  const holder = live === null ? null : live.positionTokenId === 0n ? live.creator : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
-  const protection = holder === null ? null : await readProtection(c, diamond, holder, block.number);
-  return { offer: live, state, linkedLoanId: linked, paused, holder, protection, chainNow: Number(block.timestamp) };
+  const payee =
+    live === null
+      ? null
+      : live.positionTokenId === 0n || live.refinanceTargetLoanId !== 0n
+        ? live.creator
+        : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
+  const protection = payee === null ? null : await readProtection(c, diamond, payee, block.number);
+  return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp) };
 }
 
 /** What stops the review, in words (empty when nothing does), most
@@ -251,7 +259,7 @@ const refundKey = (r: Refund | null) =>
 /** What a re-read found changed, in words, or null. */
 export function cancelChanged(a: CancelReview, b: CancelReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
-  if (a.facts.state !== b.facts.state || refundKey(a.refund) !== refundKey(b.refund) || (a.facts.holder ?? '').toLowerCase() !== (b.facts.holder ?? '').toLowerCase())
+  if (a.facts.state !== b.facts.state || refundKey(a.refund) !== refundKey(b.refund) || (a.facts.payee ?? '').toLowerCase() !== (b.facts.payee ?? '').toLowerCase())
     return text('offerCancel.changedOffer');
   if (routeChanged({ route: a.route, protection: a.facts.protection }, { route: b.route, protection: b.facts.protection })) return text('queue.changedAccount');
   if (a.facts.paused !== b.facts.paused) return text('offerCancel.changedPause');
@@ -278,10 +286,11 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
   const o = r.facts.offer;
   const rows: ReceiptRow[] = [];
   const consequences: string[] = [];
-  // #3744 — the return reaches the vault of whoever holds the offer's
-  // token, so "yours" is the holder's, never the creator's; an unread holder
-  // is said, never guessed.
-  const holder = r.facts.holder;
+  // #3744 — the return reaches the payee's vault (the offer token's holder,
+  // or the creator where the protocol keeps it there), so "yours" is the
+  // payee's, never read from the creator alone; an unread payee is said,
+  // never guessed.
+  const holder = r.facts.payee;
   const mine = o !== null && holder !== null && holder.toLowerCase() === viewer.toLowerCase();
   const notYours = o !== null && holder !== null && !mine;
   const expired = o !== null && r.facts.chainNow !== null && isExpired(o, r.facts.chainNow);
@@ -311,7 +320,7 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
       binding: true,
     });
   }
-  if (notYours) consequences.push(text('offerCancel.cleanupNotYours'));
+  if (notYours && holder !== null) consequences.push(format('offerCancel.cleanupNotYours', { address: shortAddress(holder) }));
   else if (o !== null && holder === null) consequences.push(text('offerCancel.holderUnread'));
   else if (expired) consequences.push(text('offerCancel.cleanupExpired'));
   if (o !== null && o.amountFilled > 0n) consequences.push(text('offerCancel.partFilled'));
@@ -326,10 +335,11 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
 }
 
 /** Where the return lands, in the reader's terms: the reader's own vault
- *  when the reader holds the offer's token, the holder's vault otherwise. */
+ *  when the reader is the payee, the payee's vault otherwise. */
 function destinationText(r: CancelReview, mine: boolean, copy: Copy): string {
   if (mine) return routedDestination(r.route, r.facts.protection, copy) ?? copy.text('payout.toCredit');
-  return copy.text('offerCancel.toHolderVault');
+  const payee = r.facts.payee;
+  return payee === null ? copy.text('offerCancel.toHolderVault') : copy.format('offerCancel.toPayeeVault', { address: shortAddress(payee) });
 }
 
 type Args = Record<string, unknown>;
@@ -347,7 +357,7 @@ export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: He
   const refund = r.refund;
   if (o === null || refund === null || refund.kind === 'none') return legs;
   const creator = o.creator;
-  const mine = r.facts.holder !== null && r.facts.holder.toLowerCase() === viewer.toLowerCase();
+  const mine = r.facts.payee !== null && r.facts.payee.toLowerCase() === viewer.toLowerCase();
   // Yours when you hold the token and the release landed where your vault
   // is: the creator's own vault when you created it, another vault when not.
   const isCreator = creator.toLowerCase() === viewer.toLowerCase();
