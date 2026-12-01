@@ -27,9 +27,12 @@
  *
  * HOW AN EPISODE ENDS (the first look that finds the loan out of the window):
  *   - not Active any more: `closed`, and the closing route is then read from
- *     the event log. An `InternalMatchExecuted` naming the loan in any leg
- *     makes it `matched`, by the platform's keeper (this keeper's own address)
- *     or by an outside matcher;
+ *     the event log: the `LoanStatusChanged` edge that took the loan out of
+ *     Active, and the route event naming the loan in that same transaction
+ *     (else the status it closed to). A partial match or partial liquidation
+ *     leaves the loan Active, so it is never taken for the close. A close to
+ *     `InternalMatched` makes it `matched`, by the platform's keeper (this
+ *     keeper's own address) or by an outside matcher;
  *   - Active with a health factor of 1 or more: `cured`;
  *   - still liquidatable at or past the window's ceiling: `left_upward`, the
  *     outside routes open, and the route that then closes it is read from the
@@ -74,6 +77,22 @@ const LOAN_ACTIVE = 0;
 /** The event that names the internal match, in any of its three legs. */
 export const INTERNAL_MATCH_EVENT = 'InternalMatchExecuted';
 const MATCH_LEGS = ['loanIdA', 'loanIdB', 'loanIdC'] as const;
+
+/** The edge every loan status write emits (`LibLifecycle`). The route is
+ *  read from the transaction whose edge took the loan out of Active, so a
+ *  partial match or a partial liquidation, which leave it Active, is never
+ *  taken for the close. */
+export const STATUS_CHANGED_EVENT = 'LoanStatusChanged';
+/** The route a status out of Active names when its transaction carries no
+ *  route event naming the loan, by `LoanStatus` value. */
+const ROUTE_BY_STATUS: Readonly<Record<number, string>> = {
+  1: 'repaid',
+  2: 'default',
+  3: 'settled',
+  4: 'fallback',
+  5: 'internal-match',
+};
+const LOAN_INTERNAL_MATCHED = 5;
 
 /** The other events that end a loan's liquidatable stretch, each with the
  *  route name the record keeps. Each names the loan as `loanId`. */
@@ -426,6 +445,8 @@ async function resolveRoutes(deps: MatchAvailabilityDeps, diamond: string): Prom
   ).results ?? [];
   if (pending.length === 0) return 0;
   const loans = [...new Set(pending.map((p) => p.loan_id))];
+  const edges = await deps.ledger.matching(deps.chainId, [STATUS_CHANGED_EVENT], 'loanId', loans);
+  if (edges === null) return 0;
   const rows: LedgerRow[] = [];
   for (const leg of MATCH_LEGS) {
     const got = await deps.ledger.matching(deps.chainId, [INTERNAL_MATCH_EVENT], leg, loans);
@@ -435,17 +456,22 @@ async function resolveRoutes(deps: MatchAvailabilityDeps, diamond: string): Prom
   const others = await deps.ledger.matching(deps.chainId, Object.keys(CLOSING_ROUTES), 'loanId', loans);
   if (others === null) return 0;
   rows.push(...others);
-  rows.sort((a, b) => a.block - b.block || a.log - b.log);
+  const byPos = (a: LedgerRow, b: LedgerRow) => a.block - b.block || a.log - b.log;
+  edges.sort(byPos);
+  rows.sort(byPos);
 
   let resolved = 0;
   for (const p of pending) {
     // A loan that closed straight from the window closed between the last
     // look in it and the one that found it closed; one that left upward is
-    // closed after it left.
+    // closed after it left. Either way the close is the edge out of Active:
+    // a partial match or partial liquidation before it leaves the loan open.
     const from = p.outcome === 'left_upward' ? p.ended_block : p.opened_block;
-    const hit = rows.find((r) => r.block >= from && namesLoan(r, p.loan_id));
-    if (hit) {
-      await recordRoute(deps, p, hit);
+    const close = edges.find(
+      (e) => e.block >= from && argText(e.args.loanId) === p.loan_id && Number(argText(e.args.from)) === LOAN_ACTIVE,
+    );
+    if (close) {
+      await recordRoute(deps, p, close, rows.filter((r) => r.tx === close.tx && namesLoan(r, p.loan_id)));
       resolved += 1;
     } else if (deps.nowSec - p.ended_at >= ROUTE_LOOKUP_SEC) {
       await deps.keeperDb
@@ -465,10 +491,21 @@ function namesLoan(row: LedgerRow, loanId: string): boolean {
   return row.kind in CLOSING_ROUTES && argText(row.args.loanId) === loanId;
 }
 
-async function recordRoute(deps: MatchAvailabilityDeps, p: PendingRoute, row: LedgerRow): Promise<void> {
-  if (row.kind === INTERNAL_MATCH_EVENT) {
-    const matcher = argText(row.args.matcher)?.toLowerCase();
-    const who = matcher !== undefined && matcher === deps.keeper.toLowerCase() ? 'platform' : 'outside';
+/**
+ * Record how an episode's loan closed, from the edge that took it out of
+ * Active and the route events naming the loan in that same transaction.
+ */
+async function recordRoute(
+  deps: MatchAvailabilityDeps,
+  p: PendingRoute,
+  close: LedgerRow,
+  sameTx: readonly LedgerRow[],
+): Promise<void> {
+  const to = Number(argText(close.args.to));
+  const match = sameTx.find((r) => r.kind === INTERNAL_MATCH_EVENT);
+  if (to === LOAN_INTERNAL_MATCHED) {
+    const matcher = match ? argText(match.args.matcher)?.toLowerCase() : undefined;
+    const who = matcher === undefined ? null : matcher === deps.keeper.toLowerCase() ? 'platform' : 'outside';
     // Only a loan that closed straight from the window was matched IN it; a
     // match after the loan left upward is recorded as that episode's route.
     const outcome = p.outcome === 'closed' ? 'matched' : p.outcome;
@@ -482,9 +519,14 @@ async function recordRoute(deps: MatchAvailabilityDeps, p: PendingRoute, row: Le
       .run();
     return;
   }
+  // A route event of the closing transaction names the route; else the
+  // status it closed to does. A match in that transaction that did not close
+  // the loan is not its route.
+  const named = sameTx.find((r) => r.kind in CLOSING_ROUTES);
+  const route = named ? CLOSING_ROUTES[named.kind]! : (ROUTE_BY_STATUS[to] ?? 'unresolved');
   await deps.keeperDb
     .prepare(`UPDATE match_availability_episode SET route = ?, route_pending = 0 WHERE id = ?`)
-    .bind(CLOSING_ROUTES[row.kind]!, p.id)
+    .bind(route, p.id)
     .run();
 }
 

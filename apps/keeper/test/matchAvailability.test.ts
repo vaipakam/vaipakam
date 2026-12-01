@@ -80,14 +80,18 @@ function ledgerOf(rows: LedgerRow[] | null): EventLedger {
   };
 }
 
-const row = (kind: string, block: number, args: Record<string, unknown>): LedgerRow => ({
+/** A ledger row; rows of one block are one transaction unless `tx` says. */
+const row = (kind: string, block: number, args: Record<string, unknown>, log = 1, tx = `0x${block}`): LedgerRow => ({
   kind,
   args,
   blockAt: 0,
   block,
-  log: 0,
-  tx: '0x',
+  log,
+  tx,
 });
+/** The status edge every status write emits; `from` Active unless given. */
+const edge = (block: number, loanId: string, to: number, from = 0): LedgerRow =>
+  row('LoanStatusChanged', block, { loanId, from, to }, 0);
 
 function deps(
   db: ReturnType<typeof createKeeperD1>,
@@ -153,7 +157,10 @@ describe('observeMatchAvailability', () => {
     // Matched: the loan is no longer Active, and the event log names this
     // keeper as the matcher with the loan as leg B.
     loans.get(7n)!.status = 3;
-    const ledger = ledgerOf([row('InternalMatchExecuted', 1001, { loanIdA: '9', loanIdB: '7', loanIdC: '0', matcher: KEEPER })]);
+    const ledger = ledgerOf([
+      edge(1001, '7', 5),
+      row('InternalMatchExecuted', 1001, { loanIdA: '9', loanIdB: '7', loanIdC: '0', matcher: KEEPER }),
+    ]);
     const r4 = await observeMatchAvailability(deps(db, client, { nowSec: 280, block: 1002n, ledger }), []);
     expect(r4).toMatchObject({ ended: 1, routesResolved: 1 });
     [e] = episodes(db);
@@ -166,7 +173,10 @@ describe('observeMatchAvailability', () => {
     const { client } = chain(loans);
     await observeMatchAvailability(deps(db, client), [7n]);
     loans.get(7n)!.status = 3;
-    const ledger = ledgerOf([row('InternalMatchExecuted', 1000, { loanIdA: '7', loanIdB: '8', loanIdC: '0', matcher: OTHER })]);
+    const ledger = ledgerOf([
+      edge(1000, '7', 5),
+      row('InternalMatchExecuted', 1000, { loanIdA: '7', loanIdB: '8', loanIdC: '0', matcher: OTHER }),
+    ]);
     await observeMatchAvailability(deps(db, client, { ledger, nowSec: 1_000_060 }), []);
     expect(episodes(db)[0]).toMatchObject({ outcome: 'matched', matcher: 'outside' });
   });
@@ -181,7 +191,7 @@ describe('observeMatchAvailability', () => {
     const early = row('LoanPartiallyLiquidated', 1001, { loanId: '7' });
     await observeMatchAvailability(deps(db, client, { block: 1005n, ledger: ledgerOf([early]) }), [7n]);
     expect(episodes(db)[0]).toMatchObject({ outcome: 'left_upward', route_pending: 1, route: null });
-    const ledger = ledgerOf([early, row('HFLiquidationTriggered', 1010, { loanId: '7' })]);
+    const ledger = ledgerOf([early, edge(1010, '7', 4), row('HFLiquidationTriggered', 1010, { loanId: '7' })]);
     await observeMatchAvailability(deps(db, client, { block: 1011n, ledger }), []);
     expect(episodes(db)[0]).toMatchObject({ outcome: 'left_upward', route: 'hf-liquidation', route_pending: 0 });
   });
@@ -251,6 +261,38 @@ describe('observeMatchAvailability', () => {
     expect(r3.ended).toBe(1);
   });
 
+  it('a partial match that leaves the loan open is not its route; the edge that closes it is', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'match' }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client, { block: 1000n }), [7n]);
+    loans.get(7n)!.status = 1;
+    const ledger = ledgerOf([
+      // A partial match in block 1001 leaves loan 7 Active (no edge); it is
+      // repaid in block 1003, in a transaction of its own.
+      row('InternalMatchExecuted', 1001, { loanIdA: '7', loanIdB: '8', loanIdC: '0', matcher: KEEPER }),
+      edge(1001, '8', 5),
+      edge(1003, '7', 1),
+      row('LoanRepaid', 1003, { loanId: '7' }),
+    ]);
+    await observeMatchAvailability(deps(db, client, { block: 1004n, ledger }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', matcher: null, route: 'repaid', route_pending: 0 });
+  });
+
+  it('a close with no route event in its transaction is named by the status it closed to; none yet stays pending', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client, { block: 1000n }), [7n]);
+    loans.get(7n)!.status = 3;
+    // Only a partial liquidation so far: the loan was still Active after it.
+    const partial = row('LoanPartiallyLiquidated', 1001, { loanId: '7' });
+    await observeMatchAvailability(deps(db, client, { block: 1002n, ledger: ledgerOf([partial]) }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: null, route_pending: 1 });
+    await observeMatchAvailability(deps(db, client, { block: 1006n, ledger: ledgerOf([partial, edge(1005, '7', 3)]) }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: 'settled', route_pending: 0 });
+  });
+
   it('past the run deadline nothing is read', async () => {
     const db = createKeeperD1();
     const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
@@ -317,7 +359,7 @@ describe('the weekly report', () => {
     const now = Date.UTC(2026, 10, 25, 12) / 1000;
     await observeMatchAvailability(deps(db, client, { nowSec: now, block: 1000n }), [7n]);
     loans.get(7n)!.status = 1;
-    const ledger = ledgerOf([row('LoanRepaid', 1001, { loanId: '7' })]);
+    const ledger = ledgerOf([edge(1001, '7', 1), row('LoanRepaid', 1001, { loanId: '7' })]);
     await observeMatchAvailability(deps(db, client, { nowSec: now + 60, block: 1002n, ledger }), []);
     expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: 'repaid', route_pending: 0 });
     const posts: string[][] = [];

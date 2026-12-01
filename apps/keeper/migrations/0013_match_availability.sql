@@ -51,10 +51,13 @@ CREATE TABLE IF NOT EXISTS match_availability_episode (
   outcome             TEXT CHECK (outcome IS NULL OR outcome IN ('matched', 'cured', 'left_upward', 'closed', 'switch_off')),
   -- For `matched`: the platform's keeper, or anyone else.
   matcher             TEXT CHECK (matcher IS NULL OR matcher IN ('platform', 'outside')),
-  -- The route that closed the loan, from the event log: internal-match,
-  -- hf-liquidation, partial-liquidation, discounted-liquidation, fallback,
-  -- repaid, default; 'unresolved' when nothing closed it within seven days of
-  -- the episode's end.
+  -- The route that closed the loan, from the event log: the transaction of
+  -- the status edge that took the loan out of Active (a partial match or
+  -- partial liquidation leaves it Active and is not the close), named by its
+  -- route event: internal-match, hf-liquidation, partial-liquidation,
+  -- discounted-liquidation, fallback, repaid, default, else settled from the
+  -- status; 'unresolved' when nothing closed it within seven days of the
+  -- episode's end.
   route               TEXT,
   -- 1 while the route is still being looked for in the event log.
   route_pending       INTEGER NOT NULL DEFAULT 0
