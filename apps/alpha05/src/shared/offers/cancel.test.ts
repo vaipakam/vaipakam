@@ -145,8 +145,8 @@ describe('cancelBlockers', () => {
     expect(cancelBlockers(review(offer(), { paused: true }), ME, copy)).toEqual(['offerCancel.paused']);
     expect(cancelBlockers(review(offer(), { paused: null }), ME, copy)).toEqual(['offerCancel.pauseUnread']);
   });
-  it('lets anyone clean up an expired offer, and only the creator cancel an unexpired one', () => {
-    expect(cancelBlockers(review(offer()), OTHER, copy)).toEqual(['offerCancel.notCreator']);
+  it('leaves who may cancel to the dry run, never to the creator', () => {
+    expect(cancelBlockers(review(offer()), OTHER, copy)).toEqual([]);
     expect(cancelBlockers(review(offer({ expiresAt: BigInt(NOW - 1) }), { state: 'expired' }), OTHER, copy)).toEqual([]);
   });
   it('names the time the cool-down ends', () => {

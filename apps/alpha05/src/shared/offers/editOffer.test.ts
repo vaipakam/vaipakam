@@ -21,7 +21,6 @@ import { ratePrefill } from './WhyNotMatching';
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
 const ME = '0x00000000000000000000000000000000000000e1' as Hex;
-const OTHER = '0x00000000000000000000000000000000000000e2' as Hex;
 const TOKEN = '0x00000000000000000000000000000000000000a1' as Hex;
 const COLL = '0x00000000000000000000000000000000000000a2' as Hex;
 const VAULT = '0x00000000000000000000000000000000000000f1' as Hex;
@@ -67,7 +66,7 @@ function record(p: Partial<EditOfferRecord> = {}): EditOfferRecord {
 const with_ = (o: EditOfferRecord, p: Partial<EditTerms>): EditTerms => ({ ...currentTerms(o), ...p });
 
 function facts(o: EditOfferRecord | null, p: Partial<EditFacts> = {}): EditFacts {
-  return { offer: o, state: 'open', linkedLoanId: 0n, paused: false, protection: OPEN, minTermsAgeSec: 30n, chainNow: NOW, block: 1n, ...p };
+  return { offer: o, state: 'open', linkedLoanId: 0n, paused: false, protection: OPEN, minTermsAgeSec: 30n, chainNow: NOW, block: 1n, mayChange: true, ...p };
 }
 
 function review(o: EditOfferRecord, terms: EditTerms, p: Partial<EditReview> = {}, f: Partial<EditFacts> = {}): EditReview {
@@ -169,7 +168,8 @@ describe('editBlockers', () => {
     expect(editBlockers(review(record({ expiresAt: BigInt(NOW) }), t), ME, copy, short)).toEqual(['offerEdit.expired']);
   });
   it('refuses another wallet, a pause, a linked listing and a sale lock', () => {
-    expect(editBlockers(review(record({ creator: OTHER }), t), ME, copy, short)).toEqual(['offerEdit.notCreator']);
+    expect(editBlockers(review(record(), t, {}, { mayChange: false }), ME, copy, short)).toEqual(['offerEdit.notHolder']);
+    expect(editBlockers(review(record(), t, {}, { mayChange: null }), ME, copy, short)).toEqual(['offerEdit.unread']);
     expect(editBlockers(review(o, t, {}, { paused: true }), ME, copy, short)).toEqual(['offerEdit.paused']);
     expect(editBlockers(review(o, t, {}, { linkedLoanId: 3n }), ME, copy, short)).toEqual(['offerEdit.linked']);
     expect(editBlockers(review(record({ parallelSaleOrderHash: `0x${'1'.repeat(64)}` }), t), ME, copy, short)).toEqual(['offerEdit.saleLocked']);

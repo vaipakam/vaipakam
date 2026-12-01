@@ -189,7 +189,7 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
 
 /** What stops the review, in words (empty when nothing does), most
  *  fundamental first. `viewer` is the connected wallet. */
-export function cancelBlockers(r: Pick<CancelReview, 'facts' | 'dryRun'>, viewer: Hex, copy: Copy): string[] {
+export function cancelBlockers(r: Pick<CancelReview, 'facts' | 'dryRun'>, _viewer: Hex, copy: Copy): string[] {
   const { text, format } = copy;
   const f = r.facts;
   if (f.state === 'unknown' || f.chainNow === null) return [text('offerCancel.unread')];
@@ -199,8 +199,10 @@ export function cancelBlockers(r: Pick<CancelReview, 'facts' | 'dryRun'>, viewer
   if (f.offer === null) return [text('offerCancel.unread')];
   if (f.paused === null) return [text('offerCancel.pauseUnread')];
   if (f.paused) return [text('offerCancel.paused')];
-  const expired = isExpired(f.offer, f.chainNow);
-  if (!expired && f.offer.creator.toLowerCase() !== viewer.toLowerCase()) return [text('offerCancel.notCreator')];
+  // #3744 — who may cancel follows the offer's position token (its holder's
+  // manager; anyone once expired or once its route is dead). That rule is
+  // the protocol's alone, so the dry run below decides it and names a
+  // refusal; nothing here guesses it from the creator.
   const ends = cooldownEnds(f.offer, f.chainNow);
   if (ends !== null) return [format('offerCancel.cooldown', { at: formatUtc(ends) })];
   if (r.dryRun === 'unread') return [text('offerCancel.dryRunUnread')];
@@ -335,8 +337,8 @@ export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: He
   const leg = refundLeg(o, refund);
   const freed = freedInVault(logs, diamond, creator, leg.asset, OFFER_REFUND_CLASSES, { ref: r.offerId, ...(leg.kind === 'nft' ? { tokenId: leg.tokenId } : {}) });
   // A return measured after the fact names what the record shows.
-  if (refund.kind === 'measured' && (freed === null || freed.amount === 0n)) return [...legs, nothingLeg(mine, copy)];
   const held = heldForHolder(events, r.offerId, leg);
+  if (refund.kind === 'measured' && (freed === null || freed.amount === 0n) && held === null) return [...legs, nothingLeg(mine, copy)];
   const expected = refund.kind === 'erc20' ? refund.amount : refund.kind === 'nft' ? refund.quantity : (freed?.amount ?? 0n) + (held?.amount ?? 0n);
   const what = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, false));
   const exact = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, true));

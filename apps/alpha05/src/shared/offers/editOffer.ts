@@ -45,7 +45,7 @@ import { formatBps, formatSpan } from '../ui/format';
 import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
-import { CONFIG, OFFER_CANCEL, tokenAcceptsApproval, type OfferState } from './reads';
+import { CONFIG, OFFER_CANCEL, mayChangeOffer, tokenAcceptsApproval, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -202,6 +202,10 @@ export interface EditFacts {
   /** How long takers wait after a change before the new terms can be
    *  filled; null unread. */
   minTermsAgeSec: bigint | null;
+  /** #3744 — whether the connected wallet may change this offer, by the
+   *  protocol's holder rule (the right follows the offer's token); null
+   *  unread. */
+  mayChange: boolean | null;
   chainNow: number | null;
   block: bigint;
 }
@@ -256,21 +260,22 @@ export function recordFrom(raw: Raw): EditOfferRecord {
 }
 
 /** Everything the review stands on, read at one block. */
-export async function readEditFacts(c: PublicClient, diamond: Hex, offerId: bigint): Promise<EditFacts> {
+export async function readEditFacts(c: PublicClient, diamond: Hex, offerId: bigint, viewer: Hex): Promise<EditFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const at = { blockNumber: block.number };
-  const [raw, views, linked, paused, minAge] = await Promise.all([
+  const [raw, views, linked, paused, minAge, mayChange] = await Promise.all([
     answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at }) as Promise<Raw>),
     answerOrNull(c.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [[offerId]], ...at }) as Promise<readonly { state: number }[]>),
     answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOfferLinkedLoanId', args: [offerId], ...at }) as Promise<bigint>),
     answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', args: [], ...at }) as Promise<boolean>),
     answerOrNull(c.readContract({ address: diamond, abi: CONFIG, functionName: 'getMinTermsAgeSec', args: [], ...at }) as Promise<bigint>),
+    mayChangeOffer(c, diamond, offerId, viewer, block.number),
   ]);
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   const record = raw === null ? null : recordFrom(raw);
   const offer = record !== null && record.id === offerId ? record : null;
   const protection = offer === null ? null : await readProtection(c, diamond, offer.creator, block.number);
-  return { offer, state, linkedLoanId: linked, paused, protection, minTermsAgeSec: minAge, chainNow: Number(block.timestamp), block: block.number };
+  return { offer, state, linkedLoanId: linked, paused, protection, minTermsAgeSec: minAge, mayChange, chainNow: Number(block.timestamp), block: block.number };
 }
 
 export function isExpired(o: Pick<EditOfferRecord, 'expiresAt'>, now: number): boolean {
@@ -298,7 +303,7 @@ export function problemText(p: TermsProblem, copy: Pick<CopyAccess, 'text'>): st
 
 /** What stops the change, in words (empty when nothing does), most
  *  fundamental first. `short` words a wallet shortfall. */
-export function editBlockers(r: Pick<EditReview, 'facts' | 'terms' | 'move' | 'balance' | 'dryRun'>, viewer: Hex, copy: Copy, short: (v: bigint) => string): string[] {
+export function editBlockers(r: Pick<EditReview, 'facts' | 'terms' | 'move' | 'balance' | 'dryRun'>, _viewer: Hex, copy: Copy, short: (v: bigint) => string): string[] {
   const { text, format } = copy;
   const f = r.facts;
   if (f.state === 'unknown' || f.chainNow === null) return [text('offerEdit.unread')];
@@ -307,7 +312,8 @@ export function editBlockers(r: Pick<EditReview, 'facts' | 'terms' | 'move' | 'b
   if (f.state === 'cancelled') return [text('offerEdit.cancelled')];
   if (f.offer === null) return [text('offerEdit.unread')];
   if (f.state === 'expired' || isExpired(f.offer, f.chainNow)) return [text('offerEdit.expired')];
-  if (f.offer.creator.toLowerCase() !== viewer.toLowerCase()) return [text('offerEdit.notCreator')];
+  if (f.mayChange === null) return [text('offerEdit.unread')];
+  if (!f.mayChange) return [text('offerEdit.notHolder')];
   if (!editable(f.offer)) return [text('offerEdit.rental')];
   if (f.paused === null) return [text('offerEdit.pauseUnread')];
   if (f.paused) return [text('offerEdit.paused')];
@@ -336,7 +342,7 @@ export async function modifyArgs(c: PublicClient, offerId: bigint, t: EditTerms)
 
 export async function readEditReview(own: OwnStateClient, diamond: Hex, offerId: bigint, terms: EditTerms, identity: string, copy: Copy): Promise<EditReview> {
   const viewer = own.account;
-  const facts = (await own.read((c: PublicClient) => readEditFacts(c, diamond, offerId))).value;
+  const facts = (await own.read((c: PublicClient) => readEditFacts(c, diamond, offerId, viewer))).value;
   const o = facts.offer;
   const move = o === null ? null : editMove(o, terms);
   let balance: bigint | null = null;

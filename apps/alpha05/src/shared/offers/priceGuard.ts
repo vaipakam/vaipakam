@@ -38,6 +38,7 @@ import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
 import { readOfferDetail } from './offerDetail';
+import { mayChangeOffer } from './reads';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -137,6 +138,10 @@ export function guardStatusLine(g: PriceGuard, copy: Copy): string {
 export interface GuardFacts {
   offerId: bigint;
   creator: Hex | null;
+  /** #3744 — whether the connected wallet may change this offer's guard, by
+   *  the protocol's holder rule (the right follows the offer's token); null
+   *  unread or when there is no offer. */
+  mayChange: boolean | null;
   /** Whether the offer is open now; null when unread or never posted. */
   open: boolean | null;
   /** Both legs ERC-20 (the only offers a guard can be put on). */
@@ -147,17 +152,19 @@ export interface GuardFacts {
   readAt: number;
 }
 
-export async function readGuardFacts(c: PublicClient, diamond: Hex, offerId: bigint): Promise<GuardFacts> {
+export async function readGuardFacts(c: PublicClient, diamond: Hex, offerId: bigint, account: Hex): Promise<GuardFacts> {
   const d = await readOfferDetail(c, diamond, offerId);
-  const [guard, paused, block] = await Promise.all([
+  const [guard, paused, block, mayChange] = await Promise.all([
     readPriceGuard(c, diamond, offerId, d.block),
     answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', blockNumber: d.block }) as Promise<boolean>),
     c.getBlock({ blockNumber: d.block }),
+    d.kind === 'offer' ? mayChangeOffer(c, diamond, offerId, account, d.block) : Promise.resolve(null),
   ]);
   const offer = d.kind === 'offer' ? d.offer : null;
   return {
     offerId,
     creator: offer?.creator ?? null,
+    mayChange,
     open: d.kind === 'offer' ? d.state === 'open' : null,
     erc20Pair: offer === null ? null : offer.assetType === ASSET_ERC20 && offer.collateralAssetType === ASSET_ERC20,
     guard,
@@ -183,7 +190,7 @@ export function guardCall(offerId: bigint, bps: number) {
 }
 
 export async function readGuardReview(own: OwnStateClient, diamond: Hex, offerId: bigint, bps: number, identity: string, copy: Copy): Promise<GuardReview> {
-  const facts = await own.read((c: PublicClient) => readGuardFacts(c, diamond, offerId)).then((x) => x.value);
+  const facts = await own.read((c: PublicClient) => readGuardFacts(c, diamond, offerId, own.account)).then((x) => x.value);
   const base: GuardReview = { identity, account: own.account, bps, facts, dryRun: null, readAt: Date.now() };
   if (guardBlockers(base, copy).length > 0) return base;
   const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...guardCall(offerId, bps), account: own.account }));
@@ -197,7 +204,8 @@ export function guardBlockers(r: GuardReview, copy: Copy): string[] {
   const f = r.facts;
   if (f.guard === 'absent') return [text('priceGuard.absent')];
   if (f.creator === null && f.open === null) return [text('priceGuard.noOffer')];
-  if (f.creator !== null && f.creator.toLowerCase() !== r.account.toLowerCase()) return [text('priceGuard.notCreator')];
+  if (f.creator !== null && f.mayChange === null) return [text('priceGuard.holderUnread')];
+  if (f.creator !== null && f.mayChange === false) return [text('priceGuard.notHolder')];
   if (f.open === false) return [text('priceGuard.notOpen')];
   if (f.erc20Pair === false) return [text('priceGuard.notErc20')];
   if (f.paused === true) return [text('priceGuard.paused')];
