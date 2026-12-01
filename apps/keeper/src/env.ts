@@ -329,6 +329,16 @@ interface BaseEnv {
    *  holder's instruction fixes the sale; the caller chooses only the route,
    *  receives nothing and pays only gas. */
   EXIT_RUNNER_ENABLED?: string;
+  /** #3681 / Borrowing A — arms the standing-instructions pass's top-up
+   *  step (in addition to KEEPER_ENABLED): `runCollateralTopUp(borrowingId)`
+   *  when the borrowing's own plan has a loan to top up from the owner's
+   *  collateral reserve. The caller chooses nothing and pays only gas. */
+  STANDING_TOPUP_ENABLED?: string;
+  /** #3681 / Borrowing A — arms the standing-instructions pass's payment
+   *  step: `runPayments(borrowingId)`, the one walk over the borrowing's
+   *  ended-period interest and due repayments from the owner's payment
+   *  reserve, when its plan has a payment to make. */
+  STANDING_PAYMENTS_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's reads and holder notices. */
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
@@ -651,6 +661,8 @@ export const PLAIN_VAR_KEYS = [
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
   'EXIT_RUNNER_ENABLED',
+  'STANDING_TOPUP_ENABLED',
+  'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
@@ -864,6 +876,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
+    STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
+    STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,

@@ -532,6 +532,10 @@ journalctl -u vaipakam-keeper -f
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the
    loan drifts on to the liquidation it was set to avoid, #3752),
+   `STANDING_TOPUP_ENABLED` and `STANDING_PAYMENTS_ENABLED`
+   (`standingInstructions`, every minute: runs a borrowing's top-up walk and
+   its payment walk when the contract's own plan moves something; while
+   unarmed a borrower's standing instructions run only by hand, #3681),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

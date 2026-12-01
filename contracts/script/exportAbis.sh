@@ -128,6 +128,9 @@ FACETS=(
   "AdminFacet"        # T-092 #518 — getAutoExtendEnabled (admin kill switch read by autoExtendDetector)
   "AutoLifecycleFacet" # T-092 #518 — extendLoanInPlace / getAutoExtendWindow (autoExtendDetector)
   "AutoLifecycleSettingsFacet" # #3410 — getAutoExtendBorrowerCaps / getAutoExtendLenderCaps (autoExtendDetector), split off AutoLifecycleFacet
+  "StandingInstructionFacet" # #3681 — runCollateralTopUp / runPayments and their run and skip events (standingInstructions detector)
+  "StandingInstructionPlanFacet" # #3681 Borrowing A — getBorrowingReserve, the plan of each walk (standingInstructions detector)
+  "BorrowingFacet" # #3808 Borrowing A — borrowingOf, the borrowing a loan counts in (standingInstructions detector)
 )
 
 # The combined Diamond ABI the error set is read from (see the header).
