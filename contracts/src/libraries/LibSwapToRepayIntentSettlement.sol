@@ -24,6 +24,7 @@ import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {VPFIDiscountFacet} from "../facets/VPFIDiscountFacet.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 
 /**
  * @title LibSwapToRepayIntentSettlement — T-087 Sub 3.B extraction
@@ -155,6 +156,9 @@ library LibSwapToRepayIntentSettlement {
         // replaced after a move by another flow's) means the commit is dead:
         // strict, never "if held".
         LibPositionNFT.requireUnmoved(s.loans[loanId].borrowerTokenId, LibPositionNFT.RouteReason.SwapToRepayIntent);
+        // #3887 — an order committed before a lock does not fill while the
+        // holder is Held; the holder cancels it once the lock lifts.
+        LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId));
         uint256 lot = commit.makerAmount;
         if (makingAmount != lot) revert IntentFillAmountMismatch(makingAmount, lot);
 

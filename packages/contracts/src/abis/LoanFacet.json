@@ -150,11 +150,6 @@
             "internalType": "uint64"
           },
           {
-            "name": "interestPaidSinceLastPeriod",
-            "type": "uint128",
-            "internalType": "uint128"
-          },
-          {
             "name": "durationDays",
             "type": "uint256",
             "internalType": "uint256"
@@ -1677,6 +1672,22 @@
     "type": "error",
     "name": "EnforcedPause",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ExitLevelNotBelowTopUp",
+    "inputs": [
+      {
+        "name": "exitLevelHf",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "topUpTriggerHf",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
   },
   {
     "type": "error",

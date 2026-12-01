@@ -182,9 +182,60 @@ jobs:
   # condition covers each shard's static steps, which a manifest does not
   # record; the second covers a shard missing from the matrix, a shard split
   # a different number of ways, or one whose environment changed the plan.
+  # The launch check `review findings closed` (#3937, review coverage pass
+  # section 8). Refuses while a review-only pull request is open, a review
+  # thread lacks a closing line or names a fix not in this commit, a
+  # `review-finding` card is open in either repository, the coverage report is
+  # under 100% with an unaccepted exception, or the committed findings report
+  # is stale. It reads the private review repository with the read-only
+  # REVIEW_REPO_TOKEN secret; a missing or expired token is a refusal. This
+  # repository is public, so the job prints the verdict and counts only and
+  # uploads nothing.
+  #
+  # Owner step: the secret REVIEW_REPO_TOKEN (read-only on the review
+  # repository) and the variable REVIEW_REPO (its owner/name).
+  review-findings-closed:
+    name: review findings closed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history, for the fix-commit ancestry check)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # setup-node v4 caches only when given `cache:`, which this step is not,
+      # and the job installs no packages: nothing is restored from a cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: 22
+      # The coverage report comes from the coverage tooling's JSON command
+      # (contracts/script/review-coverage.mjs). Until that tool lands there is
+      # no report, and the check refuses with "coverage report not available".
+      - name: Coverage report
+        run: |
+          if [ -f contracts/script/review-coverage.mjs ]; then
+            node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
+          else
+            echo "coverage tooling not in this tree; the check will refuse"
+          fi
+      - name: Review findings closed
+        env:
+          REVIEW_REPO: ${{ vars.REVIEW_REPO }}
+          REVIEW_REPO_TOKEN: ${{ secrets.REVIEW_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ github.repository }}
+          PUBLIC_REPO_TOKEN: ${{ github.token }}
+          LAUNCH_COMMIT: ${{ github.sha }}
+        run: |
+          export REVIEW_COVERAGE_JSON="$RUNNER_TEMP/review-coverage.json"
+          node .github/scripts/review-findings-check.mjs
+
   mainnet-gate-full:
     name: mainnet-gate-full (forge + predeploy-check --full)
-    needs: regression-shard
+    needs: [regression-shard, review-findings-closed]
     # Runs when a shard failed too, so the run says which chunks.
     if: always()
     runs-on: ubuntu-latest
@@ -217,3 +268,10 @@ jobs:
         run: |
           echo "regression-shard: $SHARDS"
           [ "$SHARDS" = success ]
+
+      - name: Review findings closed (#3937)
+        env:
+          REVIEW: ${{ needs.review-findings-closed.result }}
+        run: |
+          echo "review-findings-closed: $REVIEW"
+          [ "$REVIEW" = success ]

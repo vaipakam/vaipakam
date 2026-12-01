@@ -79,6 +79,12 @@ export type PartyRef =
        * caller), never from another payment's companion.
        */
       ownPayment?: true;
+      /**
+       * Read the name only from an event after this one and before the next
+       * event of this one's kind: a payment that names its payer after it
+       * states its split (each payment its own pair, never another's).
+       */
+      following?: true;
     }
   /**
    * The payout account registered for the integrator the event names in
@@ -872,14 +878,22 @@ export const ROW_RULES: readonly RowRule[] = [
     ],
   },
 
-  // Interest on an open loan, booked with its split.
+  // Interest on an open loan, booked with its split. A payment from a wallet
+  // (anyone may pay a loan's interest) names its payer in the
+  // InterestPaidFromWallet right after; the other routes (a forced sale, the
+  // payment reserve) draw from the borrower holder's vault.
   {
     id: 'InterestPaymentBooked.recovered',
     event: 'InterestPaymentBooked',
     amount: { arg: 'recovered' },
     asset: { arg: 'asset' },
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Interest paid', side: 'borrower' },
+      {
+        party: { namedBy: [{ event: 'InterestPaidFromWallet', arg: 'payer' }], holder: 'borrower', following: true },
+        direction: 'out',
+        kind: 'Interest paid',
+        side: 'borrower',
+      },
       {
         party: { holder: 'lender' },
         direction: 'in',
@@ -1902,6 +1916,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LiquidationFallback: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
   LiquidationFallbackSplit: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
   LiquidationFallbackOracleUnavailable: 'A status change; the collateral moves are stated by FallbackCustodyMoved.',
+  FallbackEndScheduled: 'A date recorded; moves nothing.',
+  FallbackFinishedInKind: 'A summary of the split it applied; each part’s move is stated by FallbackCustodyMoved in the same transaction.',
   LoanCuredFromFallback: 'The collateral stays in the borrower’s own vault.',
   HFLiquidationTriggered: 'The sale’s figures are stated by ForcedSaleSettled in the same transaction.',
   PeriodicInterestAutoLiquidated: 'The sale’s figures are stated by ForcedSaleSettled and InterestPaymentBooked in the same transaction.',
@@ -1910,6 +1926,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   ForcedSaleFallbackDeferred: 'A sale that did not happen; moves nothing.',
   OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
   OwedAtInternalMatchRecorded: 'A closed loan’s running total of its match steps; each step is stated by InternalMatchExecuted.',
+  FallbackShortfallAtInternalMatch: 'What a match left unpaid, not a payment; each step is stated by InternalMatchExecuted.',
+  FallbackMatchInterestSettled: 'Book-keeping of interest a match already paid, which InternalMatchExecuted states; nothing moves.',
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
@@ -1933,13 +1951,32 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
   BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
-  LoanReserveFunded: 'Money set aside inside the holder’s own vault.',
-  LoanReserveWithdrawn: 'Money released inside the holder’s own vault.',
+  BorrowingReserveFunded: 'Money placed from the holder’s wallet into its own vault and set aside there.',
+  BorrowingReserveWithdrawn: 'Money released from the holder’s own reserve; a move to another wallet is stated by its VaultOutflow.',
   InterestPaidFromReserve: 'Its split is stated by InterestPaymentBooked in the same transaction.',
   RepaymentLegsFromReserve: 'Its split is stated by LoanSettlementBreakdown in the same transaction.',
   DueRepaymentRun: 'Runs a repayment whose events state the amounts.',
   CollateralTopUpRun: 'Collateral pledged from the holder’s own vault.',
-  InterestPaymentAttemptFailed: 'A payment that did not happen.',
+  StandingInstructionAttemptFailed: 'A step that did not run; nothing moved.',
+  InterestPaidFromWallet: 'Names who paid the interest that InterestPaymentBooked in the same transaction states, and is read for that row’s payer.',
+  PartialRepayLateFee: 'A part of the interest already shown: the late fee is inside the gross the payment’s LoanInterestPaid states.',
+  // Borrowings: a grouping of the owner's loans; nothing moves when it changes.
+  BorrowingOpened: 'A grouping of loans opened; moves nothing.',
+  BorrowingLoanAdded: 'A loan added to a grouping; moves nothing.',
+  BorrowingLoanDropped: 'A loan taken off a grouping’s list; moves nothing.',
+  BorrowingLoanSeparated: 'A loan taken out of a grouping; moves nothing.',
+  BorrowingGatherQueued: 'A waiting change to a grouping; moves nothing.',
+  BorrowingGatherCancelled: 'A waiting change cancelled; moves nothing.',
+  AutoExtendBorrowerCapsChangeQueued: 'A waiting setting; moves nothing.',
+  AutoExtendBorrowerCapsChangeApplied: 'A setting; moves nothing.',
+  AutoExtendBorrowerCapsChangeCancelled: 'A waiting setting cancelled; moves nothing.',
+  ExitInstructionSet: 'A setting; moves nothing.',
+  ExitInstructionCleared: 'A setting; moves nothing.',
+  ExitInstructionChangeQueued: 'A waiting setting; moves nothing.',
+  ExitInstructionChangeApplied: 'A setting; moves nothing.',
+  ExitInstructionChangeCancelled: 'A waiting setting cancelled; moves nothing.',
+  ExitInstructionRun: 'Runs a full swap-to-repay whose SwapToRepayExecuted, LoanRepaid and claim events in the same transaction state the amounts.',
+  ExitReductionRun: 'Runs a part swap-to-repay whose SwapToRepayPartialExecuted and interest events in the same transaction state the amounts.',
   StandingInstructionSkipped: 'A step that did not run.',
   StandingInstructionsSet: 'A setting; moves nothing.',
   StandingInstructionsCleared: 'A setting; moves nothing.',
@@ -2013,8 +2050,10 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   UntrackedAdopted: 'A balance already in the vault recorded; nothing moved.',
   UntrackedDisowned: 'A balance in the vault disowned; nothing moved.',
   UserVaultCreated: 'A vault created; moves nothing.',
-  LenderIntentFunded: 'Money set aside inside the lender’s own vault.',
-  LenderIntentCapitalWithdrawn: 'Money released from the lender’s own vault to the wallet.',
+  LendingBalanceAdded: 'Money placed from the lender’s wallet, or already free in its own vault, into its lending balance there.',
+  LendingBalanceWithdrawn: 'Money released from the lender’s own lending balance; a move to another wallet is stated by its VaultOutflow.',
+  LendingBalanceSet: 'A ledger figure after a step; moves nothing.',
+  SlotLedgerSet: 'A ledger figure after a step; moves nothing.',
   InstantBorrowed: 'Opens the loans whose LoanInitiated states the amounts; its collateral comes from the borrower’s own holdings.',
   PerkCreditConsumed: 'A perk unit used; the VPFI was stated when the perk was bought.',
   // Position tokens: holders are read from the acquisition history.

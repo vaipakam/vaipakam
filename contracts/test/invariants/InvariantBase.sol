@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
@@ -70,6 +71,7 @@ import {RefinanceFacet} from "../../src/facets/RefinanceFacet.sol";
 import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {AutoLifecycleFacet} from "../../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
+import {StandingInstructionPlanFacet} from "../../src/facets/StandingInstructionPlanFacet.sol";
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {MockRentableNFT721} from "../mocks/MockRentableNFT721.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
@@ -472,6 +474,14 @@ contract InvariantBase is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getStandingInstructionFacetSelectors()
         });
+        // Borrowing A — the walks' sizing and the renewal fence, which the
+        // extension and the walks self-call.
+        cuts[49] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
+        });
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(
             LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts)))), address(0), ""
         ); // #3734

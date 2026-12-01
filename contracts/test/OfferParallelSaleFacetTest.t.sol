@@ -21,6 +21,7 @@ import {FeeLeg} from "../src/seaport/PrepayTypes.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 
 /**
  * @notice T-086 Round-8 (#358) §19.9 — facet-level integration tests for
@@ -98,6 +99,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
 
         mockExecutor.setApprovedConduit(conduit, true);
 
+        LibTestListingExecutor.bindTo(address(mockExecutor), address(diamond));
         vm.startPrank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(mockExecutor));

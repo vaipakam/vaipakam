@@ -14,6 +14,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -141,9 +142,10 @@ contract PauseGatingTest is SetupTest {
         );
     }
 
-    function test_pause_completeOffset() public {
+    function test_pause_completeOffsetInternal() public {
+        vm.prank(address(diamond));
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        PrecloseOffsetFacet(address(diamond)).completeOffset(0);
+        PrecloseOffsetFacet(address(diamond)).completeOffsetInternal(0);
     }
 
     // ── RefinanceFacet ──────────────────────────────────────────────────────
@@ -177,7 +179,7 @@ contract PauseGatingTest is SetupTest {
 
     function test_pause_completeLoanSale() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(0);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(0);
     }
 
     // ── PartialWithdrawalFacet ──────────────────────────────────────────────

@@ -215,6 +215,16 @@ library LibFallback {
         }
     }
 
+    /// @notice #3819 — the fallback bonus the lender's due carries: the
+    ///         loan's principal times the bonus snapshotted at initiation (a
+    ///         zero snapshot reads the compile-time default).
+    function lenderBonus(LibVaipakam.Loan storage loan) internal view returns (uint256) {
+        uint256 lenderBonusBps = loan.fallbackLenderBonusBpsAtInit == 0
+            ? LibVaipakam.FALLBACK_LENDER_BONUS_BPS
+            : uint256(loan.fallbackLenderBonusBpsAtInit);
+        return (loan.principal * lenderBonusBps) / LibVaipakam.BASIS_POINTS;
+    }
+
     /// @dev README §7 three-way split: lender gets collateral equivalent of
     ///      (principal + accrued interest + 3% of principal); treasury gets
     ///      2% of principal equivalent; borrower gets the remainder. Late
@@ -274,14 +284,10 @@ library LibFallback {
         // dual-consent contract. A zero snapshot (pre-upgrade loan) falls
         // through to the compile-time defaults so legacy loans settle at
         // the original 3% / 2% terms they were created under.
-        uint256 lenderBonusBps = loan.fallbackLenderBonusBpsAtInit == 0
-            ? LibVaipakam.FALLBACK_LENDER_BONUS_BPS
-            : uint256(loan.fallbackLenderBonusBpsAtInit);
         uint256 treasuryBps = loan.fallbackTreasuryBpsAtInit == 0
             ? LibVaipakam.FALLBACK_TREASURY_BPS
             : uint256(loan.fallbackTreasuryBpsAtInit);
-        uint256 principalBonus = (loan.principal * lenderBonusBps) /
-            LibVaipakam.BASIS_POINTS;
+        uint256 principalBonus = lenderBonus(loan);
         lenderPrincipalDue = loan.principal + accrued + principalBonus;
         treasuryPrincipalDue = (loan.principal * treasuryBps) / LibVaipakam.BASIS_POINTS;
 

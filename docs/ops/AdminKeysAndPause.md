@@ -18,7 +18,7 @@ Roles defined in `LibAccessControl.sol`:
 |---|---|---|---|
 | `DEFAULT_ADMIN_ROLE` | `0x00` | Deployer on init, then rotated to the admin timelock (D1, #934) | Can grant/revoke every other role, `transferAdmin` |
 | `ADMIN_ROLE` | `keccak256("ADMIN_ROLE")` | Deployer on init | `AdminFacet.setZeroExProxy/setallowanceTarget/setKYCEnforcement/addSwapAdapter/removeSwapAdapter/reorderSwapAdapters/setPancakeswapV3Factory/setSushiswapV3Factory`, `RewardReporterFacet.set*`, `RewardAggregatorFacet.setExpectedSourceEids`. (No treasury setter since #3569: the treasury is fixed in the vault code and moves only through the `VaultBeacon`, whose owner is the Timelock.) |
-| `PAUSER_ROLE` | `keccak256("PAUSER_ROLE")` | Deployer on init | `AdminFacet.pause / unpause`, `AdminFacet.pauseAsset / unpauseAsset` (per-asset reserve pause / blacklist — either `ADMIN_ROLE` or `PAUSER_ROLE` accepted) |
+| `PAUSER_ROLE` | `keccak256("PAUSER_ROLE")` | Deployer on init | `AdminFacet.pause / unpause`, `AdminFacet.pauseAsset / unpauseAsset` (the per-asset pause, bound by the rule in [IncidentRunbook §3.8](IncidentRunbook.md) — either `ADMIN_ROLE` or `PAUSER_ROLE` accepted to pause) |
 | `KYC_ADMIN_ROLE` | `keccak256("KYC_ADMIN_ROLE")` | Deployer on init | `ProfileFacet.updateKYCStatus/updateKYCTier/updateKYCThresholds/setKeeperAccess/setLoanKeeperAccess` |
 | `ORACLE_ADMIN_ROLE` | `keccak256("ORACLE_ADMIN_ROLE")` | Deployer on init | `OracleAdminFacet.setChainlinkRegistry/setUsdChainlinkDenominator/setEthChainlinkDenominator/setWethContract/setUniswapV3Factory/setStableTokenFeed/setSequencerUptimeFeed/setFeedOverride/setTellorOracle/setApi3ServerV1/setDIAOracleV2/setSecondaryOracleMaxDeviationBps/setSecondaryOracleMaxStaleness` |
 | `RISK_ADMIN_ROLE` | `keccak256("RISK_ADMIN_ROLE")` | Deployer on init | `RiskFacet.updateRiskParams` |
@@ -43,15 +43,18 @@ gives up the root.
 |---|---|---|
 | **Governance multisig** | The timelock's proposer. On the Diamond it holds **only** `EMERGENCY_REVOKER_ROLE` (D1, #934) — it cannot grant a role, move ownership or upgrade anything directly; every such action is a timelock operation. | 4-of-7, geographically separated |
 | **Admin timelock** (`VaipakamTimelock`) | ERC-173 Diamond owner and `DEFAULT_ADMIN_ROLE`, plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`. Queues every admin-impacting change with a delay. Self-administered (no external admin). | Proposer: governance multisig. Executor: open (after delay). Independent canceller: the pauser multisig. |
-| **Pauser multisig** | Holds `PAUSER_ROLE` (pause, per-asset pause — not unpause) and is the timelock's independent canceller. No other role. | 2-of-5, fast-response on-call signers |
+| **Pauser multisig** | Holds `PAUSER_ROLE` (pause, per-asset pause — not unpause), is the timelock's independent canceller, and holds the timelock's `URGENT_APPROVER_ROLE` (approves one named urgent fix so it may run at the restart wait; it can never propose). No other role. | 2-of-5, fast-response on-call signers |
 | **Deployer hot key** | Used for initial deploy + role transfer. **Revoked** within 24h. | 1 EOA, rotated per deploy |
 
 ### Timelock delay
 
-- Default: **48 hours** for production; `DeployTimelock` refuses less on a Phase-1 mainnet.
-- Floor: the delay can never be lowered below the value the timelock was deployed with (`MIN_DELAY_FLOOR`, #938). Raising it is an ordinary queued operation. A lower delay needs a new timelock and a governed handover to it.
+- Two waits. **Standard: 7 days** for every operation (`standardDelay`, floor `STANDARD_DELAY_FLOOR`); `DeployTimelock` and the handover refuse less on a production chain. **Restart: 48 hours** (`getMinDelay`, floor `MIN_DELAY_FLOOR`) only for a fixed list of calls matched exactly: `unpause()`, `unpauseAsset(address)`, `unpauseIfPauseEpoch(uint64)`, each with no value; a batch qualifies only if every call does.
+- Urgent fix: an operation the Pauser Safe approved by its id (`approveUrgent`) before it was queued may use the restart wait. The approval is spent when that operation is scheduled and shortens nothing else; it can be withdrawn while unspent, and an already-queued operation cannot be approved. It counts only while the account that gave it still holds `URGENT_APPROVER_ROLE` and for `URGENT_APPROVAL_WINDOW` (3 days) after it was given, so revoking a rotated or compromised approver voids every approval it left. Granting the role back to the same account does not revive them: an approval belongs to the grant it was given under. Still, before rotating the approver, withdraw its open approvals (`withdrawUrgentApproval`) so the record shows none outstanding. The proposer and the urgent approver can never be the same account.
+- Ceiling: the standard wait can never exceed `MAX_STANDARD_DELAY` (30 days), so no queued change can raise it to a value that makes scheduling impossible.
+- **Known two-party trust.** The Pauser Safe holds both the veto (canceller) and the urgent approval. So the Pauser Safe and the governance Safe acting together can run a change after 48 hours, and no third party can stop it. That is the design: one Safe alone never gets the short wait. It holds only while the two Safes' signers are independent of each other, which no contract can check. Keep the signer sets disjoint, and say so wherever the governance setup is published.
+- Floors: neither wait can be lowered below its deploy-time value (#938), and the restart wait can never rise above the standard one. Raising either is an ordinary queued operation. A lower wait needs a new timelock and a governed handover to it.
 - No expiry: a ready operation stays executable by anyone until it runs or is cancelled. Cancel anything that will not be executed, and watch `getPendingProposals` for stale entries.
-- Emergency override: **no override via timelock.** Emergencies go through `PAUSER_ROLE` (no delay). If an admin-only change is needed under emergency, unpause only after the timelock's delay — or queue the change immediately and pause until it lands.
+- Emergency path: pause first through `PAUSER_ROLE` (no delay). A fix then needs both Safes: the Pauser Safe approves its operation id, the governance Safe queues it at the 48-hour restart wait, and the platform stays paused until it lands. Nothing runs faster than 48 hours.
 
 ### Why pauser is separate
 
@@ -65,6 +68,21 @@ gives up the root.
 - Upgrade facets or vault implementation.
 
 Pausing is a **brake**, not a wrench. Anything structural requires governance → timelock.
+
+### The per-asset pause has a written rule (#3880)
+
+`pauseAsset` stops new positions in one named asset (a lender's sale of a
+loan in it is one, since it opens a position for the buyer); every close-out
+stays open: repay, claim, withdraw, default, liquidation, offer cancel and
+taking capital out of a standing intent. It is used for one of two reasons,
+each shown: the asset's own code takes, freezes or blocks what vaults hold
+or breaks a close-out; or the platform's own reading of the asset (its price
+sources, liquidity reading, or a limit taken from an outside reading) is
+wrong or manipulated, and then only while that reading is wrong. It is never
+used because a market price moved, for reputation or an issuer's conduct, or
+at anyone's request. Each use is published with its reason. After handover
+lifting it waits the Timelock's delay; before handover the admin lifts it
+directly. The full rule is in [`IncidentRunbook.md`](IncidentRunbook.md) §3.8.
 
 ### Permissionless callers vs. role-gated admins
 
@@ -107,6 +125,13 @@ User flows: `createOffer`, `acceptOffer`, `initiateLoan`, `repayLoan`, `repayPar
 
 This is audited and enforced by `PauseGatingTest` — any change to the gated set must update that test.
 
+### Stopping only the collateral listing path (deploy step 4)
+
+The Diamond no longer accepts the zero address as its collateral listing executor, so "unset the executor" is not a stop. Two levers remain:
+
+- **The global pause** above stops the listing entry points with everything else.
+- **The narrow stop:** the executor's owner (the Timelock after handover) calls `CollateralListingExecutor.removeApprovedConduit(<the vault code's conduit>)`. New listings are then refused when recorded and open ones refuse at fill (`ConduitNotApproved`), while the rest of the platform keeps running. Restore it with `addApprovedConduit` for the same conduit. The handover gate and the daily launch check report the executor failing while the conduit is revoked, which is the intended signal.
+
 ---
 
 ## Key rotation procedure (post-deploy)
@@ -147,7 +172,7 @@ hasRole(<any role>, DEPLOYER) == false and hasRole(<any role but the bot roles>,
 |---|---|
 | Deployer renounces before new multisig is active | **Never skip step 6 verify.** If broken, the Diamond has no admin; only recovery is a fresh deploy + migration. |
 | A bad proposal is queued | The governance multisig (proposer) or the independent canceller (pauser multisig) cancels via `cancel(id)` during the delay. |
-| A bot or pauser key is compromised | The governance multisig calls `emergencyRevokeRole(role, key, reason)` — immediate, no timelock. It cannot touch `DEFAULT_ADMIN_ROLE` or the timelock's roles. |
+| A bot or pauser key is compromised | The governance multisig calls `emergencyRevokeRole(role, key, reason)` — immediate, no timelock. It cannot touch `DEFAULT_ADMIN_ROLE` or the timelock's roles. A compromised Pauser Safe (also the Timelock canceller) follows the compromised-Guardian steps in [`GovernanceRunbook.md`](GovernanceRunbook.md), which end by lifting every per-asset pause that has no entry meeting the rule. |
 | PAUSER_ROLE granted to a single EOA (not multisig) | Do not ship. A single-EOA pauser is a single point of compromise *and* a single point of delay. |
 
 ---

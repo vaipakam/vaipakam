@@ -56,6 +56,7 @@ import {
   RewardClaimFacetABI,
   RewardHorizonSweepFacetABI,
   RewardStagingDomainFacetABI,
+  RewardStagingViewFacetABI,
   RewardStagingSettleFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
@@ -80,6 +81,7 @@ import {
 } from './db';
 import { OPS_POST_TIMEOUT_MS, resolveOpsAlerts, sendOpsAlertDigest, sendOpsNoticeDigest, type OpsAlertEntry } from './opsAlert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { shortErr } from './callErrors';
 
 const ABI = [
   ...(InteractionRewardsLensFacetABI as Abi),
@@ -87,6 +89,8 @@ const ABI = [
   ...(RewardClaimFacetABI as Abi),
   ...(RewardHorizonSweepFacetABI as Abi),
   ...(RewardStagingDomainFacetABI as Abi),
+  // #3902 — the staging reads moved to RewardStagingViewFacet.
+  ...(RewardStagingViewFacetABI as Abi),
   ...(RewardStagingSettleFacetABI as Abi),
 ] as Abi;
 
@@ -1703,7 +1707,3 @@ function revertName(err: unknown): string | undefined {
   return r instanceof ContractFunctionRevertedError ? r.data?.errorName : undefined;
 }
 
-function shortErr(err: unknown): string {
-  const e = err as { shortMessage?: string; message?: string };
-  return String(e?.shortMessage ?? e?.message ?? err).slice(0, 200);
-}

@@ -4,11 +4,12 @@
  * For a party to an active ERC-20 loan it states the protocol switch, the
  * extension window, both sides' limits and the terms they leave open, and
  * lets the viewer set or clear their own side's limits. The borrower-position
- * holder also sees the extension reserve: what is set aside, what the next
+ * holder also sees the reserve of the loan's borrowing (#3808: a group of one
+ * owner's loans that share reserves and standing instructions): what is set
+ * aside, what this loan's next extension may draw from it now, what that
  * extension would charge now and at the end of the window, whether that is
- * covered, and the deposit and withdrawal. Anyone else holding an unused
- * reserve on the loan (a closed loan, or a position since passed on) is shown
- * just that reserve and its withdrawal.
+ * covered, and the deposit and withdrawal. A reserve on a borrowing the loan
+ * has left is listed on the Claims page, by borrowing.
  *
  * Every figure is read from the chain; the card adds no rule of its own.
  */
@@ -22,7 +23,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
-import { assertErc20BalanceLive, assertAssetNotPausedLive, assertPositionNftHeldLive } from '../contracts/preflights';
+import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
@@ -38,18 +39,25 @@ import {
   fundingCover,
   keeperVerdict,
   readAutoExtendState,
+  reserveKey,
   setByEarlierHolder,
   useAutoExtendState,
   useExtendFunding,
+  useExtendScope,
+  queuedRaiseAt,
   useExtensionFeeQuote,
+  useLoanBorrowingReserve,
   useRecordReserveOutcome,
   useReserveOutcomes,
   windowPhase,
   withdrawWholeReserve,
   PAYMENT_RESERVE,
   type AutoExtendState,
+  type BorrowingReserve,
+  type ReserveKind,
   type ExtendCaps,
   type ExtendFunding,
+  type ExtendScope,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -100,17 +108,19 @@ function Banner({ kind, children }: { kind: 'info' | 'warn' | 'danger'; children
 }
 
 /** The connected identity a reserve control acts as: the network it reads,
- *  the network the wallet signs on, the wallet and the loan. Every reserve
- *  control is keyed by it, so a draft, a reviewed receipt or a local outcome
- *  is dropped the moment any of them changes and never submitted as another
- *  identity's write. */
-function useReserveIdentity(loanId: number): string {
+ *  the network the wallet signs on, the wallet and the loan or reserve. Every
+ *  reserve control is keyed by it, so a draft, a reviewed receipt or a local
+ *  outcome is dropped the moment any of them changes and never submitted as
+ *  another identity's write. */
+function useReserveIdentity(subject: string): string {
   const { address, readChain, walletChain } = useActiveChain();
-  return `${readChain.chainId}:${walletChain?.chainId ?? ''}:${address?.toLowerCase() ?? ''}:${loanId}`;
+  return `${readChain.chainId}:${walletChain?.chainId ?? ''}:${address?.toLowerCase() ?? ''}:${subject}`;
 }
 
 type ReserveWithdrawProps = {
-  loanId: number;
+  /** #3808 — the reserve is the borrowing's, one per kind. */
+  borrowingId: bigint;
+  kind: ReserveKind;
   /** The reserve as last read, for the review receipt. The withdrawal itself
    *  re-reads it just before signing. */
   reserved: bigint;
@@ -125,10 +135,10 @@ type ReserveWithdrawProps = {
 /** Withdraw the whole unused reserve, and say where the payment went. Keyed
  *  by the connected identity (see `useReserveIdentity`). */
 export function ReserveWithdraw(props: ReserveWithdrawProps) {
-  return <ReserveWithdrawBody key={useReserveIdentity(props.loanId)} {...props} />;
+  return <ReserveWithdrawBody key={useReserveIdentity(reserveKey(props.borrowingId, props.kind))} {...props} />;
 }
 
-function ReserveWithdrawBody({ loanId, reserved, meta, metaFailed, busy, setBusy }: ReserveWithdrawProps) {
+function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, busy, setBusy }: ReserveWithdrawProps) {
   const { address, walletChain, onSupportedChain } = useActiveChain();
   const client = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
@@ -157,7 +167,8 @@ function ReserveWithdrawBody({ loanId, reserved, meta, metaFailed, busy, setBusy
         client: client as PublicClient,
         diamond,
         account: address as Address,
-        loanId,
+        borrowingId,
+        kind,
         write: (fn, args) => write(fn, args),
         screen: () => assertWalletNotSanctionedLive(client as PublicClient, diamond, address as Address),
       });
@@ -168,7 +179,7 @@ function ReserveWithdrawBody({ loanId, reserved, meta, metaFailed, busy, setBusy
       const note = payoutOutcomesText([payoutOutcome(logs as Log[], address)], address);
       // Recorded outside this component: the refreshed reserve reads zero and
       // unmounts it, and the outcome must stay in view.
-      record(loanId, note ? `${r.withdrawn} ${note}` : r.withdrawn);
+      record(reserveKey(borrowingId, kind), note ? `${r.withdrawn} ${note}` : r.withdrawn);
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -221,6 +232,7 @@ function ReserveWithdrawBody({ loanId, reserved, meta, metaFailed, busy, setBusy
 function ReservePanel({
   loanId,
   funding,
+  borrowing,
   meta,
   canFund,
   phase,
@@ -230,6 +242,9 @@ function ReservePanel({
 }: {
   loanId: number;
   funding: ExtendFunding;
+  /** The wallet's reserve for the loan's borrowing; `null` when the loan is
+   *  in none (the first deposit opens one). */
+  borrowing: BorrowingReserve | null;
   meta: Meta;
   metaFailed: boolean;
   /** Where the loan is against its extension window; `undefined` while the
@@ -259,7 +274,9 @@ function ReservePanel({
   const [done, setDone] = useState<string | null>(null);
   // Only the latest reserve action's outcome is shown: a withdrawal records
   // its own outside this panel, which makes an earlier deposit's stale.
-  const withdrawalOutcome = useReserveOutcomes()[loanId];
+  const ownKey = borrowing ? reserveKey(borrowing.borrowingId, PAYMENT_RESERVE) : null;
+  const outcomes = useReserveOutcomes();
+  const withdrawalOutcome = ownKey ? outcomes[ownKey] : undefined;
   const record = useRecordReserveOutcome();
   const cover = fundingCover(funding, phase);
   const parsed = meta ? parseExactUnits(input, meta.decimals) : 'invalid';
@@ -309,7 +326,8 @@ function ReservePanel({
         tokenId: String(loan.borrowerTokenId),
         expectedOwner: owner,
       });
-      await assertAssetNotPausedLive({ publicClient, diamondAddress: diamond, asset: funding.asset });
+      // #3887 — a deposit to a reserve is not refused under the per-asset
+      // pause: it only adds what pays the loans down or backs them.
       await assertErc20BalanceLive({ publicClient, token: funding.asset, owner, amount, symbol: meta?.symbol });
       approving = true;
       await ensureAllowance({
@@ -321,12 +339,14 @@ function ReservePanel({
         amount,
         ...approval.hooks(funding.asset),
       });
-      // #3681 — the extension draws the loan's payment reserve (kind 0).
-      await write('fundLoanReserve', [BigInt(loanId), PAYMENT_RESERVE, amount]);
+      // #3808 — the extension draws the payment reserve (kind 0) of the
+      // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
+      // it counts in, or opens one for it in the same call.
+      await write('fundBorrowingReserve', [0n, BigInt(loanId), PAYMENT_RESERVE, amount]);
       approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
-      record(loanId, null);
+      if (ownKey) record(ownKey, null);
       setDone(r.added);
     } catch (err) {
       let message = captureTxError(err);
@@ -356,13 +376,16 @@ function ReservePanel({
     >
       <h4 style={{ margin: '0 0 4px' }}>{r.title}</h4>
       <p className="muted">{r.lede(meta?.symbol ?? '')}</p>
+      {borrowing === null ? <p className="muted">{r.noBorrowing}</p> : null}
       <ul style={{ margin: '8px 0', paddingLeft: 18 }}>
+        {borrowing ? <li>{r.balance(amountText(borrowing.payment.amount, meta))}</li> : null}
         <li>{r.reserved(amountText(funding.reserved, meta))}</li>
         <li>{r.otherFree(amountText(funding.otherFree, meta))}</li>
         {/* An extension "now" is stated only while one can run now. */}
         {phase === 'open' ? <li>{r.chargeNow(amountText(funding.chargeNow, meta))}</li> : null}
         <li>{r.chargeAtEnd(amountText(funding.chargeAtGraceEnd, meta))}</li>
       </ul>
+      {borrowing && borrowing.loans.length > 1 ? <p className="muted">{r.shared(String(borrowing.loans.length))}</p> : null}
       {cover.kind === 'none' ? null : (
         <p>
           {cover.kind === 'coversWindow'
@@ -422,11 +445,12 @@ function ReservePanel({
       )}
       {done && withdrawalOutcome === undefined ? <Banner kind="info">{done}</Banner> : null}
       {error ? <Banner kind="danger">{error}</Banner> : null}
-      {funding.reserved > 0n ? (
+      {borrowing && borrowing.payment.amount > 0n ? (
         <div style={{ marginTop: 12 }}>
           <ReserveWithdraw
-            loanId={loanId}
-            reserved={funding.reserved}
+            borrowingId={borrowing.borrowingId}
+            kind={PAYMENT_RESERVE}
+            reserved={borrowing.payment.amount}
             meta={meta}
             metaFailed={metaFailed}
             busy={busy}
@@ -438,18 +462,28 @@ function ReservePanel({
   );
 }
 
-/** The review receipt for saving one side's limits. */
-function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string) {
+/** A borrowing's loans as a line: "#12, #13, #15". */
+function loanList(loans: readonly bigint[]): string {
+  return loans.map((l) => `#${l.toString()}`).join(', ');
+}
+
+/** The review receipt for saving one side's limits. A borrower's limits on a
+ *  borrowing of several loans name the borrowing and every loan they reach
+ *  (#3808); on one loan the wording is the loan's. */
+function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string, scope?: ExtendScope) {
   const a = copy.autoExtend;
   if (side === 'borrower') {
     const r = a.receiptBorrower;
+    const wide = scope?.kind === 'borrowing' ? scope : null;
     return {
-      youReceive: r.youReceive(rate, end),
+      youReceive: wide
+        ? a.scope.youReceive(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans), rate, end)
+        : r.youReceive(rate, end),
       youLock: r.youLock,
       youMayOwe: r.youMayOwe,
       youCanLose: r.youCanLose(rate),
       fees: r.fees,
-      whenThisEnds: r.whenThisEnds,
+      whenThisEnds: wide ? a.scope.whenThisEnds : r.whenThisEnds,
     };
   }
   const r = a.receiptLender;
@@ -486,12 +520,24 @@ function LimitsEditor({
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const own = side === 'borrower' ? state.borrower : state.lender;
+  // A raise waiting on the borrower's limits can be cancelled by turning
+  // them off (or saving lower ones), so Turn off is offered while one waits
+  // even when the limits in force are off.
+  const pending = side === 'borrower' ? state.borrowerPending : null;
   const ownRate = side === 'borrower' ? own.maxRateBps : own.minRateBps;
   const [rate, setRate] = useState(own.enabled ? String(ownRate / 100) : '');
   const [end, setEnd] = useState(own.enabled ? dateInputOf(own.maxNewExpiry) : '');
   const [confirming, setConfirming] = useState(false);
+  const [confirmingOff, setConfirmingOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // #3808 — the borrower's limits are the borrowing's, so the card states
+  // which loans a save or a turn-off reaches before either is sent. Until
+  // that is known (or when it cannot be read) neither is offered.
+  const scopeQ = useExtendScope(loanId, side === 'borrower');
+  const scope: ExtendScope | undefined = side === 'lender' ? { kind: 'loan' } : scopeQ.data;
+  const wide = scope?.kind === 'borrowing' ? scope : null;
+  const scopeKnown = scope !== undefined;
   const rateBps = rate === '' ? null : percentToBps(rate);
   const rateOk = rateBps !== null && rateBps >= 0 && rateBps <= MAX_INTEREST_BPS;
   const endAt = endOfLocalDay(end);
@@ -506,6 +552,7 @@ function LimitsEditor({
   async function save(enabled: boolean) {
     if (!address || !walletChain || !publicClient) return;
     setConfirming(false);
+    setConfirmingOff(false);
     setBusy(true);
     setError(null);
     setDone(null);
@@ -517,8 +564,25 @@ function LimitsEditor({
         { enabled, rateBps: rateBps ?? 0, latestEnd: endAt ?? 0, maxExtensionFee: extensionFee ?? 0n },
         MAX_INTEREST_BPS,
       );
-      await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
-      setDone(enabled ? a.saved : a.turnedOff);
+      const { receipt } = await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
+      const n = wide?.loans.length ?? 0;
+      const id = wide?.borrowingId.toString() ?? '';
+      // On a protected account a raise waits the delay instead of applying:
+      // the receipt says which, and the outcome states it.
+      const queuedAt = side === 'borrower' && enabled ? queuedRaiseAt(receipt.logs) : null;
+      setDone(
+        queuedAt !== null
+          ? wide
+            ? a.scope.savedQueued(id, n, formatDateTime(queuedAt))
+            : a.savedQueued(formatDateTime(queuedAt))
+          : enabled
+            ? wide
+              ? a.scope.saved(id, n)
+              : a.saved
+            : wide
+              ? a.scope.turnedOff(id, n)
+              : a.turnedOff,
+      );
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -558,6 +622,18 @@ function LimitsEditor({
       {endAt !== null ? (
         <p className="muted">{endOk ? a.latestEndHint(formatDateTime(endAt)) : a.invalidEnd}</p>
       ) : null}
+      {side === 'borrower' ? (
+        <p className="muted" data-testid="auto-extend-scope">
+          {!scopeKnown
+            ? scopeQ.isError
+              ? a.scope.unknown
+              : a.scope.checking
+            : wide
+              ? a.scope.applies(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))
+              : null}
+        </p>
+      ) : null}
+      {wide && endOk ? <p className="muted">{a.scope.feeEach}</p> : null}
       {side === 'borrower' && endOk ? (
         <p className="muted">
           {extensionFee === undefined
@@ -576,29 +652,53 @@ function LimitsEditor({
           onBack={() => setConfirming(false)}
           onConfirm={() => void save(true)}
           disabled={state.paused || !onSupportedChain}
-          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt))}
+          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt), scope)}
         />
+      ) : null}
+      {confirmingOff && wide ? (
+        <div className="stack" style={{ gap: 8 }}>
+          <Banner kind="warn">
+            {a.scope.turnOffWarning(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))}
+          </Banner>
+          <div className="cluster" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || state.paused || !onSupportedChain}
+              onClick={() => void save(false)}
+            >
+              {a.scope.turnOffConfirm(wide.loans.length)}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setConfirmingOff(false)}>
+              {a.scope.keepOn}
+            </button>
+          </div>
+        </div>
       ) : null}
       <div className="cluster" style={{ gap: 8 }}>
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={busy || confirming || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady}
+          disabled={
+            busy || confirming || confirmingOff || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady || !scopeKnown
+          }
           onClick={() => setConfirming(true)}
         >
           {busy ? a.saving : a.review}
         </button>
-        {own.enabled ? (
+        {own.enabled || pending ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={busy || state.paused || !onSupportedChain}
-            onClick={() => void save(false)}
+            disabled={busy || confirming || confirmingOff || state.paused || !onSupportedChain || !scopeKnown}
+            // A turn-off that reaches other loans asks first, naming them.
+            onClick={() => (wide ? setConfirmingOff(true) : void save(false))}
           >
             {a.turnOff}
           </button>
         ) : null}
       </div>
+      {pending ? <p className="muted">{a.pendingYours}</p> : null}
       {done ? <Banner kind="info">{done}</Banner> : null}
       {error ? <Banner kind="danger">{error}</Banner> : null}
     </div>
@@ -659,7 +759,7 @@ type AutoExtendCardProps = {
  *  (see `useReserveIdentity`), so no draft, reviewed receipt or local outcome
  *  carries over to another network or wallet. */
 export function AutoExtendCard(props: AutoExtendCardProps) {
-  return <AutoExtendCardBody key={useReserveIdentity(props.loanId)} {...props} />;
+  return <AutoExtendCardBody key={useReserveIdentity(`loan:${props.loanId}`)} {...props} />;
 }
 
 function AutoExtendCardBody({
@@ -681,20 +781,38 @@ function AutoExtendCardBody({
   const extendable = active && !isRental;
   const party = extendable && (holdsBorrower || holdsLender);
   const funding = useExtendFunding(loanId);
+  const borrowing = useLoanBorrowingReserve(loanId);
   const state = useAutoExtendState(loanId, party);
   const metaQuery = useTokenMeta(principalAsset);
   const meta = metaQuery.data;
-  const reserved = funding.data?.reserved ?? 0n;
+  // #3808 — the wallet's own reserve for the loan's borrowing. Only the
+  // borrowing's owner funds it, so another wallet's reads zero.
+  const own = borrowing.data ?? null;
+  const reserved = own && own.owner.toLowerCase() === address?.toLowerCase() ? own.payment.amount : 0n;
+  const withdraw =
+    own && reserved > 0n ? (
+      <ReserveWithdraw
+        borrowingId={own.borrowingId}
+        kind={PAYMENT_RESERVE}
+        reserved={reserved}
+        meta={meta}
+        metaFailed={metaQuery.isError}
+        busy={busy}
+        setBusy={setBusy}
+      />
+    ) : null;
   // What a withdrawal this session did, kept outside every reserve surface
   // (each one unmounts once the reserve reads zero).
-  const outcome = useReserveOutcomes()[loanId];
+  const outcomes = useReserveOutcomes();
+  const outcome = own ? outcomes[reserveKey(own.borrowingId, PAYMENT_RESERVE)] : undefined;
   const outcomeBanner = outcome ? <Banner kind="info">{outcome}</Banner> : null;
 
-  // A reserve this wallet left on the loan that the loan can no longer draw:
-  // the loan ended, or the borrower position is held by someone else.
-  // A failed read is said, not shown as "no reserve" (the hook drops data
-  // behind a failed refresh, so `reserved` would read 0 here).
-  const leftover = extendable && holdsBorrower ? null : funding.isError ? (
+  // A reserve this wallet holds for the loan's borrowing while it cannot
+  // fund it here (the loan cannot be extended, or the position read is
+  // unknown). A reserve on a borrowing the loan has left is listed on the
+  // Claims page. A failed read is said, not shown as "no reserve" (the hook
+  // drops data behind a failed refresh, so `reserved` would read 0 here).
+  const leftover = extendable && holdsBorrower ? null : borrowing.isError ? (
     <p className="muted" style={{ marginTop: party ? 16 : 0 }}>
       {a.reserve.unreadLeftover}
     </p>
@@ -703,9 +821,9 @@ function AutoExtendCardBody({
       {party ? <h4 style={{ margin: '0 0 4px' }}>{a.reserve.leftoverTitle}</h4> : null}
       <p>{a.reserve.leftover(amountText(reserved, meta))}</p>
       <p className="muted">
-        {!extendable ? a.reserve.ended : ownershipKnown ? a.reserve.notHolder : a.reserve.ownershipUnknown}
+        {ownershipKnown ? a.reserve.kept : a.reserve.ownershipUnknown}
       </p>
-      <ReserveWithdraw loanId={loanId} reserved={reserved} meta={meta} metaFailed={metaQuery.isError} busy={busy} setBusy={setBusy} />
+      {withdraw}
     </div>
   ) : null;
 
@@ -739,7 +857,7 @@ function AutoExtendCardBody({
         {reserved > 0n ? (
           <>
             <p>{a.reserve.leftover(amountText(reserved, meta))}</p>
-            <ReserveWithdraw loanId={loanId} reserved={reserved} meta={meta} metaFailed={metaQuery.isError} busy={busy} setBusy={setBusy} />
+            {withdraw}
           </>
         ) : null}
         {outcomeBanner}
@@ -753,10 +871,11 @@ function AutoExtendCardBody({
     canFund: 'open' | 'closed' | 'unknown',
     phase: 'before' | 'open' | 'closed' | 'noWindow' | undefined,
   ) =>
-    funding.data ? (
+    funding.data && borrowing.data !== undefined ? (
       <ReservePanel
         loanId={loanId}
         funding={funding.data}
+        borrowing={borrowing.data}
         meta={meta}
         metaFailed={metaQuery.isError}
         canFund={canFund}
@@ -765,7 +884,7 @@ function AutoExtendCardBody({
         setBusy={setBusy}
       />
     ) : (
-      <p className="muted">{funding.isError ? a.reserve.unavailable : a.loading}</p>
+      <p className="muted">{funding.isError || borrowing.isError ? a.reserve.unavailable : a.loading}</p>
     );
 
   if (!state.data) {
@@ -822,6 +941,15 @@ function AutoExtendCardBody({
           );
         })}
       </dl>
+      {s.borrowerPending ? (
+        <Banner kind="info">
+          {a.pendingRaise(
+            formatDateTime(s.borrowerPending.at),
+            formatBpsAsPercent(s.borrowerPending.caps.maxRateBps),
+            formatDateTime(s.borrowerPending.caps.maxNewExpiry),
+          )}
+        </Banner>
+      ) : null}
       <p>
         {band.kind === 'overlap'
           ? a.bandOverlap(formatBpsAsPercent(band.minRateBps), formatBpsAsPercent(band.maxRateBps), formatDateTime(band.latestEnd))

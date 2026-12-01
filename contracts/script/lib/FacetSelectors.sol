@@ -276,13 +276,15 @@ library FacetSelectors {
     ///         Its selectors are UNCHANGED by that work; only its bytecode
     ///         moved. It is a plain Replace of the whole surface.
     function repayPeriodic() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](6);
         s[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         s[1] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         s[2] = RepayPeriodicFacet.previewPeriodicSettle.selector;
         s[3] = RepayPeriodicFacet.settlePeriodicInterest.selector;
         // #3681 — the one interest booking.
         s[4] = RepayPeriodicFacet.bookInterestPayment.selector;
+        // #3779 — the interest so far, from a wallet.
+        s[5] = RepayPeriodicFacet.payInterest.selector;
     }
 
     /// @notice Full external selector surface of {EncumbranceMutateFacet} (21).
@@ -360,6 +362,14 @@ library FacetSelectors {
     /// @dev    Computed from the signature: the overload no longer exists in source.
     function retiredUpdateRiskParamsSelector() internal pure returns (bytes4) {
         return bytes4(keccak256("updateRiskParams(address,uint256,uint256,uint256)"));
+    }
+
+    /// @notice K1 (KeeperApprovalsReviewDesign section 4) retired
+    ///         `PrecloseOffsetFacet.completeOffset`, the external recovery
+    ///         entry: an accept completes the offset in the same transaction.
+    ///         The curated refresh removes it wherever it is still routed.
+    function retiredCompleteOffsetSelector() internal pure returns (bytes4) {
+        return bytes4(keccak256("completeOffset(uint256)"));
     }
 
     /// @notice The forced-sale entry points whose signatures #2796 changed.
@@ -453,7 +463,7 @@ library FacetSelectors {
         s[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
-    /// @notice Full external selector surface of {FallbackCustodyFacet} (4).
+    /// @notice Full external selector surface of {FallbackCustodyFacet} (8).
     ///
     /// @dev    #1566 slice 2. The fallback flows - entering the fallback, the
     ///         retried swap and the disposal of the fallback collateral - moved
@@ -474,11 +484,16 @@ library FacetSelectors {
     ///         refresh and the tests cannot disagree about the surface, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function fallbackCustody() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](8);
         s[0] = FallbackCustodyFacet.enterFallback.selector;
         s[1] = FallbackCustodyFacet.retryFallbackSwap.selector;
         s[2] = FallbackCustodyFacet.disposeFallbackCustody.selector;
         s[3] = FallbackCustodyFacet.getFallbackCustody.selector;
+        // #3865 — the dated in-kind finish, its date and its setting.
+        s[4] = FallbackCustodyFacet.finishFallbackInKind.selector;
+        s[5] = FallbackCustodyFacet.getFallbackEnd.selector;
+        s[6] = FallbackCustodyFacet.setFallbackEndWaitDays.selector;
+        s[7] = FallbackCustodyFacet.getFallbackEndWaitDays.selector;
     }
 
     /// @notice Full external selector surface of {SwapAttemptFacet} (1).

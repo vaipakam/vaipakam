@@ -8,6 +8,8 @@ import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {RateReference} from "../../src/oracle/reference/RateReference.sol";
+import {RateReferenceReads} from "../../src/oracle/reference/RateReferenceReads.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
@@ -82,7 +84,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[140] memory facets = cutFacetNames();
+        string[147] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -127,6 +129,19 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         );
     }
 
+    /// @notice #3337 part 2 — the rate reference and the read side split off
+    ///         it so the cap and floor levels fit; the reference's creation
+    ///         code carries the read side's.
+    function test_RateReferenceUnderSizeLimits() public view {
+        _assertUnderLimit(type(RateReference).name);
+        _assertUnderLimit(type(RateReferenceReads).name);
+        assertLe(
+            type(RateReference).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "RateReference initcode (with its read side inside) exceeds the EIP-3860 limit"
+        );
+    }
+
     /// @notice #3437 — the price guard, the reader that runs its pricing
     ///         path, the feed registry and the rate readers are standalone
     ///         contracts no facet list names. The guard was split from its
@@ -146,7 +161,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[140] memory facets = cutFacetNames();
+        string[147] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -175,7 +190,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[140] memory facets,
+        string[147] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

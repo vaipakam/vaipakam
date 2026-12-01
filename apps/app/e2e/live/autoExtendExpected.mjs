@@ -6,10 +6,17 @@
  * ask to sign, built from the drive's own intent (the limits it types, the
  * reserve it adds) and the chain's facts, never from what the page sends:
  *
- *   borrower  setAutoExtendBorrowerCaps(loanId, true, 0, maxRate, latestEnd)
+ *   borrower  setAutoExtendBorrowerCaps(0, loanId, true, 0, maxRate, latestEnd, …)
  *   lender    setAutoExtendLenderCaps(loanId, true, minRate, MAX_INTEREST_BPS, latestEnd)
- *   borrower  approve(Diamond, 0)?  approve(Diamond, exactly amount)?  fundLoanReserve(loanId, 0, amount)
- *   borrower  withdrawLoanReserve(borrower, loanId, 0, amount)
+ *   borrower  approve(Diamond, 0)?  approve(Diamond, exactly amount)?  fundBorrowingReserve(0, loanId, 0, amount)
+ *   borrower  withdrawBorrowingReserve(borrower, borrowingId, 0, amount)
+ *
+ * #3808 — the borrower's limits and the reserve are the loan's BORROWING's
+ * (a group of one owner's loans sharing reserves and standing instructions).
+ * The app names the borrowing through the loan (borrowing 0), which uses the
+ * borrowing the loan counts in or opens one for it, so the borrowing a
+ * withdrawal names is known only once the first deposit is mined: the drive
+ * passes it as a getter.
  *
  * The caps mirror the app's `capsArgs` (src/data/autoExtend.ts): the side a
  * party does not bound is left open, 0 below and the protocol's maximum
@@ -25,6 +32,7 @@
  */
 import { formatUnits } from 'viem';
 import { approvalBetween, expectedApproveCall, expectedTx } from './refinanceExpected.mjs';
+import { is } from './expectedPayload.mjs';
 
 /** src/lib/offerSchema.ts MAX_INTEREST_BPS — the lender's open upper bound. */
 export const MAX_INTEREST_BPS = 10_000;
@@ -35,6 +43,7 @@ export function expectedCapsCall({ side, loanId, rateBps, latestEnd }) {
   return {
     functionName: side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps',
     args: {
+      ...(side === 'borrower' ? { borrowingId: 0n } : {}),
       loanId: BigInt(loanId),
       enabled: true,
       minRateBps: side === 'borrower' ? 0 : rateBps,
@@ -94,30 +103,44 @@ export function fundSteps({ suffix = '', borrower, diamond, asset, loanId, amoun
       id: `b-fund${suffix}`,
       role: 'borrower',
       kind: 'tx',
-      purpose: `fundLoanReserve(${loanId}, 0, ${amount})`,
-      expected: tx(diamond, { functionName: 'fundLoanReserve', args: { loanId: BigInt(loanId), kind: 0, amount } }),
+      purpose: `fundBorrowingReserve(0, ${loanId}, 0, ${amount})`,
+      expected: tx(diamond, { functionName: 'fundBorrowingReserve', args: { borrowingId: 0n, loanId: BigInt(loanId), kind: 0, amount } }),
     },
   ];
 }
 
+/** The borrowing a withdrawal must name: `borrowingId` is the id, or a
+ *  getter for one learnt during the drive (null until known, which refuses
+ *  every withdrawal). */
+function borrowingMatcher(borrowingId) {
+  const at = () => (typeof borrowingId === 'function' ? borrowingId() : borrowingId);
+  return is('the borrowing the deposit funded', (v) => {
+    const want = at();
+    return want != null && BigInt(want) > 0n && BigInt(v) === BigInt(want);
+  });
+}
+
 /** The withdrawal of the whole reserve, as the app sends it. */
-export function withdrawStep({ suffix = '', borrower, diamond, loanId, amount, chainId, where }) {
+export function withdrawStep({ suffix = '', borrower, diamond, borrowingId, amount, chainId, where }) {
   return {
     id: `b-withdraw${suffix}`,
     role: 'borrower',
     kind: 'tx',
-    purpose: `withdrawLoanReserve(borrower, ${loanId}, 0, ${amount}) from ${where}`,
+    purpose: `withdrawBorrowingReserve(borrower, <the loan's borrowing>, 0, ${amount}) from ${where}`,
     expected: expectedTx({
       from: borrower,
       to: diamond,
-      call: { functionName: 'withdrawLoanReserve', args: { account: borrower, loanId: BigInt(loanId), kind: 0, amount } },
+      call: {
+        functionName: 'withdrawBorrowingReserve',
+        args: { account: borrower, borrowingId: borrowingMatcher(borrowingId), kind: 0, amount },
+      },
       chainId,
     }),
   };
 }
 
 /** The drive's whole plan, in order. */
-export function autoExtendPlanSteps({ borrower, lender, diamond, asset, loanId, amount, chainId, borrowerCaps, lenderCaps }) {
+export function autoExtendPlanSteps({ borrower, lender, diamond, asset, loanId, borrowingId, amount, chainId, borrowerCaps, lenderCaps }) {
   const capsStep = (side, who, caps) => ({
     id: side === 'borrower' ? 'b-caps' : 'l-caps',
     role: side,
@@ -125,7 +148,7 @@ export function autoExtendPlanSteps({ borrower, lender, diamond, asset, loanId, 
     purpose: `${side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps'}(${loanId}, …) — the ${side}'s limits`,
     expected: expectedTx({ from: who, to: diamond, call: expectedCapsCall({ side, loanId, ...caps }), chainId }),
   });
-  const common = { borrower, diamond, loanId, amount, chainId };
+  const common = { borrower, diamond, loanId, borrowingId, amount, chainId };
   return [
     capsStep('borrower', borrower, borrowerCaps),
     capsStep('lender', lender, lenderCaps),
@@ -212,15 +235,26 @@ export function reserveFigureMismatches(lines, templates, bounds, decimals, symb
   return out;
 }
 
+/** An indexer row's arguments, parsed when served as a JSON string. */
+function argsOf(e) {
+  if (typeof e?.args !== 'string') return e?.args ?? {};
+  try {
+    return JSON.parse(e.args);
+  } catch {
+    return {};
+  }
+}
+
 /**
- * The one indexer row a deposit must produce: kind LoanReserveFunded,
- * this loan, filed under the depositor, from the deposit's own transaction.
+ * The one indexer row a deposit must produce: kind BorrowingReserveFunded,
+ * this borrowing, filed under the depositor, from the deposit's own
+ * transaction.
  */
-export function fundedRowFor(events, { loanId, txHash, holder }) {
+export function fundedRowFor(events, { borrowingId, txHash, holder }) {
   return (Array.isArray(events) ? events : []).find(
     (e) =>
-      e?.kind === 'LoanReserveFunded' &&
-      Number(e.loanId) === Number(loanId) &&
+      e?.kind === 'BorrowingReserveFunded' &&
+      String(argsOf(e).borrowingId) === String(borrowingId) &&
       String(e.txHash).toLowerCase() === String(txHash).toLowerCase() &&
       String(e.actor ?? '').toLowerCase() === String(holder).toLowerCase(),
   ) ?? null;

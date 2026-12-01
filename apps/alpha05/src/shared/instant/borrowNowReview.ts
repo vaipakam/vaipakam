@@ -7,11 +7,12 @@ import { erc20Abi, type PublicClient, type StateOverride } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { refusalFromError } from '../eligibility/refusal';
 import { readLenderIntents } from '../offers/intents';
-import { METRICS, READY_BALANCE, readOffer, readPairOfferIds, readVault, tokenAcceptsApproval } from '../offers/reads';
+import { readOffer, readPairOfferIds, tokenAcceptsApproval } from '../offers/reads';
 import { readInstantSlot } from '../autolend/preset';
 import { readRiskNeed } from '../risk/riskNeed';
 import { readLifTerms } from '../offers/initiationFee';
 import { allowanceSteps } from '../tx/approval';
+import { readVaultSpendable } from '../vault/spendable';
 import { findAllowanceOverride } from '../tx/allowanceOverride';
 import { chainValidUntil } from '../tx/deadline';
 import { askThrough } from '../tx/simulate';
@@ -28,7 +29,8 @@ import {
   previewFrom,
   type BorrowPreview,
   readInstantConfig,
-  slotCandidates,
+  allocateSlots,
+  eligibleSlots,
   walletDrawCeiling,
   type BorrowNowReview,
   type BorrowNowState,
@@ -38,7 +40,6 @@ import {
 } from './borrowNow';
 
 type Hex = `0x${string}`;
-const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** How many of the pair's offers are looked at as sources. */
 const OFFER_PAGE = 20;
@@ -54,14 +55,21 @@ const OFFER_PAGE = 20;
  *  review then never says no lender can take the borrow. */
 export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ sources: InstantSource[]; complete: boolean; found: Candidate[] }> {
   const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
-  const slots = slotCandidates(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
+  const eligible = eligibleSlots(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
   let unread = 0;
   const failed = () => {
     unread += 1;
     return null;
   };
-  const consented = await Promise.all(
-    slots.map((s) => readInstantSlot(c, diamond, s.source.owner, t.lending, t.collateral, s.source.slot).then((r) => (r.fills ? s : null), failed)),
+  // Consent first, then the owner's shared balance among the consenting
+  // slots only, so a slot the market cannot fill takes none of it.
+  const consenting = await Promise.all(
+    eligible.map((i) => readInstantSlot(c, diamond, i.owner, t.lending, t.collateral, i.slot).then((r) => (r.fills ? i : null), failed)),
+  );
+  const consented = allocateSlots(
+    consenting.filter((x): x is (typeof eligible)[number] => x !== null),
+    intents.balances,
+    t.amount,
   );
   const fromOffers = await Promise.all(
     offers.ids.map((id) => readOffer(c, diamond, id).then((o) => offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),
@@ -82,15 +90,7 @@ function spreadForOther(t: BorrowNowTerms): bigint {
  *  the free balance, capped by what the account may spend at once (all of
  *  it, or a protected account's Ready balance, #3344). */
 export async function readFreeCollateral(c: PublicClient, diamond: Hex, account: Hex, asset: Hex): Promise<bigint> {
-  const vault = (await readVault(c, diamond, account)) as Hex;
-  if (vault.toLowerCase() === ZERO) return 0n;
-  const held = (await c.readContract({ address: asset, abi: erc20Abi, functionName: 'balanceOf', args: [vault] })) as bigint;
-  if (held === 0n) return 0n;
-  const [free, spendable] = await Promise.all([
-    c.readContract({ address: diamond, abi: METRICS, functionName: 'getFreeBalance', args: [account, asset, 0n, held] }) as Promise<bigint>,
-    c.readContract({ address: diamond, abi: READY_BALANCE, functionName: 'readySpendable', args: [account, asset] }) as Promise<bigint>,
-  ]);
-  return spendable < free ? spendable : free;
+  return readVaultSpendable(c, diamond, account, asset);
 }
 
 /** What `borrowInstant` gives in this block, asked with `minTotal` 0 so the

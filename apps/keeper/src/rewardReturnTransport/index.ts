@@ -358,7 +358,7 @@ export async function returnTransportOnce(deps: ReturnTransportDeps): Promise<Re
         describe: (s) => String(s),
         spends: 'the gas and CCIP fee',
       },
-      { context: c.context, sendDeadline: deps.sendDeadline, feeCeiling: c.feeCeiling },
+      { chainId: c.chainId, context: c.context, sendDeadline: deps.sendDeadline, feeCeiling: c.feeCeiling },
     );
     const report: ReturnTransportReport = {
       chainId: c.chainId,

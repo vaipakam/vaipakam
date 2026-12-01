@@ -309,6 +309,7 @@ describe('storage-prefix coverage', () => {
     // #3836 — the request a wallet has not answered yet, until it is.
     'src/data/alertRequest.ts': ['vaipakam.alerts.pendingRequest.'],
     'src/lib/notifSeen.ts': ['app.notif.lastseen.'],
+    'src/components/LinkChannelPrompt.tsx': ['app.notif.linkPrompt.'],
     'src/contracts/useTosNotice.ts': ['app.tosNotice.later.'],
     'src/lib/pendingMarker.ts': [
       'app.loanSaleOffer.',

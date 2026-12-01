@@ -25,6 +25,7 @@ import {
 } from "../src/seaport/ISeaportOrderHash.sol";
 import {ItemType} from "../src/seaport/ISeaportZone.sol";
 import {CriteriaResolver} from "../src/seaport/ISeaportMatch.sol";
+import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 import {
     BidderOrder,
     MAX_RESOLVERS,
@@ -101,6 +102,7 @@ contract NFTPrepayListingAtomicFacetTest is SetupTest {
         );
 
         mockExecutor.setApprovedConduit(conduit, true);
+        LibTestListingExecutor.bindTo(address(mockExecutor), address(diamond));
         vm.startPrank(owner);
         PrepayListingFacet(address(diamond))
             .setCollateralListingExecutor(address(mockExecutor));

@@ -15,6 +15,7 @@ import { routeChanged, routedDestination, routeNotes } from '../protection/payou
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
+import { addSplit } from '../vault/spendable';
 import { askThrough } from '../tx/simulate';
 import { manageBlocks, manageCall, readManageFacts, type ManageBlock, type ManageDraft, type ManageFacts } from './manage';
 
@@ -37,15 +38,18 @@ export interface ManageReview {
 
 export async function readManageReview(own: OwnStateClient, diamond: Hex, draft: ManageDraft, identity: string): Promise<ManageReview> {
   const account = own.account;
-  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot))).value;
+  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.pair))).value;
+  // Only the wallet's part of an addition is pulled from the wallet, so only
+  // it is approved; the vault's spendable money pays first (#3811).
+  const walletPart = draft.kind === 'add' ? addSplit(draft.amount, facts.vaultSpendable).fromWallet : 0n;
   const approvalSteps =
-    draft.kind !== 'add' || facts.allowance >= draft.amount
+    facts.allowance >= walletPart
       ? 0
       : (
           await allowanceSteps(
             { accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, draft.lending, account, diamond, amount)).then((x) => x.value) },
             facts.allowance,
-            draft.amount,
+            walletPart,
           )
         ).length;
   const blocks = manageBlocks(draft, facts);
@@ -76,10 +80,10 @@ export function manageKey(r: ManageReview): string {
     r.route ?? '',
     r.blocks.map((b) => b.kind).join(','),
     f.unlent,
-    f.lent,
+    f.lent ?? '',
     // The whole instruction, so any change to its terms (a re-set of the
     // limits, the cap a receipt states, the end date) asks for a new review.
-    ...Object.entries(f.intent)
+    ...Object.entries(f.intent ?? {})
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([k, v]) => `${k}=${String(v)}`),
   ].join('|');
@@ -125,17 +129,24 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
   const d = r.draft;
   const f = r.facts;
   const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
-  const pair = format('autoLend.whatValue', { lend: assetName(d.lending, meta), coll: assetName(d.collateral, meta) });
-  const rows: ReceiptRow[] = [{ label: text('autoLend.rowWhat'), value: { kind: 'text', text: pair }, binding: true }];
+  // A take-back with no setting acts on the asset's lending balance alone.
+  const what =
+    d.pair === null
+      ? format('autoLend.mWhatBalance', { lend: assetName(d.lending, meta) })
+      : format('autoLend.whatValue', { lend: assetName(d.lending, meta), coll: assetName(d.pair.collateral, meta) });
+  const rows: ReceiptRow[] = [{ label: text('autoLend.rowWhat'), value: { kind: 'text', text: what }, binding: true }];
   const consequences: ReceiptText[] = [];
 
   if (d.kind === 'add') {
+    const split = addSplit(d.amount, f.vaultSpendable);
     rows.push({ label: text('autoLend.rowFund'), value: amount(d.amount), binding: true, movesOut: true });
+    rows.push({ label: text('autoLend.rowFromVault'), value: amount(split.fromVault), binding: false });
+    rows.push({ label: text('autoLend.rowFromWallet'), value: amount(split.fromWallet), binding: false });
     rows.push({ label: text('autoLend.mRowUnlentAfter'), value: amount(f.unlent + d.amount), binding: false });
-    if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(d.amount), binding: true, movesOut: true });
+    if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
     consequences.push(text('autoLend.loseVault'));
     // Money above the most at once waits until loans end.
-    if (f.lent + f.unlent + d.amount > f.intent.maxExposure)
+    if (f.intent !== null && f.lent !== null && f.lent + f.unlent + d.amount > f.intent.maxExposure)
       consequences.push(format('autoLend.mLoseAboveCap', { cap: tokenAmount(f.intent.maxExposure, d.lending, meta, format) }));
     consequences.push(text('autoLend.mLoseAddNoFill'));
   } else {
@@ -158,7 +169,8 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     } else if (d.kind === 'stop' && f.unlent > 0n) {
       consequences.push(format('autoLend.mLoseStopKeeps', { amount: tokenAmount(f.unlent, d.lending, meta, format) }));
     }
-    if (f.lent > 0n) consequences.push(format('autoLend.mLoseLent', { amount: tokenAmount(f.lent, d.lending, meta, format) }));
+    if (d.pair === null) consequences.push(text('autoLend.mLoseBalanceOnly'));
+    else if (f.lent !== null && f.lent > 0n) consequences.push(format('autoLend.mLoseLent', { amount: tokenAmount(f.lent, d.lending, meta, format) }));
   }
   return { title: text(TITLE[d.kind]), rows, consequences, prompts: r.approvalSteps + 1, readAt: r.readAt };
 }

@@ -5,6 +5,7 @@
  * a Diamond without the getter.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { multicallFromReads } from './helpers/multicallFromReads';
 import { intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
 import { encodeEventTopics, encodeAbiParameters } from 'viem';
 
@@ -21,7 +22,7 @@ function intentRow(o: `0x${string}`) {
   return {
     owner: o, lendingAsset: LEND, collateralAsset: COLL, slot: 0, maxExposure: 10n ** 24n, minRateBps: 0n,
     maxInitLtvBps: 8000, maxDurationDays: 365, minFillAmount: 1n, requiresKeeperAuth: false, lendUntil: 0n, acceptsProRata: false,
-    livePrincipal: 0n, availableCapital: 10n ** 24n,
+    livePrincipal: 0n, couldFill: 10n ** 24n,
   };
 }
 
@@ -52,18 +53,22 @@ function fakeCtx(opts: {
       switch (req.functionName) {
         case 'keepersPaused':
           return false;
-        case 'getActiveLenderIntents': {
-          // Honours offset and limit like MetricsFacet; a zero limit is the size read.
+        case 'getFundedBalances': {
+          // #3811 — one funded balance per owner. Honours offset and limit;
+          // a zero limit is the size read.
           const [offset, limit] = req.args as readonly [bigint, bigint];
-          return [opts.intents.slice(Number(offset), Number(offset + limit)).map(intentRow), BigInt(opts.intents.length)];
+          const rows = opts.intents.map((o) => ({ owner: o, lendingAsset: LEND, balance: 10n ** 24n, activeSlots: 1n }));
+          return [rows.slice(Number(offset), Number(offset + limit)), BigInt(rows.length)];
         }
+        case 'getOwnerAssetSlots':
+          return [intentRow(req.args[0] as `0x${string}`)];
         case 'previewIntent': {
           const o = String(req.args[2]).toLowerCase();
           calls.previews.push(o);
           const e = opts.preview[o] ?? OK;
           return {
             ok: e === OK, intentError: e, matchError: 0, riskBlock: 0,
-            matchAmount: 100n, matchRateBps: 500n, reqCollateral: 1n, availableCapital: 10n ** 24n,
+            matchAmount: 100n, matchRateBps: 500n, reqCollateral: 1n, lendingBalance: 10n ** 24n,
           };
         }
         case 'getLenderIntentPriority': {
@@ -82,6 +87,7 @@ function fakeCtx(opts: {
       return { status: 'success', logs: opts.creditLog?.[o] ? [priorityFillLog(o)] : [] };
     }),
   };
+  Object.assign(client, { multicall: multicallFromReads(client.readContract) });
   const wallet = {
     account: { address: SOLVER, type: 'local' },
     chain: undefined,

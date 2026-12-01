@@ -9,7 +9,8 @@
 # #3843). The two CURATED partial-refresh scripts
 # each reinstall facets that make that call:
 #
-#   RedeployFacets      -> EarlyWithdrawalFacet       (listing creation + completion)
+#   RedeployFacets      -> EarlyWithdrawalFacet       (listing creation;
+#                          completion on EarlyWithdrawalSettleFacet since #3902)
 #                       -> EarlyWithdrawalDirectFacet (the direct sale)
 #   ReplaceStaleFacets  -> OfferAcceptFacet           (the binding listing accept)
 #

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicClient } from 'viem';
 import { DEFAULT_INPUT, lifecycleTerms } from '../post/postModel';
-import { INTENT_PAGE, intentMatching, intentRequestBlock, intentTermDays, intentTermsBlock, readLenderIntents, standingReady, type IntentSummary } from './intents';
+import { balanceKey, INTENT_PAGE, intentMatching, intentRequestBlock, intentTermDays, intentTermsBlock, readLenderIntents, standingReady, type IntentSummary } from './intents';
 
 type Hex = `0x${string}`;
 const WETH = '0x4200000000000000000000000000000000000006' as Hex;
@@ -24,7 +24,7 @@ function intent(over: Partial<IntentSummary> = {}): IntentSummary {
     minFillAmount: E18 / 10n,
     requiresKeeperAuth: false,
     livePrincipal: 0n,
-    availableCapital: 2n * E18,
+    couldFill: 2n * E18,
     lendUntil: 0n,
     acceptsProRata: false,
     ...over,
@@ -36,7 +36,7 @@ describe('what lenders stand ready to lend on a pair', () => {
     const r = standingReady(
       [
         intent(),
-        intent({ owner: '0x3333333333333333333333333333333333333333', maxExposure: 3n * E18, livePrincipal: 2n * E18, availableCapital: 5n * E18, minRateBps: 400n, maxDurationDays: 90, maxInitLtvBps: 6000 }),
+        intent({ owner: '0x3333333333333333333333333333333333333333', maxExposure: 3n * E18, livePrincipal: 2n * E18, couldFill: 5n * E18, minRateBps: 400n, maxDurationDays: 90, maxInitLtvBps: 6000 }),
       ],
       WETH,
       TLIQ.toUpperCase().replace('0X', '0x') as Hex,
@@ -46,7 +46,7 @@ describe('what lenders stand ready to lend on a pair', () => {
   });
   it('leaves out other pairs and intents that cannot lend their smallest fill', () => {
     const r = standingReady(
-      [intent({ collateralAsset: OTHER }), intent({ availableCapital: E18 / 20n }), intent({ maxExposure: E18, livePrincipal: E18 })],
+      [intent({ collateralAsset: OTHER }), intent({ couldFill: E18 / 20n }), intent({ maxExposure: E18, livePrincipal: E18 })],
       WETH,
       TLIQ,
       NOW,
@@ -59,7 +59,7 @@ describe('what lenders stand ready to lend on a pair', () => {
     expect(standingReady([intent({ owner: me }), intent()], WETH, TLIQ, NOW, { exclude: me })?.lenders).toBe(1);
   });
   it('counts a lender with several intents on the pair once, and reads each intent for the figures', () => {
-    const r = standingReady([intent(), intent({ slot: 1, minRateBps: 300n, availableCapital: 3n * E18 })], WETH, TLIQ, NOW);
+    const r = standingReady([intent(), intent({ slot: 1, minRateBps: 300n, couldFill: 3n * E18 })], WETH, TLIQ, NOW);
     expect(r).toEqual({ lenders: 1, largest: 3n * E18, minRateBps: 300n, maxDays: 30, maxLtvBps: 7000 });
   });
 });
@@ -144,9 +144,16 @@ describe('reading the intents', () => {
       getBlock: async () => ({ timestamp: NOW }),
       readContract: async ({ functionName, args, blockNumber }: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
         blocks.push(blockNumber);
-        if (functionName === 'getActiveLenderIntents') {
+        // One funded balance per row, named by its index, so identical rows
+        // stay separate balances; the slots read returns that row if listed.
+        if (functionName === 'getFundedBalances') {
           const [o, n] = args as [bigint, bigint];
-          return [rows.slice(Number(o), Number(o + n)).filter(listed), BigInt(rows.length)];
+          const page = rows.slice(Number(o), Number(o + n)).map((r, i) => ({ owner: `row:${Number(o) + i}`, lendingAsset: r.lendingAsset, balance: r.couldFill, activeSlots: 1n }));
+          return [page, BigInt(rows.length)];
+        }
+        if (functionName === 'getOwnerAssetSlots') {
+          const r = rows[Number(String(args[0]).slice(4))]!;
+          return listed(r) ? [r] : [];
         }
         if (functionName === 'isAggregatorAdapter') {
           if (aggregators instanceof Error) throw aggregators;
@@ -166,8 +173,8 @@ describe('reading the intents', () => {
     const r = await readLenderIntents(client, WETH);
     expect(r.scanned).toBe(all.length);
     expect(r.total).toBe(BigInt(all.length));
-    // Two pages and five gates, all at one block.
-    expect(blocks).toHaveLength(7);
+    // Two pages, a slots read per balance and five gates, all at one block.
+    expect(blocks).toHaveLength(7 + all.length);
     expect(new Set(blocks)).toEqual(new Set([77n]));
     expect(intentMatching(r)).toBe('on');
   });
@@ -182,6 +189,20 @@ describe('reading the intents', () => {
     expect(r.intents).not.toContain(closed);
     expect(r.scanned).toBe(all.length);
     expect(r.total).toBe(BigInt(all.length));
+  });
+
+  it('one balance whose intents could not be read leaves the list incomplete, not the whole read failed', async () => {
+    const bad = intent({ owner: '0x4444444444444444444444444444444444444444' });
+    const good = intent();
+    const { client } = gated({}, [bad, good], [], (r) => {
+      if (r === bad) throw new Error('rpc timeout');
+      return true;
+    });
+    const r = await readLenderIntents(client, WETH);
+    expect(r.intents).toEqual([good]);
+    expect(r.scanned).toBe(1);
+    expect(r.total).toBe(2n);
+    expect(r.balances.get(balanceKey('row:1', good.lendingAsset))).toBe(good.couldFill);
   });
 
   it('says halted, off, paused or unknown from the gates, in the protocol’s order', async () => {

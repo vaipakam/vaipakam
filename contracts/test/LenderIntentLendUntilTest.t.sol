@@ -10,6 +10,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -96,7 +97,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, amount);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -193,7 +194,7 @@ contract LenderIntentLendUntilTest is SetupTest {
     }
 
     function _intentCapital() internal view returns (uint256) {
-        return LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(lender, mockERC20, mockCollateralERC20, 0);
+        return LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 
     function _livePrincipal() internal view returns (uint256) {
@@ -212,11 +213,11 @@ contract LenderIntentLendUntilTest is SetupTest {
         (, uint256 cp) = _post("b0", PRINCIPAL, MAX_DURATION);
         _setIntent(0, false);
         _fundIntent(PRINCIPAL);
-        (LibMetricsTypes.LenderIntentSummary[] memory rows,) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
+        LibMetricsTypes.LenderIntentSummary[] memory rows =
+            LenderIntentViewFacet(address(diamond)).getOwnerAssetSlots(lender, mockERC20);
         assertEq(rows.length, 1, "listed");
-        assertEq(rows[0].lendUntil, 0, "no end date in the feed");
-        assertFalse(rows[0].acceptsProRata, "no pro-rata opt-in in the feed");
+        assertEq(rows[0].lendUntil, 0, "no end date in the slot row");
+        assertFalse(rows[0].acceptsProRata, "no pro-rata opt-in in the slot row");
         assertGt(_fill(cp, PRINCIPAL), 0, "a 60-day term fills without an end date");
     }
 
@@ -311,26 +312,28 @@ contract LenderIntentLendUntilTest is SetupTest {
         assertEq(_livePrincipal(), 0, "exposure released once");
     }
 
-    /// @dev The fill feed lists an intent only while its window can still take
-    ///      a one-day loan; the registry count is unchanged, so paging holds.
+    /// @dev A slot can fill only while its window can still take a one-day
+    ///      loan: its row reads what it could fill until then and 0 after,
+    ///      while it stays listed and the balance stays set aside (#3811).
     function test_fillFeedDropsClosedWindow() public {
         uint256 start = vm.getBlockTimestamp();
         _setIntent(uint64(start + 2 days + SLACK), false);
         _fundIntent(PRINCIPAL);
-        (LibMetricsTypes.LenderIntentSummary[] memory rows, uint256 total) =
-            LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(total, 1, "registered");
-        assertEq(rows.length, 1, "listed while open");
+        LibMetricsTypes.LenderIntentSummary[] memory rows =
+            LenderIntentViewFacet(address(diamond)).getOwnerAssetSlots(lender, mockERC20);
+        assertEq(rows.length, 1, "listed");
+        assertEq(rows[0].couldFill, PRINCIPAL, "could fill while open");
         assertEq(rows[0].lendUntil, uint64(start + 2 days + SLACK), "summary carries the date");
 
         vm.warp(start + 1 days + SLACK);
-        (rows,) = LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(rows.length, 1, "exactly one day left still lists");
+        rows = LenderIntentViewFacet(address(diamond)).getOwnerAssetSlots(lender, mockERC20);
+        assertEq(rows[0].couldFill, PRINCIPAL, "exactly one day left still fills");
 
         vm.warp(start + 1 days + SLACK + 1);
-        (rows, total) = LenderIntentViewFacet(address(diamond)).getActiveLenderIntents(0, 10);
-        assertEq(total, 1, "still registered, capital withdrawable");
-        assertEq(rows.length, 0, "a closed window is not listed");
+        rows = LenderIntentViewFacet(address(diamond)).getOwnerAssetSlots(lender, mockERC20);
+        assertEq(rows.length, 1, "still listed while active");
+        assertEq(rows[0].couldFill, 0, "a closed window fills nothing");
+        assertEq(_intentCapital(), PRINCIPAL, "the balance stays set aside, withdrawable");
     }
 
     /// @dev A date less than a day ahead is refused; re-setting the date is a
@@ -611,14 +614,14 @@ contract LenderIntentLendUntilTest is SetupTest {
 
         uint64 farExpiry = uint64(vm.getBlockTimestamp() + 400 days);
         vm.prank(b);
-        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
 
         ERC20Mock(mockERC20).mint(b, 50 ether);
         vm.startPrank(b);
         ERC20(mockERC20).approve(address(diamond), 50 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 50 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 50 ether);
         vm.stopPrank();
     }
 
@@ -669,7 +672,7 @@ contract LenderIntentLendUntilTest is SetupTest {
     function test_extend_noLendUntilUnbound() public {
         (uint256 loanId, address b) = _extendableIntentLoan(0);
         assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no bound");
-        (uint64 opensAt,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         vm.warp(opensAt);
         _extend(b, loanId, 60);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 60, "a long extension is taken");

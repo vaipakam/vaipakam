@@ -56,7 +56,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   //    page of a party the event names, whatever the loan list says).
   ['LoanInitiated', ['lender']],
   ['LoanInitiatedDetails', ['lender', 'borrower']],
-  ['AutoExtendBorrowerCapsChanged', ['borrower']],
+  // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
+  // set them for that owner.
+  ['AutoExtendBorrowerCapsChanged', ['owner', 'setBy']],
   ['AutoExtendLenderCapsChanged', ['lender']],
   ['AutoRefinanceCapsChanged', ['borrower']],
   // #1558 — the borrower's single-use payoff permit on a refinance request;
@@ -109,11 +111,40 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // keeper) is a party, as is whoever set or cleared the instructions for
   // the position holder they name.
   ['InterestPaidFromReserve', ['caller']],
+  ['PartialRepaid', ['payer']],
   ['DueRepaymentRun', ['caller']],
   ['CollateralTopUpRun', ['caller']],
   ['StandingInstructionSkipped', ['caller']],
   ['StandingInstructionsSet', ['owner', 'setBy']],
+  // #3808 — a borrowing (one owner's loans sharing reserves and standing
+  // instructions): its owner when it opens, and whoever queued, withdrew or
+  // made a change to its membership. The loans each event names also reach
+  // their parties through the loan filter.
+  ['BorrowingOpened', ['owner']],
+  ['BorrowingGatherQueued', ['setBy']],
+  ['BorrowingGatherCancelled', ['by']],
+  ['BorrowingLoanSeparated', ['by']],
   ['StandingInstructionsCleared', ['owner', 'by']],
+  // #3752 — the exit instruction ("sell and repay before liquidation"):
+  // whoever set, queued or cleared it for the holder it names, and a run's
+  // holder and the wallet that submitted it.
+  ['ExitInstructionSet', ['owner', 'setBy']],
+  ['ExitInstructionChangeQueued', ['owner', 'setBy']],
+  ['ExitInstructionCleared', ['owner', 'by']],
+  // #3808 — a waiting exit change: recorded as live once due by the next run
+  // or setting, or cancelled by a lock or replacement of the owner's
+  // protected vault (by = the Diamond, so only the owner is a party).
+  ['ExitInstructionChangeApplied', ['owner']],
+  ['ExitInstructionChangeCancelled', ['owner']],
+  // A waiting raise of a borrowing's renewal limits (protected delay): who
+  // queued it for the owner, then the owner alone when it applies or a lock
+  // cancels it (by = the Diamond). The limits tuple's setter is the same
+  // wallet as setBy (or a manager already named on the borrowing's rows).
+  ['AutoExtendBorrowerCapsChangeQueued', ['owner', 'setBy']],
+  ['AutoExtendBorrowerCapsChangeApplied', ['owner']],
+  ['AutoExtendBorrowerCapsChangeCancelled', ['owner']],
+  ['ExitInstructionRun', ['holder', 'caller']],
+  ['ExitReductionRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
   ['ExtensionFeeCharged', ['payer']],
   // Settled with the reserve's repayment legs, in the holder's name.
@@ -151,8 +182,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
-  ['LenderIntentFunded', ['owner']],
-  ['LenderIntentCapitalWithdrawn', ['owner']],
+  // #3811 — the owner's one lending balance per lending asset. A withdrawal
+  // names who ran it (`by`): the owner, its controller, or a keeper.
+  ['LendingBalanceAdded', ['owner']],
+  ['LendingBalanceWithdrawn', ['owner', 'by']],
+  ['LendingBalanceSet', ['owner']],
+  // A slot's own live principal on the common ledger, stated at each fill,
+  // repayment and release of one of its loans.
+  ['SlotLedgerSet', ['owner']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
@@ -175,6 +212,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Deferred sales.
   // Whoever submitted the forced sale that failed and was deferred.
   ['ForcedSaleFallbackDeferred', ['caller']],
+  // Whoever finished a loan left in the fallback state on its date (#3865);
+  // the step pays the caller nothing, it is the actor.
+  ['FallbackFinishedInKind', ['caller']],
   // ── A wallet's own settings and consents.
   ['AutoLendConsentChanged', ['user']],
   ['AutoOptInOnNewLoanChanged', ['user']],
@@ -310,6 +350,10 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['OfferModified', { integrator: 'the integrator the offer names' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
+  // #3808 — a waiting exit change cancelled at a lock is always cancelled by
+  // the Diamond itself, never a wallet acting in the row.
+  ['ExitInstructionChangeCancelled', { by: 'the Diamond, which cancels the change at a protected-vault lock' }],
+  ['AutoExtendBorrowerCapsChangeCancelled', { by: 'the Diamond, which cancels the raise at a protected-vault lock' }],
   // Payout destinations are the owner's own wallet or
   // an address on the owner's allowlist: the owner's choice, not a party.
   ['VaultWithdrawRequested', { recipient: "the owner's wallet or an allowlisted address" }],

@@ -18,7 +18,8 @@ export type InTermAnswer = { known: true; inTerm: boolean } | { known: false; re
 /**
  * Is `now` before the loan's EFFECTIVE due date (`LibLoanClock.maturity`)?
  *
- * This is the date the contract's `PartialAfterMaturity` guard reads. A
+ * The keeper tries a partial only before this date (the contract allows
+ * one until the grace period ends, with the late fee). A
  * pause log that does not read leaves it unknown, and the caller skips the
  * loan for the tick rather than deciding against the original date, which
  * after a pause is early. A Diamond that predates the loan clock reads as

@@ -75,6 +75,8 @@ const CLASSIFICATION: Record<string, Classification> = {
   facet_history: OWN_EVENT,
   settings_history: OWN_EVENT,
   loan_lifecycle_violation: OWN_EVENT,
+  terms_change: OWN_EVENT,
+  terms_acceptance: not('one acceptance event, carrying its own block and log position; a repeat of the version keeps the first row, which never changes after'),
   position_side_moves: OWN_EVENT,
   recycle_series_events: OWN_EVENT,
   reward_loop_events: OWN_EVENT,
@@ -92,6 +94,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   asset_issuer_finding: not('a finding of an asset check; it points at its check'),
   asset_ranking: not('market rankings from an outside source, not from chain events'),
   asset_ranking_run: not('a run of the outside rankings fetch'),
+  rate_curve_daily: not('a daily aggregate of loan rows and their events under the published rule; a figure is traced through the loans and events it counts, which name their own'),
   market_summary: not('an aggregate of offer rows; a figure is traced through the offer rows it sums, which name their events'),
 
   // The indexer's own progress and bookkeeping.

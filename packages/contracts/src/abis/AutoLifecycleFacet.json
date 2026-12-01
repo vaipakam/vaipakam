@@ -61,50 +61,11 @@
         "name": "closesAt",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "getExtendFunding",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
       },
       {
-        "name": "holder",
+        "name": "pausedAsset",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "reserved",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "otherFree",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "chargeNow",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "chargeAtGraceEnd",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -345,6 +306,17 @@
   },
   {
     "type": "error",
+    "name": "AssetPaused",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "AutoExtendDisabled",
     "inputs": []
   },
@@ -520,7 +492,7 @@
     "name": "LoanReserveInsufficient",
     "inputs": [
       {
-        "name": "loanId",
+        "name": "borrowingId",
         "type": "uint256",
         "internalType": "uint256"
       },

@@ -9,11 +9,14 @@ import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -30,6 +33,7 @@ import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
 import {FeeEntitlementFacet} from "./FeeEntitlementFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -85,7 +89,8 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice #2814 — an extension charged the borrower-position holder's
     ///         vault: `fromReserve` out of their reserve for the loan, and
     ///         `fromFree` out of their other free balance of the asset.
-    /// @param reserved What the holder still has reserved for the loan.
+    /// @param reserved What the holder still has in the payment reserve for
+    ///                 the loan's borrowing after the draw.
     /// @custom:event-category state-change/vault-mutation
     event ExtendChargeDrawn(
         uint256 indexed loanId,
@@ -239,7 +244,7 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         window opens (#2738). Fixed, not a governance knob: it is
     ///         part of what both parties consent to when they set their
     ///         auto-extend caps.
-    uint256 internal constant AUTO_EXTEND_WINDOW = 3 days;
+    uint256 internal constant AUTO_EXTEND_WINDOW = LibAutoExtend.WINDOW;
 
     /// @notice #2738 — when an active loan may be extended in place: from
     ///         `opensAt` to `closesAt`, both inclusive. `opensAt` is
@@ -252,14 +257,22 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         defaultable no sooner than `closesAt`: the new end plus the
     ///         grace its new duration earns must be at least `closesAt`
     ///         ({ExtensionShortensGrace}). Both parties' caps and the admin
-    ///         switch still apply; this view says only WHEN.
+    ///         switch still apply; this view says only WHEN, and whether a
+    ///         per-asset pause blocks it now (#3887).
     /// @param  loanId The loan.
-    /// @return opensAt  Earliest timestamp `extendLoanInPlace` accepts.
-    /// @return closesAt Latest timestamp it accepts (the grace end).
+    /// @return opensAt     Earliest timestamp `extendLoanInPlace` accepts.
+    /// @return closesAt    Latest timestamp it accepts (the grace end).
+    /// @return pausedAsset The loan's principal or collateral asset when it is
+    ///                     paused (the principal asset when both are), which
+    ///                     refuses every extension while the pause stands
+    ///                     (`AssetPaused`); address(0) when neither is. A
+    ///                     pause moves neither bound and ends nothing: the
+    ///                     extension runs as usual if the pause lifts by
+    ///                     `closesAt`.
     function getAutoExtendWindow(uint256 loanId)
         external
         view
-        returns (uint64 opensAt, uint64 closesAt)
+        returns (uint64 opensAt, uint64 closesAt, address pausedAsset)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         // `startTime == 0` is a loan id never opened: its zero status reads
@@ -268,7 +281,12 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
             revert LoanNotActive();
         }
         (uint256 o, uint256 c) = _extendWindow(loan);
-        return (uint64(o), uint64(c));
+        if (LibFacet.isAssetPaused(loan.principalAsset)) {
+            pausedAsset = loan.principalAsset;
+        } else if (LibFacet.isAssetPaused(loan.collateralAsset)) {
+            pausedAsset = loan.collateralAsset;
+        }
+        return (uint64(o), uint64(c), pausedAsset);
     }
 
     /// @notice #3618 follow-up — the latest new end an extension may give
@@ -284,161 +302,21 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         return LibIntentTerms.extensionBound(LibVaipakam.storageSlot().loans[loanId]);
     }
 
-    /// @dev The one statement of the extension window (#2738), read by the
-    ///      executor and by {getAutoExtendWindow}. Maturity and grace end come
-    ///      from {LibLoanClock}, so a pause moves the window with the loan.
+    /// @dev The one statement of the extension window (#2738),
+    ///      {LibAutoExtend}, read by the executor and by
+    ///      {getAutoExtendWindow}.
     function _extendWindow(LibVaipakam.Loan storage loan)
         private
         view
         returns (uint256 opensAt, uint256 closesAt)
     {
-        uint256 m = LibLoanClock.maturity(loan);
-        opensAt = m > AUTO_EXTEND_WINDOW ? m - AUTO_EXTEND_WINDOW : 0;
-        uint256 firstDayEnd = uint256(loan.startTime) + LibVaipakam.ONE_DAY;
-        if (opensAt < firstDayEnd) opensAt = firstDayEnd;
-        closesAt = LibLoanClock.graceEnd(loan);
+        return LibAutoExtend.bounds(loan);
     }
 
-    // ─── Extension funding view — #2814 ──────────────────────────────
-    //
-    // The payment reserve an extension draws first is funded and withdrawn
-    // through `StandingInstructionFacet.fundLoanReserve` /
-    // `withdrawLoanReserve` (kind 0) since #3681.
-
-    /// @notice #2814 — what `holder` has ready for `loanId`'s next
-    ///         auto-extension, and what that extension would charge.
-    /// @return asset            The loan's principal asset, the charge's asset.
-    /// @return reserved         `holder`'s reserve for the loan; an extension
-    ///                          draws it first.
-    /// @return otherFree        `holder`'s other free vault balance of the
-    ///                          asset; an extension draws it after the reserve.
-    /// @return chargeNow        What an extension now would charge: the
-    ///                          interest since the accrual start plus any late
-    ///                          fee, plus the most added initiation fee the
-    ///                          caps admit (see below).
-    /// @return chargeAtGraceEnd What it would charge at the end of the
-    ///                          extension window, the most an extension of
-    ///                          the loan's current term can charge, with the
-    ///                          same added-fee bound.
-    /// @dev    #3649 — an extension also charges the initiation fee for the
-    ///         days it adds, which depends on the new end the extension picks.
-    ///         Both charges include the largest such fee the two sides' caps
-    ///         admit: the fee for an extension to the latest end both caps
-    ///         (and an intent's lend-until time) allow, at the holder's
-    ///         discount, never above the borrower's fee cap (a larger fee is
-    ///         refused). So funding that covers a charge covers every
-    ///         extension the caps allow. With either side's caps not set,
-    ///         no extension can run and the bound is 0.
-    /// @dev    Both charges read 0 for a loan that cannot be extended (not
-    ///         Active, not an ERC-20 loan, or on a periodic cadence), and
-    ///         `otherFree` reads 0 for a loan whose principal is not an ERC-20.
-    ///         For a holder in protected mode `otherFree` is capped at its
-    ///         effective Ready balance, the most an extension may draw beyond
-    ///         the reserve (#3344). An
-    ///         extension draws only on the CURRENT borrower-position holder's
-    ///         vault, so a reserve held by anyone else pays nothing until they
-    ///         withdraw it. The charge is what leaves the holder's vault; the
-    ///         lender and the treasury split it.
-    function getExtendFunding(uint256 loanId, address holder)
-        external
-        view
-        returns (
-            address asset,
-            uint256 reserved,
-            uint256 otherFree,
-            uint256 chargeNow,
-            uint256 chargeAtGraceEnd
-        )
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        asset = loan.principalAsset;
-        reserved = s.paymentReserve[loanId][holder];
-        // Only an ERC-20 principal has a fungible balance to read: a rental's
-        // principal is the NFT contract, whose `balanceOf` takes a token id.
-        bool erc20 = loan.assetType == LibVaipakam.AssetType.ERC20;
-        address vault = s.userVaipakamVaults[holder];
-        if (erc20 && vault != address(0) && asset != address(0)) {
-            uint256 raw = IERC20(asset).balanceOf(vault);
-            uint256 tracked = LibVaipakam.trackedHolding(holder, asset, 0);
-            otherFree = LibEncumbrance.freeBalance(holder, asset, 0, tracked < raw ? tracked : raw);
-            // A protected holder may spend only its Ready balance on an
-            // extension ({_drawFromHolder}), so that is all of the free
-            // balance that can fund one (#3344).
-            uint256 usable = LibReadyBalance.spendableViaHost(holder, asset);
-            if (usable < otherFree) otherFree = usable;
-        }
-        if (
-            loan.startTime != 0 &&
-            loan.status == LibVaipakam.LoanStatus.Active &&
-            erc20 &&
-            loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None
-        ) {
-            uint256 feeBound = _extensionFeeBound(s, loanId, loan, holder);
-            (uint256 i, uint256 f) = _extendChargeAt(loanId, loan, block.timestamp);
-            chargeNow = i + f + feeBound;
-            (, uint256 closesAt) = _extendWindow(loan);
-            uint256 at = closesAt > block.timestamp ? closesAt : block.timestamp;
-            (i, f) = _extendChargeAt(loanId, loan, at);
-            chargeAtGraceEnd = i + f + feeBound;
-        }
-    }
-
-    /// @dev The largest added initiation fee an extension the caps admit can
-    ///      charge `holder` (see {getExtendFunding}): the fee grows with the
-    ///      new end, so it is the fee at the latest end both sides' caps and
-    ///      an intent's lend-until time allow, capped at the borrower's fee
-    ///      limit. 0 while either side's cap carries no latest end.
-    function _extensionFeeBound(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address holder
-    ) private view returns (uint256) {
-        LibVaipakam.AutoExtendCaps storage b = s.autoExtendBorrowerCaps[loanId];
-        uint64 lenderCap = s.autoExtendLenderCaps[loanId].maxNewExpiry;
-        uint256 end = lenderCap < b.maxNewExpiry ? lenderCap : b.maxNewExpiry;
-        uint64 lendUntil = LibIntentTerms.extensionBound(loan);
-        if (lendUntil != 0 && lendUntil < end) end = lendUntil;
-        if (end == 0) return 0;
-        (uint256 gross,,) = LibInitiationFee.extensionFee(loan, end);
-        if (gross == 0) return 0;
-        uint256 fee = LibVPFIDiscount.borrowerLifDiscounted(
-            holder, gross, loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid, false
-        );
-        return fee < b.maxExtensionFee ? fee : b.maxExtensionFee;
-    }
-
-    /// @dev The one statement of what an extension charges at `at` (#2814):
-    ///      the interest the loan owes the lender side for the window being
-    ///      closed, and the late fee. Read by the executor at `block.timestamp`
-    ///      and by {getExtendFunding}.
-    ///
-    ///      Codex round-1 P1 — honor `loan.useFullTermInterest`: when the loan
-    ///      was contracted with the full-term coupon, that is what the lender
-    ///      is owed even at mid-loan settlement. Otherwise (the common
-    ///      pro-rata case) Codex round-2 P2 needs SECONDS-based accrual rather
-    ///      than days-flooring: extension at `startTime + 1d + 23h` pays the
-    ///      full 1d23h, so a borrower-controlled keeper cannot extend just
-    ///      before each daily boundary and erase ~23h of accrual every cycle.
-    ///      #641 — interest reads the dedicated accrual clock (remaining term /
-    ///      accrual origin), not the immutable term tuple, so a previously
-    ///      partial-repaid or liquidated loan extends on its true remaining
-    ///      accrual. Codex round-2 P1 — past the end time an extension is a
-    ///      late rescue and owes the same late fee `RepayFacet` charges, so it
-    ///      is no way to escape both the fee and the default path.
-    function _extendChargeAt(uint256 loanId, LibVaipakam.Loan storage loan, uint256 at)
-        private
-        view
-        returns (uint256 accruedInterest, uint256 lateFee)
-    {
-        // #3169 — the one settlement rule: per-second elapsed, with the
-        // full-term minimum when the loan carries it. It priced the full-term
-        // case at the minimum alone, which past maturity (the window runs to
-        // the grace end) undercharged the time actually elapsed.
-        accruedInterest = LibEntitlement.settlementInterest(loan, at);
-        lateFee = LibVaipakam.calculateLateFeeAt(loanId, at);
-    }
+    // The extension funding view (#2814), `getExtendFunding`, is on
+    // `AutoLifecycleSettingsFacet` since Borrowing A, beside the settings it
+    // reads; it sizes the charge with {LibAutoExtend.chargeAt}, the rule the
+    // executor below charges by.
 
     // ─── extendLoanInPlace — T-092 Phase 3 (#503) executor ───────────
 
@@ -487,6 +365,10 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             revert UnsupportedAssetTypeForExtend();
         }
+        // #3887 — an extension opens a new term, so it is refused while
+        // either of the loan's assets is paused; the loan runs to its end and
+        // the usual close-out paths apply.
+        LibFacet.requireLoanAssetsNotPaused(loan);
         // Mirrors RefinanceFacet's settle-first guard. A loan with an
         // unsettled periodic interest cadence can't have its start
         // time rolled forward without erasing the old lender's
@@ -559,14 +441,17 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         LibTerms.requireMayOpen(LibProtectedAccount.manager(lenderNftOwner));
 
         // ── Both-side cap consent + staleness fence ──────────────────
-        LibVaipakam.AutoExtendCaps storage borrowerCaps =
-            s.autoExtendBorrowerCaps[loanId];
+        // Borrowing A ruling 2 — the borrower's limits are the borrowing's
+        // the loan counts in (so its holder is the borrowing's owner, and
+        // only the owner's manager can have written them). A keeper's step
+        // skips a locked or retired account (ruling 5); the manager acting
+        // directly is that account's own consent. Limits a former manager
+        // wrote (before a replacement) do not count.
+        LibVaipakam.BorrowerExtendLimits memory borrowerCaps = _borrowerLimits(s, loanId);
         LibVaipakam.AutoExtendCaps storage lenderCaps =
             s.autoExtendLenderCaps[loanId];
-        // A consent is fresh only while its setter still manages the holder,
-        // so a replacement voids the caps the retired wallet set.
-        bool borrowerFresh = borrowerCaps.setter == address(0) ||
-            borrowerCaps.setter == LibProtectedAccount.manager(borrowerNftOwner);
+        bool borrowerFresh = borrowerCaps.setter == LibProtectedAccount.manager(borrowerNftOwner) &&
+            (!keeperActed || !_accountHeld(borrowerNftOwner));
         bool lenderFresh = lenderCaps.setter == address(0) ||
             lenderCaps.setter == LibProtectedAccount.manager(lenderNftOwner);
         if (
@@ -631,10 +516,10 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         if (newGraceEnd < graceEndNow) revert ExtensionShortensGrace(newGraceEnd, graceEndNow);
 
         // ── Accrued-interest math + treasury / lender split ──────────
-        // The charge is {_extendChargeAt}'s, the one rule the funding view
+        // The charge is {LibAutoExtend.chargeAt}'s, the one rule the funding view
         // reads too: the closing window's interest plus any late fee, split
         // between the lender side and the treasury below.
-        (uint256 accruedInterest, uint256 lateFee) = _extendChargeAt(loanId, loan, block.timestamp);
+        (uint256 accruedInterest, uint256 lateFee) = LibAutoExtend.chargeAt(loanId, loan, block.timestamp);
         if (accruedInterest + lateFee > 0) {
             // Codex round-1 P2 — use the protocol's
             // `cfgTreasuryFeeBps` (resolved via `splitTreasury`)
@@ -745,12 +630,16 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // #1808 — the new rate goes through the ledger's single writer, which
         // checkpoints the old segment first, and BEFORE the new start time is
         // written: a ledger still unopened would otherwise open at the new start.
+        // #3779 — the accrual restarts with the new term through the one
+        // restart writer, BEFORE the rate and the start change: the closing
+        // segment's gross is the settlement interest on the old terms, the
+        // figure the charge above was netted from, and the settled interest
+        // beyond it is carried into the new segment, so old credit never
+        // covers the new segment's first period twice.
+        LibInterestLedger.restartAccrual(loan, LibEntitlement.settlementInterest(loan, block.timestamp));
         LibInterestLedger.setRate(LibVaipakam.storageSlot(), loan, newRateBps);
         loan.startTime = uint64(block.timestamp);
         loan.durationDays = newDurationDays;
-        // #641 — auto-refinance commits a NEW term; restart the interest-accrual
-        // clock with it.
-        loan.interestAccrualStart = uint64(block.timestamp);
         // Codex round-8 P2 — only re-register when the extension is
         // in-term. After `oldEndTime`, the borrower side is forfeited
         // and `loanBorrowerEntryId[loanId]` must stay pointed at the
@@ -920,8 +809,42 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     }
 
 
+    /// @dev The borrower's extension limits in force for `loanId`: the
+    ///      borrowing's it counts in (a raise counts only once its protected
+    ///      delay has passed), or an empty (disabled) record when it counts
+    ///      in none.
+    function _borrowerLimits(LibVaipakam.Storage storage s, uint256 loanId)
+        private
+        view
+        returns (LibVaipakam.BorrowerExtendLimits memory)
+    {
+        return LibStandingInstructions.extendCapsInForce(s.borrowings[LibBorrowing.current(s, loanId)]);
+    }
+
+    /// @dev True when `account` is a protected account that is locked or
+    ///      was replaced: an automated step on its behalf skips it.
+    function _accountHeld(address account) private view returns (bool) {
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(account);
+        return c.locked || c.retired;
+    }
+
+    /// @dev The renewal fence (BorrowingDesign §5, ruling 4): what an
+    ///      extension of `loan` may draw from `holder`'s payment reserve,
+    ///      sized by the plan host next to the payment step's own sizing
+    ///      (`StandingInstructionPlanFacet.extensionReserveRoom`). A failed
+    ///      read reverts: an extension never guesses the fence.
+    function _reserveRoom(LibVaipakam.Loan storage loan, address holder) private view returns (uint256) {
+        return abi.decode(
+            LibFacet.crossFacetStaticCall(
+                abi.encodeCall(StandingInstructionPlanFacet.extensionReserveRoom, (loan.id, holder)), bytes4(0)
+            ),
+            (uint256)
+        );
+    }
+
     /// @dev #2814 — the one way an extension takes money from the
-    ///      borrower-position holder: their reserve for this loan first
+    ///      borrower-position holder: their reserve for this loan's borrowing
+    ///      first, within the renewal fence ({_reserveRoom})
     ///      (released here so the vault guard sees it free), then their other
     ///      free balance of the asset, the depository ledger's withdrawable
     ///      part first. Refused unless all of it arrives at the Diamond: an
@@ -935,15 +858,17 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address asset = loan.principalAsset;
-        uint256 reserved = s.paymentReserve[loan.id][holder];
-        uint256 fromReserve = reserved < amount ? reserved : amount;
-        LibEncumbrance.unlienLoanReserve(loan.id, holder, 0, asset, fromReserve);
+        uint256 b = LibBorrowing.current(s, loan.id);
+        uint256 room = _reserveRoom(loan, holder);
+        uint256 fromReserve = room < amount ? room : amount;
+        if (fromReserve != 0) LibEncumbrance.unlienBorrowingReserve(b, holder, 0, asset, fromReserve);
+        uint256 reserved = b == 0 ? 0 : s.borrowingPaymentReserve[b][holder];
         // The rest is the holder's other free vault balance: the depository
         // ledger (what of it they may withdraw) pays first, and a protected
         // holder may spend only its Ready balance on it (#3344).
         LibDepositoryLedger.spend(holder, asset, 0, amount - fromReserve);
         LibReadyBalance.spendViaHost(holder, asset, amount - fromReserve);
-        emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved - fromReserve);
+        emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved);
         LibVaultOutflow.toDiamondExact(holder, asset, amount, loan.id, reason);
     }
 

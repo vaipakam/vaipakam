@@ -30,6 +30,7 @@ import {RewardRemittanceFacet} from "../src/facets/RewardRemittanceFacet.sol";
 import {RewardStagingFacet} from "../src/facets/RewardStagingFacet.sol";
 import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibVpfiRecycle} from "../src/libraries/LibVpfiRecycle.sol";
@@ -2613,15 +2614,15 @@ abstract contract RewardSanctionsMirrorBase is RewardSanctionsTestBase {
         return _dayKey(1);
     }
 
-    function _recAt(bytes32 key) internal view returns (RewardStagingDomainFacet.StagingRecordView memory) {
-        return RewardStagingDomainFacet(address(diamond)).getStagingRecord(key);
+    function _recAt(bytes32 key) internal view returns (RewardStagingViewFacet.StagingRecordView memory) {
+        return RewardStagingViewFacet(address(diamond)).getStagingRecord(key);
     }
 
-    function _rec() internal view returns (RewardStagingDomainFacet.StagingRecordView memory) {
+    function _rec() internal view returns (RewardStagingViewFacet.StagingRecordView memory) {
         return _recAt(_key());
     }
 
-    function _userShare(RewardStagingDomainFacet.StagingRecordView memory r) internal pure returns (uint256) {
+    function _userShare(RewardStagingViewFacet.StagingRecordView memory r) internal pure returns (uint256) {
         return r.reservedLiveUserFresh + r.epochUserFresh + r.reservedLiveUserRecycled + r.epochUserRecycled;
     }
 
@@ -2739,7 +2740,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         p.resolvingRow = _row(LibVaipakam.RewardCustodyRow.Resolving);
         p.unclassifiedRow = _row(LibVaipakam.RewardCustodyRow.Unclassified);
         p.recycledRow = _row(LibVaipakam.RewardCustodyRow.Recycled);
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         p.heldEpoch = r.heldEpoch;
         p.heldRecycled = r.heldRecycled;
     }
@@ -2792,7 +2793,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
     }
 
     function _domPhase() internal view returns (uint8 phase) {
-        (, phase, , , , , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, phase, , , , , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev #1787 — claim until the domain is prepared through its last day: a
@@ -2802,7 +2803,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         while (true) {
             _claim();
             (, , , uint64 lastDay, uint64 prepared, , , , , , , , ) =
-                _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+                RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
             if (prepared >= lastDay) return;
             assertLt(++calls, 8, "the domain prepares");
         }
@@ -3063,7 +3064,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         _liveFresh(1e18);
         _staging().reserveStagedDay(_key());
         assertFalse(_settle().resolveStagedDayPage(_key()), "fixture: one page in");
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Resolving), "fixture: Resolving at the cursor day");
         uint256 share = _userShare(r);
         assertGt(share, 0, "fixture LIVE: a user share stands");
@@ -3160,7 +3161,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         assertEq(held.resolvingRow, before.resolvingRow + batchHold, "hold: the Resolving row, net of the batch hold");
         assertEq(held.unclassifiedRow + batchHold, before.unclassifiedRow, "hold: the Unclassified row, net of the batch hold");
         assertEq(held.recycledRow, before.recycledRow, "hold: the Recycled row");
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Resolving), "held, not closed");
         assertEq(r.resolveCursor, r.batchCount, "every batch resolved: only the payout waits");
         uint256 t0 = _now();
@@ -3268,7 +3269,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         _scan(key);
         _liveFresh(1e18);
         _staging().reserveStagedDay(key);
-        RewardStagingDomainFacet.StagingRecordView memory r = _recAt(key);
+        RewardStagingViewFacet.StagingRecordView memory r = _recAt(key);
         uint256 userFresh = r.reservedLiveUserFresh + r.epochUserFresh;
         assertGt(_userShare(r), 0, "fixture LIVE: the reservation priced a user share");
         uint256 bucket0 = _bucket();
@@ -3308,7 +3309,7 @@ contract RewardSanctionsForfeitStagedTest is RewardSanctionsMirrorBase {
         (uint8 d, uint256 heldApart) = _settleOwner(alice);
         assertEq(d, CONFIRMED, "fixture: confirmed");
         assertEq(heldApart, 0, "the wide day is staged, not settled");
-        RewardStagingDomainFacet.StagingRecordView memory r = _rec();
+        RewardStagingViewFacet.StagingRecordView memory r = _rec();
         assertEq(r.phase, uint8(LibVaipakam.StagingPhase.Staging), "fixture: the settlement opened a record");
         assertTrue(r.venueSet, "the settlement's venue rides into the record");
         assertEq(r.venue, VENUE_HELD, "the held-apart venue");

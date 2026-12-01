@@ -8,6 +8,7 @@
  * vault, where it stays while the listing is open and while it is rented.
  */
 import { ASSET_ERC721, ASSET_ERC1155, OFFER_TYPE_BORROWER, OFFER_TYPE_LENDER, ZERO } from '../post/postModel';
+import type { CreateOfferParams } from '../abi/contractStructs';
 
 type Hex = `0x${string}`;
 
@@ -33,7 +34,7 @@ export interface ListDraft {
 
 /** The protocol's `CreateOfferParams` for a listing: an owner-side offer
  *  whose lent asset is the NFT, with every collateral and rate field zero. */
-export function listParams(d: ListDraft) {
+export function listParams(d: ListDraft): CreateOfferParams {
   return {
     offerType: OFFER_TYPE_LENDER,
     lendingAsset: d.nft,
@@ -78,8 +79,8 @@ export type ListParams = ReturnType<typeof listParams>;
  *  same rental terms on a renter-side offer. The NFT stays with its owner
  *  until one takes the request; posting moves the rent for the whole term
  *  and the buffer from the renter's wallet into the renter's own vault. */
-export function requestParams(d: ListDraft) {
-  return { ...listParams(d), offerType: OFFER_TYPE_BORROWER } as const;
+export function requestParams(d: ListDraft): CreateOfferParams {
+  return { ...listParams(d), offerType: OFFER_TYPE_BORROWER };
 }
 
 export type RequestParams = ReturnType<typeof requestParams>;

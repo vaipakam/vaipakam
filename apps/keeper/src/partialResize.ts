@@ -158,7 +158,7 @@ export interface PartialAttemptDeps<Q> {
  * when that interval holds no whole bps size: then no partial can pass and a
  * full liquidation is the lender's way out. A refusal that says a partial is
  * the wrong tool (`InternalMatchOnlyBand`, `PartialLeavesDust`,
- * `PartialFullyClosedUseFull`, `PartialAfterMaturity`) escalates at once. Any
+ * `PartialFullyClosedUseFull`, `PartialAfterGrace`) escalates at once. Any
  * other refusal (a route failure, unknown) and a re-quote that finds no route
  * skip the loan to the next tick.
  *
@@ -226,7 +226,7 @@ export async function runPartialAttempts<Q extends { calls: readonly unknown[] }
         msg.includes('InternalMatchOnlyBand') ||
         msg.includes('PartialLeavesDust') ||
         msg.includes('PartialFullyClosedUseFull') ||
-        msg.includes('PartialAfterMaturity')
+        msg.includes('PartialAfterGrace')
       ) {
         deps.log(`partial-reverted-escalation (${msg.slice(0, 140)}) — falling back to split/full liquidation`);
         return { kind: 'escalate' };

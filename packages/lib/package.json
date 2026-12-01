@@ -142,6 +142,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./termsAlertNotifications": {
+      "types": "./src/termsAlertNotifications.d.mts",
+      "default": "./src/termsAlertNotifications.mjs"
+    },
     "./contractRevert": {
       "types": "./src/contractRevert.ts",
       "default": "./src/contractRevert.ts"
@@ -249,6 +253,10 @@
     "./rateLimit": {
       "types": "./src/rateLimit.ts",
       "default": "./src/rateLimit.ts"
+    },
+    "./rateCurveAnswer": {
+      "types": "./src/rateCurveAnswer.ts",
+      "default": "./src/rateCurveAnswer.ts"
     },
     "./requestBody": {
       "types": "./src/requestBody.ts",

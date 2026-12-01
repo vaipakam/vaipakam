@@ -193,7 +193,11 @@ contract LaunchMockRegistry is LaunchFollowsOwner {
 
 /// @dev A Timelock stand-in: the reads `Launch` makes, nothing scheduled.
 contract LaunchMockTimelock {
-    function getMinDelay() external pure returns (uint256) {
+    function requiredDelay(bytes32, address[] calldata, uint256[] calldata, bytes[] calldata)
+        external
+        pure
+        returns (uint256)
+    {
         return 2 days;
     }
 
@@ -701,13 +705,25 @@ contract LaunchTest is Test {
         e.conduitKey = key;
         e.conduit = makeAddr("otherConduit");
         LibTestVaultBeacon.setEndpoints(diamond, e);
+        _executorFollows(e);
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
 
         e.conduit = makeAddr("resolvedConduit");
         LibTestVaultBeacon.setEndpoints(diamond, e);
+        _executorFollows(e);
         Launch.Outcome o = launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
         assertEq(uint8(o), uint8(Launch.Outcome.Unpaused), "a key that resolves to the conduit passes");
+    }
+
+    /// @dev Deploy step 4: the deploy now creates the listing executor for
+    ///      the vault code's Seaport and conduit. A test that swaps those
+    ///      endpoints afterwards makes the executor answer for the new ones,
+    ///      so only the check under test (the conduit key) can refuse.
+    function _executorFollows(VaultOutflowTypes.VaultEndpoints memory e) internal {
+        address executor = PrepayListingExecutorView(diamond).getCollateralListingExecutor();
+        vm.mockCall(executor, abi.encodeWithSignature("seaport()"), abi.encode(e.seaport));
+        vm.mockCall(executor, abi.encodeWithSignature("approvedConduits(address)", e.conduit), abi.encode(true));
     }
 
     function test_Testnet_RefusesALaneLessPool() public {
@@ -896,7 +912,41 @@ contract LaunchTest is Test {
         proposers[0] = PROPOSER;
         address[] memory executors = new address[](1);
         executors[0] = address(0);
-        tl = new VaipakamTimelock(2 days, proposers, executors, new address[](0));
+        tl = new VaipakamTimelock(2 days, 2 days, address(0), proposers, executors, new address[](0), new address[](0));
+    }
+
+    /// @dev The launch proposal is scheduled with the delay the Timelock
+    ///      requires of THAT operation (Codex #3829 r1): with the restart
+    ///      delay shorter than the standard one, the printed delay is the
+    ///      standard delay, the restart delay is refused, and the standard
+    ///      one schedules.
+    function test_Production_LaunchProposalUsesTheStandardDelay() public {
+        vm.chainId(8453);
+        _configure();
+        address registry = _registryWithLane();
+        address[] memory proposers = new address[](1);
+        proposers[0] = PROPOSER;
+        address[] memory executors = new address[](1);
+        executors[0] = address(0);
+        VaipakamTimelock tl =
+            new VaipakamTimelock(2 days, 7 days, address(0), proposers, executors, new address[](0), new address[](0));
+        _handOverUnpause(address(tl));
+        launcher.launch(diamond, _d(registry), address(tl), admin, 0);
+        uint64 epoch = _epoch();
+        uint256 delay = launcher.launchScheduleDelay(diamond, _d(registry), _h(), epoch, address(tl));
+        assertEq(delay, 7 days, "launch waits the standard delay");
+        assertTrue(delay != tl.getMinDelay(), "not the restart delay");
+
+        (address[] memory targets, uint256[] memory values, bytes[] memory payloads) =
+            launcher.launchBatch(diamond, _d(registry), _h(), epoch);
+        bytes32 salt = launcher.launchSalt(diamond);
+        bytes32 id = tl.hashOperationBatch(targets, values, payloads, bytes32(0), salt);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamTimelock.DelayBelowRequired.selector, id, 2 days, 7 days));
+        vm.prank(PROPOSER);
+        tl.scheduleBatch(targets, values, payloads, bytes32(0), salt, 2 days);
+        vm.prank(PROPOSER);
+        tl.scheduleBatch(targets, values, payloads, bytes32(0), salt, delay);
+        assertTrue(tl.isOperationPending(id));
     }
 
     function _schedule(VaipakamTimelock tl, address registry, uint64 epoch) internal {
@@ -1877,6 +1927,21 @@ contract LaunchTest is Test {
         assertEq(c[12].detail, "getRiskAccessUnlockCooldown() is 172800 seconds");
     }
 
+    /// @dev #3266 — the setter allows a mainnet wait down to one hour, but a
+    ///      launch refuses anything under 48 hours, and names the figure.
+    function test_RiskAccessWait_UnderTheLaunchFloorIsNotMet() public {
+        _configure();
+        vm.chainId(8453);
+        vm.prank(admin);
+        RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(48 hours - 1);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[12].checkable);
+        assertFalse(c[12].met);
+        assertEq(
+            c[12].detail, "getRiskAccessUnlockCooldown() is 172799 seconds: a mainnet launches with at least 172800 seconds"
+        );
+    }
+
     /// @dev #3360 part B — a Diamond that runs no reward days (Unconfigured,
     ///      Detached) is outside the check, and the detail names the role.
     function test_RewardCapArmed_DoesNotApplyWithoutRewardDays() public {
@@ -2516,7 +2581,8 @@ contract LaunchTest is Test {
         targets[0] = address(tl);
         targets[1] = address(tl);
         bytes[] memory payloads = new bytes[](2);
-        payloads[0] = abi.encodeCall(tl.updateDelay, (2 days));
+        // The standard wait rises first: the restart wait may never exceed it.
+        payloads[0] = abi.encodeCall(tl.updateStandardDelay, (3 days));
         payloads[1] = abi.encodeCall(tl.updateDelay, (3 days));
         vm.prank(PROPOSER);
         tl.scheduleBatch(targets, new uint256[](2), payloads, bytes32(0), bytes32("two"), 2 days);
@@ -2679,4 +2745,8 @@ contract LaunchTest is Test {
         );
         _gate().assertReady(diamond, d, _h());
     }
+}
+
+interface PrepayListingExecutorView {
+    function getCollateralListingExecutor() external view returns (address);
 }

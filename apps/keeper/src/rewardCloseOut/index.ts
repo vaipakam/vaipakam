@@ -371,7 +371,7 @@ export async function closeOutOnce(chainId: number, diamond: Address, deps: Clos
       describe: (s) => String(s),
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: CloseOutReport = {
     chainId,

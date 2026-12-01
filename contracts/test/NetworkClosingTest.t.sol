@@ -25,6 +25,7 @@ import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -374,7 +375,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         );
         _expectClosing(since);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, 1 ether);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
     }
 
     function test_Extension_Refused() public {
@@ -382,17 +383,17 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         uint256 loanId = _openLoan();
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
-        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            loanId, true, 0, 1000, farExpiry, type(uint256).max
+        uint256 b = AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
+            0, loanId, true, 0, 1000, farExpiry, type(uint256).max
         );
         vm.prank(lender);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(b, 0, 0, 10 ether);
         vm.stopPrank();
-        (uint64 opensAt,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
+        (uint64 opensAt,,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         if (vm.getBlockTimestamp() < opensAt) vm.warp(opensAt);
         uint64 startBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).startTime;
 
@@ -475,12 +476,12 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
 
         ERC20Mock(mockERC20).mint(borrower, PRINCIPAL * 2);
         vm.startPrank(borrower);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
-        StandingInstructionFacet(address(diamond)).withdrawLoanReserve(borrower, loanId, 0, 4 ether);
+        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 4 ether);
         StandingInstructionFacet.InstructionInput memory cfg;
         cfg.repayAtDue = true;
-        StandingInstructionFacet(address(diamond)).setStandingInstructions(loanId, cfg);
-        StandingInstructionFacet(address(diamond)).clearStandingInstructions(loanId);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(b, 0, cfg);
+        StandingInstructionFacet(address(diamond)).clearStandingInstructions(b);
         ERC20Mock(mockCollateralERC20).mint(borrower, 100 ether);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
         vm.stopPrank();
@@ -505,11 +506,11 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         cfg.repayAtDue = true;
         vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, borrower, uint32(1)));
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).setStandingInstructions(loanId, cfg);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(0, loanId, cfg);
         vm.prank(borrower);
         _l().acceptTerms(1, H1);
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).setStandingInstructions(loanId, cfg);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(0, loanId, cfg);
         (, uint64 stillSince) = _l().getNetworkClosing();
         assertEq(stillSince, since, "set while closing");
     }
@@ -618,7 +619,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, amount);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -758,14 +759,12 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
 
         _l().setNetworkClosing(false);
-        uint256 capitalBefore = LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0
-        );
+        uint256 balanceBefore = LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
         assertGt(
-            LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(lender, mockERC20, mockCollateralERC20, 0),
-            capitalBefore,
+            LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20),
+            balanceBefore,
             "rolled once open"
         );
     }
@@ -820,7 +819,7 @@ contract NetworkClosingBackstopTest is SetupTest, NetworkClosingBase {
         vm.startPrank(owner);
         uint256 bal = TreasuryFacet(address(diamond)).getTreasuryBalance(mockERC20);
         TestMutatorFacet(address(diamond)).setTreasuryBalanceRaw(mockERC20, bal + SEED);
-        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, mockCollateralERC20, SEED);
+        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, SEED);
         vm.stopPrank();
     }
 

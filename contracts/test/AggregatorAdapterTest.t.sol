@@ -593,7 +593,7 @@ contract AggregatorAdapterTest is SetupTest {
     }
 
     /// @dev #626 round-6 P2 — a global Diamond pause freezes
-    ///      `withdrawLenderIntentCapital` (`whenNotPaused`), so the withdraw max
+    ///      `withdrawLendingBalance` (`whenNotPaused`), so the withdraw max
     ///      methods must advertise 0 while paused (they did still report idle).
     function test_globalPause_zerosWithdrawCapacity() public {
         _deposit(DEPOSIT);

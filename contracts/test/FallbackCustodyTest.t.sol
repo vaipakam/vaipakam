@@ -91,6 +91,9 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     ///      create floor at 1:1).
     uint256 internal constant FC_REVERSE_PRINCIPAL = 600e18;
     uint256 internal constant FC_REVERSE_COLLATERAL = 1_200e18;
+    /// @dev #3819 — the default per-leg matcher fee, taken on top of the
+    ///      debt a leg clears, out of the paying loan's collateral.
+    uint256 internal constant FC_MATCH_FEE_BPS = 100;
 
     /// @notice One decoded `FallbackCustodyMoved`.
     struct FcMove {
@@ -683,22 +686,27 @@ contract FallbackCustodyTest is CustodyInvariantBase {
 
     /// @notice F13 + F13c. A partial match at a ratio where flooring the three
     ///         slices independently would lose units: the row and the lien
-    ///         each drop by exactly the consumed amount, the rescaled
-    ///         snapshot totals the row with the lender slice rounded up and
-    ///         the borrower absorbing the remainder, and the leg is two named
-    ///         moves whose matcher part is
-    ///         exactly the incentive.
-    /// @dev    The consumed amount is chosen in-test from the live snapshot so
-    ///         the independent floors provably lose at least one unit. Kills:
-    ///         the K5 dust (independent floors); a missing lien decrement; a
-    ///         leg with no `MatchToMatcher` move (F13c).
+    ///         each drop by exactly the consumed amount (the debt the leg
+    ///         clears plus the matcher's fee on top, #3819), the rescaled
+    ///         snapshot totals the row with the lender slice following the
+    ///         lender due still owed (rounded up, lender first) and the
+    ///         borrower absorbing the remainder, and the leg is two named
+    ///         moves: the receiving lender gets the whole debt, the matcher
+    ///         exactly the fee.
+    /// @dev    The counterparty's debt is chosen in-test from the live snapshot
+    ///         so that debt plus fee is a consumption at which independent
+    ///         floors provably lose at least one unit. Kills: the K5 dust
+    ///         (independent floors); a missing lien decrement; a lender slice
+    ///         scaled by the row instead of the due (the fee would come out of
+    ///         the lender's side); a leg with no `MatchToMatcher` move (F13c).
     function test_F13_partialMatch_rowAndLienDropByMoved_borrowerAbsorbsTheFloor() public {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
         (uint256 lc, uint256 tc, uint256 bc) = _fcSlices(a);
         uint256 o = lc + tc + bc;
         assertEq(o, _fcRow(a), "fixture-live: the row is the snapshot total");
-        uint256 m = _fcLossyConsumption(lc, tc, bc, 300e18);
+        uint256 p = _fcLossyLeg(lc, tc, bc, 300e18);
+        uint256 m = p + (p * FC_MATCH_FEE_BPS) / 10_000;
         uint256 n = o - m;
         assertLt(
             (lc * n) / o + (tc * n) / o + (bc * n) / o,
@@ -706,12 +714,13 @@ contract FallbackCustodyTest is CustodyInvariantBase {
             "fixture-live: independent floors would lose units at this ratio"
         );
 
-        uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, m, usdc, 2 * m);
+        uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, p, usdc, 2 * p);
         _fcSetRisk(b, FC_HF_LIQUIDATABLE, FC_LTV_LIQUIDATABLE);
         address aVault = _fcVault(fcBorrower);
         uint256 lien0 = _fcLien(a);
         uint256 vault0 = _fcBal(weth, aVault);
         uint256 diamond0 = _fcBal(weth, address(diamond));
+        (,,, uint256 due0,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
 
         vm.recordLogs();
         vm.prank(fcMatcher);
@@ -720,7 +729,9 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         FcMatch memory r = _fcMatch(logs, a, b);
         assertEq(uint8(_fcStatus(a)), uint8(LibVaipakam.LoanStatus.FallbackPending), "fixture-live: A is a partial leg");
         assertEq(r.movedY, m, "fixture-live: leg Y consumed m of A's row");
-        assertGt(r.incentiveY, 0, "fixture-live: an incentive was paid on A's collateral");
+        assertEq(r.incentiveY, m - p, "fixture-live: the fee on top of B's debt, out of A's row");
+        (,,, uint256 due1,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        assertEq(due1, due0 - (r.movedX - r.incentiveX), "A's lender due fell by the debt leg X cleared");
 
         assertEq(_fcRow(a), n, "the row dropped by exactly the consumed amount");
         assertEq(_fcLien(a), lien0 - m, "so did the lien");
@@ -728,17 +739,24 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(_fcBal(weth, address(diamond)), diamond0, "the Diamond is never a waypoint");
         (uint256 l2, uint256 t2, uint256 b2) = _fcSlices(a);
         assertEq(l2 + t2 + b2, n, "the snapshot total equals the row: no unit owned by nobody");
-        assertEq(l2, Math.ceilDiv(lc * n, o), "the lender slice rounds up (lender first, #1281)");
-        assertEq(t2, (tc * n) / o, "the treasury slice is floored");
+        uint256 lExp = Math.ceilDiv(lc * due1, due0);
+        if (lExp > n) lExp = n;
+        // The treasury slice falls with the row or with the debt left,
+        // whichever fraction is lower, floored, and gives way to the lender's.
+        uint256 tExp = (tc * n) / o;
+        if ((tc * due1) / due0 < tExp) tExp = (tc * due1) / due0;
+        if (tExp > n - lExp) tExp = n - lExp;
+        assertEq(l2, lExp, "the lender slice follows the due still owed, rounded up (lender first, #3819)");
+        assertEq(t2, tExp, "the treasury slice follows the lower of the row and the debt left, behind the lender's");
         assertEq(b2, n - l2 - t2, "the borrower slice absorbs the remainder");
 
         FcMove[] memory moves = _fcMoves(logs, a);
         (uint256 toLender, uint256 nL) = _fcSum(moves, LibFallbackCustody.Move.MatchToLender);
         (uint256 toMatcher, uint256 nM) = _fcSum(moves, LibFallbackCustody.Move.MatchToMatcher);
         assertEq(nL, 1, "one lender move");
-        assertEq(toLender, m - r.incentiveY, "the receiving lender's share");
+        assertEq(toLender, p, "the receiving lender gets B's whole debt");
         assertEq(nM, 1, "F13c: one matcher move");
-        assertEq(toMatcher, r.incentiveY, "F13c: exactly the incentive");
+        assertEq(toMatcher, r.incentiveY, "F13c: exactly the fee");
         for (uint256 i; i < moves.length; ++i) {
             if (moves[i].move == uint8(LibFallbackCustody.Move.MatchToLender)) {
                 assertEq(moves[i].counterparty, fcLender2, "the lender move names B's lender");
@@ -751,10 +769,14 @@ contract FallbackCustodyTest is CustodyInvariantBase {
 
     /// @notice F13b. Both legs FallbackPending: each PAYING row debits its own
     ///         consumption, never the other leg's.
-    /// @dev    The two legs move different amounts (1000 vs 600), so keying
-    ///         the debit on the receiving loan (S1-4) swaps them. B enters
-    ///         first while A is healthy (no candidate); A enters with internal
-    ///         matching off so its own auto-dispatch cannot pair it with B.
+    /// @dev    The two legs must move different amounts, or keying the debit
+    ///         on the receiving loan (S1-4) would swap them unseen. Under
+    ///         #3819 both legs clear the same VALUE, so at 1:1 prices they
+    ///         would move equal amounts: WETH is repriced to $2 after both
+    ///         entries, which makes leg Y (WETH out of A's row) about half of
+    ///         leg X (USDC out of B's row). B enters first while A is healthy
+    ///         (no candidate); A enters with internal matching off so its own
+    ///         auto-dispatch cannot pair it with B.
     function test_F13b_bothLegsFallback_eachRowDebitsItsOwnConsumption() public {
         uint256 a = _fcForward(weth);
         uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, FC_REVERSE_PRINCIPAL, usdc, FC_REVERSE_COLLATERAL);
@@ -766,14 +788,15 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(_fcRow(b), FC_REVERSE_COLLATERAL, "fixture-live: B's row");
         uint256 lienA0 = _fcLien(a);
         uint256 lienB0 = _fcLien(b);
+        mockOraclePrice(weth, 2e8, 8);
 
         vm.recordLogs();
         vm.prank(fcMatcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         FcMatch memory r = _fcMatch(logs, a, b);
-        assertEq(r.movedX, FC_PRINCIPAL, "fixture-live: leg X consumed 1000 of B's row");
-        assertEq(r.movedY, FC_REVERSE_PRINCIPAL, "fixture-live: leg Y consumed 600 of A's row");
+        assertGt(r.movedY, 0, "fixture-live: leg Y consumed some of A's row");
+        assertGt(r.movedX, r.movedY, "fixture-live: the legs move different amounts, so a swap would show");
 
         assertEq(_fcLegDebit(_fcMoves(logs, a)), r.movedY, "A's row debits leg Y, which A paid");
         assertEq(_fcLegDebit(_fcMoves(logs, b)), r.movedX, "B's row debits leg X, which B paid");
@@ -785,11 +808,15 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     ///         leaves the borrower's vault and the rest never moves, the row
     ///         returns to the pledge, and the lien is exactly the residual.
     /// @dev    Kills: the S2a rescue deposit of the residual (a double count in
-    ///         the vault and the lien).
+    ///         the vault and the lien). #3819: a full rescue needs a
+    ///         counterparty that owes, and can pay, at least A's whole lender
+    ///         due (frozen interest and the fallback bonus included) plus the
+    ///         matcher's fee, so B here owes 1_200 against 2_400.
     function test_F14_fullRescue_residualNeverMoves_lienIsTheResidual() public {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
-        uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, FC_REVERSE_PRINCIPAL, usdc, FC_REVERSE_COLLATERAL);
+        uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, 2 * FC_REVERSE_PRINCIPAL, usdc, 2 * FC_REVERSE_COLLATERAL);
+        (,,, uint256 dueA,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         _fcSetRisk(b, FC_HF_LIQUIDATABLE, FC_LTV_LIQUIDATABLE);
         address aVault = _fcVault(fcBorrower);
         uint256 vault0 = _fcBal(weth, aVault);
@@ -801,7 +828,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         FcMatch memory r = _fcMatch(logs, a, b);
         assertEq(uint8(_fcStatus(a)), uint8(LibVaipakam.LoanStatus.InternalMatched), "fixture-live: A fully rescued");
-        assertEq(r.movedY, FC_REVERSE_PRINCIPAL, "fixture-live: leg Y consumed 600 of A's row");
+        assertEq(r.movedX - r.incentiveX, dueA, "fixture-live: leg X cleared A's whole lender due");
+        assertGt(r.movedY, 0, "fixture-live: leg Y consumed some of A's row");
 
         uint256 residual = FC_COLLATERAL - r.movedY;
         assertEq(vault0 - _fcBal(weth, aVault), r.movedY, "only the matched collateral left the vault");
@@ -965,9 +993,13 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     /// @dev    Straddle: before a 1-wei top-up the backstop opt-in succeeds
     ///         (the old `lien > 0` reading would refuse every fallback loan,
     ///         since the custody is now liened); after it, the opt-in is
-    ///         refused. A counterparty owing more than the row then consumes
-    ///         exactly the row (the old `collateralAmount - lien` reading would
-    ///         be 0 and refuse the match). Kills: the old formulas.
+    ///         refused. A counterparty owing more than the row is worth then
+    ///         consumes the row, to rounding dust, and never the top-up (the
+    ///         old `collateralAmount - lien` reading would be 0 and refuse the
+    ///         match). #3819: the leg is sized by value, so the row binds only
+    ///         when A's lender due is worth more than the row net of the fee;
+    ///         WETH is repriced to $0.50 for that (2_000 WETH = $1_000, below
+    ///         A's due). Kills: the old formulas.
     function test_F17_oneWeiTopUp_flipsTheTopUpGate_matchableIsTheRow() public {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
@@ -984,12 +1016,14 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 owe = FC_COLLATERAL + 100e18;
         uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, owe, usdc, 2 * owe);
         _fcSetRisk(b, FC_HF_LIQUIDATABLE, FC_LTV_LIQUIDATABLE);
+        mockOraclePrice(weth, 0.5e8, 8);
         vm.recordLogs();
         vm.prank(fcMatcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
         FcMatch memory r = _fcMatch(vm.getRecordedLogs(), a, b);
-        assertEq(r.movedY, FC_COLLATERAL, "leg Y consumed exactly the row, never the top-up");
-        assertEq(_fcLien(a), 1, "the top-up stays liened as the borrower's");
+        assertLe(r.movedY, FC_COLLATERAL, "leg Y never reaches the top-up");
+        assertLt(FC_COLLATERAL - r.movedY, 1e3, "leg Y consumed the row, to rounding dust");
+        assertEq(_fcLien(a), _fcRow(a) + 1, "the top-up stays liened as the borrower's, beside the row's dust");
     }
 
     // =====================================================================
@@ -1158,7 +1192,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 lenderPrincipalDue: 0,
                 treasuryPrincipalDue: tpd,
                 active: active,
-                retryAttempted: retried
+                retryAttempted: retried,
+                lenderBonusDue: 0
             })
         );
         TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(loanId, 0);
@@ -1208,7 +1243,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 lenderPrincipalDue: 0,
                 treasuryPrincipalDue: 0,
                 active: true,
-                retryAttempted: false
+                retryAttempted: false,
+                lenderBonusDue: 0
             })
         );
         TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(loanId, 0);
@@ -1234,16 +1270,16 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         TestMutatorFacet(address(diamond)).setEncumberedRaw(user, asset, 0, agg - (released ? 0 : old) + amount);
     }
 
-    /// @dev The first consumption >= `start` at which flooring the three
-    ///      slices independently loses at least one unit of the surviving row.
-    function _fcLossyConsumption(uint256 l, uint256 t, uint256 b, uint256 start) internal pure returns (uint256) {
+    /// @dev #3819 — the first counterparty debt >= `start` whose consumption
+    ///      (the debt plus the matcher's fee on top) is lossy for the slices.
+    function _fcLossyLeg(uint256 l, uint256 t, uint256 b, uint256 start) internal pure returns (uint256) {
         uint256 o = l + t + b;
         for (uint256 k; k < 512; ++k) {
-            uint256 m = start + k;
-            uint256 n = o - m;
-            if ((l * n) / o + (t * n) / o + (b * n) / o < n) return m;
+            uint256 p = start + k;
+            uint256 n = o - (p + (p * FC_MATCH_FEE_BPS) / 10_000);
+            if ((l * n) / o + (t * n) / o + (b * n) / o < n) return p;
         }
-        revert("FallbackCustodyTest: no lossy ratio in range");
+        revert("FallbackCustodyTest: no lossy leg in range");
     }
 
     // =====================================================================

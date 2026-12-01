@@ -1700,3 +1700,33 @@ describe('statement rows: round 32, a seller claim\'s state is read once per loa
     expect(receipts.some((r) => r.markCodes.includes('seller-share-open'))).toBe(false);
   });
 });
+
+describe('statement rows: interest paid from a wallet names its payer', () => {
+  const booked = (amount: string, tx: string) =>
+    ev('InterestPaymentBooked', { source: 2, asset: USDC, gross: amount, recovered: amount, lenderPaid: amount, treasuryPaid: '0', settled: amount }, { tx });
+  const fromWallet = (payer: string, amount: string, tx: string) =>
+    ev('InterestPaidFromWallet', { payer, amount, owedBefore: amount, periodClosed: false }, { tx });
+  const paid = (w: string, events: StatementEvent[]) =>
+    buildStatement(input(w, events), VPFI).rows.filter((r) => r.rule === 'InterestPaymentBooked.recovered' && r.direction === 'out');
+
+  it('the wallet that paid gets the row, not the borrower holder', () => {
+    const tx = '0x' + '51'.repeat(32);
+    const e = [booked('30', tx), fromWallet(BUYER, '30', tx)];
+    expect(paid(BUYER, e).map((r) => [r.amount, r.markCodes])).toEqual([['30', []]]);
+    expect(paid(BORROWER, e)).toEqual([]);
+  });
+
+  it('two payments in one transaction each take their own payer', () => {
+    const tx = '0x' + '52'.repeat(32);
+    const e = [booked('30', tx), fromWallet(BUYER, '30', tx), booked('40', tx), fromWallet(BORROWER, '40', tx)];
+    expect(paid(BUYER, e).map((r) => r.amount)).toEqual(['30']);
+    expect(paid(BORROWER, e).map((r) => r.amount)).toEqual(['40']);
+  });
+
+  it('a payment with no wallet named (a reserve, a forced sale) stays with the borrower holder', () => {
+    const e = [booked('25', '0x' + '53'.repeat(32))];
+    const rows = paid(BORROWER, e);
+    expect(rows.map((r) => r.amount)).toEqual(['25']);
+    expect(rows[0]!.markCodes).toContain('holder-derived');
+  });
+});

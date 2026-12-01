@@ -112,6 +112,13 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -389,7 +396,25 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // hosts, so the Replace cut repoints them.
     // 139 -> 140: IntentPreviewFacet (the standing-intent fill preview, split
     // off RiskPreviewFacet in #3843 for EIP-170). Its selector moves hosts.
-    uint256 public constant EXPECTED_FACETS = 140;
+    // 140 -> 141: ExitInstructionFacet (#3752) - sell and repay before
+    // liquidation. Its selectors are new (Adds), and it self-calls the two
+    // swap-to-repay facets' new instruction entries, so it is refreshed with
+    // them (both are in this set).
+    // 141 -> 142: LendingBalanceFacet (#3811), a lender's one lending
+    // balance per lending asset. Its selectors are new (Adds).
+    // 142 -> 143: BorrowingFacet (Borrowing A) - a borrower's loans on one
+    // pair as one record. Its selectors are new (Adds).
+    // 143 -> 145: StandingInstructionPlanFacet and ExitInstructionSettingsFacet
+    // (Borrowing A) - split off StandingInstructionFacet and
+    // ExitInstructionFacet along their plan and settings seams. Their
+    // selectors move from those facets (Replaces onto the new hosts) plus
+    // the new `extensionReserveRoom` and `requireExitSettingsCarriable`.
+    // 145 -> 147: #3902 splits two near-full facets along a seam:
+    // EarlyWithdrawalSettleFacet (the listed sale's settlement, off
+    // EarlyWithdrawalFacet) and RewardStagingViewFacet (the staging reads,
+    // off RewardStagingDomainFacet). Their selectors move hosts by Replace;
+    // none is new.
+    uint256 public constant EXPECTED_FACETS = 147;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1547,6 +1572,37 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         // #3843 — previewIntent, split off RiskPreviewFacet (items[63]).
         items[139] = Item(
             "intentPreviewFacet", ArtifactDeploy.deploy(type(IntentPreviewFacet).name), _getIntentPreviewSelectors()
+        );
+        items[140] = Item(
+            "exitInstructionFacet", ArtifactDeploy.deploy(type(ExitInstructionFacet).name), _getExitInstructionSelectors()
+        );
+        // #3811 — a lender's one lending balance per lending asset.
+        items[141] = Item(
+            "lendingBalanceFacet",
+            ArtifactDeploy.deploy(type(LendingBalanceFacet).name),
+            _getLendingBalanceSelectors()
+        );
+        items[142] = Item("borrowingFacet", ArtifactDeploy.deploy(type(BorrowingFacet).name), _getBorrowingSelectors());
+        items[143] = Item(
+            "standingInstructionPlanFacet",
+            ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
+            _getStandingInstructionPlanSelectors()
+        );
+        items[144] = Item(
+            "exitInstructionSettingsFacet",
+            ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
+            _getExitInstructionSettingsSelectors()
+        );
+        // #3902 — the two split-off facets (selectors move by Replace).
+        items[145] = Item(
+            "earlyWithdrawalSettleFacet",
+            ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
+            _getEarlyWithdrawalSettleSelectors()
+        );
+        items[146] = Item(
+            "rewardStagingViewFacet",
+            ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
+            _getRewardStagingViewSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

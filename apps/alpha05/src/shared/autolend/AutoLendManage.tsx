@@ -13,6 +13,7 @@ import { payoutLegs } from '../protection/payoutCopy';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
+import { addSplit } from '../vault/spendable';
 import { cleanUpLeg } from '../tx/cleanUp';
 import type { LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
@@ -24,49 +25,52 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
 import { Notice } from '../ui/Notice';
 import { WhyLink } from '../help/WhyLink';
-import { manageCall, manageLogs, type ManageDraft, type ManageKind } from './manage';
+import { manageCall, manageLogs, type ManageDraft, type ManageKind, type ManagePair } from './manage';
 import { manageBlockers, manageKey, manageReceipt, manageRouteChanged, readManageReview, type ManageReview } from './manageReview';
+import { fundingMeasured } from './autoLend';
 
 type Hex = `0x${string}`;
 
 /** The store key one Auto-lend's management lives under (the typed amount,
- *  the draft, the review and its tracker), so it outlives the page. */
-export function manageKeyFor(lending: Hex, collateral: Hex, slot: number): string {
-  return `autolend.manage.${lending.toLowerCase()}.${collateral.toLowerCase()}.${slot}`;
+ *  the draft, the review and its tracker), so it outlives the page. With no
+ *  setting, the asset's lending balance alone (#4096). */
+export function manageKeyFor(lending: Hex, pair: ManagePair | null): string {
+  const of = pair === null ? 'balance' : `${pair.collateral.toLowerCase()}.${pair.slot}`;
+  return `autolend.manage.${lending.toLowerCase()}.${of}`;
 }
 
-/** Which step a pair's panel is open on, or null; held while a step is in
- *  flight, so a refreshed list keeps the panel on screen. */
+/** Which step a pair's (or a balance's) panel is open on, or null; held
+ *  while a step is in flight, so a refreshed list keeps the panel on screen. */
 export function useManageOpen(
   lending: Hex,
-  collateral: Hex,
-  slot: number,
+  pair: ManagePair | null,
   opener?: { who: string; unlent: bigint },
 ): { kind: ManageKind | null; held: boolean; open: (k: ManageKind | null) => void } {
-  const key = manageKeyFor(lending, collateral, slot);
+  const key = manageKeyFor(lending, pair);
   const entry = useTxEntry(key);
   const [kind, setKind] = useStoredValue<ManageKind>(`${key}:kind`);
   const [, setOpen] = useStoredValue<readonly OpenManage[]>(OPEN_INDEX);
   const open = (k: ManageKind | null) => {
     setKind(k);
     setOpen((cur) => {
-      const rest = (cur ?? []).filter((e) => manageKeyFor(e.lending, e.collateral, e.slot) !== key);
-      return k === null || opener === undefined ? rest : [...rest, { who: opener.who, lending, collateral, slot, unlent: opener.unlent }];
+      const rest = (cur ?? []).filter((e) => manageKeyFor(e.lending, e.pair) !== key);
+      return k === null || opener === undefined ? rest : [...rest, { who: opener.who, lending, pair, unlent: opener.unlent }];
     });
   };
   return { kind, held: kind !== null || holdsFlow(entry.phase), open };
 }
 
-/** A pair whose management panel is open, recorded with the panel and not
- *  with the list: a stop that takes back every coin drops the Auto-lend from
- *  the wallet's list, and its open step (the finish card, or a tracker still
- *  waiting) must stay reachable, even when Positions mounts again after it. */
+/** A pair (or a balance) whose management panel is open, recorded with the
+ *  panel and not with the list: a stop that takes back every coin drops the
+ *  Auto-lend from the wallet's list, as taking back a whole balance drops the
+ *  balance, and its open step (the finish card, or a tracker still waiting)
+ *  must stay reachable, even when Positions mounts again after it. */
 export interface OpenManage {
   /** The wallet and network it was opened under (`chainId:account`). */
   who: string;
   lending: Hex;
-  collateral: Hex;
-  slot: number;
+  /** The setting; null for a balance with no setting. */
+  pair: ManagePair | null;
   /** Set aside and not lent, as the list read it when the panel opened. */
   unlent: bigint;
 }
@@ -81,8 +85,9 @@ export function useOpenManages(): readonly OpenManage[] {
 interface AutoLendManageProps {
   kind: ManageKind;
   lending: Hex;
-  collateral: Hex;
-  slot: number;
+  /** The setting acted on; null for a take-back from a balance no listed
+   *  setting lends (adding and stopping need a setting). */
+  pair: ManagePair | null;
   /** Set aside and not lent, as the list read it: the default a stop takes
    *  back, and the figure a take-back is checked against before the review
    *  reads it again. */
@@ -105,14 +110,14 @@ const LABEL: Record<ManageKind, CopyKey> = { add: 'autoLend.mAddLabel', takeBack
  * amount, and puts the approval back if the step does not go through. The
  * outcome is measured from the transaction's own logs.
  */
-export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain, own, meta, onClose }: AutoLendManageProps) {
+export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, onClose }: AutoLendManageProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const key = manageKeyFor(lending, collateral, slot);
+  const key = manageKeyFor(lending, pair);
   const [typed, setTyped] = useStoredValue<string>(`${key}:amount`);
   const [keepSetAside, setKeepSetAside] = useStoredValue<boolean>(`${key}:keep`);
   const [draft, setDraft] = useStoredValue<ManageDraft>(`${key}:draft`);
@@ -145,17 +150,19 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
       const total = review.approvalSteps + 1;
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
       if (d.kind === 'add') {
-        // The approval, when needed: exactly the amount added, read again
+        // The approval, when needed: exactly the wallet's part of the amount
+        // added (the vault's spendable money pays first, #3811), read again
         // first, so a change since the review stops before any prompt.
+        const walletPart = addSplit(d.amount, review.facts.vaultSpendable).fromWallet;
         const io = allowanceIo(lending, (a, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('approval.step', { amount: exact(lending, a) })));
         const prior = await readAllowance(lending);
-        const steps = prior < d.amount ? await allowanceSteps(io, prior, d.amount) : [];
+        const steps = prior < walletPart ? await allowanceSteps(io, prior, walletPart) : [];
         if (steps.length !== review.approvalSteps) throw allowanceMoved(copy);
         if (steps.length > 0) {
-          const since = await approveExactly(io, lending, d.amount, prior);
+          const since = await approveExactly(io, lending, walletPart, prior);
           approvedAt = since;
-          approvalLeft.current = { prior, amount: d.amount, since };
-          putItBack = () => putBack(lending, prior, d.amount, since);
+          approvalLeft.current = { prior, amount: walletPart, since };
+          putItBack = () => putBack(lending, prior, walletPart, since);
         }
       }
       const stop = async (reason: string): Promise<never> => {
@@ -190,7 +197,7 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
       if (!review) return [];
       approvalLeft.current = null;
       const d = review.draft;
-      const logs = manageLogs(receipt.logs, diamond, account, lending, collateral, slot);
+      const logs = manageLogs(receipt.logs, diamond, account, lending, review.draft.pair);
       const legs: LegOutcome[] = [];
       let vault: Hex | null = null;
       try {
@@ -207,16 +214,19 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
       }
       if (d.kind === 'add') {
         const label = format('autoLend.legFunded', { amount: amt(d.amount) });
-        // What moved into the vault, from the token's own Transfer logs, and
-        // what the protocol recorded as set aside, must both be the amount.
+        // What the protocol recorded as set aside must be the amount, and the
+        // part it says came from the wallet must be what the token's own
+        // Transfer logs show moving into the vault (money already free in
+        // the vault moves no token).
         const into = vault === null ? null : moved(receipt.logs, lending, account, vault);
         if (into === null) legs.push({ status: 'unknown', label, reason: text('accept.vaultUnknown') });
         else {
-          const lv = legVerdict(logs.funded === into ? into : 0n, d.amount);
+          const measured = fundingMeasured(logs.funded, logs.fromWallet, into);
+          const lv = legVerdict(measured, d.amount);
           legs.push(
             lv === 'done'
               ? { status: 'done', label }
-              : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(lending, into), expected: exact(lending, d.amount) }) },
+              : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(lending, measured), expected: exact(lending, d.amount) }) },
           );
         }
       } else if (d.amount > 0n) {
@@ -357,14 +367,17 @@ export function AutoLendManage({ kind, lending, collateral, slot, unlent, chain,
       : parsed.error === 'decimals'
         ? format('autoLend.errDecimals', { symbol: meta?.[lending.toLowerCase()]?.symbol ?? '', decimals: String(decimals ?? 0) })
         : text(parsed.error === 'empty' ? 'autoLend.errEmpty' : parsed.error === 'zero' ? 'autoLend.errZero' : 'autoLend.errInvalid');
+  // Adding and stopping act on a setting; only a take-back runs without one.
+  const draftOf = (amount: bigint): ManageDraft | null =>
+    kind === 'takeBack' ? { kind, lending, pair, amount } : pair === null ? null : { kind, lending, pair, amount };
   const confirm = () => {
     setAsked(true);
     if (kind === 'stop') {
-      setDraft({ kind, lending, collateral, slot, amount: keepSetAside === true ? 0n : unlent });
+      setDraft(draftOf(keepSetAside === true ? 0n : unlent));
       return;
     }
     if (parsed === null || !parsed.ok) return;
-    setDraft({ kind, lending, collateral, slot, amount: parsed.value });
+    setDraft(draftOf(parsed.value));
   };
 
   if (draft === null) {

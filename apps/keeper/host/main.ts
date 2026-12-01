@@ -26,7 +26,10 @@
  * one that is running.
  */
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { discountPathPosture } from '../src/discountPath';
+import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
@@ -36,7 +39,23 @@ function log(line: string): void {
   console.log(line);
 }
 
+/**
+ * #3920 — the build this process runs, as the decision record's run rows name
+ * it: the commit in `SOURCE_COMMIT` beside the bundle, which the update script
+ * writes into each release and the unit already compares with the kit. A
+ * bundle run from anywhere else (a test, a local build) names itself unknown.
+ */
+function readBuild(): string {
+  try {
+    return readFileSync(fileURLToPath(new URL('SOURCE_COMMIT', import.meta.url)), 'utf8').trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
 function main(): void {
+  setKeeperBuild(readBuild());
+  log(`[keeper-host] build: ${keeperBuild()}`);
   const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
   if (refusedD1 !== null) log(`[keeper-host] ${refusedD1}; every tick will decline`);
   // #2633 — the discount path's arming, stated once from the parser the

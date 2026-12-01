@@ -29,7 +29,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env, PlainVarKey } from './env';
 import type { PassTick } from './passSchedule';
-import { MULTICALL3_ADDRESS } from './multicall3';
+import { batchedRead } from './batchRead';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import { reportSendError } from './submissionQueue';
@@ -918,42 +918,30 @@ async function reportUnclosedDays(
   // makes the whole probe one call.
   const openDays: bigint[] = [];
   if (ambiguous.length > 0) {
-    try {
-      const results = (await publicClient.multicall({
-        contracts: ambiguous.map((dayId) => ({
-          address: diamond,
-          abi: REMIT_LENS_ABI,
-          functionName: 'getDayClosedByRemitId',
-          args: [mirrorId, dayId],
-        })),
-        multicallAddress: MULTICALL3_ADDRESS,
-        blockNumber: planBlock,
-        allowFailure: true,
-        // Same size-split disable as the liquidator (#1965 r2): viem's default
-        // is 1024 BYTES, so a probe list long enough to exceed it silently
-        // becomes several `aggregate3` requests against the same
-        // per-invocation subrequest ceiling. This list is already bounded by
-        // the ambiguous-day set.
-        //
-        // The aggregate-rejection case needs no serial retry HERE, unlike the
-        // liquidator: `allowFailure` turns a rejected aggregate into per-call
-        // failures, and the loop below already treats any non-success as an
-        // OPEN/unknown day and reports it. The outcome is the same whether the
-        // rejection surfaces as results or as a throw.
-        batchSize: 0,
-      })) as { status: 'success' | 'failure'; result?: unknown }[];
-      ambiguous.forEach((dayId, i) => {
-        const r = results[i];
-        // A failed probe is UNKNOWN, and unknown is reported rather than
-        // assumed closed.
-        if (r?.status !== 'success' || r.result === 0n) openDays.push(dayId);
-      });
-    } catch (err) {
-      console.warn(
-        `[keeper] rewardBudgetRemit Base->${mirrorId} closure probe failed: ${redactedError(err, { stack: false })}`,
-      );
-      openDays.push(...ambiguous);
-    }
+    // Through the keeper's one batch-read helper, which supplies the
+    // Multicall3 address and disables viem's size re-split (#1965 r2). The
+    // aggregate-rejection case needs no serial retry here: `'unread'` turns a
+    // rejected or throwing aggregate into one failure per day (the helper
+    // logs it), and the loop below treats any non-success as an OPEN/unknown
+    // day and reports it.
+    const results = await batchedRead(
+      publicClient,
+      ambiguous.map((dayId) => ({
+        address: diamond,
+        abi: REMIT_LENS_ABI,
+        functionName: 'getDayClosedByRemitId',
+        args: [mirrorId, dayId],
+      })),
+      `rewardBudgetRemit Base->${mirrorId} closure probe`,
+      planBlock,
+      'unread',
+    );
+    ambiguous.forEach((dayId, i) => {
+      const r = results[i];
+      // A failed probe is UNKNOWN, and unknown is reported rather than
+      // assumed closed.
+      if (r?.status !== 'success' || r.result === 0n) openDays.push(dayId);
+    });
   }
   if (openDays.length > 0) {
     // REPORTED, not folded into `deferred` (Codex #1924 r35). An open day here

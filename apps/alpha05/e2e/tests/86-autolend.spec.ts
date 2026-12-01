@@ -136,14 +136,14 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   expect(intent.requiresKeeperAuth).toBe(false);
   expect(intent.lendUntil).toBe(0n);
   expect(intent.acceptsProRata).toBe(true);
-  expect(await sc.read<bigint>('getLenderIntentCapital', [lender, WETH, tliq, 0])).toBe(parseEther('0.5'));
+  expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] })).toBe(0n);
 
   // Positions shows it, with the money waiting to be lent.
   await page.goto('/positions');
   const card = page.getByTestId('autolend-card');
   await expect(card).toHaveAttribute('data-state', 'active', { timeout: 60_000 });
-  await expect(card).toContainText('Waiting to be lent: 0.5');
+  await expect(card).toContainText('Could lend now: 0.5');
   await expect(card).toContainText('Lowest rate 5% a year');
   await expect(card).toContainText('Also lends to borrowers who pay only for the time borrowed');
   await fitsWidth(page);
@@ -167,10 +167,16 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(page.getByTestId('autolend-posture')).toHaveAttribute('data-posture', 'off', { timeout: 60_000 });
   await expect(page.getByTestId('autolend-posture')).toContainText('switched off on this network now');
 
-  // Stopped with its money still set aside: that money will not be lent, and the share says so.
+  // Stopped with its money still set aside: the protocol drops the stopped
+  // setting from the wallet's list, and the money keeps a card of its own
+  // (#4096); it will not be lent, and the share says so.
   await sc.diamondWrite('lender', 'cancelLenderIntent', [WETH, tliq, 0]);
   await page.goto('/positions');
-  await expect(page.getByTestId('autolend-card')).toHaveAttribute('data-state', 'stopped', { timeout: 60_000 });
+  const kept = page.getByTestId('autolend-balance-card');
+  await expect(kept).toHaveAttribute('data-state', 'idle', { timeout: 60_000 });
+  await expect(kept).toContainText('Set aside, not lending');
+  await expect(kept).toContainText('0.5 WETH');
+  await expect(page.getByTestId('autolend-card')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-idle')).toContainText('0.5 WETH of the waiting money sits behind a stopped or ended Auto-lend');
   await fitsWidth(page);
 });
@@ -201,8 +207,8 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   // An Auto-lend already set up and funded with 0.5 WETH, as the setup flow does.
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.05'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'fundLenderIntent', [WETH, tliq, 0, parseEther('0.5')]);
-  const capital = () => sc.read<bigint>('getLenderIntentCapital', [lender, WETH, tliq, 0]);
+  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  const capital = () => sc.read<bigint>('getLendingBalance', [lender, WETH]);
   const allowance = () => sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] });
 
   const { page, flags } = await launchWallet('lender');
@@ -217,7 +223,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await card.getByTestId('autolend-manage-review').click();
   const add = card.getByTestId('autolend-manage-add');
   await expect(add.locator('.receipt')).toContainText('Add money to Auto-lend', { timeout: 60_000 });
-  await expect(add.locator('.receipt')).toContainText('Waiting to be lent after this');
+  await expect(add.locator('.receipt')).toContainText('Your Auto-lend balance after this');
   await expect(add.locator('.receipt')).toContainText('does not promise a fill');
   await fitsWidth(page);
   let sent = flags.sentTransactions;
@@ -229,7 +235,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await add.getByRole('button', { name: 'Close' }).click();
 
   // Take back: more than waits is refused in the review; less goes back to the wallet.
-  await expect(card).toContainText('Waiting to be lent: 0.7', { timeout: 60_000 });
+  await expect(card).toContainText('Could lend now: 0.7', { timeout: 60_000 });
   await card.getByTestId('autolend-takeBack').click();
   await card.getByTestId('autolend-manage-amount').fill('0.8');
   await card.getByTestId('autolend-manage-review').click();
@@ -252,7 +258,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await back.getByRole('button', { name: 'Close' }).click();
 
   // Stop, taking back the rest in the same transaction.
-  await expect(card).toContainText('Waiting to be lent: 0.4', { timeout: 60_000 });
+  await expect(card).toContainText('Could lend now: 0.4', { timeout: 60_000 });
   await card.getByTestId('autolend-stop').click();
   await expect(card.getByTestId('autolend-stop-takeback')).toBeChecked();
   await card.getByTestId('autolend-manage-review').click();
@@ -276,7 +282,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await expect(page.getByTestId('autolend-card')).toHaveCount(0, { timeout: 60_000 });
 });
 
-test('on Positions a lender changes the limits, stops keeping money set aside, and starts again with more', async ({ launchWallet }) => {
+test('on Positions a lender changes the limits, stops keeping money set aside, and takes it back from its own card', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const lender = accountFor('lender').address;
@@ -285,8 +291,8 @@ test('on Positions a lender changes the limits, stops keeping money set aside, a
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.05'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'fundLenderIntent', [WETH, tliq, 0, parseEther('0.5')]);
-  const capital = () => sc.read<bigint>('getLenderIntentCapital', [lender, WETH, tliq, 0]);
+  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  const capital = () => sc.read<bigint>('getLendingBalance', [lender, WETH]);
   const stored = () => sc.read<StoredIntent>('getLenderIntent', [lender, WETH, tliq, 0]);
   const firstSetAt = (await stored()).termsSetAt;
 
@@ -331,35 +337,40 @@ test('on Positions a lender changes the limits, stops keeping money set aside, a
   expect(await capital()).toBe(parseEther('0.5'));
   await setup.getByRole('button', { name: 'Close' }).click();
 
-  // Stop, keeping the money set aside: the card stays, stopped.
+  // Stop, keeping the money set aside. The protocol drops the stopped
+  // setting from the wallet's list, so the finish card stays until closed;
+  // the money set aside then keeps a card of its own (#4096).
   await card.getByTestId('autolend-stop').click();
   await card.getByTestId('autolend-stop-takeback').uncheck();
   await card.getByTestId('autolend-manage-review').click();
   const stop = card.getByTestId('autolend-manage-stop');
-  sent = flags.sentTransactions;
   await stop.getByRole('button', { name: 'Confirm in wallet' }).click({ timeout: 60_000 });
   await expect(stop.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
-  await stop.getByRole('button', { name: 'Close' }).click();
-  await expect(card).toHaveAttribute('data-state', 'stopped', { timeout: 60_000 });
-
-  // Start again, adding money in the same step.
-  await card.getByTestId('autolend-change').click();
-  await expect(card.getByTestId('autolend-form')).toContainText('Start Auto-lend again');
-  await card.getByTestId('autolend-amount').fill('0.1');
-  await card.getByTestId('autolend-review').click();
-  const again = card.getByTestId('autolend-setup');
-  await expect(again.locator('.receipt')).toContainText('This starts the Auto-lend again', { timeout: 60_000 });
-  await expect(again.locator('.receipt')).toContainText('Added from your wallet to your own vault');
-  await expect(again.locator('.receipt')).toContainText('Wallet prompts: 2');
-  await again.getByTestId('autolend-consent').check();
-  sent = flags.sentTransactions;
-  await again.getByRole('button', { name: 'Confirm in wallet' }).click();
-  await expect(again.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
-  expect(flags.sentTransactions).toBe(sent + 2);
   intent = await stored();
-  expect(intent.active).toBe(true);
-  expect(intent.minRateBps).toBe(600n);
-  expect(await capital()).toBe(parseEther('0.6'));
-  await again.getByRole('button', { name: 'Close' }).click();
-  await expect(card).toHaveAttribute('data-state', 'active', { timeout: 60_000 });
+  expect(intent.active).toBe(false);
+  expect(await capital()).toBe(parseEther('0.5'));
+  await stop.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('autolend-card')).toHaveCount(0, { timeout: 60_000 });
+  const kept = page.getByTestId('autolend-balance-card');
+  await expect(kept).toHaveAttribute('data-state', 'idle', { timeout: 60_000 });
+  await expect(kept).toContainText('Set aside, not lending');
+  await expect(kept).toContainText('0.5 WETH');
+  await fitsWidth(page);
+
+  // Take part of it back from that card: no setting is named or changed.
+  await kept.getByTestId('autolend-takeBack').click();
+  await kept.getByTestId('autolend-manage-amount').fill('0.2');
+  await kept.getByTestId('autolend-manage-review').click();
+  const back = kept.getByTestId('autolend-manage-takeBack');
+  await expect(back.locator('.receipt')).toContainText('Money set aside in WETH, with no Auto-lend setting lending it', { timeout: 60_000 });
+  await expect(back.locator('.receipt')).toContainText('It changes no Auto-lend setting');
+  await expect(back.locator('.receipt')).toContainText('Your wallet, at once');
+  sent = flags.sentTransactions;
+  await back.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(back.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
+  expect(flags.sentTransactions).toBe(sent + 1);
+  expect(await capital()).toBe(parseEther('0.3'));
+  expect((await stored()).active).toBe(false);
+  await back.getByRole('button', { name: 'Close' }).click();
+  await expect(kept).toContainText('0.3 WETH', { timeout: 60_000 });
 });

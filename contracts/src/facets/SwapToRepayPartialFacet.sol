@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -67,7 +68,9 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
     /// @notice Emitted on a successful partial swap-to-repay (principal
     ///         reduced; loan continues in Active).
     /// @param loanId The loan being partially repaid.
-    /// @param borrower The borrower (== msg.sender).
+    /// @param borrower The borrower side the repayment was made for: the
+    ///        caller on the manual entry, the instruction's holder on the
+    ///        #3752 instruction entry.
     /// @param collateralIn The collateral consumed by the swap.
     /// @param principalOut The principal asset received from the swap.
     /// @param partialPrincipal The principal amount retired.
@@ -80,6 +83,23 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         uint256 principalOut,
         uint256 partialPrincipal,
         uint256 adapterUsed
+    );
+
+    /// @notice The late fee a partial repayment paid on the principal it
+    ///         retired after the loan's due date. Declared byte-identical to
+    ///         `RepayFacet.PartialRepayLateFee`, so one topic covers both
+    ///         partial routes. Not emitted when no late fee is due.
+    /// @param loanId           The loan.
+    /// @param principalRetired The principal the payment retired.
+    /// @param lateFee          The late fee charged on it.
+    /// @param lateFeeFrom      The due date the fee was measured from
+    ///                         ({LibLoanClock.lateFeeStart}).
+    /// @custom:event-category informational/settlement
+    event PartialRepayLateFee(
+        uint256 indexed loanId,
+        uint256 principalRetired,
+        uint256 lateFee,
+        uint256 lateFeeFrom
     );
 
     /// @notice #1383 — the lender yield-fee resolve host cross-facet call
@@ -128,6 +148,14 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
     ///         floor) is the meaningful protection here, alongside the LTV cap.
     error PartialSwapWorsensHealthFactor(uint256 hfBefore, uint256 hfAfter);
 
+    /// @notice #3752 — the instruction entry is reached only by the Diamond's
+    ///         own executor.
+    error OnlyDiamondInternal();
+
+    /// @notice #3752 — a holder's tolerance looser than the manual route's
+    ///         slippage cap.
+    error SlippageAboveRouteCap(uint256 capBps, uint256 routeCapBps);
+
     /// @notice Partial swap-to-repay: swap a portion of the borrower's
     ///         collateral for the principal asset and apply the proceeds
     ///         to a partial principal reduction. Resets the accrual
@@ -149,6 +177,68 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         LibSwap.AdapterCall[] calldata adapterCalls,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // Borrower NFT ownership (not the latched `loan.borrower` field) is
+        // the authority root: claim rights travel with the position NFT,
+        // so only its current holder may spend the pledged collateral.
+        LibAuth.requireBorrowerNftOwner(LibVaipakam.storageSlot().loans[loanId]);
+        _swapToRepayPartial(
+            loanId, collateralSwapAmount, adapterCalls, validUntil, msg.sender, false,
+            LibVaipakam.cfgMaxSwapToRepaySlippageBps()
+        );
+    }
+
+    /// @notice #3752 — the same partial repayment, run on the borrower
+    ///         holder's standing "sell and repay before liquidation"
+    ///         instruction in its reduce form.
+    /// @dev    Reached only by self-call from `ExitInstructionFacet.runReduce`,
+    ///         which has established that `holder` holds the borrower position
+    ///         and set the instruction, that it is due and that the platform
+    ///         is not paused, sized `collateralSwapAmount`, and holds the
+    ///         Diamond's reentrancy guard. Every rule of the manual entry
+    ///         applies unchanged (interest first, the smallest partial, no
+    ///         whole-principal result, health factor not worse, back inside
+    ///         the opening loan-to-value limit); only the authority and the
+    ///         price bound differ.
+    /// @param holder The borrower-position holder whose instruction runs.
+    /// @param capBps The holder's tolerance, `<=` the manual route's cap.
+    /// @return collateralSold   The collateral the sale consumed.
+    /// @return proceeds         What the sale delivered.
+    /// @return principalRetired The principal the repayment retired (the
+    ///                          rest paid the accrued interest, and anything
+    ///                          above both is held for the borrower position).
+    function swapToRepayPartialByInstruction(
+        uint256 loanId,
+        address holder,
+        uint256 collateralSwapAmount,
+        LibSwap.AdapterCall[] calldata adapterCalls,
+        uint256 capBps,
+        uint64 validUntil
+    ) external whenNotPaused returns (uint256 collateralSold, uint256 proceeds, uint256 principalRetired) {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        uint256 routeCap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
+        if (capBps > routeCap) revert SlippageAboveRouteCap(capBps, routeCap);
+        return _swapToRepayPartial(loanId, collateralSwapAmount, adapterCalls, validUntil, holder, true, capBps);
+    }
+
+    /// @dev The partial repayment both entries run. `actor` is the borrower
+    ///      side it is made for: the caller on the manual entry (whose
+    ///      position authority the entry checks), the instruction's holder on
+    ///      the instruction entry (checked by the executor). `instructed`
+    ///      marks the instruction entry: an instruction set before its holder
+    ///      was sanctions-flagged still runs (#3752 design §4.1), so the
+    ///      collateral pull and the unspent-input refund resolve the stored
+    ///      borrower's existing vault under the narrow move-out exemption,
+    ///      exactly as the full route does. The manual entry stays a voluntary
+    ///      Tier-1 action. `capBps` is the slippage bound of the sale's floor.
+    function _swapToRepayPartial(
+        uint256 loanId,
+        uint256 collateralSwapAmount,
+        LibSwap.AdapterCall[] calldata adapterCalls,
+        uint64 validUntil,
+        address actor,
+        bool instructed,
+        uint256 capBps
+    ) private returns (uint256, uint256, uint256) {
         LibTiming.requireDeadline(validUntil);
         // T-090 v1.1 (#389) §5.8 — same custody-conflict rationale
         // as `swapToRepayFull`; block partial-atomic while the
@@ -183,7 +273,13 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
         // Codex round-1 PR #390 P1 #3 (same fix as `swapToRepayFull`).
-        LibAuth.requireBorrowerNftOwner(loan);
+        // The caller's position authority is checked by the manual entry
+        // before this body runs; on the instruction entry the executor has
+        // checked that `actor` holds the borrower position.
+        // #3887 — no priced collateral close while the holder is Held. Checked
+        // against `actor`, so it binds both entries: the caller on the manual
+        // route, the instruction's holder on the instruction route.
+        LibProtectedAccount.requirePositionNotHeld(actor);
 
         // Codex round-2 PR #390 P2 #1 — block lender self-repay on
         // the partial path too. The full path had this guard from
@@ -191,7 +287,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // borrower-side position NFT could consume claim-bearing
         // collateral and route the partial principal + interest into
         // their own lender vault while keeping the loan Active.
-        LibAuth.requireNotLenderSide(loan);
+        LibAuth.requireNotLenderSide(loan, actor);
 
         if (!loan.allowsPartialRepay) revert PartialRepayNotAllowed();
 
@@ -222,7 +318,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             collateralSwapAmount
         );
         uint256 minPrincipalOut = (expectedProceeds *
-            (LibVaipakam.BASIS_POINTS - LibVaipakam.cfgMaxSwapToRepaySlippageBps())) /
+            (LibVaipakam.BASIS_POINTS - capBps)) /
             LibVaipakam.BASIS_POINTS;
 
         // ── Withdraw + swap ──────────────────────────────────────────
@@ -237,7 +333,19 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         _decrementLienAtSwapToRepayPartial(loanId, collateralSwapAmount);
         // #2440 — the borrower chose this repayment, so a short arrival is
         // refused: the sale never spends the Diamond's other balance.
-        LibVaultOutflow.toDiamondExact(loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP);
+        if (instructed) {
+            LibDelivery.requireFull(
+                loan.collateralAsset,
+                collateralSwapAmount,
+                LibSanctionedLock.pullToDiamond(
+                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+                )
+            );
+        } else {
+            LibVaultOutflow.toDiamondExact(
+                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+            );
+        }
 
         (bool success, uint256 outputAmount, uint256 adapterUsed, uint256 actualCollateralConsumed) =
             LibSwap.swapWithFailoverUpTo(
@@ -256,11 +364,16 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         if (partialFillRefund > 0) {
             // #2440 — refused unless the vault got all of it back, so the
             // re-lien and the loan's collateral match what the vault holds.
+            // On the instruction entry the stored borrower may have been
+            // flagged since: resolve their existing vault under the narrow
+            // move-out window, never spanning the swap.
+            if (instructed) LibSanctionedLock.beginMoveOut(s, loan.borrower);
             LibDelivery.pushExact(
                 loan.collateralAsset,
                 LibFacet.getOrCreateVault(loan.borrower),
                 partialFillRefund
             );
+            if (instructed) LibSanctionedLock.endMoveOut(s);
             LibVaipakam.recordVaultDeposit(
                 loan.borrower,
                 loan.collateralAsset,
@@ -279,15 +392,25 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // periodic auto-liquidation's already-settled days — the audit's M1 /
         // its SwapToRepay twin). Netted here; the stale `interestSettled` is
         // zeroed at the accrual-clock reset below (the #915 credit+zero pattern).
-        (uint256 accrued, uint256 settledCarried) = LibEntitlement.splitSettledInterest(
-            loan, LibEntitlement.accruedInterestToTime(loan, block.timestamp)
-        );
-        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(loan, accrued);
+        // #3779 — the segment's gross, kept for the one restart writer below.
+        uint256 segmentGross = LibEntitlement.accruedInterestToTime(loan, block.timestamp);
+        (uint256 accrued, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
 
         // Must at least cover the accrued interest.
-        if (outputAmount < lenderShare + treasuryShare) revert InsufficientProceeds();
-        uint256 partialPrincipal = outputAmount - lenderShare - treasuryShare;
+        if (outputAmount < accrued) revert InsufficientProceeds();
+        // What is left pays principal and, past the due date, the late fee on
+        // that principal together (`principal : lateFee = BPS : lateFeeBps`),
+        // so retiring the principal in parts owes what retiring it whole
+        // would. The fee itself is the one late-fee rule on the principal
+        // retired ({LibVaipakam.lateFeeOnPrincipal}); a rounding unit left
+        // over is the borrower's surplus. The fee is booked as interest from
+        // here on, and the principal left keeps its own.
+        uint256 partialPrincipal = ((outputAmount - accrued) * LibVaipakam.BASIS_POINTS)
+            / (LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
         if (partialPrincipal == 0) revert InsufficientProceeds();
+        uint256 lateFee = LibVaipakam.lateFeeOnPrincipal(loan, partialPrincipal, block.timestamp);
+        accrued += lateFee;
+        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(loan, accrued);
 
         // Codex round-1 P2 #3 — reject swaps that would retire the
         // full principal; borrower must use `swapToRepayFull` for
@@ -369,38 +492,16 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             // remaining backing for HF / default math.
             LibLoanCollateral.reduce(loan, actualCollateralConsumed);
         }
-        // #408 / #410 / #413 (2026-06-12), Codex PR #559 round-1
-        // P1: mirror `RepayFacet.repayPartial`'s Option A remaining-
-        // committed-term tracking on this partial-repay entry point
-        // too. Without it, a full-term loan partially repaid via
-        // collateral swap would compute the floor on the reduced
-        // principal but over the ORIGINAL term, drifting out of sync
-        // with the formula `RepayFacet.repayPartial` uses on the same
-        // loan state shape.
-        //
-        // #641 — the re-stamp lands on the dedicated INTEREST clock
-        // (`interestAccrualStart`); the term tuple
-        // (`startTime` + `durationDays` → maturity + grace) is LEFT UNTOUCHED,
-        // mirroring `RepayFacet.repayPartial`. Seed the clock from the term for
-        // any loan that predates the fields before reading elapsed.
-        LibVaipakam.seedInterestClockIfUnset(loan);
-        // #3169 — only the clock's start moves; the new segment's full-term
-        // minimum is derived from the term ({LibLoanClock.minimumInterestSeconds}).
-        loan.interestAccrualStart = uint64(block.timestamp); // reset accrual clock
-        // Pass-2 A3 (#1191) — consume ONLY the settled portion this partial's
-        // charge just netted (the gross accrual) and PRESERVE any excess: a periodic
-        // auto-liquidation can OVERDELIVER (credits slippage-buffered proceeds >
-        // interest accrued so far), so zeroing all of it would forfeit the
-        // borrower's already-paid excess and later overstate the debt (Codex
-        // #1229). The clock is reset above, so the surviving excess
-        // ({LibEntitlement.splitSettledInterest}) credits future accrual.
-        loan.interestSettled = settledCarried;
+        // #3779 — the one accrual restart, as `RepayFacet.repayPartial` makes
+        // it: the new segment starts now on the reduced principal (the term
+        // tuple is untouched, #641), and the settled interest beyond this
+        // segment's gross is carried into it (#1191, #1229).
+        LibInterestLedger.restartAccrual(loan, segmentGross);
 
-        // ── T-034 §4.5 / #2731 — the interest this partial charged counts
-        //    toward the current period (the NETTED `accrued`, never
-        //    the gross accrual; Pass-2 A3, #1191). Same rule as `repayPartial`
-        //    ({LibPeriodicInterest.creditInterestPaid}).
-        LibPeriodicInterest.creditInterestPaid(loan, loanId, accrued);
+        // ── T-034 §4.5 / #3779 — every period that is over and now has
+        //    nothing short closes inline (the one close rule,
+        //    {LibPeriodicInterest.closeCoveredPeriods}).
+        LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
 
         // ── Post-repay HF guard ──────────────────────────────────────
         // Pass-2 A2 (#1190, Codex #1229) — MONOTONICITY, not the old inverted
@@ -443,12 +544,18 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // and `actualCollateralConsumed` (not the requested amount).
         emit SwapToRepayPartialExecuted(
             loanId,
-            msg.sender,
+            actor,
             actualCollateralConsumed,
             outputAmount,
             partialPrincipal,
             adapterUsed
         );
+        if (lateFee != 0) {
+            emit PartialRepayLateFee(
+                loanId, partialPrincipal, lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
+            );
+        }
+        return (actualCollateralConsumed, outputAmount, partialPrincipal);
     }
 
     /// @dev #407 PR 4 round-1 Codex P1 #3 (2026-06-12) — consolidated

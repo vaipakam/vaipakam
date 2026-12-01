@@ -350,11 +350,20 @@ function namedPayer(
   refs: ReadonlyArray<{ event: string; arg: string }>,
   tx: TxScope,
   ownPayment = false,
+  following = false,
 ): string | null {
   // Only the event closing this event's own payment, when the rule says so.
   const end = ownPayment ? paymentEndOf(tx) : -1;
   if (ownPayment && end < 0) return null;
-  const scope = ownPayment ? [tx.events[end]!] : tx.events;
+  let scope: readonly TxScope['events'][number][] = ownPayment ? [tx.events[end]!] : tx.events;
+  if (following) {
+    // Only the events after this one, up to the next event of its own kind.
+    if (tx.self === undefined || tx.self < 0) return null;
+    const self = tx.events[tx.self]!;
+    let stop = tx.events.length;
+    for (let i = tx.self + 1; i < tx.events.length; i++) if (tx.events[i]!.name === self.name) { stop = i; break; }
+    scope = tx.events.slice(tx.self + 1, stop);
+  }
   for (const r of refs) {
     for (const e of scope) {
       if (e.name !== r.event) continue;
@@ -848,7 +857,7 @@ function rowsOf(
   for (const leg of rule.legs) {
     const rowMarks: string[] = [];
     const rowCodes: MarkCode[] = [];
-    const named = 'namedBy' in leg.party ? namedPayer(leg.party.namedBy, tx, leg.party.ownPayment === true) : null;
+    const named = 'namedBy' in leg.party ? namedPayer(leg.party.namedBy, tx, leg.party.ownPayment === true, leg.party.following === true) : null;
     if ('arg' in leg.party) {
       const p = ev.args[leg.party.arg];
       if (!isAddress(p) || lc(p) !== me) continue;

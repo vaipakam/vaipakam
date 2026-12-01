@@ -64,11 +64,7 @@
     },
     "instant_borrow_4": {
       "gas": 23649000,
-      "reason": "instant borrow taking 4 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
-    },
-    "instant_borrow_8": {
-      "gas": 45714000,
-      "reason": "instant borrow taking 8 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
+      "reason": "instant borrow taking 4 Auto-lend slots, each its own loan, on a 32M-gas network (the only kind that admits four fills); measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
     },
     "instruction_reserve_fund": {
       "gas": 210000,

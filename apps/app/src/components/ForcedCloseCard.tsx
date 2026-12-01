@@ -849,8 +849,10 @@ export function ForcedCloseCard({
   const claimNote = view.claimNote ?? copy.forcedClose.claimNote;
 
   /** Which of the three matcher-incentive statements is true for THIS
-   *  wallet. Read rather than assumed: `_executeTwoWayMatch` zeroes the
-   *  incentive for a sanctioned matcher, and `triggerDefault` is a
+   *  wallet. Read rather than assumed: the match planner
+   *  (`RiskMatchLiquidationFacet._planMatch`, #3819) sets a sanctioned
+   *  matcher's fee to zero, leaving it with the paying borrower, and
+   *  `triggerDefault` is a
    *  Tier-2 path that stays open to one, so the flagged case is a
    *  supported posture rather than an edge.
    *

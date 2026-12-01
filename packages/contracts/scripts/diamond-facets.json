@@ -68,6 +68,13 @@
     "IntegratorFacet",
     "StandingOfferCheckFacet",
     "ReferralFacet",
+    "ExitInstructionFacet",
+    "LendingBalanceFacet",
+    "BorrowingFacet",
+    "StandingInstructionPlanFacet",
+    "ExitInstructionSettingsFacet",
+    "EarlyWithdrawalSettleFacet",
+    "RewardStagingViewFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",
@@ -170,6 +177,7 @@
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",
-    "RateReference"
+    "RateReference",
+    "RateReferenceReads"
   ]
 }

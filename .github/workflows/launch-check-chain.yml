@@ -1,0 +1,97 @@
+name: Launch check (one chain)
+
+# One chain of the daily launch check (#3824); called by launch-check.yml.
+# The probe compiles and runs contracts/script/LaunchCheck.s.sol against the
+# chain, reads its verdict (.github/scripts/launch-check-verdict.mjs), and
+# hands that verdict to alert-issue.yml, which keeps one issue for the chain.
+
+on:
+  workflow_call:
+    inputs:
+      slug:
+        description: "The chain's folder name under contracts/deployments/."
+        required: true
+        type: string
+    # Named rather than inherited, so the caller hands over only these.
+    secrets:
+      LAUNCH_CHECK_RPC_URLS:
+        required: false
+      TG_OPS_BOT_TOKEN:
+        required: false
+      TG_OPS_CHAT_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    environment: main-only
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      verdict: ${{ steps.verdict.outcome }}
+      problems: ${{ steps.verdict.outputs.problems }}
+      keys: ${{ steps.verdict.outputs.keys }}
+    env:
+      SLUG: ${{ inputs.slug }}
+      RPC_URLS: ${{ secrets.LAUNCH_CHECK_RPC_URLS }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6 # pinned with the release gate (#1984)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Run the check
+        working-directory: contracts
+        # The run's output carries only the LAUNCH_CHECK_* lines the verdict
+        # reads; LAUNCH_CHECK_DETAIL stays off, so no finding detail reaches
+        # the public log or the issue. A failed run here leaves no verdict, and
+        # the alert reports the check as not running, state unknown.
+        run: |
+          case "$SLUG" in *[!a-z0-9-]*|'') echo "::error title=Launch check::bad chain slug"; exit 1 ;; esac
+          URL=$(node -e 'const u = JSON.parse(process.env.RPC_URLS || "{}")[process.argv[1]]; if (typeof u === "string" && u) process.stdout.write(u)' "$SLUG" 2>/dev/null || true)
+          if [ -z "$URL" ]; then
+            echo "::error title=Launch check::$SLUG has no RPC URL in LAUNCH_CHECK_RPC_URLS; check not running, state unknown"
+            exit 1
+          fi
+          echo "::add-mask::$URL"
+          set -o pipefail
+          CHAIN_SLUG="$SLUG" FOUNDRY_PROFILE=default forge script script/LaunchCheck.s.sol --rpc-url "$URL" \
+            > "$RUNNER_TEMP/launch-check.log" 2>&1 \
+            || { grep '^ *LAUNCH_CHECK_' "$RUNNER_TEMP/launch-check.log"; echo "::error title=Launch check::$SLUG: the check did not complete"; exit 1; }
+          grep '^ *LAUNCH_CHECK_' "$RUNNER_TEMP/launch-check.log" || true
+      - id: verdict
+        run: node .github/scripts/launch-check-verdict.mjs "$RUNNER_TEMP/launch-check.log" "$SLUG"
+
+  alert:
+    needs: probe
+    if: always()
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      # A probe that died before the verdict step ran is "broken"; the
+      # verdict step's own failure with keys is a difference.
+      probe-result: ${{ needs.probe.result }}
+      verdict: ${{ needs.probe.outputs.verdict }}
+      problems: ${{ needs.probe.outputs.problems }}
+      keys: ${{ needs.probe.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: 'Launch check: ${{ inputs.slug }} differs from the launch list'
+      unhealthy-intro: 'The daily launch check found ${{ inputs.slug }} differing from the launch list, or a part it could not read (unknown is never a pass):'
+      unhealthy-headline: 'Launch check: ${{ inputs.slug }} differs'
+      healthy-comment: 'The chain agrees with the launch list again'
+      broken-title: 'Launch check: ${{ inputs.slug }} check not running'
+      broken-body: 'The daily launch check failed before it could judge this chain (no RPC URL, a build failure or an RPC failure), so its state is UNKNOWN, not known to differ. The run log says what broke.'
+      broken-headline: 'Launch check: ${{ inputs.slug }} not running (state unknown)'
+      footer: 'This issue closes itself when the chain agrees. See .github/workflows/launch-check.yml (#3824).'
+      marker: 'launch-check-${{ inputs.slug }}'
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}
