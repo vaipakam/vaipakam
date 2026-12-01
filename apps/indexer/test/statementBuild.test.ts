@@ -123,7 +123,15 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'PaymentCreditedToVault.fromAnotherWallet': { amount: '500' },
   'VaultOutflow.sent': { class_: 16 },
   'VaultOutflow.received': { class_: 16 },
+  'VaultOutflow.offerEscrowSent': { class_: 20, amount: '700', delivered: '690' },
+  'VaultOutflow.offerEscrowReceived': { class_: 20, owner: LENDER, amount: '700', delivered: '690' },
 };
+
+/** The holder of an offer's position token, other than its creator. */
+const OFFER_HOLDER = '0x' + 'f5'.repeat(20);
+/** The offer event after an offer-holder vault move that names the holder it paid. */
+const offerEscrowReturned = (holder = OFFER_HOLDER, over: Record<string, unknown> = {}, o: { tx?: string; loanId?: number | null } = {}) =>
+  ev('OfferEscrowReturned', { offerId: '5', positionToken: '9', holder, asset: USDC, tokenId: '0', amount: '700', ...over }, o);
 
 /** Same-transaction companions a rule's `when` needs (the rules without one need none). */
 const COMPANIONS: Record<string, () => StatementEvent[]> = {
@@ -143,6 +151,8 @@ const COMPANIONS: Record<string, () => StatementEvent[]> = {
     },
   ],
   'FallbackCustodyMoved.toLender': () => [custodyOut(USDC, '1111')],
+  'VaultOutflow.offerEscrowSent': () => [offerEscrowReturned()],
+  'VaultOutflow.offerEscrowReceived': () => [offerEscrowReturned()],
 };
 
 /** Distinct values for every field a rule reads, so each figure is checkable. */
@@ -214,6 +224,8 @@ describe('statement rows: one test per mapping row', () => {
               ? INTEGRATOR_PAYOUT
               : 'recordBorrower' in leg.party
                 ? BORROWER
+                : 'namedBy' in leg.party && leg.party.holder === undefined
+                ? OFFER_HOLDER
                 : leg.party.holder === 'lender'
                 ? LENDER
                 : BORROWER;
@@ -1728,5 +1740,59 @@ describe('statement rows: interest paid from a wallet names its payer', () => {
     const rows = paid(BORROWER, e);
     expect(rows.map((r) => r.amount)).toEqual(['25']);
     expect(rows[0]!.markCodes).toContain('holder-derived');
+  });
+});
+
+describe('statement rows: an offer’s set-aside amount follows its position token (wave 3)', () => {
+  const CREATOR = LENDER;
+  const offerMove = (over: Record<string, unknown> = {}, o: { tx?: string } = {}) =>
+    ev('VaultOutflow', { owner: CREATOR, vault: '0x' + 'f1'.repeat(20), asset: USDC, tokenId: '0', amount: '700', delivered: '690', to: '0x' + 'f6'.repeat(20), class_: 20, reason: 0, ref: '5', ...over }, { loanId: null, ...o });
+  const rowsOf = (wallet: string, events: StatementEvent[]) =>
+    buildStatement(input(wallet, events)).rows.map((r) => [r.kind, r.direction, r.amount, r.asset]);
+
+  it('states a return to another holder on both wallets, each with its own figure', () => {
+    const events = [offerMove(), offerEscrowReturned(OFFER_HOLDER, {}, { loanId: null })];
+    expect(rowsOf(CREATOR, events)).toEqual([['Offer’s set-aside amount sent to its token’s holder', 'out', '700', USDC]]);
+    expect(rowsOf(OFFER_HOLDER, events)).toEqual([['Offer’s set-aside amount received as its token’s holder', 'in', '690', USDC]]);
+    expect(rowsOf(BUYER, events)).toEqual([]);
+  });
+
+  it('states nothing for a return inside the creator’s own vault', () => {
+    const same = [offerMove(), offerEscrowReturned(CREATOR, {}, { loanId: null })];
+    expect(rowsOf(CREATOR, same)).toEqual([]);
+    // A refinance request's amount is released in its own vault, never moved.
+    const own = [offerMove({ class_: 19 }), offerEscrowReturned(OFFER_HOLDER, {}, { loanId: null })];
+    expect(rowsOf(CREATOR, own)).toEqual([]);
+    expect(rowsOf(OFFER_HOLDER, own)).toEqual([]);
+  });
+
+  it('states a held amount only when its holder collects it', () => {
+    const held = ev('OfferRefundHeld', { offerId: '5', positionToken: '9', holder: OFFER_HOLDER, asset: USDC, tokenId: '0', amount: '700' }, { loanId: null });
+    expect(rowsOf(OFFER_HOLDER, [held])).toEqual([]);
+    expect(rowsOf(CREATOR, [held])).toEqual([]);
+    const tx = '0x' + 'c'.repeat(64);
+    const collect = [
+      offerMove({ ref: '0' }, { tx }),
+      ev('OfferRefundCollected', { positionToken: '9', holder: OFFER_HOLDER, asset: USDC, tokenId: '0', amount: '700' }, { tx, loanId: null }),
+    ];
+    expect(rowsOf(CREATOR, collect).map((r) => [r[1], r[2]])).toEqual([['out', '700']]);
+    expect(rowsOf(OFFER_HOLDER, collect).map((r) => [r[1], r[2]])).toEqual([['in', '690']]);
+  });
+
+  it('pairs each move with its own event, never another refund’s', () => {
+    const OTHER = '0x' + 'f7'.repeat(20);
+    const events = [
+      offerMove(),
+      offerEscrowReturned(OFFER_HOLDER, {}, { loanId: null }),
+      offerMove({ amount: '300', delivered: '300' }),
+      offerEscrowReturned(OTHER, { amount: '300' }, { loanId: null }),
+    ];
+    expect(rowsOf(OFFER_HOLDER, events).map((r) => r[2])).toEqual(['690']);
+    expect(rowsOf(OTHER, events).map((r) => r[2])).toEqual(['300']);
+    expect(rowsOf(CREATOR, events).map((r) => r[2])).toEqual(['700', '300']);
+    // A move whose event states another figure is not paired with it.
+    const mismatch = [offerMove(), offerEscrowReturned(OFFER_HOLDER, { amount: '701' }, { loanId: null })];
+    expect(rowsOf(CREATOR, mismatch)).toEqual([]);
+    expect(rowsOf(OFFER_HOLDER, mismatch)).toEqual([]);
   });
 });

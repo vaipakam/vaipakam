@@ -72,7 +72,11 @@ export type PartyRef =
    */
   | {
       namedBy: ReadonlyArray<{ event: string; arg: string }>;
-      holder: LoanSide;
+      /**
+       * Absent where no loan side stands behind the move (an offer's
+       * set-aside amount): with no companion naming the party, no row.
+       */
+      holder?: LoanSide;
       /**
        * Read the name only from the event that ends this event's own payment
        * (a transaction may carry several payments, each paid by its own
@@ -310,6 +314,7 @@ const OUTFLOW_OWNER_ALLOWLISTED = 1;
 const OUTFLOW_LIQUIDATION_BUYER = 9;
 const OUTFLOW_CLAIM_CUSTODY = 13;
 const OUTFLOW_RECOVERY = 16;
+const OUTFLOW_OFFER_HOLDER = 20;
 
 const lower = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
 
@@ -324,6 +329,38 @@ const outflowToAnotherWallet = (a: Args): boolean => {
   const to = lower(a.to);
   if (c === OUTFLOW_RECOVERY) return true;
   return (c === OUTFLOW_OWNER || c === OUTFLOW_OWNER_ALLOWLISTED) && to !== '' && to !== lower(a.owner);
+};
+
+/** The offer events that state a set-aside amount reaching its token's holder's vault. */
+const OFFER_REFUND_PAID = ['OfferEscrowReturned', 'OfferRefundCollected'] as const;
+
+/**
+ * The offer refund event a VaultOutflow of the offer-holder class belongs to:
+ * the first OfferEscrowReturned or OfferRefundCollected after it and before
+ * the next VaultOutflow, when the two agree on asset and amount (the contract
+ * emits the move and then its event, one pair per refund). Null otherwise.
+ */
+function offerRefundOf(tx: TxScope, at: number): Args | null {
+  const outflow = tx.events[at]!.args;
+  for (let j = at + 1; j < tx.events.length; j++) {
+    const e = tx.events[j]!;
+    if (e.name === 'VaultOutflow') return null;
+    if (!(OFFER_REFUND_PAID as readonly string[]).includes(e.name)) continue;
+    return lower(e.args.asset) === lower(outflow.asset) && num(e.args.amount) === num(outflow.amount) ? e.args : null;
+  }
+  return null;
+}
+
+/**
+ * Whether a VaultOutflow moved an offer's set-aside amount from its creator's
+ * vault into the vault of a DIFFERENT wallet, the holder of the offer's
+ * position token. A return inside the creator's own vault (the creator still
+ * holds the token) moves nothing between wallets.
+ */
+const offerEscrowToAnotherWallet = (a: Args, tx: TxScope): boolean => {
+  if (Number(a.class_) !== OUTFLOW_OFFER_HOLDER || tx.self === undefined || tx.self < 0) return false;
+  const refund = offerRefundOf(tx, tx.self);
+  return refund !== null && lower(refund.holder) !== '' && lower(refund.holder) !== lower(a.owner);
 };
 
 /**
@@ -1819,6 +1856,34 @@ export const ROW_RULES: readonly RowRule[] = [
     },
     legs: [{ party: { arg: 'account' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
   },
+  // An offer's set-aside amount follows the offer's position token: when the
+  // token has a holder other than the offer's creator, a return (or the
+  // holder collecting what was held for it) moves the amount from the
+  // creator's vault into the holder's. The move states what left and what
+  // arrived; the offer event after it names the holder.
+  {
+    id: 'VaultOutflow.offerEscrowSent',
+    event: 'VaultOutflow',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a, tx) => offerEscrowToAnotherWallet(a, tx),
+    legs: [{ party: { arg: 'owner' }, direction: 'out', kind: 'Offer’s set-aside amount sent to its token’s holder', side: null }],
+  },
+  {
+    id: 'VaultOutflow.offerEscrowReceived',
+    event: 'VaultOutflow',
+    amount: { arg: 'delivered' },
+    asset: { arg: 'asset' },
+    when: (a, tx) => offerEscrowToAnotherWallet(a, tx),
+    legs: [
+      {
+        party: { namedBy: OFFER_REFUND_PAID.map((event) => ({ event, arg: 'holder' })), following: true },
+        direction: 'in',
+        kind: 'Offer’s set-aside amount received as its token’s holder',
+        side: null,
+      },
+    ],
+  },
   // A position token that changed hands takes its backing with it: the
   // previous holder's vault sends it to the new holder's. The event states
   // what the new holder's vault received.
@@ -2068,6 +2133,12 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   OfferCanceled: 'An offer cancelled; its assets stay in the creator’s own vault.',
   OfferCanceledDetails: 'An offer cancelled; its assets stay in the creator’s own vault.',
   OfferConsumedBySale: 'An offer used by a sale whose events state the amounts.',
+  OfferEscrowReturned:
+    'An offer’s set-aside amount returned to its token’s holder; a move from the creator’s vault to another wallet’s is stated by its VaultOutflow, and a return inside the creator’s own vault moves nothing.',
+  OfferRefundCollected:
+    'A held set-aside amount collected by the offer token’s holder; the move from the creator’s vault to another wallet’s is stated by its VaultOutflow.',
+  OfferRefundHeld: 'The amount stays in the creator’s vault, held for the offer token; it is stated when its holder collects it.',
+  OfferFullTariffConsentBy: 'A consent setting; moves nothing.',
   OfferKeeperEnabled: 'A setting; moves nothing.',
   OfferPriceGuardSet: 'A setting; moves nothing.',
   CollectionOfferCreated: 'An offer; moves nothing until filled.',

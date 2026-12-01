@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "매칭 인센티브 수령",
         "matcherFeeReceived": "매처 수수료 수령",
         "notificationFeePaid": "알림 수수료 지급",
+        "offerSetAsideReceived": "오퍼용으로 따로 둔 금액을 해당 토큰 보유자로서 받음",
+        "offerSetAsideSent": "오퍼용으로 따로 둔 금액을 해당 토큰 보유자에게 보냄",
         "openingFeePaid": "개설 수수료 지급",
         "perkPaidInVpfi": "혜택을 VPFI로 지급",
         "principalLent": "원금 대여",

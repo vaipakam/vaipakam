@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "マッチのインセンティブを受領",
         "matcherFeeReceived": "マッチャー手数料を受領",
         "notificationFeePaid": "通知手数料を支払い",
+        "offerSetAsideReceived": "オファーのために取り置いた金額をそのトークンの保有者として受領",
+        "offerSetAsideSent": "オファーのために取り置いた金額をそのトークンの保有者へ送金",
         "openingFeePaid": "開設手数料を支払い",
         "perkPaidInVpfi": "特典をVPFIで支払い",
         "principalLent": "元本を貸付",

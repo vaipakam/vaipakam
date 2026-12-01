@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "Incitation d’appariement reçue",
         "matcherFeeReceived": "Frais d’apparieur reçus",
         "notificationFeePaid": "Frais de notification payés",
+        "offerSetAsideReceived": "Montant mis de côté pour l’offre reçu en tant que détenteur de son jeton",
+        "offerSetAsideSent": "Montant mis de côté pour l’offre envoyé au détenteur de son jeton",
         "openingFeePaid": "Frais d’ouverture payés",
         "perkPaidInVpfi": "Avantage payé en VPFI",
         "principalLent": "Capital prêté",

@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "استلام حافز المطابقة",
         "matcherFeeReceived": "استلام رسوم المُطابِق",
         "notificationFeePaid": "دفع رسوم الإشعارات",
+        "offerSetAsideReceived": "المبلغ المخصص للعرض استُلم بصفتك حامل رمزه",
+        "offerSetAsideSent": "المبلغ المخصص للعرض أُرسل إلى حامل رمزه",
         "openingFeePaid": "دفع رسوم الفتح",
         "perkPaidInVpfi": "دفع ميزة بعملة VPFI",
         "principalLent": "إقراض أصل المبلغ",

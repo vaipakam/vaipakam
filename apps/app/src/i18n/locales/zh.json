@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "收到撮合激励",
         "matcherFeeReceived": "收到撮合方费用",
         "notificationFeePaid": "支付通知费",
+        "offerSetAsideReceived": "以代币持有人身份收到为报价预留的金额",
+        "offerSetAsideSent": "为报价预留的金额已发送给其代币持有人",
         "openingFeePaid": "支付开立费",
         "perkPaidInVpfi": "以 VPFI 支付权益",
         "principalLent": "出借本金",

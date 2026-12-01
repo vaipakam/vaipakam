@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "Incentivo de emparejamiento recibido",
         "matcherFeeReceived": "Comisión de emparejador recibida",
         "notificationFeePaid": "Comisión de notificación pagada",
+        "offerSetAsideReceived": "Importe apartado de la oferta recibido como titular de su token",
+        "offerSetAsideSent": "Importe apartado de la oferta enviado al titular de su token",
         "openingFeePaid": "Comisión de apertura pagada",
         "perkPaidInVpfi": "Ventaja pagada en VPFI",
         "principalLent": "Capital prestado",

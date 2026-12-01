@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "Abgleich-Anreiz erhalten",
         "matcherFeeReceived": "Matcher-Gebühr erhalten",
         "notificationFeePaid": "Benachrichtigungsgebühr bezahlt",
+        "offerSetAsideReceived": "Für das Angebot zurückgelegter Betrag als Inhaber seines Tokens erhalten",
+        "offerSetAsideSent": "Für das Angebot zurückgelegter Betrag an den Inhaber seines Tokens gesendet",
         "openingFeePaid": "Eröffnungsgebühr bezahlt",
         "perkPaidInVpfi": "Vorteil in VPFI bezahlt",
         "principalLent": "Kapital verliehen",

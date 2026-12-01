@@ -8697,6 +8697,8 @@ const copySource = {
       matchIncentiveReceived: 'Match incentive received',
       matcherFeeReceived: 'Matcher fee received',
       notificationFeePaid: 'Notification fee paid',
+      offerSetAsideReceived: 'Offer’s set-aside amount received as its token’s holder',
+      offerSetAsideSent: 'Offer’s set-aside amount sent to its token’s holder',
       openingFeePaid: 'Opening fee paid',
       perkPaidInVpfi: 'Perk paid in VPFI',
       principalLent: 'Principal lent',

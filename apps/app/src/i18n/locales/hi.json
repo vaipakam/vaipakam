@@ -4476,6 +4476,8 @@
         "matchIncentiveReceived": "मिलान प्रोत्साहन प्राप्त",
         "matcherFeeReceived": "मैचर शुल्क प्राप्त",
         "notificationFeePaid": "सूचना शुल्क चुकाया",
+        "offerSetAsideReceived": "ऑफर के लिए अलग रखी गई राशि उसके टोकन धारक के रूप में प्राप्त हुई",
+        "offerSetAsideSent": "ऑफर के लिए अलग रखी गई राशि उसके टोकन धारक को भेजी गई",
         "openingFeePaid": "आरंभ शुल्क चुकाया",
         "perkPaidInVpfi": "लाभ VPFI में चुकाया",
         "principalLent": "मूलधन उधार दिया",

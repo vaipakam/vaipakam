@@ -871,11 +871,14 @@ function rowsOf(
       // The loan record's borrower, from the events that set it: the wallet
       // whose vault paid, whoever held the borrower token.
       if (recordBorrowerAt(input.events, opening, loanId, ev) !== me) continue;
+    } else if ('namedBy' in leg.party && leg.party.holder === undefined) {
+      // Only a companion names this party; with none, no row is placed.
+      continue;
     } else {
       if (loanId === null) continue;
       // A record borrower the index cannot establish (no opening names it) is
       // placed with the borrower position's holder, marked as such.
-      const role: LoanSide = 'recordBorrower' in leg.party ? 'borrower' : leg.party.holder;
+      const role: LoanSide = 'recordBorrower' in leg.party ? 'borrower' : (leg.party.holder ?? 'borrower');
       const at = 'beforeTx' in leg.party && leg.party.beforeTx ? txStartOf(input.events, ev) : ev;
       const h = holderAt(input.acquisitions, loanId, role, at);
       if (!h) continue;
