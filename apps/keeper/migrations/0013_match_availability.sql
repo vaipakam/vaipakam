@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS match_availability_episode (
   first_available_at  INTEGER,
   last_available_at   INTEGER,
   last_seen_at        INTEGER NOT NULL,
+  -- The last look that spent the run's preview budget on this loan, answered
+  -- or not. A run with more loans in the window than its budget previews the
+  -- longest-unpreviewed first, so every episode is read in turn.
+  last_previewed_at   INTEGER,
   -- NULL while the loan is in the window.
   ended_at            INTEGER,
   -- matched: closed by an internal match. cured: still open, no longer

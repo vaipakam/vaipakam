@@ -132,6 +132,7 @@ export function classifyLook(r: LoanReading, cfg: { enabled: boolean; windowBps:
 interface OpenEpisode {
   id: number;
   loan_id: string;
+  last_previewed_at: number | null;
 }
 
 /** What the module needs; every chain read is at `block`. */
@@ -188,7 +189,7 @@ export async function observeMatchAvailability(
   const open = (
     await deps.keeperDb
       .prepare(
-        `SELECT id, loan_id FROM match_availability_episode
+        `SELECT id, loan_id, last_previewed_at FROM match_availability_episode
           WHERE chain_id = ? AND diamond = ? AND ended_at IS NULL`,
       )
       .bind(deps.chainId, diamond)
@@ -253,7 +254,9 @@ async function look(
   ]);
   const results = await batchedRead(client, calls, `match-availability chain=${deps.chainName}`, block);
 
-  let previews = 0;
+  // Every open episode is checked for its end; the in-window loans wait for
+  // the preview budget below.
+  const inWindow: { id: bigint; key: string; l: Extract<Look, { kind: 'in-window' }>; episode: OpenEpisode | undefined }[] = [];
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i]!;
     const key = id.toString();
@@ -268,23 +271,44 @@ async function look(
       }
       continue;
     }
-    report.inWindow += 1;
-    let preview: MatchPreview = 'unknown';
-    if (previews < MAX_PREVIEWS && nowMs() < deps.deadlineMs) {
-      previews += 1;
-      preview = await previewMatchLiquidation({
+    inWindow.push({ id, key, l, episode });
+  }
+
+  // The budget goes to the longest-unpreviewed loans first: a loan new to the
+  // window, or an episode never previewed, before one previewed earlier. So
+  // with more loans in the window than the budget, the budget rotates and
+  // every episode is read in turn, rather than the same leading ones on every
+  // run. The sort is stable, so ties keep the look's order (open episodes,
+  // then the riskiest new loans).
+  const order = inWindow
+    .map((w, i) => ({ i, at: w.episode?.last_previewed_at ?? null }))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at === null ? -1 : b.at === null ? 1 : a.at - b.at))
+    .map((x) => x.i);
+  const previewOf = new Map<number, MatchPreview>();
+  for (const i of order) {
+    if (previewOf.size >= MAX_PREVIEWS || nowMs() >= deps.deadlineMs) break;
+    previewOf.set(
+      i,
+      await previewMatchLiquidation({
         client,
         diamond: deps.diamond,
         account: deps.keeper,
-        loanId: id,
+        loanId: inWindow[i]!.id,
         blockNumber: block,
-      });
-    }
+      }),
+    );
+  }
+
+  for (let i = 0; i < inWindow.length; i++) {
+    const { key, l, episode } = inWindow[i]!;
+    report.inWindow += 1;
+    const previewed = previewOf.has(i);
+    const preview: MatchPreview = previewOf.get(i) ?? 'unknown';
     if (preview === 'match') report.previews.match += 1;
     else if (preview === 'no-match') report.previews.noMatch += 1;
     else report.previews.unread += 1;
     if (!episode) report.opened += 1;
-    await recordInWindow(deps, diamond, key, episode?.id ?? null, l, preview);
+    await recordInWindow(deps, diamond, key, episode?.id ?? null, l, preview, previewed);
   }
 }
 
@@ -312,6 +336,7 @@ async function recordInWindow(
   episodeId: number | null,
   l: Extract<Look, { kind: 'in-window' }>,
   preview: MatchPreview,
+  previewed: boolean,
 ): Promise<void> {
   const answered = preview === 'unknown' ? 0 : 1;
   const available = preview === 'match' ? 1 : 0;
@@ -321,8 +346,9 @@ async function recordInWindow(
       .prepare(
         `INSERT INTO match_availability_episode
            (chain_id, diamond, loan_id, opened_at, opened_block, open_ltv_bps, ceiling_bps,
-            looks, available_looks, unread_looks, first_available_at, last_available_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            looks, available_looks, unread_looks, first_available_at, last_available_at, last_seen_at,
+            last_previewed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         deps.chainId,
@@ -338,6 +364,7 @@ async function recordInWindow(
         available ? at : null,
         available ? at : null,
         at,
+        previewed ? at : null,
       )
       .run();
     return;
@@ -348,10 +375,11 @@ async function recordInWindow(
           SET looks = looks + ?, available_looks = available_looks + ?, unread_looks = unread_looks + ?,
               first_available_at = CASE WHEN ? = 1 THEN COALESCE(first_available_at, ?) ELSE first_available_at END,
               last_available_at = CASE WHEN ? = 1 THEN ? ELSE last_available_at END,
-              last_seen_at = ?
+              last_seen_at = ?,
+              last_previewed_at = CASE WHEN ? = 1 THEN ? ELSE last_previewed_at END
         WHERE id = ?`,
     )
-    .bind(answered, available, 1 - answered, available, at, available, at, at, episodeId)
+    .bind(answered, available, 1 - answered, available, at, available, at, at, previewed ? 1 : 0, at, episodeId)
     .run();
 }
 
