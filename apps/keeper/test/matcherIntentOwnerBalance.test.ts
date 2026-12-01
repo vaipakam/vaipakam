@@ -1,0 +1,126 @@
+/**
+ * Two Auto-lend slots of one owner on one asset share the owner's lending
+ * balance. The intent pass plans each fill against what the run has left of
+ * that balance, so a second slot is never sized against the whole of it after
+ * the first slot drew from it (W2 security review, low).
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { multicallFromReads } from './helpers/multicallFromReads';
+import { runIntentFillPass, sizeIntentFill } from '../src/matcher';
+
+const SOLVER = '0x00000000000000000000000000000000000000aa';
+const DIAMOND = '0x00000000000000000000000000000000000000d1';
+const LEND = '0x00000000000000000000000000000000000000c1';
+const COLL = '0x00000000000000000000000000000000000000c2';
+const OWNER = '0x0000000000000000000000000000000000000001';
+
+function slot(n: number, couldFill: bigint) {
+  return {
+    owner: OWNER, lendingAsset: LEND, collateralAsset: COLL, slot: n, maxExposure: 10n ** 24n, minRateBps: 0n,
+    maxInitLtvBps: 8000, maxDurationDays: 365, minFillAmount: 1n, requiresKeeperAuth: false, lendUntil: 0n,
+    acceptsProRata: false, livePrincipal: 0n, couldFill,
+  };
+}
+
+function borrower(id: bigint, amount: bigint, amountMax: bigint) {
+  return {
+    id, creator: `0x${(0xbb00 + Number(id)).toString(16).padStart(40, '0')}`, offerType: 1, accepted: false,
+    assetType: 0, collateralAssetType: 0, lendingAsset: LEND, collateralAsset: COLL, durationDays: 30n, amount,
+    amountMax, amountFilled: 0n, interestRateBpsMax: 1000n, fillMode: 0, useFullTermInterest: true,
+    allowsPartialRepay: false,
+  };
+}
+
+/** One owner with `balance` to lend and two slots that each read the whole of
+ *  it. `mined` false leaves every send in flight: the receipt never comes, so
+ *  the chain's balance (and each later preview's) still shows it unspent. */
+function fakeCtx(balance: bigint, mined = true) {
+  let left = balance;
+  const previews: bigint[] = [];
+  const fills: bigint[] = [];
+  const client = {
+    readContract: vi.fn(async (req: { functionName: string; args: readonly unknown[] }) => {
+      switch (req.functionName) {
+        case 'keepersPaused':
+          return false;
+        case 'getFundedBalances': {
+          const [offset, limit] = req.args as readonly [bigint, bigint];
+          const rows = [{ owner: OWNER, lendingAsset: LEND, balance, activeSlots: 2n }];
+          return [rows.slice(Number(offset), Number(offset + limit)), BigInt(rows.length)];
+        }
+        case 'getOwnerAssetSlots':
+          return [slot(0, balance), slot(1, balance)];
+        case 'previewIntent': {
+          const amount = req.args[7] as bigint;
+          previews.push(amount);
+          const ok = amount <= left;
+          return {
+            ok, intentError: ok ? 0 : 9, matchError: 0, riskBlock: 0,
+            matchAmount: ok ? amount : 0n, matchRateBps: 500n, reqCollateral: 1n, lendingBalance: left,
+          };
+        }
+        default:
+          throw new Error(`unexpected read ${req.functionName}`);
+      }
+    }),
+    waitForTransactionReceipt: vi.fn(async () => {
+      if (!mined) throw new Error('timed out');
+      left -= fills[fills.length - 1];
+      return { status: 'success', logs: [] };
+    }),
+  };
+  Object.assign(client, { multicall: multicallFromReads(client.readContract) });
+  const wallet = {
+    account: { address: SOLVER, type: 'local' },
+    chain: undefined,
+    writeContract: vi.fn(async (req: { args: readonly unknown[] }) => {
+      fills.push(req.args[5] as bigint);
+      return `0x${'ab'.repeat(32)}`;
+    }),
+  };
+  return { ctx: { client, wallet, diamond: DIAMOND, chainId: 84532 } as never, previews, fills };
+}
+
+async function run(c: ReturnType<typeof fakeCtx>, book: ReturnType<typeof borrower>[]) {
+  const quiet = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')].map((s) =>
+    s.mockImplementation(() => {}),
+  );
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+  try {
+    return await runIntentFillPass(c.ctx, book as never, () => false, 0, 0, new Set());
+  } finally {
+    now.mockRestore();
+    for (const s of quiet) s.mockRestore();
+  }
+}
+
+describe('sizeIntentFill — what the run has left of the owner balance', () => {
+  it('caps the fill at the balance left, and finds none below the borrower minimum', () => {
+    const b = borrower(1n, 10n, 100n);
+    expect(sizeIntentFill(slot(0, 150n) as never, b as never)).toBe(100n);
+    expect(sizeIntentFill(slot(0, 150n) as never, b as never, 50n)).toBe(50n);
+    expect(sizeIntentFill(slot(0, 150n) as never, b as never, 5n)).toBeNull();
+  });
+});
+
+describe('runIntentFillPass — two slots of one owner share one balance', () => {
+  it('sizes the second slot from what the first left', async () => {
+    const c = fakeCtx(150n);
+    await run(c, [borrower(1n, 10n, 100n), borrower(2n, 10n, 100n)]);
+    expect(c.fills).toEqual([100n, 50n]);
+    expect(c.previews).toEqual([100n, 50n]);
+  });
+
+  it('plans no second fill when nothing the borrower would take is left', async () => {
+    const c = fakeCtx(150n);
+    await run(c, [borrower(1n, 10n, 100n), borrower(2n, 60n, 100n)]);
+    expect(c.fills).toEqual([100n]);
+    expect(c.previews).toEqual([100n]);
+  });
+
+  it('counts a fill still in flight as drawn, though the next preview shows the balance whole', async () => {
+    const c = fakeCtx(150n, false);
+    await run(c, [borrower(1n, 10n, 100n), borrower(2n, 10n, 100n)]);
+    expect(c.fills).toEqual([100n, 50n]);
+  });
+});
