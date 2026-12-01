@@ -7,7 +7,7 @@
 ## 1. What was approved
 
 1. **The refactor's order of goals:** security, then a simple structure that reads well, then gas where it costs no clarity. Written into `RefactorRulesDesign.md`.
-2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features, on top-tier assets only. NFT rentals follow as phase 1a and the token's fee discounts and recycling as phase 1b. Later features are left out of the deployed contracts, not switched off inside them.
+2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features, on top-tier assets only. NFT rentals follow as phase 1a and the token's fee discounts as phase 1b. Recycling and the reward programme follow together as phase 2, in one review. Later features are left out of the deployed contracts, not switched off inside them.
 3. **A change table with locking in steps:** everything that can change is listed once, in one of four classes, and the audit checks that nothing can change by a route the table does not list. The lending logic launches replaceable under a long published wait and is locked later by one-way steps that are already in the audited code.
 4. **An audit pack** readable in ten minutes.
 
@@ -28,7 +28,7 @@
 - **The Diamond's facets**, by a cut from its owner (the timelock after handover). A facet runs in the Diamond's storage, so one new facet can write any stored figure. Locking some facets and leaving the cut open therefore bounds nothing: this was ruled on 2026-11-19.
 - **Settings**, by role-gated setters: about 260 role or owner checks across 47 facets. Many carry limits in the code; the limits are not listed in one place.
 - **Switches**, in the same setters.
-- **Thirteen upgradeable (UUPS) contracts**: the token and its cross-network contracts, the backstop vault, the aggregator adapter and the collateral listing executor. Of these, phase 1 deploys none; phase 1b brings the token and its cross-network contracts.
+- **Thirteen upgradeable (UUPS) contracts**: the token and its cross-network contracts, the backstop vault, the aggregator adapter and the collateral listing executor. Of these, phase 1 deploys none; phase 1b brings the token and the cross-network contracts its tier message needs; phase 2 brings the rest.
 
 **What does not exist yet**
 
@@ -47,9 +47,11 @@ Recorded in `RefactorRulesDesign.md` section 2. In short: no change may weaken a
 Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and named two additions that follow it, each with its own review:
 
 - **Phase 1a: NFT rentals.**
-- **Phase 1b: the token's fee discounts and recycling.**
+- **Phase 1b: the token's fee discounts.**
 
-Loans on collateral without a price, and every other feature, are later phases. The reward programme comes after 1b.
+The owner proposed on 2026-12-01 that recycling leaves 1b and is reviewed with the reward programme in one round, **phase 2**. Section 4.3 gives what the code shows: the hold discounts stand without recycling, and the reward programme does not stand without it, so the two belong together.
+
+Loans on collateral without a price, and every other feature, are later phases.
 
 ### 4.2 The table
 
@@ -70,23 +72,32 @@ Lines of code on main today, by file, counted without comments and blank lines. 
 | Default, liquidation and the fallback | 19 | 2,717 | | |
 | Risk rules: loan-to-value, health factor, concentration, risk access | 6 | 1,151 | | |
 | Prices and the unit of account | 20 | 3,841 | | |
-| Fees, treasury and integrator share | 17 | 1,887 | | |
+| Fees, treasury and integrator share | 15 | 1,529 | | |
 | Sanctions, Terms, profile and keeper approvals | 13 | 2,734 | | |
 | Governance contracts | 7 | 1,434 | | |
 | Read-only views and metrics | 4 | 1,869 | | |
 | NFT rentals (branches inside the files above, see 4.3) | 0 | −(1,000 to 1,500) | 1,000 to 1,500 | |
-| The token, hold discounts, the tier record and recycling | 26 | | | 5,326 |
-| **Total** | **256** | **about 43,500 to 44,000** | **about 1,000 to 1,500** | **5,326** |
+| The token, hold discounts, the tier record and its message to other networks | 17 | | | 2,529 |
+| The tier message's share of the cross-network messenger (inside a phase 2 file today, see 4.3) | 0 | | | 200 to 400 |
+| **Total** | **245** | **about 43,200 to 43,700** | **about 1,000 to 1,500** | **about 2,700 to 2,900** |
 
-The seventeen phase 1 rows sum to 45,036 lines with the rental branches still inside them.
+The seventeen phase 1 rows sum to 44,678 lines with the rental branches still inside them.
 
 Not yet on main and to be added when the batch lands: the lending balance, borrowing intents, and the batch's changes to the features above.
+
+**Phase 2, one review**
+
+| Feature | Files | Lines |
+| --- | ---: | ---: |
+| Recycling: the recycle ledger, the return of the token to Base, buyback | 9 | 2,797 |
+| Fees paid in the token (the full tariff), whose receipts are what recycling books | 2 | 358 |
+| Reward programme, with its cross-network accounting | 48 | 19,699 |
+| **Total phase 2** | **59** | **22,854** |
 
 **Later phases**
 
 | Feature | Files | Lines |
 | --- | ---: | ---: |
-| Reward programme, with its cross-network accounting | 48 | 19,699 |
 | NFT as collateral: collection offers and collateral sales | 25 | 4,988 |
 | Standing instructions, auto-extension and auto-refinance | 5 | 1,527 |
 | Swap-to-repay and limit-order intents | 7 | 1,362 |
@@ -100,7 +111,7 @@ Not yet on main and to be added when the batch lands: the lending balance, borro
 | Consolidation | 2 | 347 |
 | Discounted liquidation route | 2 | 250 |
 | Paid notifications and priority routing | 3 | 188 |
-| **Total later** | **116** | **32,851** |
+| **Total later** | **68** | **13,152** |
 
 Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. Flash loans and the rate auction are designed and not on main.
 
@@ -114,13 +125,24 @@ Loans on collateral without a price have no files of their own: they are branche
 
 Offer creation, acceptance and the loan record carry the rental's fields. In the phase 1 build an offer whose lent asset is an NFT is refused at creation by name, and those branches are absent.
 
-**Phase 1b, the token's fee discounts and recycling.** Phase 1 charges every fee with no hold discount. Three places in phase 1 code reach this feature today:
+**Phase 1b, the token's fee discounts.** Phase 1 charges every fee with no hold discount. Three places in phase 1 code reach this feature today:
 
 1. the tier record refresh inside every tracked balance write;
 2. the lender entry stamp on every mint and transfer of a lender position;
 3. the discount read where a fee is sized, at acceptance and at settlement.
 
 Leaving them out is cleaner than a switch. Each becomes a named extension point (section 4.6): "a tracked balance changed", "a lender position has a holder", and "the fee discount for this party". With nothing installed the first two do nothing and the third answers zero. The third changes the size of a fee, so its bound is phase 1 code and class A: the answer is clamped to the coded ceiling whatever is installed. A lender position opened before 1b is installed has no entry stamp and so reads as no discount, which is the existing rule for an entry that names someone else.
+
+**Why 1b can stand without recycling, and what has to be separated first.** Read from main on 2026-12-01:
+
+- *The hold discount does not touch recycling.* The tier read, the tier record, the lender entry stamp, the discount read and the deposit and withdrawal of the token into a vault make no call into the recycle ledger or the reward code. A hold discount only makes a fee smaller; no token is paid, so nothing is booked for recycling.
+- *The reward programme does not stand without recycling.* Fifteen reward files call the recycle ledger: rewards are paid out of what recycling books. Reviewing recycling in 1b and the rewards later would mean reviewing the ledger twice, once without the code that spends from it. One round for both is the cleaner cut.
+- *Fees paid in the token belong with recycling.* The full tariff takes a party's fee in the token and credits it to the recycle ledger in the same step, so it is the source recycling books from. It moves to phase 2 with it (358 lines, counted under fees before). In phases 1 and 1b every fee is charged in the lending asset, with the hold discount from 1b on. The call from loan opening to the full tariff charge moves funds, so it cannot be an extension point (section 4.6): it is absent from the phase 1 build, and phase 2 adds it by replacing the fee step of loan opening, which is a replacement of reviewed code and is reviewed and delayed as one.
+- *Two ties the refactor cuts.* The tier a network other than Base uses arrives from Base as a message, and that message is sent and received today by the cross-network messenger that also carries the reward accounting, a phase 2 file. The refactor gives the tier message its own small sender and receiver over the shared messaging port, estimated at 200 to 400 lines, so 1b needs no phase 2 file. The token's registration facet also reads the reward holdings and the service capacity when the token address is rotated; that branch moves to phase 2 behind an extension point.
+
+If the tier message could not be separated, the fallback is that 1b gives discounts on Base alone and other networks answer zero until phase 2. The separation is preferred, because a discount that differs by network is a worse product and the tier message is small.
+
+**Phase 2, recycling and the reward programme.** One review of the recycle ledger, the fees paid in the token, the return of the token to Base, buyback, and the reward programme with its cross-network accounting. It is added by a cut under the long wait (section 4.6) The reward hooks arrive at extension points that already exist. One phase 1 facet is replaced, the fee step of loan opening, to add the fee paid in the token; the phase 2 review covers that replacement by name.
 
 ### 4.4 How "top tier only" is held on the chain
 
@@ -252,7 +274,7 @@ Estimates on 2026-11-30, each with what it depends on. They are estimates and no
 | Point | Estimate | Depends on |
 | --- | --- | --- |
 | The baseline tag before the refactor | mid December 2026 | Every wave of the November batch merged, the fresh testnet deploy and its rehearsal passing |
-| The end of the refactor (phase 1, 1a and 1b) | mid February 2027 | About 50,000 lines rebuilt in a new structure under the differential run against the tag; the change table and the lock steps built with it |
+| The end of the refactor (phase 1, 1a and 1b) | mid February 2027 | About 47,500 lines rebuilt in a new structure under the differential run against the tag; the change table and the lock steps built with it |
 | The freeze | early March 2027 | The coverage pass and the register's tag rows closed on the refactored code |
 | The start of the review of phase 1 | mid March 2027 | The firm's calendar; phase 1a and 1b follow as deltas |
 
@@ -269,7 +291,7 @@ Every step is tied to an event, not to a date, so a later timeline moves the app
 | First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | The baseline tag before the refactor, cut after the fresh testnet deploy | The first application's snapshot, below |
 | A programme that pays part of the first review and starts about a month after approval | The freeze, about a month before the review starts. The review's start is booked to leave that month | The firm on that programme's list |
 | A subsidy that pays a share of the review fee | The freeze | The firm on that subsidy's list |
-| A programme that can cover later phases, where it is closed today | Its next opening, aimed at phases 1a and 1b | The phase 1 review under way |
+| A programme that can cover later phases, where it is closed today | Its next opening, aimed at phases 1a, 1b and 2 | The phase 1 review under way |
 | Partner discounts | The fallback | None |
 
 **The first application's snapshot.** The pack of section 6 is generated on the refactored code, so it does not exist at the baseline tag, and the first application does not wait for it. It carries a snapshot made at that tag from the reports section 9 allows on today's tree: the phase manifest as a report (every contract placed in one phase, with line counts from the count script at the tagged commit), the scope table rendered from it, and the estimates of this section. The snapshot is labelled as taken before the refactor, says that the sizes are of the code as it stood then and that the review is of the refactored code at a later commit, and is replaced by the generated pack when that exists. It claims nothing the reports do not show: it has no change table and no results of the leave-out check, since both are built with the refactor. Register rows C1 and C4 stay tied to the tag the review is made at; the snapshot closes neither.
@@ -317,6 +339,7 @@ All four are built with the refactor (#3926). The manifest and the route finder 
 - **Keep everything replaceable for good, behind the wait.** Users must trust the proposers for ever, and the wait only helps those who watch.
 - **Lock facet by facet.** A facet shares the Diamond's storage, so a single open cut reaches everything. It reads as safety and gives none.
 - **Hold "top tier only" by a list of approved assets.** That is asset gating, which the platform's principles refuse. The tier rule already decides it.
+- **Keep recycling in phase 1b, or bring recycling and the rewards into phase 1.** Recycling without the rewards is a ledger reviewed without the code that spends from it, and then reviewed again with it. Both in phase 1 adds about 22,900 lines to a 43,500-line review, half as much again, for features no loan needs. Refused for one later round covering both.
 - **Keep the discount, the tier refresh and the entry stamp in phase 1 behind a switch.** The code would be in the reviewed contracts and in every balance write. Three extension points are smaller and say what happens with nothing installed.
 - **A hand-kept list of what can change.** It is wrong the first time a setter is added. The compiler finds the routes.
 - **Write the lock steps when they are needed.** Then locking is itself a code change to audited contracts, and for the vault code switch it is impossible, since that contract cannot be replaced.
