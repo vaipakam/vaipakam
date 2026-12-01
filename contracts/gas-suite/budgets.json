@@ -86,6 +86,14 @@
       "gas": 177000,
       "reason": "standing instructions set on an open loan; measured at the first build, plus 10%"
     },
+    "internal_match_three_loans": {
+      "gas": 2587000,
+      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%"
+    },
+    "internal_match_two_loans": {
+      "gas": 1610000,
+      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%"
+    },
     "loan_accept_erc20": {
       "gas": 3405000,
       "reason": "an ERC-20 lender offer accepted: the loan opened, both tokens and the initiation fee; measured at the first build, plus 10%"

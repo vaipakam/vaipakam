@@ -333,7 +333,7 @@ test('the close-out card tracks the grace boundary for the lender', async ({
     address: DIAMOND,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getInternalMatchConfigBundle',
-  })) as readonly [boolean, bigint, bigint];
+  })) as readonly [boolean, bigint, bigint, boolean];
   const shown = matchingOn ? 'forced-close-match-may-appear' : 'forced-close-matching-off';
   const hidden = matchingOn ? 'forced-close-matching-off' : 'forced-close-match-may-appear';
   await expect(cardAfter.getByTestId(shown)).toBeVisible({ timeout: 30_000 });

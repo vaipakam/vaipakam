@@ -64,6 +64,12 @@ contract InternalMatchExecutionTest is SetupTest {
 
         vm.prank(owner);
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
+        // These cells are sized at a 1% per-leg fee: pin it, so each figure
+        // stays the rate it states. The 1.5% default (#4131) is pinned by
+        // InternalMatchConfigTest and exercised by FallbackCustodyTest and
+        // FallbackPartialLegCureTest.
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 100);
     }
 
     /// @dev Seed a loan struct via TestMutatorFacet bypassing
@@ -692,39 +698,95 @@ contract InternalMatchExecutionTest is SetupTest {
         assertEq(IERC20(mockCollateralERC20).balanceOf(matcher), 300);
     }
 
+    /// @notice #4131 (design ruling 2026-12-01) — a fee rate of 0 is a real
+    ///         setting: no leg pays a fee, the lenders are paid the whole
+    ///         debt, the match settles, and what a fee would have taken stays
+    ///         in each paying borrower's vault.
     function test_botIncentive_zero_lenderGetsFull() public {
-        // #3819 — the lender receives 100% of the debt cleared on each leg
-        // whatever the fee: the fee comes on top, out of the paying
-        // collateral (5_050 = 5_000 debt + the default 1%).
         _seedLoan(LOAN_A, lender, borrower, mockERC20, 5_000, mockCollateralERC20, 5_050);
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 5_000, mockERC20, 5_050);
         _mockLtv(LOAN_A, 9_000);
         _mockLtv(LOAN_B, 9_000);
-
         vm.prank(owner);
-        // setInternalMatchConfig(0, 0) — 0 resolves to library defaults.
-        // To set 0 literally, write storage directly via the mutator
-        // approach... actually the contract treats 0 as "use default"
-        // by design. To get truly zero incentive we need to set the
-        // protocolCfg field to a sentinel; the design covers this by
-        // allowing `MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 0` as
-        // a valid stored value once written. Calling
-        // setInternalMatchConfig(200, X>0) with X=300 etc. works; for
-        // 0 we'd need a sentinel-aware setter — out of scope here.
-        // Skip the assertion by validating the default 1% applies.
-        ConfigFacet(address(diamond)).setInternalMatchConfig(200, 100);
+        ConfigFacet(address(diamond)).setInternalMatchConfig(200, 0);
 
+        vm.recordLogs();
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        // 1% of 5_000 per leg = 50 in each asset, on top; the lenders get
-        // the whole 5_000.
         address aLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         address bLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lenderB);
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 5_000, "A lender whole");
         assertEq(IERC20(mockCollateralERC20).balanceOf(bLenderVault), 5_000, "B lender whole");
-        assertEq(IERC20(mockERC20).balanceOf(matcher), 50);
-        assertEq(IERC20(mockCollateralERC20).balanceOf(matcher), 50);
+        assertEq(IERC20(mockERC20).balanceOf(matcher), 0, "no fee at a zero rate");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(matcher), 0, "no fee at a zero rate");
+        assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "A settled");
+        assertEq(uint8(_getLoan(LOAN_B).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "B settled");
+        assertEq(_getLoan(LOAN_A).collateralAmount, 50, "A's borrower keeps what a fee would have taken");
+        assertEq(_getLoan(LOAN_B).collateralAmount, 50, "B's borrower keeps what a fee would have taken");
+        _assertLegFees(logs, 0, RiskMatchLiquidationFacet.MatchFeeReason.None);
+    }
+
+    /// @notice #4131 — a matcher who is a party to a matched loan (here B's
+    ///         stored lender) is paid no fee; the fee is not taken, stays in
+    ///         the paying borrower's vault, and each leg's event says why.
+    function test_partyMatcher_storedLender_paysNoFee() public {
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1100);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1100);
+        _mockLtv(LOAN_A, 9_000);
+        _mockLtv(LOAN_B, 9_000);
+        uint256 x0 = IERC20(mockERC20).balanceOf(lenderB);
+        uint256 y0 = IERC20(mockCollateralERC20).balanceOf(lenderB);
+
+        vm.recordLogs();
+        vm.prank(lenderB);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(IERC20(mockERC20).balanceOf(lenderB), x0, "no fee to a party");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(lenderB), y0, "no fee to a party");
+        assertEq(_getLoan(LOAN_A).collateralAmount, 100, "A's borrower keeps the fee");
+        assertEq(_getLoan(LOAN_B).collateralAmount, 100, "B's borrower keeps the fee");
+        assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "the match settles");
+        _assertLegFees(logs, 0, RiskMatchLiquidationFacet.MatchFeeReason.PartyToLoan);
+    }
+
+    /// @notice #4131 — the current holder of a position token of a matched
+    ///         loan is a party too, though not its stored lender or borrower.
+    function test_partyMatcher_positionHolder_paysNoFee() public {
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1100);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1100);
+        _mockLtv(LOAN_A, 9_000);
+        _mockLtv(LOAN_B, 9_000);
+        // The matcher holds B's lender position token.
+        LibTestPositionNFT.mockHolder(address(diamond), _getLoan(LOAN_B).lenderTokenId, matcher);
+
+        vm.recordLogs();
+        vm.prank(matcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(IERC20(mockERC20).balanceOf(matcher), 0, "no fee to a position holder");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(matcher), 0, "no fee to a position holder");
+        _assertLegFees(logs, 0, RiskMatchLiquidationFacet.MatchFeeReason.PartyToLoan);
+    }
+
+    /// @dev Every per-leg event in `logs` states `fee` and `reason`.
+    function _assertLegFees(Vm.Log[] memory logs, uint256 fee, RiskMatchLiquidationFacet.MatchFeeReason reason)
+        internal
+        pure
+    {
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != RiskMatchLiquidationFacet.InternalMatchLegSettled.selector) continue;
+            (, uint256 paid, RiskMatchLiquidationFacet.MatchFeeReason r) =
+                abi.decode(logs[i].data, (uint256, uint256, RiskMatchLiquidationFacet.MatchFeeReason));
+            assertEq(paid, fee, "the leg's event states the fee paid");
+            assertEq(uint8(r), uint8(reason), "the leg's event states why");
+            ++seen;
+        }
+        assertGt(seen, 0, "a leg event per leg");
     }
 
     /// @dev The matcher fees the executed event states, read from the logs.
@@ -754,7 +816,8 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.recordLogs();
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
-        (uint256 feeA, uint256 feeB) = _statedFees(vm.getRecordedLogs());
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (uint256 feeA, uint256 feeB) = _statedFees(logs);
 
         address aLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         address bLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lenderB);
@@ -764,6 +827,7 @@ contract InternalMatchExecutionTest is SetupTest {
         assertEq(IERC20(mockCollateralERC20).balanceOf(matcher), 50, "fee cut to what is left");
         assertEq(feeA, 50, "event states the fee taken");
         assertEq(feeB, 50, "event states the fee taken");
+        _assertLegFees(logs, 50, RiskMatchLiquidationFacet.MatchFeeReason.ReducedForLender);
         assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "A cleared");
         assertEq(uint8(_getLoan(LOAN_B).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "B cleared");
     }
@@ -1174,15 +1238,18 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN_A);
 
-        // #585 — A's lender claim completed in the same call: A is Settled,
-        // the lender (also the matcher) received the 1000 proceeds + 10
-        // incentive on top = 1010 X, and the vault was swept to zero by the claim.
+        // #585 — A's lender claim completed in the same call: the lender
+        // received the 1000 proceeds. The lender is also the matcher, and a
+        // party to A is paid no fee (#4131): the 10 it would have taken stays
+        // with A's borrower as its collateral claim, so A waits for that
+        // claim (InternalMatched) instead of settling.
         // B stays InternalMatched (its own lender hasn't claimed yet).
         assertEq(
             uint8(_getLoan(LOAN_A).status),
-            uint8(LibVaipakam.LoanStatus.Settled),
-            "A claim-time match + lender claim settles in one call"
+            uint8(LibVaipakam.LoanStatus.InternalMatched),
+            "A's lender side is claimed; the borrower's 10 is still to claim"
         );
+        assertEq(_getLoan(LOAN_A).collateralAmount, 10, "the fee a party is not paid stays with A's borrower");
         assertEq(
             uint8(_getLoan(LOAN_B).status),
             uint8(LibVaipakam.LoanStatus.InternalMatched),
@@ -1190,8 +1257,8 @@ contract InternalMatchExecutionTest is SetupTest {
         );
         assertEq(
             _owned(lender, address(mockERC20)) - lenderBefore,
-            1010,
-            "triggering lender gets proceeds + matcher incentive"
+            1000,
+            "the triggering lender gets the proceeds and no fee: it is a party (#4131)"
         );
         // #3205 part 2 — the triggering lender holds the position, so its
         // claim pays its own vault: the proceeds stay there, now as its free
@@ -1513,7 +1580,8 @@ contract InternalMatchExecutionTest is SetupTest {
         _mockLtv(LOAN_B, 9_000);
 
         // A's lender position is held by `newHolder`, who triggers the claim
-        // (and is therefore the matcher earning the 1% on A's leg).
+        // and so is the matcher. As a holder of A's position it is a party
+        // to A and is paid no fee (#4131).
         address newHolder = makeAddr("newLenderHolder");
         _mockLenderNft(LOAN_A, newHolder);
 
@@ -1521,9 +1589,14 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.prank(newHolder);
         ClaimFacet(address(diamond)).claimAsLender(LOAN_A);
 
-        // 1000 matched proceeds (claimed) + 10 matcher incentive on top = 1010 X.
-        assertEq(_owned(newHolder, address(mockERC20)) - holderBefore, 1010, "holder gets proceeds + matcher incentive");
-        assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.Settled), "claim-time match settles on the same claim");
+        // The 1000 matched proceeds, claimed; no fee to a party.
+        assertEq(_owned(newHolder, address(mockERC20)) - holderBefore, 1000, "holder gets the proceeds, no fee");
+        assertEq(
+            uint8(_getLoan(LOAN_A).status),
+            uint8(LibVaipakam.LoanStatus.InternalMatched),
+            "the lender side is claimed; the fee left with A's borrower is still to claim"
+        );
+        assertEq(_getLoan(LOAN_A).collateralAmount, 10, "the fee a party is not paid stays with A's borrower");
     }
 
     /// @notice #585 — a sanctioned lender claimant is rejected before any

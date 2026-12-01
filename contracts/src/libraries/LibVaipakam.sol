@@ -301,18 +301,19 @@ library LibVaipakam {
     //   `loan.liquidationLtvBpsAtInit + externalLiquidationPriorityWindowBps`,
     //   external opens up. Default 200 BPS = 2% LTV window.
     //
-    // - `internalMatchIncentivePerLegBps` — % withheld from each
-    //   matched leg's transferred collateral, paid to `msg.sender`
-    //   (the bot). Default 100 BPS = 1%. Cap 300 BPS = 3% per leg.
-    //   At the cap, a 2-way match nets the bot 6% of single-side
-    //   notional total, still well under the 5–7.7% external-
-    //   liquidation discount the borrowers would have paid.
+    // - `internalMatchIncentivePerLegBps` — the matcher's fee per leg,
+    //   on the debt the leg clears, out of the paying collateral, on top
+    //   of the debt (the lender is paid first; the fee gives way when the
+    //   collateral is short). Default 150 BPS = 1.5% (#4131, owner
+    //   decision 2026-12-01: a fixed published figure, so nobody gains by
+    //   waiting for a higher one). Cap 300 BPS = 3% per leg. No fee is
+    //   taken for a flagged matcher or a party to a matched loan.
     //
     // Plus a kill-switch (`internalMatchEnabled`, default false).
     uint16 constant DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 200; // 2%
     uint16 constant MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 0;       // governance can collapse the window
     uint16 constant MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 500;     // 5% cap — keep bad-debt buffer above 100% LTV
-    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 100;     // 1%
+    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 150;     // 1.5% (#4131, owner 2026-12-01)
     uint16 constant MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 0;           // governance can zero the bot incentive
     uint16 constant MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 300;         // 3% per leg ceiling
     // ── Treasury-conversion (T-600) governance defaults ────────────────
@@ -1536,11 +1537,11 @@ library LibVaipakam {
         // `[MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
         //   MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS]` (0 – 5%).
         uint16 externalLiquidationPriorityWindowBps;
-        // GLOBAL — % withheld from each matched leg's transferred
-        // collateral and paid to the calling bot (`msg.sender`). 1%
-        // default; 3% cap keeps even worst-case bot take below the
-        // 5–7.7% external-liquidation discount borrowers would
-        // otherwise pay. `0` ⇒ DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG.
+        // GLOBAL — the matcher's fee per leg, on the debt cleared, out of
+        // the paying collateral. Stored as the RATE PLUS ONE (#4131): `0`
+        // ⇒ never set, reads as DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
+        // (1.5%); `1` ⇒ a fee of exactly zero; cap 3% (stored 301). Read it
+        // only through `cfgInternalMatchIncentivePerLegBps`.
         uint16 internalMatchIncentivePerLegBps;
         // ── Treasury-conversion (T-600) eligibility thresholds ─────────
         // The convert *target allocation* itself is the fully
@@ -11999,14 +12000,17 @@ library LibVaipakam {
             : uint256(v);
     }
 
-    /// @dev Internal-liquidation match path (B.2) — bot incentive,
-    ///      in BPS, withheld from each matched leg's transferred
-    ///      collateral. `0` ⇒ default 100 BPS (1% per leg).
+    /// @dev Internal-liquidation match path (B.2) — the matcher's fee per
+    ///      leg in BPS, the real rate (0 is a fee of zero). Stored as the
+    ///      rate plus one; a stored `0` was never set and reads as the
+    ///      default 150 BPS (#4131).
     function cfgInternalMatchIncentivePerLegBps() internal view returns (uint256) {
+        // #4131 — stored as the rate plus one: 0 = never set (the default),
+        // 1 = a fee of exactly zero.
         uint16 v = storageSlot().protocolCfg.internalMatchIncentivePerLegBps;
         return v == 0
             ? uint256(DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            : uint256(v);
+            : uint256(v) - 1;
     }
 
     /// @dev T-600 — per-token numeraire-value (1e18) accumulation

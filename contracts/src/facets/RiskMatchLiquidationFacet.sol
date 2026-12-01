@@ -31,6 +31,7 @@ import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibInterestPayment, IInterestPaymentHost} from "../libraries/LibInterestPayment.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 
 /**
  * @title RiskMatchLiquidationFacet
@@ -156,6 +157,37 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 incentivePaidC
     );
 
+    /// @notice #4131 — why a leg's matcher fee is below the rate.
+    ///         `None`: the fee is the whole rate on the debt cleared.
+    ///         `ReducedForLender`: the paying collateral could not cover the
+    ///         debt and the whole fee, so the fee gave way (to zero if need
+    ///         be) and the lender was paid first. `FlaggedMatcher`: the matcher
+    ///         is flagged by the sanctions screen. `PartyToLoan`: the matcher is
+    ///         the stored lender or borrower of a loan in the match, or holds
+    ///         one of their position tokens. In the last two no fee is taken:
+    ///         it stays in the paying borrower's vault.
+    enum MatchFeeReason {
+        None,
+        ReducedForLender,
+        FlaggedMatcher,
+        PartyToLoan
+    }
+
+    /// @notice #4131 — one leg of an internal match: the debt it cleared on
+    ///         `loanId`, paid out of `payingLoanId`'s collateral (the receiving
+    ///         loan's lending asset), and the fee the matcher was paid on top,
+    ///         with the reason when it is below the rate. Emitted once per
+    ///         leg, after {InternalMatchExecuted}.
+    /// @custom:event-category informational/liquidation
+    event InternalMatchLegSettled(
+        uint256 indexed loanId,
+        uint256 indexed payingLoanId,
+        address indexed matcher,
+        uint256 debtCleared,
+        uint256 feePaid,
+        MatchFeeReason feeReason
+    );
+
     /// @notice #2625 item 3 — the auto-dispatch found a match for `loanId`
     ///         but refused it because a move inside it delivered short
     ///         (`TokenDeliveryShort`): in practice a leg whose token charges on
@@ -239,7 +271,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 loanIdC, SwapToRepayIntentFacet.ForceCancelReason.HFBelowLiquidationThreshold
             );
         }
-        // Tier-1 sanctions: matcher receives 1% per leg in PR5;
+        // Tier-1 sanctions: the matcher receives a fee per leg;
         // blocking sanctioned wallets here keeps the value-receipt
         // path closed.
         LibVaipakam._assertNotSanctioned(msg.sender);
@@ -384,6 +416,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         /// @dev The matcher's fee, on top of `debt`, out of the paying
         ///      collateral. Cut first when the collateral is short.
         uint256 fee;
+        /// @dev Why `fee` is below the rate on `debt` (#4131).
+        MatchFeeReason feeReason;
         /// @dev The part of `debt` that is not principal: unpaid interest plus
         ///      the late fee on the principal the leg clears, booked as interest
         ///      through the one interest booking, whatever the loan's status.
@@ -452,6 +486,11 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             legs[0].debt + legs[0].fee, legs[1].debt + legs[1].fee, legs[2].debt + legs[2].fee,
             legs[0].fee, legs[1].fee, legs[2].fee
         );
+        for (uint256 k; k < n; ++k) {
+            emit InternalMatchLegSettled(
+                ids[k], ids[(k + 1) % n], matcher, legs[k].debt, legs[k].fee, legs[k].feeReason
+            );
+        }
     }
 
     /// @dev #3819 — size every leg of a match by one rule, at the price read
@@ -473,16 +512,24 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      lender's side: where the collateral covers the debt but not the
     ///      debt plus the fee (a thin margin, or a loan under water), the fee
     ///      shrinks, to zero if need be, before the lender's leg does (lender
-    ///      first). The executed event states the fee actually taken. A
-    ///      sanctioned matcher's fee is zero (#817): it stays with the paying
-    ///      borrower.
+    ///      first). The executed event states the fee actually taken, and each
+    ///      leg's event why it is below the rate. A flagged matcher's fee is
+    ///      zero (#817), and so is the fee of a matcher who is a party to any
+    ///      loan in the match (#4131): it is never taken, and stays in the
+    ///      paying borrower's vault.
     function _planMatch(uint256[3] memory ids, uint256 n, address matcher)
         private
         view
         returns (Leg[3] memory legs)
     {
         uint256 feeBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
-        if (LibVaipakam.isSanctionedAddress(matcher)) feeBps = 0;
+        MatchFeeReason waived = MatchFeeReason.None;
+        if (LibVaipakam.isSanctionedAddress(matcher)) waived = MatchFeeReason.FlaggedMatcher;
+        else if (_isParty(ids, n, matcher)) waived = MatchFeeReason.PartyToLoan;
+        if (waived != MatchFeeReason.None) {
+            feeBps = 0;
+            for (uint256 k; k < n; ++k) legs[k].feeReason = waived;
+        }
         Sizing memory z;
         uint256 v = type(uint256).max;
         for (uint256 k; k < n; ++k) {
@@ -517,6 +564,23 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         NumeraireValueFacet nv = NumeraireValueFacet(address(this));
         uint256 value = nv.getNumeraireValue(asset, left, false);
         return value != 0 && nv.getAmountForNumeraireValue(asset, value, false) != 0;
+    }
+
+    /// @dev #4131 — whether `matcher` is a party to any loan in the match:
+    ///      its stored lender or borrower, or the current holder of either
+    ///      position token. A party is paid no fee, so it cannot steer its own
+    ///      loans into a match to take part of the collateral back.
+    function _isParty(uint256[3] memory ids, uint256 n, address matcher) private view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        for (uint256 k; k < n; ++k) {
+            LibVaipakam.Loan storage loan = s.loans[ids[k]];
+            if (
+                matcher == loan.lender || matcher == loan.borrower
+                    || matcher == LibPositionNFT.holderOrZero(loan.lenderTokenId)
+                    || matcher == LibPositionNFT.holderOrZero(loan.borrowerTokenId)
+            ) return true;
+        }
+        return false;
     }
 
     /// @dev Per-loan figures {_planMatch} sizes from, one memory pointer.
@@ -574,7 +638,10 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // collateral has left after it: a thin or under-water collateral cuts
         // the fee, to zero if need be, never the lender's leg.
         uint256 fee = (debt * feeBps) / LibVaipakam.BASIS_POINTS;
-        if (debt + fee > payerMatchable) fee = payerMatchable - debt;
+        if (debt + fee > payerMatchable) {
+            fee = payerMatchable - debt;
+            leg.feeReason = MatchFeeReason.ReducedForLender;
+        }
         leg.debt = debt;
         leg.fee = fee;
         _split(leg, z.owed[k], z.interest[k], z.lateFeeBps[k], loan.principal);
@@ -1566,7 +1633,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///          (#2625 item 3; `InternalMatchRefusedShortDelivery` names
     ///          the token). Nothing moved, and the caller's own path runs.
     ///
-    ///      The 1% matcher bonus is paid to `matcher` — which the
+    ///      The matcher fee is paid to `matcher` — which the
     ///      outer entry-point MUST pass as its own `msg.sender`. It
     ///      cannot be derived from `msg.sender` here: this function
     ///      runs inside an `onlyDiamondInternal` cross-facet call, so
@@ -1575,7 +1642,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      the keeper / lender who triggered settlement instead of
     ///      stranding it on the Diamond.
     /// @param loanId  The loan being liquidated / claimed.
-    /// @param matcher The 1%-per-leg incentive beneficiary — the
+    /// @param matcher The per-leg fee beneficiary — the
     ///        `msg.sender` of the outer `triggerLiquidation` /
     ///        `triggerDefault` / `claimAsLender*` call.
     function attemptInternalMatchAutoDispatch(uint256 loanId, address matcher)
@@ -1590,7 +1657,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // a flagged caller degrade settlement: an empty/failing `adapterCalls`
         // on the fall-through external path could push an internally-matchable
         // loan into FallbackPending). Instead the objective internal match still
-        // runs and the 1% bonus is denied to the flagged matcher inside
+        // runs and the fee is denied to the flagged matcher inside
         // `_executeMatch` (the incentive is zeroed, folding it into the
         // honest lender's share). See the `isSanctionedAddress(matcher)` guard
         // there. The explicit `triggerInternalMatchLiquidation` entry still
