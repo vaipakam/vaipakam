@@ -4419,7 +4419,8 @@ export const copy = {
     measuredLinkUnread: A('Whether this offer is tied to a running loan could not be read, so what it returns is not sized here; the finish card shows what moved.'),
     measuredCarryOver: A('This refinance request keeps its collateral in the loan it would replace, so cancelling it returns none; the finish card shows anything that moved.'),
     measuredBuffer: A('This rental request was posted before its buffer rate was recorded, so the protocol uses its current rate; the finish card shows what moved.'),
-    cleanupNotYours: A('You did not create this offer. Anyone may clean up an expired offer, and what it returns goes to the vault of whoever holds its token, never to you.'),
+    cleanupNotYours: A('You do not hold this offer’s token. What it returns goes to the vault of whoever holds its token, never to you.'),
+    holderUnread: A('Who holds this offer’s token could not be read, so this review does not say whether the return reaches your vault. It goes to the vault of whoever holds the token.'),
     cleanupExpired: A('This offer expired, so cancelling it only returns what it still locks; nobody can accept it now.'),
     partFilled: A('Part of this offer was already filled. Those loans stay as they are; only the unfilled rest is cancelled and returned.'),
     fromVault: A('What returns was locked in the creator’s vault for the offer; it becomes free balance there, or in the vault of whoever now holds the offer’s token.'),
@@ -4444,7 +4445,7 @@ export const copy = {
     legFreed: B('Returned to your vault, free to withdraw: {{what}}'),
     legFreedHolder: B('Returned to the offer holder’s vault, free to withdraw: {{what}}'),
     legNothingMine: B('Nothing came back to this wallet or its vault in this transaction'),
-    legNothingCreator: B('Nothing went back to the creator in this transaction'),
+    legNothingCreator: B('Nothing went back to the offer holder’s vault in this transaction'),
     legHeld: A(
       'Held for the offer token’s holder ({{holder}}) to collect: {{what}}. It stays in the creator’s vault until that holder collects it into their own vault; this app has no collect step yet.',
     ),

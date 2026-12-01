@@ -37,6 +37,7 @@ import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc, shortAddress } from '../ui/format';
+import { readLiveHolderOrNull } from '../positions/positionNft';
 import { offerState } from './myOffers';
 import { OFFER_CANCEL, type OfferState } from './reads';
 
@@ -63,6 +64,8 @@ const ERC721 = 1;
 export interface CancelOffer {
   id: bigint;
   creator: Hex;
+  /** The offer's position token; 0 while none is live. */
+  positionTokenId: bigint;
   offerType: number;
   accepted: boolean;
   assetType: number;
@@ -94,7 +97,11 @@ export interface CancelFacts {
   /** The running loan a sale or offset listing is tied to; null unread. */
   linkedLoanId: bigint | null;
   paused: boolean | null;
-  /** The creator's mode: where the refund goes. */
+  /** #3744 — who holds the offer's position token, and so whose vault the
+   *  return reaches: the creator while no token is live; null unread (or a
+   *  token that no longer answers). */
+  holder: Hex | null;
+  /** The holder's mode. */
   protection: Protection | null;
   chainNow: number | null;
 }
@@ -169,8 +176,8 @@ export function cooldownEnds(o: CancelOffer, now: number): number | null {
 }
 
 /** Everything the review states, read at one block: the offer, the
- *  protocol's state for it, the loan it is tied to, the pause and the
- *  creator's mode (where the refund goes). */
+ *  protocol's state for it, the loan it is tied to, the pause, and who
+ *  holds the offer's token (whose vault the refund reaches) with its mode. */
 export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bigint): Promise<CancelFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const at = { blockNumber: block.number };
@@ -183,8 +190,9 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
   const live = offer !== null && offer.id === offerId ? { ...offer, rentalBufferBpsAtCreate: Number(offer.rentalBufferBpsAtCreate) } : null;
-  const protection = live === null ? null : await readProtection(c, diamond, live.creator, block.number);
-  return { offer: live, state, linkedLoanId: linked, paused, protection, chainNow: Number(block.timestamp) };
+  const holder = live === null ? null : live.positionTokenId === 0n ? live.creator : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
+  const protection = holder === null ? null : await readProtection(c, diamond, holder, block.number);
+  return { offer: live, state, linkedLoanId: linked, paused, holder, protection, chainNow: Number(block.timestamp) };
 }
 
 /** What stops the review, in words (empty when nothing does), most
@@ -243,7 +251,8 @@ const refundKey = (r: Refund | null) =>
 /** What a re-read found changed, in words, or null. */
 export function cancelChanged(a: CancelReview, b: CancelReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
-  if (a.facts.state !== b.facts.state || refundKey(a.refund) !== refundKey(b.refund)) return text('offerCancel.changedOffer');
+  if (a.facts.state !== b.facts.state || refundKey(a.refund) !== refundKey(b.refund) || (a.facts.holder ?? '').toLowerCase() !== (b.facts.holder ?? '').toLowerCase())
+    return text('offerCancel.changedOffer');
   if (routeChanged({ route: a.route, protection: a.facts.protection }, { route: b.route, protection: b.facts.protection })) return text('queue.changedAccount');
   if (a.facts.paused !== b.facts.paused) return text('offerCancel.changedPause');
   if ((a.dryRun === null) !== (b.dryRun === null) || (a.dryRun === 'unread') !== (b.dryRun === 'unread')) return text('offerCancel.changedVerdict');
@@ -269,7 +278,12 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
   const o = r.facts.offer;
   const rows: ReceiptRow[] = [];
   const consequences: string[] = [];
-  const mine = o !== null && o.creator.toLowerCase() === viewer.toLowerCase();
+  // #3744 — the return reaches the vault of whoever holds the offer's
+  // token, so "yours" is the holder's, never the creator's; an unread holder
+  // is said, never guessed.
+  const holder = r.facts.holder;
+  const mine = o !== null && holder !== null && holder.toLowerCase() === viewer.toLowerCase();
+  const notYours = o !== null && holder !== null && !mine;
   const expired = o !== null && r.facts.chainNow !== null && isExpired(o, r.facts.chainNow);
   rows.push({
     label: text('offerCancel.rowOffer'),
@@ -297,7 +311,8 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
       binding: true,
     });
   }
-  if (!mine && o !== null) consequences.push(format('offerCancel.cleanupNotYours', { address: shortAddress(o.creator) }));
+  if (notYours) consequences.push(text('offerCancel.cleanupNotYours'));
+  else if (o !== null && holder === null) consequences.push(text('offerCancel.holderUnread'));
   else if (expired) consequences.push(text('offerCancel.cleanupExpired'));
   if (o !== null && o.amountFilled > 0n) consequences.push(text('offerCancel.partFilled'));
   consequences.push(text('offerCancel.fromVault'), text('offerCancel.positionRetired'), text('offerCancel.race'));
@@ -307,7 +322,7 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
     consequences.push(...(o === null || mine || r.route === 'unknown' ? routeNotes(r.route, r.facts.protection, copy) : []));
   if (r.dryRun === 'unread') consequences.push(text('offerCancel.dryRunUnread'));
   consequences.push(text('offerCancel.noApproval'));
-  return { title: text(mine ? 'offerCancel.title' : 'offerCancel.titleCleanup'), rows, consequences, prompts: 1, readAt: r.readAt };
+  return { title: text(notYours ? 'offerCancel.titleCleanup' : 'offerCancel.title'), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
 /** Where the return lands, in the reader's terms: the reader's own vault
@@ -332,8 +347,11 @@ export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: He
   const refund = r.refund;
   if (o === null || refund === null || refund.kind === 'none') return legs;
   const creator = o.creator;
-  const mine = creator.toLowerCase() === viewer.toLowerCase();
-  const freedLabel = (what: string, ownVault: boolean) => format(mine && ownVault ? 'offerCancel.legFreed' : 'offerCancel.legFreedHolder', { what });
+  const mine = r.facts.holder !== null && r.facts.holder.toLowerCase() === viewer.toLowerCase();
+  // Yours when you hold the token and the release landed where your vault
+  // is: the creator's own vault when you created it, another vault when not.
+  const isCreator = creator.toLowerCase() === viewer.toLowerCase();
+  const freedLabel = (what: string, ownVault: boolean) => format(mine && ownVault === isCreator ? 'offerCancel.legFreed' : 'offerCancel.legFreedHolder', { what });
   const leg = refundLeg(o, refund);
   const freed = freedInVault(logs, diamond, creator, leg.asset, OFFER_REFUND_CLASSES, { ref: r.offerId, ...(leg.kind === 'nft' ? { tokenId: leg.tokenId } : {}) });
   // A return measured after the fact names what the record shows.
