@@ -75,6 +75,31 @@ describe('planNotifications', () => {
     expect(rows.every((r) => r.createdAt === 1000)).toBe(true); // block time
   });
 
+  it('tells the side holders an opening names, and the record parties as such when they differ (#3744)', () => {
+    const HOLDER_L = '0x00000000000000000000000000000000000000ee';
+    const opening: NotifSourceLog = {
+      eventName: 'LoanInitiated',
+      args: { loanId: 7n, lender: LENDER, borrower: BORROWER, lenderHolder: HOLDER_L, borrowerHolder: BUYER },
+      blockNumber: 100n,
+      logIndex: 0,
+    };
+    // The indexer seeded the current holders from the opening.
+    const rows = planNotifications(84532, [opening], new Map([[7, parties(LENDER, BORROWER, HOLDER_L, BUYER)]]), new Map(), 1);
+    const told = rows.map((r) => [r.recipient, r.dataJson === null ? null : JSON.parse(r.dataJson).recordParty ?? null]);
+    expect(told).toEqual([
+      [HOLDER_L, null],
+      [BUYER, null],
+      [LENDER, 'lender'],
+      [BORROWER, 'borrower'],
+    ]);
+    expect(new Set(rows.map((r) => r.dedupKey)).size).toBe(4);
+    // A token that never moved: one row per wallet, none as a record party.
+    const plain: NotifSourceLog = { ...opening, args: { ...opening.args, lenderHolder: LENDER, borrowerHolder: BORROWER } };
+    const same = planNotifications(84532, [plain], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1);
+    expect(same.map((r) => r.recipient)).toEqual([LENDER, BORROWER]);
+    expect(same.every((r) => r.dataJson === null || JSON.parse(r.dataJson).recordParty === undefined)).toBe(true);
+  });
+
   it('materializes only the lender for partial_repay', () => {
     const rows = planNotifications(
       84532,
