@@ -46,9 +46,9 @@ There is one codebase (owner decision 2026-12-01). A second copy written for gas
 
 ### 4.1 The rule
 
-Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and on 2026-12-01 that the token is reviewed whole, in its own round, and that phase 1 is widened, as a fixed scope, by nine features. Seven sit beside code already in it: six add no new kind of risk and the seventh, flash loans, is deployed switched off. Internal match joins on conditions and is deployed switched off, and the rate auction is built with the refactor (section 4.3):
+Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and on 2026-12-01 that the token is reviewed whole, in its own round, and that phase 1 is widened, as a fixed scope, by fourteen features. Seven sit beside code already in it: six add no new kind of risk and the seventh, flash loans, is deployed switched off. Internal match joins on conditions and is deployed switched off, and the rate auction is built with the refactor. The last five, added later the same day, are standing instructions with auto-extension and auto-refinance, exit before liquidation, signed offers, and, both deployed switched off, limit-order intents for repay with collateral and floating rates (section 4.3):
 
-- **Phase 1: the lending core**, with NFT rentals, the discounted liquidation route, consolidation, the borrower's offset route, the listed lender sale, the direct routes of repay with collateral, flash loans deployed switched off, internal match deployed switched off, and the rate auction.
+- **Phase 1: the lending core**, with NFT rentals, the discounted liquidation route, consolidation, the borrower's offset route, the listed lender sale, the direct routes of repay with collateral, flash loans deployed switched off, internal match deployed switched off, the rate auction, standing instructions with auto-extension and auto-refinance, exit before liquidation, signed offers, and, deployed switched off, limit-order intents for repay with collateral and floating rates.
 - **Phase 2: the token.** Hold discounts, recycling, fees paid in the token, and the reward programme with its cross-network accounting.
 
 There is no phase 1a and no phase 1b. Earlier drafts reviewed NFT rentals and the token's fee discounts as two additions; rentals are now inside phase 1 and the discounts are in phase 2, so phase 1 carries no token code and sends no cross-network message. Loans on collateral without a price, and every other feature, are later phases.
@@ -84,7 +84,12 @@ Lines of code on main today, by file, counted without comments and blank lines. 
 | Flash loans, deployed switched off (counted on the batch) | 2 | 480 |
 | Internal match, deployed switched off (counted on the batch's second wave) | 3 | 800 |
 | Rate auction (#4132; not built, an estimate) | 2 | 1,750 |
-| **Total** | **244** | **49,740** |
+| Standing instructions, auto-extension and auto-refinance | 5 | 1,527 |
+| Exit before liquidation (counted on the batch's second wave) | 2 | 780 |
+| Signed offers | 3 | 891 |
+| Limit-order intents for repay with collateral, deployed switched off | 5 | 824 |
+| Rate link and floating rates, deployed switched off | 5 | 390 |
+| **Total** | **264** | **54,150** |
 
 NFT rentals have no files of their own: their branches, estimated at 1,000 to 1,500 lines, are inside the rows above and are counted there.
 
@@ -105,14 +110,10 @@ Not yet on main and to be added when the batch lands: the lending balance, borro
 | Feature | Files | Lines |
 | --- | ---: | ---: |
 | NFT as collateral: collection offers and collateral sales | 25 | 4,988 |
-| Standing instructions, auto-extension and auto-refinance | 5 | 1,527 |
-| Limit-order intents for repay with collateral | 5 | 824 |
-| Signed offers | 3 | 891 |
 | Backstop | 5 | 860 |
 | Aggregator adapters | 5 | 801 |
-| Rate link and floating rates | 5 | 390 |
 | Paid notifications and priority routing | 3 | 188 |
-| **Total later** | **56** | **10,469** |
+| **Total later** | **38** | **6,837** |
 
 Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. Flash loans are built in the batch and counted in phase 1 at the batch's figures: the facet, its plan library, the vault's flash body and entry, and the entry lock in the Diamond. The rate auction is designed and not built.
 
@@ -125,12 +126,18 @@ Loans on collateral without a price have no files of their own: they are branche
 - *Consolidation.* Its branches are already in 21 phase 1 files.
 - *The borrower's offset route.* One facet, on the early-close rules already in phase 1.
 - *The listed lender sale.* On the sale verdict and the solvency rule the direct sale already uses.
-- *Repay with collateral, the direct routes.* The borrower sells collateral into the lending asset and repays in one transaction, in full or in part. It lets a borrower leave a loan before liquidation without outside funds. The two facets use the swap failover and the settlement rules already in phase 1, and they import neither the limit-order intent code nor the fill lock, which stay later.
+- *Repay with collateral, the direct routes.* The borrower sells collateral into the lending asset and repays in one transaction, in full or in part. It lets a borrower leave a loan before liquidation without outside funds. The two facets use the swap failover and the settlement rules already in phase 1, and they import neither the limit-order intent code nor the fill lock.
 - *Flash loans, deployed switched off.* The vault's flash outflow and the Diamond's entry lock sit in phase 1 files, so the reviewers read them in any case; the facet is the only code that calls them, and it is reviewed with them. This is the one outflow of a vault that is not booked to a loan. It is off twice by default: the governance switch starts off, and each lender's consent per asset starts off. Phase 1 deploys with the governance switch off.
 - *Internal match, deployed switched off (owner decision 2026-12-01).* Two or three open loans whose collateral and lending assets mirror each other are settled against each other at the price guard's price, with no sale. It is a safety net: it closes a loan when no swap route works. Its states are already branches in 13 phase 1 files. Its fee (owner decision 2026-12-01, #4131): each leg pays the matcher 1.5% of the debt it clears, from the paying borrower's collateral. The rate is one setting, bounded 0 to 3%, set by the admin at first and by governance later. The lender is paid first, so the fee is reduced where the collateral cannot cover both. A flagged matcher or a party to a matched loan is paid nothing, and that fee is not taken. A match costs the borrower less than a sale at a discount, and the matcher carries no price risk, so a liquidator's rate is not needed. It is a phase 1 item once these are merged before the freeze: the interest-first build, the slice cap by the debt left, the rule that no leg pays the fallback bonus, #4127, #4131, and the security thread's read of the result. If they are not, it moves to a later phase and nothing else in phase 1 depends on it.
 - *The rate auction (owner decision 2026-12-01).* A borrower of a large amount takes one rate from many lenders' bids (#3758, `RateAuctionDesign.md`). Value leaves a vault only as a loan opening, so it adds no new outflow. It is not built. Its statements, state model and tests are written while the refactor runs, and its code is built once on the refactored structure after the instant market part, whose single-fill step it reuses (#4132). It is not in the baseline tag, so the differential run does not cover it: its proof is its own statements and tests and the coverage pass. This is what moves the freeze by about 3 to 4 weeks.
 
-Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier, NFTs as collateral, the backstop (it lends treasury capital), limit-order intents for repay with collateral (collateral leaves through an outside order protocol), standing instructions (permissionless executors pay out of reserves), signed offers (a new way to authorise a position), aggregator adapters and floating rates.
+- *Standing instructions, auto-extension and auto-refinance (owner decision 2026-12-01).* A borrower sets aside reserves in their own vault and lets anyone run the top-up of collateral, the interest payment and the repayment at the due date. A run that cannot go ahead is skipped with a stated reason and never reverts. It spends only the holder's own reserves and protects a loan from liquidation and default. Conditions before the freeze: the rule that a lock ends due-date plans (#3900) and #3935.
+- *Exit before liquidation (owner decision 2026-12-01).* The borrower's instruction to sell collateral and repay, in full or in part, before the loan can be liquidated. It runs the bodies of the direct repay-with-collateral routes with the holder's own tolerance, behind a calm-price gate. It needs the standing instructions above. Condition: the security thread's line-by-line read of its two facets; its keeper pass ships disarmed.
+- *Signed offers (owner decision 2026-12-01).* An offer agreed off the book becomes an ordinary on-chain offer at the moment it fills, through the creation rule already in phase 1; the new code is the signature, the fill ledger and the slice rules. Conditions: the fill-rule fix of the batch's second wave before the freeze, and co-signed fills stay refused by the apps until the co-signer (#3645) is built.
+- *Limit-order intents for repay with collateral, deployed switched off (owner decision 2026-12-01).* The borrower's collateral is sold through an outside limit-order protocol and the proceeds repay the loan. Its fill lock is already in the Diamond, which flash loans share. It has the widest outside-callback surface of the features here, so it is deployed switched off and is switched on only after a rehearsal on a live testnet. A master switch is added if the build has none.
+- *Floating rates, deployed switched off (owner decision 2026-12-01).* A loan's rate follows a published reference rate plus a margin. It stays off until a network has four real rate sources and a series with history; the rate contracts join the handover gate and the launch check; the margin field is built before it is switched on.
+
+Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier (owner decision 2026-11-30, confirmed 2026-12-01), NFTs as collateral, the backstop (it lends the platform's own capital, and waits for the treasury vault design, #3977), and aggregator adapters. An aggregator adapter serves one outside party only: one authorised depositor, shares that cannot be transferred, one vault and one Auto-lend slot, so nothing is pooled inside the platform's contracts; it stays later for its size and its own upgradeable contract.
 
 **Phase 2, the token.** One review of the token and everything that uses it: the hold discounts with the tier record and its message to other networks, the recycle ledger, the fees paid in the token, the return of the token to Base, buyback, and the reward programme with its cross-network accounting.
 
@@ -284,9 +291,9 @@ Estimates on 2026-11-30, each with what it depends on. They are estimates and no
 | Point | Estimate | Depends on |
 | --- | --- | --- |
 | The baseline tag before the refactor | mid December 2026 | Every wave of the November batch merged, the fresh testnet deploy and its rehearsal passing |
-| The end of the refactor (phase 1) | mid March 2027 | About 48,000 lines rebuilt in a new structure under the differential run against the tag, and the rate auction (about 1,750 lines) built once on that structure; the change table and the lock steps built with it |
-| The freeze | late March to early April 2027 | The coverage pass and the register's tag rows closed on the refactored code |
-| The start of the review of phase 1 | mid April 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
+| The end of the refactor (phase 1) | late March to early April 2027 | About 52,400 lines rebuilt in a new structure under the differential run against the tag, and the rate auction (about 1,750 lines) built once on that structure; the change table and the lock steps built with it |
+| The freeze | mid to late April 2027 | The coverage pass and the register's tag rows closed on the refactored code |
+| The start of the review of phase 1 | early May 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
 
 The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
 
@@ -360,7 +367,7 @@ Scope phase 1 by the one-loan rule on top-tier assets, hold that by the tier rul
 
 ## 12. Open items
 
-1. The security thread's read of the nine features phase 1 was widened by, for any open condition, and the conditions on internal match (section 4.3).
+1. The security thread's read of the fourteen features phase 1 was widened by, the conditions on internal match, and the conditions listed per feature in section 4.3.
 2. The measured size of the rental branches once the manifest counts them.
 3. The quiet period for the vault code lock, and the wording of "critical fix".
 4. Per later feature: inside the Diamond or its own contract (the refactor design, read by the security thread).
