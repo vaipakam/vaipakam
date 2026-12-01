@@ -93,7 +93,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     uint256 internal constant FC_REVERSE_COLLATERAL = 1_200e18;
     /// @dev #3819 — the default per-leg matcher fee, taken on top of the
     ///      debt a leg clears, out of the paying loan's collateral.
-    uint256 internal constant FC_MATCH_FEE_BPS = 100;
+    uint256 internal constant FC_MATCH_FEE_BPS = LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG;
 
     /// @notice One decoded `FallbackCustodyMoved`.
     struct FcMove {

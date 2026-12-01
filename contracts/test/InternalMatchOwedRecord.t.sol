@@ -50,6 +50,12 @@ contract InternalMatchOwedRecordTest is SetupTest {
         lenderB = makeAddr("lenderB");
         vm.prank(owner);
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
+        // These cells are sized at a 1% per-leg fee: pin it, so each figure
+        // stays the rate it states. The 1.5% default (#4131) is pinned by
+        // InternalMatchConfigTest and exercised by FallbackCustodyTest and
+        // FallbackPartialLegCureTest.
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 100);
         vm.warp(T0);
     }
 

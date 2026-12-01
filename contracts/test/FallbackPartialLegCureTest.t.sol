@@ -110,7 +110,7 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     uint256 internal constant PL_TOP_UP = 50e18;
     /// @dev #3819 — the default per-leg matcher fee, on top of the debt a leg
     ///      clears, out of the paying loan's collateral.
-    uint256 internal constant PL_MATCH_FEE_BPS = 100;
+    uint256 internal constant PL_MATCH_FEE_BPS = LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG;
 
     /// @notice One fallback loan after its first partial leg.
     struct PlLeg {
