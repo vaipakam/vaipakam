@@ -498,6 +498,8 @@ journalctl -u vaipakam-keeper -f
    `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
    own),
+   `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
+   availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner

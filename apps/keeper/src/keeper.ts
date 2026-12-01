@@ -898,6 +898,7 @@ export const PASS_ARMING_FLAGS = [
   'TIER_EXCLUSION_REFRESH_ENABLED',
   'REWARD_INDEX_COMPACT_ENABLED',
   'SANCTIONS_FLAG_REFRESH_ENABLED',
+  'MATCH_AVAILABILITY_ENABLED',
 ] as const;
 
 /** One of {@link PASS_ARMING_FLAGS}. The list is a runtime value so a reader
