@@ -2844,6 +2844,7 @@
         "FallbackEndScheduled": "Fecha de liquidación fijada tras una venta fallida",
         "FallbackFinishedInKind": "Liquidado en especie en su fecha de liquidación",
         "FallbackShortfallAtInternalMatch": "Importe que quedó sin pagar en la conciliación interna registrado",
+        "FallbackMatchInterestSettled": "Intereses pagados por conciliación interna liquidados",
         "PeriodicInterestSettled": "Intereses liquidados",
         "PeriodicInterestAutoLiquidated": "Autoliquidado por intereses",
         "RepayPartialPeriodAdvanced": "Período de intereses avanzado",

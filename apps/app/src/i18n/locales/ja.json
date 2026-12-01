@@ -2844,6 +2844,7 @@
         "FallbackEndScheduled": "売却失敗後の決済日を設定",
         "FallbackFinishedInKind": "決済日に現物で決済",
         "FallbackShortfallAtInternalMatch": "内部マッチングで未払いのまま残った額を記録",
+        "FallbackMatchInterestSettled": "内部マッチングで支払われた利息を精算",
         "PeriodicInterestSettled": "利息決済済み",
         "PeriodicInterestAutoLiquidated": "利息のため自動清算",
         "RepayPartialPeriodAdvanced": "利息期間を進行",

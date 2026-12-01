@@ -394,7 +394,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 lateFee;
         /// @dev The part of `debt` that clears principal.
         uint256 principal;
-        /// @dev Active: the accrual segment's gross interest before the match.
+        /// @dev The accrual segment's gross interest before the match (both
+        ///      statuses: a FallbackPending part leg closes the segment at it).
         uint256 segmentGross;
         /// @dev The leg paid all the unpaid interest (so the accrual restarts).
         bool interestPaid;
@@ -583,6 +584,9 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         view
         returns (uint256 owed, uint256 interest, uint256 lateFeeBps, uint256 segmentGross)
     {
+        // The segment's gross accrual on the principal before the leg, read
+        // for both statuses: a part leg closes the segment at it ({_applyLeg}).
+        segmentGross = LibEntitlement.grossBorrowInterest(loan);
         if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
             LibVaipakam.FallbackSnapshot storage snap = LibVaipakam.storageSlot().fallbackSnapshot[loan.id];
             // The due never falls below the principal: it is entered as
@@ -595,9 +599,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             if (bonus > owed - loan.principal) bonus = owed - loan.principal;
             // `lateFeeBps` is 0 here: the bonus is paid after the principal by
             // the cap in {_split}, never alongside it.
-            return (owed, owed - loan.principal - bonus, 0, 0);
+            return (owed, owed - loan.principal - bonus, 0, segmentGross);
         }
-        segmentGross = LibEntitlement.grossBorrowInterest(loan);
         (interest, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
         lateFeeBps = LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp);
         owed = interest + loan.principal + (loan.principal * lateFeeBps) / LibVaipakam.BASIS_POINTS;
@@ -802,13 +805,29 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      liquidation (the late fee the leg charged is part of the closed
     ///      segment's gross, so it is never carried as credit); a leg too small
     ///      for the interest leaves the clock alone, so nothing is forgiven.
-    ///      Either way every period now covered closes.
+    ///      Either way every period now covered closes. A FallbackPending part
+    ///      leg paid its interest on the snapshot's basis, outside the interest
+    ///      booking, so it is settled on the loan's clock here
+    ///      ({LibInterestLedger.settleFallbackMatchInterest}): a cure then
+    ///      charges only what the match did not pay.
     function _applyLeg(LibVaipakam.Storage storage s, uint256 loanId, Leg memory leg) private {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (leg.principal > 0) {
             LibInterestLedger.reducePrincipal(s, loan, leg.principal, leg.full ? 0 : leg.principal);
         }
-        if (leg.full || loan.status != LibVaipakam.LoanStatus.Active) return;
+        if (leg.full) return;
+        if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
+            // The interest this leg paid on the snapshot's basis is settled on
+            // the loan's own clock, once, so a cure does not charge it again.
+            // A leg that leaves the loan exhausted closes it in this match.
+            if (!leg.exhausted) {
+                LibInterestLedger.settleFallbackMatchInterest(
+                    loan, leg.charge - leg.lateFee, leg.segmentGross, leg.principal > 0
+                );
+            }
+            return;
+        }
+        if (loan.status != LibVaipakam.LoanStatus.Active) return;
         if (leg.interestPaid) LibInterestLedger.restartAccrual(loan, leg.segmentGross + leg.lateFee);
         LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
     }

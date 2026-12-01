@@ -2844,6 +2844,7 @@
         "FallbackEndScheduled": "매각 실패 후 정산일 설정됨",
         "FallbackFinishedInKind": "정산일에 현물로 정산됨",
         "FallbackShortfallAtInternalMatch": "내부 매칭에서 미지급으로 남은 금액 기록",
+        "FallbackMatchInterestSettled": "내부 매칭으로 지급된 이자 정산",
         "PeriodicInterestSettled": "이자 정산됨",
         "PeriodicInterestAutoLiquidated": "interest로 auto-liquidated",
         "RepayPartialPeriodAdvanced": "이자 기간 진행됨",

@@ -2844,6 +2844,7 @@
         "FallbackEndScheduled": "出售失败后已设定结算日期",
         "FallbackFinishedInKind": "已于结算日期以实物结算",
         "FallbackShortfallAtInternalMatch": "已记录内部撮合未偿付的金额",
+        "FallbackMatchInterestSettled": "已结清内部撮合支付的利息",
         "PeriodicInterestSettled": "利息已结算",
         "PeriodicInterestAutoLiquidated": "因利息自动清算",
         "RepayPartialPeriodAdvanced": "利息周期已推进",
