@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, matchInterestOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -846,6 +846,11 @@ function rowsOf(
   if (baseAmount !== null && rule.lessOwnInterest) {
     const own = ownInterestOf(tx);
     baseAmount = own === null ? null : baseAmount - own;
+    if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
+  }
+  if (baseAmount !== null && rule.lessMatchInterest) {
+    const booked = matchInterestOf(tx);
+    baseAmount = booked === null ? null : baseAmount - booked;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
   const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? NO_MARKS, ev, rule.parkedTreasuryShare) : 0n;
