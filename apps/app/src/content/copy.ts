@@ -3980,7 +3980,7 @@ const copySource = {
     // the lender later claims. Saying "nothing moves to your wallet"
     // was wrong in both directions at once.
     // Round 50 P2 — the incentive sentences moved OUT of this string,
-    // into the three `matcherIncentive*` strings below, because whether
+    // into their own strings (`matcherFeeParty` below since #4131), because whether
     // the incentive is paid at all depends on the submitting wallet and
     // this note does not. They are separate ELEMENTS rather than a
     // composed sentence: `_executeTwoWayMatch` zeroes `incentiveBps` for
@@ -3999,35 +3999,23 @@ const copySource = {
     // inside `triggerDefault` runs for one with the fee at zero.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
-    // The three eligibility cases for the matcher incentive. Full
-    // sentences, one per case, never assembled at runtime — the same
-    // rule the match-race paragraph follows, and for the same reason
-    // (a join character that is wrong in Japanese and Chinese).
-    matcherIncentiveYours:
-      'One part is different: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. On a small amount, or a token with few decimal places, it can round down to nothing. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims.',
-    // Deliberately precise about WHERE the money goes instead (#3819): a
-    // sanctioned matcher's fee is zero, so it is never taken and stays
-    // with the collateral that would have paid it, on the borrower's side;
-    // no lender's payment changes either way.
-    matcherIncentiveNotPaid:
-      'One part works differently for your wallet. The protocol normally pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs. The fee is then not taken at all: it stays with the collateral that would have paid it, on the borrower\'s side, and what each lender receives is unchanged.',
-    // #2463 round 11 — the same incentive, on the rows where a match is
-    // only a possibility (`matchMayAppear`). `triggerDefault` dispatches
-    // the match before any other branch and pays the matcher straight to
-    // the submitting wallet, so a row whose claim note says nothing moves
-    // to the wallet by itself states this exception beside it. One
-    // sentence per eligibility case, for the reasons above. #3819: the fee
-    // is paid on top of each lender's payment, out of the collateral that
-    // pays each side, so no lender's claim shrinks; for a flagged submitter
-    // the auto-dispatched match runs with the fee at zero.
-    matchRaceIncentiveYours:
-      'If it is settled against an opposing position instead, there is one more difference: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims. On a small amount it can round down to nothing.',
-    matchRaceIncentiveNotPaid:
-      'If it is settled against an opposing position instead, the protocol normally pays whoever submits this transaction a small matcher fee, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The fee is then not taken at all: it stays with the collateral that would have paid it, and what each lender receives is unchanged.',
-    matchRaceIncentiveUnknown:
-      'If it is settled against an opposing position instead, the protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet. The check on yours has not come back, so we cannot yet tell you which of those applies. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
-    matcherIncentiveUnknown:
-      'One part is not settled yet. The protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet, and the check on yours has not come back. Until it does, we cannot tell you which of those applies to you. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
+    // #4131 — the internal match pays the submitter a fee at a governed
+    // rate (150 bps by default, bounded 0-3%), out of the paying side's
+    // collateral and on top of each lender's payment, but never to a party
+    // to the match: the stored lender or borrower of any matched loan, or
+    // the current holder of any of their position tokens. This card is
+    // shown only to the holder of the loan's lender position, so its
+    // reader is always a party and is never paid the fee, flagged or not:
+    // one statement per context, with no sanctions read behind it. The
+    // rate is a setting, so the copy names the default and says it can
+    // change rather than stating it as fixed.
+    matcherFeeParty:
+      'One part is different: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken and it stays with that collateral. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
+    // The same fee, on the rows where a match is only a possibility
+    // (`matchRace`): `triggerDefault` may settle the loan by a match
+    // instead, with the same party rule.
+    matchRaceFeeParty:
+      'If it is settled against an opposing position instead, there is one more difference: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
     // Round 40 P2 — the shared note names a collateral valuation, and
     // neither of these two routes has one. A rental makes the FIXED
     // prepaid rent claimable after the treasury split; an internal match
