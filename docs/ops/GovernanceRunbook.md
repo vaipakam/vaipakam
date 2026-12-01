@@ -42,7 +42,9 @@ than the one that operation needs:
 - **The restart wait (48h)** applies only when every call in the operation
   is on the restart list: the Diamond's `unpause()`, `unpauseAsset(address)`
   or `unpauseIfPauseEpoch(uint64)`, with no value attached.
-- **An urgent fix** may also use the restart wait, but only when the Pauser
+- **An urgent fix** may also use the restart wait, but only once the
+  urgent route is on (it is off at launch: the Timelock has no urgent
+  approver, see AdminKeysAndPause.md) and only when the Pauser
   Safe has first approved that exact operation id with `approveUrgent(id)`.
   The approval counts for 3 days, only while the approver still holds
   `URGENT_APPROVER_ROLE` under the same grant, and is spent when the
@@ -265,7 +267,7 @@ timelock.hasRole(DEFAULT_ADMIN_ROLE, deployerEOA) == false  // self-administered
 timelock.MIN_DELAY_FLOOR()                      >= 172800  // any non-testnet chain
 timelock.STANDARD_DELAY_FLOOR()                 >= 604800  // production: every non-restart op
 timelock.standardDelay()                        >= 604800
-timelock.hasRole(URGENT_APPROVER_ROLE, pauserSafe) == true // approves one urgent fix by id
+timelock.hasRole(URGENT_APPROVER_ROLE, pauserSafe) == false // at launch (TIMELOCK_URGENT_APPROVER off); true only after a Timelock grant
 
 // VPFIToken (canonical only)
 Ownable2Step(vpfiToken).owner()                 == timelock
@@ -851,7 +853,9 @@ changes.
 4. Hand over the Timelock veto and the urgent approval: schedule
    `timelock.schedule(target=timelock, ..., data=grantRole(CANCELLER_ROLE,
    newGuardian))` and `timelock.schedule(target=timelock, ...,
-   data=grantRole(URGENT_APPROVER_ROLE, newGuardian))`. The Timelock
+   data=grantRole(URGENT_APPROVER_ROLE, newGuardian))` (the second only
+   when the urgent route is on, i.e. the old Guardian holds the role; at
+   launch it does not). The Timelock
    administers itself, so these too wait the standard wait.
 5. Before revoking, the old Guardian withdraws any approval it left
    unused (`withdrawUrgentApproval(id)`), so none is outstanding. Then the

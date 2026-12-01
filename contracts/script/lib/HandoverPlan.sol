@@ -50,6 +50,24 @@ library HandoverPlan {
     /// @dev The timelock role that approves one exact urgent fix (the Pauser Safe).
     bytes32 internal constant URGENT_APPROVER_ROLE = keccak256("URGENT_APPROVER_ROLE");
 
+    /// @notice Whether the timelock goes live with NO urgent approver, so
+    ///         the Pauser Safe may only pause and cancel and every fix waits
+    ///         the standard delay (owner decision 2026-12-01: until the
+    ///         governance and Pauser Safes have disjoint signers, the
+    ///         48-hour urgent route stays off).
+    /// @dev    `TIMELOCK_URGENT_APPROVER=true` names the Pauser Safe as the
+    ///         urgent approver; unset, it is off on a production chain and
+    ///         on elsewhere. `DeployTimelock`, `Handover` and the gate all
+    ///         read it here, so the timelock they build, hand to and check
+    ///         is the same one. Turning the route on later is a queued
+    ///         timelock grant of URGENT_APPROVER_ROLE (the role's admin is
+    ///         the timelock itself), after which this setting is set to true
+    ///         so the gate expects the new holder.
+    /// @param production `Deployments.requiresProductionGovernance()`.
+    function noUrgentApprover(bool production) internal view returns (bool) {
+        return !CHEATS.envOr("TIMELOCK_URGENT_APPROVER", !production);
+    }
+
     /// @notice The Diamond roles that go to the Timelock besides the role
     ///         root: every action that should wait out the review window.
     /// @dev UNPAUSER_ROLE is here deliberately: PAUSER_ROLE stays on the
