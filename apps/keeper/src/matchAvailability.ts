@@ -65,6 +65,8 @@ export const MAX_LOOK_LOANS = 100;
  *  while open episodes would fill it, so a newly liquidatable loan is still
  *  seen. Either side's unused room goes to the other. */
 export const NEW_LOOK_ROOM = MAX_LOOK_LOANS / 2;
+/** How long a loan's last look is kept once nothing looks at it. */
+const LOOK_RECORD_SEC = 7 * 86_400;
 /** The most match previews one look runs per network. */
 export const MAX_PREVIEWS = 20;
 /** The most episodes whose closing route one run looks for per network. */
@@ -155,7 +157,6 @@ export function classifyLook(r: LoanReading, cfg: { enabled: boolean; windowBps:
 interface OpenEpisode {
   id: number;
   loan_id: string;
-  last_seen_at: number;
   last_previewed_at: number | null;
 }
 
@@ -217,7 +218,7 @@ export async function observeMatchAvailability(
   const open = (
     await deps.keeperDb
       .prepare(
-        `SELECT id, loan_id, last_seen_at, last_previewed_at FROM match_availability_episode
+        `SELECT id, loan_id, last_previewed_at FROM match_availability_episode
           WHERE chain_id = ? AND diamond = ? AND ended_at IS NULL`,
       )
       .bind(deps.chainId, diamond)
@@ -266,7 +267,11 @@ async function look(
   // episode to end there is nothing to read.
   if (!cfg.enabled && openByLoan.size === 0) return;
 
-  const ids = chooseLookLoans([...openByLoan.values()], cfg.enabled ? liquidatable : [], report);
+  const lookedAt = await readLookedAt(deps, diamond);
+  const ids = chooseLookLoans([...openByLoan.keys()], cfg.enabled ? liquidatable : [], lookedAt, report);
+  // Stamped before the reads: an attempted look counts whether or not its
+  // reads succeed, so a loan whose reads keep failing cannot hold its place.
+  await recordLooked(deps, diamond, ids);
   await recordLookWeek(deps, diamond, report.skipped);
   const calls = ids.flatMap((id) => [
     { address: deps.diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [id] },
@@ -341,27 +346,76 @@ async function look(
 }
 
 /**
- * The loans one look reads, at most {@link MAX_LOOK_LOANS}. Open episodes,
- * least recently seen first, so each is checked for its end in turn; and
- * liquidatable loans with no open episode, in the scan's order (riskiest
- * first), which keep {@link NEW_LOOK_ROOM} of the limit while open episodes
- * would fill it. What the limit leaves unread is counted in `report.skipped`.
+ * The loans one look reads, at most {@link MAX_LOOK_LOANS}, from two pools:
+ * open episodes, and liquidatable loans with no open episode, which keep
+ * {@link NEW_LOOK_ROOM} of the limit while open episodes would fill it (either
+ * pool's unused room goes to the other). Within each pool the loans least
+ * recently LOOKED AT go first (never looked at before any), whatever the look
+ * found, so every loan in either pool is read in turn: a loan whose reads keep
+ * failing, or that keeps reading outside the window, cannot hold its place.
+ * Ties keep the given order (the scan's, riskiest first). What the limit
+ * leaves unread is counted in `report.skipped`.
  */
-function chooseLookLoans(open: readonly OpenEpisode[], liquidatable: readonly bigint[], report: LookReport): bigint[] {
-  const openIds = [...open].sort((a, b) => a.last_seen_at - b.last_seen_at).map((e) => BigInt(e.loan_id));
-  const openKeys = new Set(open.map((e) => e.loan_id));
-  const fresh: bigint[] = [];
+export function chooseLookLoans(
+  openLoans: readonly string[],
+  liquidatable: readonly bigint[],
+  lookedAt: ReadonlyMap<string, number>,
+  report: LookReport,
+): bigint[] {
+  const oldestFirst = (ids: string[]) =>
+    ids
+      .map((id, i) => ({ id, i, at: lookedAt.get(id) ?? -1 }))
+      .sort((a, b) => a.at - b.at || a.i - b.i)
+      .map((x) => BigInt(x.id));
+  const openKeys = new Set(openLoans);
+  const freshKeys: string[] = [];
   const seen = new Set<string>();
   for (const id of liquidatable) {
     const key = id.toString();
     if (openKeys.has(key) || seen.has(key)) continue;
     seen.add(key);
-    fresh.push(id);
+    freshKeys.push(key);
   }
-  const freshTake = Math.min(fresh.length, Math.max(MAX_LOOK_LOANS - openIds.length, NEW_LOOK_ROOM));
-  const openTake = Math.min(openIds.length, MAX_LOOK_LOANS - freshTake);
-  report.skipped = { new: fresh.length - freshTake, open: openIds.length - openTake };
-  return [...openIds.slice(0, openTake), ...fresh.slice(0, freshTake)];
+  const open = oldestFirst([...openKeys]);
+  const fresh = oldestFirst(freshKeys);
+  const freshTake = Math.min(fresh.length, Math.max(MAX_LOOK_LOANS - open.length, NEW_LOOK_ROOM));
+  const openTake = Math.min(open.length, MAX_LOOK_LOANS - freshTake);
+  report.skipped = { new: fresh.length - freshTake, open: open.length - openTake };
+  return [...open.slice(0, openTake), ...fresh.slice(0, freshTake)];
+}
+
+/** When each loan was last looked at on this network, from the look record. */
+async function readLookedAt(deps: MatchAvailabilityDeps, diamond: string): Promise<Map<string, number>> {
+  const rows =
+    (
+      await deps.keeperDb
+        .prepare(`SELECT loan_id, last_looked_at FROM match_availability_loan_look WHERE chain_id = ? AND diamond = ?`)
+        .bind(deps.chainId, diamond)
+        .all<{ loan_id: string; last_looked_at: number }>()
+    ).results ?? [];
+  return new Map(rows.map((r) => [r.loan_id, r.last_looked_at]));
+}
+
+/**
+ * Stamp this look on every loan it reads, and drop the rows of loans not
+ * looked at for {@link LOOK_RECORD_SEC}: a loan back after that is ordered as
+ * never looked at, which is where it belongs.
+ */
+async function recordLooked(deps: MatchAvailabilityDeps, diamond: string, ids: readonly bigint[]): Promise<void> {
+  const db = deps.keeperDb;
+  await db.batch([
+    ...ids.map((id) =>
+      db
+        .prepare(
+          `INSERT INTO match_availability_loan_look (chain_id, diamond, loan_id, last_looked_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (chain_id, diamond, loan_id) DO UPDATE SET last_looked_at = excluded.last_looked_at`,
+        )
+        .bind(deps.chainId, diamond, id.toString(), deps.nowSec),
+    ),
+    db
+      .prepare(`DELETE FROM match_availability_loan_look WHERE chain_id = ? AND last_looked_at < ?`)
+      .bind(deps.chainId, deps.nowSec - LOOK_RECORD_SEC),
+  ]);
 }
 
 /** Count this look and what its limit left unread, for the week's report. */
@@ -497,12 +551,19 @@ async function resolveRoutes(deps: MatchAvailabilityDeps, diamond: string): Prom
       .prepare(
         `SELECT id, loan_id, opened_block, ended_block, ended_at, outcome FROM match_availability_episode
           WHERE chain_id = ? AND diamond = ? AND route_pending = 1
-          ORDER BY ended_at ASC LIMIT ?`,
+          ORDER BY COALESCE(route_looked_at, 0) ASC, ended_at ASC LIMIT ?`,
       )
       .bind(deps.chainId, diamond, MAX_ROUTE_LOOKUPS)
       .all<PendingRoute>()
   ).results ?? [];
   if (pending.length === 0) return 0;
+  // Stamped on every episode this run looks up, found or not, so episodes
+  // whose route is never found cannot hold the lookups from newer ones.
+  await deps.keeperDb.batch(
+    pending.map((p) =>
+      deps.keeperDb.prepare(`UPDATE match_availability_episode SET route_looked_at = ? WHERE id = ?`).bind(deps.nowSec, p.id),
+    ),
+  );
   const loans = [...new Set(pending.map((p) => p.loan_id))];
   const edges = await deps.ledger.matching(deps.chainId, [STATUS_CHANGED_EVENT], 'loanId', loans);
   if (edges === null) return 0;

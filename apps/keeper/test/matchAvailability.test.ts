@@ -9,6 +9,7 @@ import type { Address } from 'viem';
 import { INTERNAL_MATCH_EXECUTED_TOPIC } from '@vaipakam/lib/routeBuilder';
 import type { EventLedger, LedgerRow } from '../src/eventLedger';
 import {
+  chooseLookLoans,
   classifyLook,
   median,
   observeMatchAvailability,
@@ -361,6 +362,82 @@ describe('observeMatchAvailability', () => {
     const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: Date.UTC(2026, 11, 1) / 1000 };
     await weeklyMatchAvailabilityReport(d, true, async (h, lines) => (posts.push([h, ...lines]), true));
     expect(posts[0]).toContain('Looks that could not tell: 2 of 4');
+  });
+
+  it('episodes whose reads keep failing cannot starve the rest: every attempted look counts toward the rotation', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>();
+    const all: bigint[] = [];
+    const total = MAX_LOOK_LOANS + 20;
+    for (let i = 1; i <= total; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n });
+      all.push(BigInt(i));
+    }
+    const { client } = chain(loans);
+    const now = Date.UTC(2026, 10, 25, 12) / 1000;
+    // Two runs open an episode for every loan (the first opens 100, the second the rest).
+    await observeMatchAvailability(deps(db, client, { nowSec: now }), all);
+    await observeMatchAvailability(deps(db, client, { nowSec: now + 60 }), all);
+    expect(episodes(db).filter((e) => e.ended_at === null)).toHaveLength(total);
+
+    // More episodes than the look limit now fail every read; ten stay healthy.
+    const healthy = all.slice(-10).map(String);
+    const kept = new Map(loans);
+    for (const id of all.slice(0, total - 10)) loans.delete(id);
+    // The scan no longer lists any of them; only open episodes are looked at.
+    let t = now + 120;
+    for (let run = 0; run < 3; run++, t += 60) await observeMatchAvailability(deps(db, client, { nowSec: t }), []);
+    const rows = episodes(db);
+    for (const e of rows) {
+      expect(e.ended_at).toBeNull();
+      if (healthy.includes(String(e.loan_id))) expect(Number(e.last_seen_at)).toBeGreaterThan(now + 60);
+      // A failing episode's window record is untouched by its failed looks.
+      else expect(Number(e.last_seen_at)).toBeLessThanOrEqual(now + 60);
+    }
+    // Each failing episode was attempted, and counted as a look that could not tell.
+    expect(rows.filter((e) => !healthy.includes(String(e.loan_id))).every((e) => Number(e.unread_looks) >= 1)).toBe(true);
+    for (const [id, l] of kept) loans.set(id, l);
+  });
+
+  it('loans with no open episode rotate too: one that keeps reading outside the window does not hold its place', () => {
+    const report = { skipped: { new: 0, open: 0 } } as Parameters<typeof chooseLookLoans>[3];
+    const fresh = Array.from({ length: MAX_LOOK_LOANS + 30 }, (_, i) => BigInt(i + 1));
+    const lookedAt = new Map<string, number>();
+    const first = chooseLookLoans([], fresh, lookedAt, report);
+    expect(first).toEqual(fresh.slice(0, MAX_LOOK_LOANS));
+    expect(report.skipped).toEqual({ new: 30, open: 0 });
+    for (const id of first) lookedAt.set(String(id), 100);
+    // Next run: the thirty never looked at go first, then the oldest of the rest in scan order.
+    const second = chooseLookLoans([], fresh, lookedAt, report);
+    expect(second.slice(0, 30)).toEqual(fresh.slice(MAX_LOOK_LOANS));
+    expect(second).toHaveLength(MAX_LOOK_LOANS);
+    // With open episodes filling the limit, new loans keep their room and rotate within it.
+    const open = Array.from({ length: MAX_LOOK_LOANS }, (_, i) => String(10_000 + i));
+    const third = chooseLookLoans(open, fresh, lookedAt, report);
+    expect(third.filter((id) => id < 10_000n)).toHaveLength(NEW_LOOK_ROOM);
+    expect(report.skipped).toEqual({ new: fresh.length - NEW_LOOK_ROOM, open: MAX_LOOK_LOANS - NEW_LOOK_ROOM });
+  });
+
+  it('route lookups rotate: episodes whose route is never found cannot hold up newer ones', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>();
+    const ids: bigint[] = [];
+    for (let i = 1; i <= 60; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n });
+      ids.push(BigInt(i));
+    }
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client, { nowSec: 100, block: 1000n }), ids);
+    for (const l of loans.values()) l.status = 1;
+    // Every loan closes; the event log has nothing for any of them yet.
+    await observeMatchAvailability(deps(db, client, { nowSec: 160, block: 1002n }), []);
+    const lookedUp = (rows: Record<string, unknown>[]) => rows.filter((e) => e.route_looked_at !== null).length;
+    expect(lookedUp(episodes(db))).toBe(50);
+    // The next run looks up the ten not yet looked up first.
+    await observeMatchAvailability(deps(db, client, { nowSec: 220, block: 1003n }), []);
+    const rows = episodes(db);
+    expect(lookedUp(rows)).toBe(60);
+    expect(rows.filter((e) => e.route_looked_at === 220)).toHaveLength(50);
   });
 
   it('past the run deadline nothing is read', async () => {

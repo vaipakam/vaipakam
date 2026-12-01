@@ -1566,6 +1566,7 @@ DELETE FROM keeper_pass_run; \
 DELETE FROM match_availability_episode; \
 DELETE FROM match_availability_report; \
 DELETE FROM match_availability_look_week; \
+DELETE FROM match_availability_loan_look; \
 DELETE FROM keeper_decision; \
 DELETE FROM keeper_decision_history; \
 DELETE FROM keeper_send; \

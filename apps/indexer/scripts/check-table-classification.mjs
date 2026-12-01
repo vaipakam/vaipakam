@@ -416,6 +416,13 @@ export const CLASSIFICATION = {
       'weeks whose internal match availability report was posted (#4142), cleared WITH match_availability_episode; ' +
       'an empty table re-posts at most last week\'s report once',
   },
+  match_availability_loan_look: {
+    class: 'replay-derived',
+    reason:
+      'when each loan was last looked at by the internal match availability record (#4142, keeper migration ' +
+      '0014), cleared WITH match_availability_episode; it only orders the look limit, so an empty table reads ' +
+      'every loan as never looked at and the rotation starts over',
+  },
   match_availability_look_week: {
     class: 'replay-derived',
     reason:

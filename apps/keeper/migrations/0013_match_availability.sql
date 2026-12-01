@@ -60,7 +60,11 @@ CREATE TABLE IF NOT EXISTS match_availability_episode (
   -- episode's end.
   route               TEXT,
   -- 1 while the route is still being looked for in the event log.
-  route_pending       INTEGER NOT NULL DEFAULT 0
+  route_pending       INTEGER NOT NULL DEFAULT 0,
+  -- The last run that looked this episode's route up, found or not. A run
+  -- looks up the least recently looked-up first, so episodes whose route is
+  -- never found cannot hold the lookups from newer ones.
+  route_looked_at     INTEGER
 );
 -- At most one open episode per loan.
 CREATE UNIQUE INDEX IF NOT EXISTS match_availability_episode_open
