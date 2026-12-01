@@ -78,6 +78,7 @@ import {
 } from '../../lib/format';
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
 import type { IndexedOffer } from '../../data/indexer';
+import { useMayChangeOffer } from '../../data/offerHolder';
 
 const text = copy.desk.orders;
 
@@ -1087,8 +1088,11 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   const [error, setError] = useState<string | null>(null);
   const feeEntitlement = useFeeEntitlementConfig();
 
-  const isCreator =
-    Boolean(address) && offer.creator.toLowerCase() === address!.toLowerCase();
+  // #3744 — amending, cancelling and arming the tariff follow the offer's
+  // position token, not its creator: the Diamond's own holder rule answers
+  // it (`useMayChangeOffer`).
+  const mayChange = useMayChangeOffer(offer.offerId);
+  const isHolder = mayChange === true;
   // Codex #1412 r1 — while the feature is dark, an offer that was
   // armed BEFORE the switch went off still needs its clear path (a
   // strict armed offer is unfillable while dark). Read the live flag
@@ -1098,7 +1102,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
     queryKey: ['offerFullTariffArmed', readChain.chainId, offer.offerId],
     enabled:
       Boolean(publicClient) &&
-      isCreator &&
+      isHolder &&
       feeEntitlement.ready &&
       !feeEntitlement.enabled &&
       offer.assetType === AssetType.ERC20,
@@ -1117,7 +1121,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   // only (rentals bear no tariff). Live-enabled feature ⇒ full form;
   // dark ⇒ only when the offer is actually armed (clear path).
   const canArmTariff =
-    isCreator &&
+    isHolder &&
     offer.assetType === AssetType.ERC20 &&
     (feeEntitlement.enabled || armedWhileDark.data === true);
   const isLending = offer.offerType === 0;
@@ -1142,7 +1146,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   const cooldownDeadline = createdAt + Number(CANCEL_COOLDOWN_SECONDS);
   const rowExpiresAt =
     offer.expiresAt !== undefined && offer.expiresAt !== 0 ? offer.expiresAt : null;
-  const cooldownBase = isCreator && filled === 0n && createdAt > 0;
+  const cooldownBase = isHolder && filled === 0n && createdAt > 0;
   const blockedGiven = (nowSec: number | null): boolean =>
     cooldownBase &&
     (nowSec === null || // chain time unknown yet — hold (fail closed)
@@ -1289,7 +1293,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
             </>
           ) : null}
         </span>
-        {isCreator ? (
+        {isHolder ? (
           <span className="cluster" style={{ gap: 8 }}>
             <button
               type="button"
@@ -1322,10 +1326,12 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
             </button>
           </span>
         ) : (
-          <span className="badge badge-neutral">{text.heldNotCreated}</span>
+          <span className="badge badge-neutral">
+            {mayChange === false ? text.heldNotCreated : text.holderUnread}
+          </span>
         )}
       </div>
-      {amending && isCreator ? (
+      {amending && isHolder ? (
         <AmendForm offer={offer} onDone={() => setAmending(false)} />
       ) : null}
       {armingTariff && canArmTariff ? (

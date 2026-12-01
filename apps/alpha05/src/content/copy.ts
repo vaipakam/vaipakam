@@ -5985,7 +5985,8 @@ export const copy = {
     mNotStopped: A('The transaction did not record the stop.'),
     mLegReleased: B('{{amount}} released from Auto-lend'),
     mReleasedOther: A('{{amount}} was released, not the {{expected}} reviewed.'),
-    mLegFreed: B('{{what}} back in your vault, free to withdraw'),
+    mLegReceived: B('{{what}} received in your wallet'),
+    mReceivedOther: A('{{amount}} reached your wallet, not the {{expected}} reviewed.'),
     mWhySummary: B('What adding, taking back and stopping do'),
     mWhy: C(
       'Adding money moves it from your wallet into your own vault, set aside for this Auto-lend, after your wallet approves exactly the amount. It is lent only when a request fits your limits, and never more at once than your most lent out at once. Taking money back reaches only money set aside and not lent: money lent out comes back as each loan is repaid. Money taken back becomes free balance in your own vault, and your vault’s Withdraw takes it to your wallet; with protected mode on, that withdrawal waits out your delay. Stopping ends new loans at once; loans already made run to their end and are repaid to you as usual. The money not lent stays set aside until you take it back, and the stop can take it back in the same transaction. A paused asset stops adding but not taking back. A paused protocol stops both, but never the stop itself.',

@@ -10,7 +10,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { judgeDryRun, type CreateVerdict } from '../post/postReview';
 import { tokenAcceptsApproval } from '../offers/reads';
-import type { PayoutRoute } from '../protection/payout';
+import { payoutRoute, type PayoutRoute } from '../protection/payout';
 import { routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
@@ -53,10 +53,11 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
           )
         ).length;
   const blocks = manageBlocks(draft, facts);
-  // Money taken back is released in the account's own vault as free
-  // balance, whatever its protected mode (the payout rule, owner decision
-  // 2026-11-19); the ordinary Withdraw then takes it to a wallet.
-  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? 'credit' : null;
+  // Money taken back leaves through the owner's own withdrawal door
+  // (`withdrawLendingBalance` pays through the outflow policy's owner door):
+  // the wallet for an ordinary account, queued or kept in the vault for a
+  // protected one, as any withdrawal of the owner's own funds.
+  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? payoutRoute(facts.protection, account, account) : null;
   let verdict: CreateVerdict;
   if (approvalSteps > 0) {
     // Adding pulls from the wallet, which the protocol refuses until the

@@ -8,8 +8,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
-import { freedInVault, OWN_RELEASE } from '../protection/payout';
-import { freedLeg } from '../protection/payoutCopy';
+import { payoutOutcomes } from '../protection/payout';
+import { payoutLegs } from '../protection/payoutCopy';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
@@ -238,16 +238,21 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
             reason: format('autoLend.mReleasedOther', { amount: exact(lending, released), expected: exact(lending, d.amount) }),
           });
         }
-        // Released in the account's own vault as free balance (the payout
-        // rule), measured from the protocol's own record of the release.
+        // Paid through the owner's withdrawal door: to the wallet, or queued
+        // or kept in the vault for a protected account. Measured from the
+        // token's own transfer to the wallet and the protocol's routing
+        // records, as the vault's own Withdraw is.
         legs.push(
-          freedLeg(
+          ...payoutLegs(
             {
-              freed: freedInVault(receipt.logs, diamond, account, lending, [OWN_RELEASE]),
+              outcomes: payoutOutcomes(receipt.logs, diamond, account, lending),
+              wallet: vault === null ? 0n : moved(receipt.logs, lending, vault, account),
               expected: d.amount,
+              protection: review.facts.protection,
               what: amt,
               exact: (v) => exact(lending, v),
-              label: (what) => format('autoLend.mLegFreed', { what }),
+              walletLeg: (what) => format('autoLend.mLegReceived', { what }),
+              walletOther: (got, expected) => format('autoLend.mReceivedOther', { amount: got, expected }),
             },
             copy,
           ),

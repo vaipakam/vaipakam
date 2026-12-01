@@ -2323,7 +2323,8 @@
         "yourLendingOffer": "Your lending offer",
         "yourBorrowRequest": "Your borrow request",
         "yourNftListing": "Your NFT listing",
-        "held": "Held — managed by its creator",
+        "held": "Managed by the holder of its position",
+        "holderUnread": "Who may change it could not be read",
         "cancel": "Cancel offer",
         "keep": "Keep the offer",
         "confirmCancel": "Confirm — cancel & unlock my assets",
@@ -2991,7 +2992,8 @@
         "fillSummary": " · taken {{filled}} ({{pct}}) · {{remaining}} left",
         "filledTooltip": "{{pct}} taken",
         "unavailable": "We couldn’t load your open offers right now.",
-        "heldNotCreated": "Held — managed by its creator",
+        "heldNotCreated": "Managed by the holder of its position",
+        "holderUnread": "Who may change it could not be read",
         "cancel": "Cancel",
         "cancelling": "Cancelling…",
         "cancelCooldown": "You can cancel in {{secs}}s — a new offer has to stay open for a short moment first.",
@@ -4543,12 +4545,12 @@
           "other": "status {{status}}"
         },
         "sellerClaimPaid": "Your seller claim, paid while the loan was open:",
-        "sellerClaimOwed": "owed in all:",
-        "sellerClaimOpen": "Still open",
         "sellerClaimClosePaid": "Paid when the claim closed:",
         "sellerClaimCloseGross": "still owed then, before the fee:",
         "sellerClaimCloseNet": "after the fee:",
-        "sellerClaimCloseShort": "Not paid in full"
+        "sellerClaimCloseShort": "Not paid in full",
+        "sellerClaimOwed": "owed in all:",
+        "sellerClaimOpen": "Still open"
       }
     },
     "copyAddress": {
