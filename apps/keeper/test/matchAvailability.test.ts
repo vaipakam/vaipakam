@@ -252,7 +252,7 @@ describe('the weekly report', () => {
   });
 
   it('weekFigures and median', () => {
-    const base = { looks: 2, unread_looks: 1 };
+    const base = { looks: 2, unread_looks: 1, route_pending: 0 };
     const f = weekFigures([
       { ...base, first_available_at: null, last_available_at: null, ended_at: 50, outcome: 'cured', matcher: null },
       { ...base, first_available_at: 10, last_available_at: 70, ended_at: 100, outcome: 'matched', matcher: 'platform' },
@@ -265,6 +265,37 @@ describe('the weekly report', () => {
     expect(f.medianAvailableSec).toBe(40);
     expect(median([1, 2, 3, 4])).toBe(3);
     expect(reportLines(f, true)[0]).toContain('on');
+  });
+
+  it('a match-available loan closed by another route counts as left unmatched, with its span', async () => {
+    const base = { looks: 2, unread_looks: 0, matcher: null, first_available_at: 10, last_available_at: 40, ended_at: 60, outcome: 'closed' };
+    // Route found (repaid), route unresolved after seven days, route still looked for.
+    const f = weekFigures([
+      { ...base, route_pending: 0 },
+      { ...base, route_pending: 0, last_available_at: 20 },
+      { ...base, route_pending: 1 },
+    ]);
+    expect(f).toMatchObject({ available: 3, matched: 0, leftUnmatched: 2, stillOpen: 1 });
+    // Spans 30 and 10.
+    expect(f.medianAvailableSec).toBe(20);
+  });
+
+  it('end to end: a match-available loan that is repaid is reported as left unmatched', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'match' }]]);
+    const { client } = chain(loans);
+    const now = Date.UTC(2026, 10, 25, 12) / 1000;
+    await observeMatchAvailability(deps(db, client, { nowSec: now, block: 1000n }), [7n]);
+    loans.get(7n)!.status = 1;
+    const ledger = ledgerOf([row('LoanRepaid', 1001, { loanId: '7' })]);
+    await observeMatchAvailability(deps(db, client, { nowSec: now + 60, block: 1002n, ledger }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: 'repaid', route_pending: 0 });
+    const posts: string[][] = [];
+    const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: Date.UTC(2026, 11, 1) / 1000 };
+    await weeklyMatchAvailabilityReport(d, true, async (h, lines) => (posts.push([h, ...lines]), true));
+    expect(posts[0]).toContain('  left the window unmatched: 1 (100%)');
+    expect(posts[0]).toContain('  still open or route not yet known: 0 (0%)');
+    expect(posts[0]).toContain('Median time a match stayed available: 0s');
   });
 
   it('posts last week once per network, counting episodes by the week they opened', async () => {

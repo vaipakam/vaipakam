@@ -493,6 +493,8 @@ interface EpisodeRow {
   matcher: string | null;
   looks: number;
   unread_looks: number;
+  /** 1 while the closing route is still being looked for. */
+  route_pending: number;
 }
 
 export function median(values: readonly number[]): number | null {
@@ -533,11 +535,15 @@ export function weekFigures(rows: readonly EpisodeRow[]): WeekFigures {
       f.matched += 1;
       if (r.matcher === 'outside') f.matchedOutside += 1;
       spans.push(r.ended_at - r.first_available_at);
-    } else if (r.outcome === 'closed') {
+    } else if (r.outcome === 'closed' && r.route_pending === 1) {
       // Closed straight from the window, its route not yet found: neither a
       // match nor a departure can be claimed, so it counts as still open.
       f.stillOpen += 1;
     } else {
+      // Cured, left upward, switched off, or closed by a route that was not
+      // an internal match (a match would have made the outcome `matched`).
+      // A closed loan whose route stayed `unresolved` had no match in the
+      // event log within seven days, so it too left unmatched.
       f.leftUnmatched += 1;
       spans.push((r.last_available_at ?? r.first_available_at) - r.first_available_at);
     }
@@ -585,7 +591,7 @@ export async function weeklyMatchAvailabilityReport(
   const rows = (
     await deps.keeperDb
       .prepare(
-        `SELECT first_available_at, last_available_at, ended_at, outcome, matcher, looks, unread_looks
+        `SELECT first_available_at, last_available_at, ended_at, outcome, matcher, looks, unread_looks, route_pending
            FROM match_availability_episode
           WHERE chain_id = ? AND diamond = ? AND opened_at >= ? AND opened_at < ?`,
       )
