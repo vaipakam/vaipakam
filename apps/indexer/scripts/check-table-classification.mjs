@@ -416,6 +416,13 @@ export const CLASSIFICATION = {
       'weeks whose internal match availability report was posted (#4142), cleared WITH match_availability_episode; ' +
       'an empty table re-posts at most last week\'s report once',
   },
+  match_availability_look_week: {
+    class: 'replay-derived',
+    reason:
+      'per-week count of what the internal match availability record\'s look limit left unread (#4144, keeper ' +
+      'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
+      'skipped count in an ops report',
+  },
   keeper_pass_run: {
     class: 'replay-derived',
     reason:

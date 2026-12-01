@@ -61,6 +61,10 @@ const RISK_ABI: Abi = RiskFacetABI as Abi;
 /** The most loans one look reads per network (open episodes first, then the
  *  liquidatable loans, lowest health factor first). */
 export const MAX_LOOK_LOANS = 100;
+/** The part of {@link MAX_LOOK_LOANS} kept for loans with no open episode
+ *  while open episodes would fill it, so a newly liquidatable loan is still
+ *  seen. Either side's unused room goes to the other. */
+export const NEW_LOOK_ROOM = MAX_LOOK_LOANS / 2;
 /** The most match previews one look runs per network. */
 export const MAX_PREVIEWS = 20;
 /** The most episodes whose closing route one run looks for per network. */
@@ -151,6 +155,7 @@ export function classifyLook(r: LoanReading, cfg: { enabled: boolean; windowBps:
 interface OpenEpisode {
   id: number;
   loan_id: string;
+  last_seen_at: number;
   last_previewed_at: number | null;
 }
 
@@ -181,6 +186,9 @@ export interface LookReport {
   opened: number;
   ended: number;
   previews: { match: number; noMatch: number; unread: number };
+  /** Loans the look limit left unread this run: liquidatable loans with no
+   *  open episode, and open episodes. */
+  skipped: { new: number; open: number };
   routesResolved: number;
 }
 
@@ -190,6 +198,7 @@ const emptyReport = (): LookReport => ({
   opened: 0,
   ended: 0,
   previews: { match: 0, noMatch: 0, unread: 0 },
+  skipped: { new: 0, open: 0 },
   routesResolved: 0,
 });
 
@@ -208,7 +217,7 @@ export async function observeMatchAvailability(
   const open = (
     await deps.keeperDb
       .prepare(
-        `SELECT id, loan_id, last_previewed_at FROM match_availability_episode
+        `SELECT id, loan_id, last_seen_at, last_previewed_at FROM match_availability_episode
           WHERE chain_id = ? AND diamond = ? AND ended_at IS NULL`,
       )
       .bind(deps.chainId, diamond)
@@ -257,15 +266,8 @@ async function look(
   // episode to end there is nothing to read.
   if (!cfg.enabled && openByLoan.size === 0) return;
 
-  const ids: bigint[] = [];
-  const seen = new Set<string>();
-  // Open episodes first, so the cap never leaves one unended.
-  for (const id of [...[...openByLoan.keys()].map((k) => BigInt(k)), ...(cfg.enabled ? liquidatable : [])]) {
-    const key = id.toString();
-    if (seen.has(key) || ids.length >= MAX_LOOK_LOANS) continue;
-    seen.add(key);
-    ids.push(id);
-  }
+  const ids = chooseLookLoans([...openByLoan.values()], cfg.enabled ? liquidatable : [], report);
+  await recordLookWeek(deps, diamond, report.skipped);
   const calls = ids.flatMap((id) => [
     { address: deps.diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [id] },
     { address: deps.diamond, abi: RISK_ABI, functionName: 'calculateLTV', args: [id] },
@@ -329,6 +331,48 @@ async function look(
     if (!episode) report.opened += 1;
     await recordInWindow(deps, diamond, key, episode?.id ?? null, l, preview, previewed);
   }
+}
+
+/**
+ * The loans one look reads, at most {@link MAX_LOOK_LOANS}. Open episodes,
+ * least recently seen first, so each is checked for its end in turn; and
+ * liquidatable loans with no open episode, in the scan's order (riskiest
+ * first), which keep {@link NEW_LOOK_ROOM} of the limit while open episodes
+ * would fill it. What the limit leaves unread is counted in `report.skipped`.
+ */
+function chooseLookLoans(open: readonly OpenEpisode[], liquidatable: readonly bigint[], report: LookReport): bigint[] {
+  const openIds = [...open].sort((a, b) => a.last_seen_at - b.last_seen_at).map((e) => BigInt(e.loan_id));
+  const openKeys = new Set(open.map((e) => e.loan_id));
+  const fresh: bigint[] = [];
+  const seen = new Set<string>();
+  for (const id of liquidatable) {
+    const key = id.toString();
+    if (openKeys.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    fresh.push(id);
+  }
+  const freshTake = Math.min(fresh.length, Math.max(MAX_LOOK_LOANS - openIds.length, NEW_LOOK_ROOM));
+  const openTake = Math.min(openIds.length, MAX_LOOK_LOANS - freshTake);
+  report.skipped = { new: fresh.length - freshTake, open: openIds.length - openTake };
+  return [...openIds.slice(0, openTake), ...fresh.slice(0, freshTake)];
+}
+
+/** Count this look and what its limit left unread, for the week's report. */
+async function recordLookWeek(
+  deps: MatchAvailabilityDeps,
+  diamond: string,
+  skipped: LookReport['skipped'],
+): Promise<void> {
+  await deps.keeperDb
+    .prepare(
+      `INSERT INTO match_availability_look_week (chain_id, diamond, week_start, looks, skipped_new, skipped_open)
+       VALUES (?, ?, ?, 1, ?, ?)
+       ON CONFLICT (chain_id, diamond, week_start) DO UPDATE SET
+         looks = looks + 1, skipped_new = skipped_new + excluded.skipped_new,
+         skipped_open = skipped_open + excluded.skipped_open`,
+    )
+    .bind(deps.chainId, diamond, weekStart(deps.nowSec), skipped.new, skipped.open)
+    .run();
 }
 
 /** The look's figures for one loan from its three reads. */
@@ -553,6 +597,11 @@ export interface WeekFigures {
   medianAvailableSec: number | null;
   unreadLooks: number;
   looks: number;
+  /** The week's looks, and what their loan limit left unread: sightings of
+   *  liquidatable loans with no open episode, and of open episodes. */
+  runs: number;
+  skippedNew: number;
+  skippedOpen: number;
 }
 
 interface EpisodeRow {
@@ -590,6 +639,9 @@ export function weekFigures(rows: readonly EpisodeRow[]): WeekFigures {
     medianAvailableSec: null,
     unreadLooks: 0,
     looks: 0,
+    runs: 0,
+    skippedNew: 0,
+    skippedOpen: 0,
   };
   const spans: number[] = [];
   for (const r of rows) {
@@ -638,6 +690,7 @@ export function reportLines(f: WeekFigures, switchOn: boolean | null): string[] 
     `  still open or route not yet known: ${f.stillOpen} (${pct(f.stillOpen, of)})`,
     `Median time a match stayed available: ${f.medianAvailableSec === null ? '-' : dur(f.medianAvailableSec)}`,
     `Looks that could not tell: ${f.unreadLooks} of ${f.looks}`,
+    `Left unread by the ${MAX_LOOK_LOANS}-loan look limit, over ${f.runs} looks: ${f.skippedNew} sightings of liquidatable loans not yet in an episode, ${f.skippedOpen} of open episodes`,
   ];
 }
 
@@ -668,9 +721,20 @@ export async function weeklyMatchAvailabilityReport(
       .bind(deps.chainId, diamond, ws, ws + WEEK_SEC)
       .all<EpisodeRow>()
   ).results ?? [];
+  const lookWeek = await deps.keeperDb
+    .prepare(
+      `SELECT looks, skipped_new, skipped_open FROM match_availability_look_week
+        WHERE chain_id = ? AND diamond = ? AND week_start = ?`,
+    )
+    .bind(deps.chainId, diamond, ws)
+    .first<{ looks: number; skipped_new: number; skipped_open: number }>();
+  const figures = weekFigures(rows);
+  figures.runs = lookWeek?.looks ?? 0;
+  figures.skippedNew = lookWeek?.skipped_new ?? 0;
+  figures.skippedOpen = lookWeek?.skipped_open ?? 0;
   const day = new Date(ws * 1000).toISOString().slice(0, 10);
   const header = `Internal match availability, ${deps.chainName}, week from ${day} (UTC)`;
-  if (!(await deliver(header, reportLines(weekFigures(rows), switchOn), REPORT_FOOTER))) return 'failed';
+  if (!(await deliver(header, reportLines(figures, switchOn), REPORT_FOOTER))) return 'failed';
   await deps.keeperDb
     .prepare(`INSERT OR IGNORE INTO match_availability_report (chain_id, diamond, week_start, sent_at) VALUES (?, ?, ?, ?)`)
     .bind(deps.chainId, diamond, ws, deps.nowSec)
@@ -681,6 +745,9 @@ export async function weeklyMatchAvailabilityReport(
       .bind(deps.chainId, deps.nowSec - RETENTION_SEC),
     deps.keeperDb
       .prepare(`DELETE FROM match_availability_report WHERE chain_id = ? AND week_start < ?`)
+      .bind(deps.chainId, deps.nowSec - RETENTION_SEC),
+    deps.keeperDb
+      .prepare(`DELETE FROM match_availability_look_week WHERE chain_id = ? AND week_start < ?`)
       .bind(deps.chainId, deps.nowSec - RETENTION_SEC),
   ]);
   return 'sent';
