@@ -173,7 +173,7 @@ contract LaunchListTest is Test {
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
-        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
@@ -284,8 +284,8 @@ contract LaunchListTest is Test {
         assertEq(uint8(m), uint8(LaunchRows.Observed.Unknown));
     }
 
-    /// @notice Flash lending switched on differs on a main network and on a
-    ///         test network: the launch list says off everywhere.
+    /// @notice Flash lending: on differs on a main network (off at launch);
+    ///         off differs on a test network (every feature on there).
     function test_Compare_FlashLendingOnDiffers() public {
         diamond.setSwitches(true, false);
         vm.chainId(MAINNET);
@@ -294,7 +294,10 @@ contract LaunchListTest is Test {
         assertEq(h.publicLine(r[4]), "flash-lending: expected off, observed on");
         vm.chainId(TESTNET);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[4].compared && !r[4].agrees, "testnet");
+        assertTrue(r[4].compared && r[4].agrees, "testnet on");
+        diamond.setSwitches(false, false);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[4].compared && !r[4].agrees, "testnet off");
     }
 
     // ── The one comparison ──────────────────────────────────────────────

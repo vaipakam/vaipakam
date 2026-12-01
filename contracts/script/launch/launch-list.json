@@ -45,9 +45,9 @@
       "phase": "1",
       "launch": {
         "mainnet": "off",
-        "testnet": "off"
+        "testnet": "on"
       },
-      "proof": "The Diamond's flash lending switch, the first value of getFlashLendingConfig(). Approved for phase 1 and deployed switched off on every network; turning it on is an admin step that waits the Timelock's standard delay after handover."
+      "proof": "The Diamond's flash lending switch, the first value of getFlashLendingConfig(). Approved for phase 1: off on every main network at launch (turning it on is an admin step that waits the Timelock's standard delay after handover), on on test networks, where every feature runs."
     },
     {
       "id": "internal-match",
