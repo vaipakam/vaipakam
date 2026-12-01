@@ -38,7 +38,7 @@ import {
   type OfferGroup,
 } from '../data/batchCloseOut';
 import type { PositionLoan } from '../data/hooks';
-import { useMayChangeOffer } from '../data/offerHolder';
+import { useMayCancelOffer } from '../data/offerHolder';
 
 function OfferRow({ offer }: { offer: IndexedOffer }) {
   const isRental = offer.assetType !== AssetType.ERC20;
@@ -46,8 +46,9 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
   const { onSupportedChain, address, readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   // #3744 — who may cancel follows the offer's position token, not its
-  // creator: the Diamond's own holder rule answers it (`useMayChangeOffer`).
-  const mayChange = useMayChangeOffer(offer.offerId);
+  // creator, except that a refinance request stays its creator's: the
+  // Diamond's own cancel answers it (`useMayCancelOffer`).
+  const mayChange = useMayCancelOffer(offer.offerId);
   const isHolder = mayChange === true;
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();

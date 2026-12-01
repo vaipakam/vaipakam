@@ -78,7 +78,7 @@ import {
 } from '../../lib/format';
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
 import type { IndexedOffer } from '../../data/indexer';
-import { useMayChangeOffer } from '../../data/offerHolder';
+import { useMayCancelOffer, useMayChangeOffer } from '../../data/offerHolder';
 
 const text = copy.desk.orders;
 
@@ -1093,6 +1093,10 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   // it (`useMayChangeOffer`).
   const mayChange = useMayChangeOffer(offer.offerId);
   const isHolder = mayChange === true;
+  // Cancelling has its own authority: a refinance request stays its
+  // creator's even after its token moved (`useMayCancelOffer`).
+  const mayCancelRead = useMayCancelOffer(offer.offerId);
+  const mayCancel = mayCancelRead === true;
   // Codex #1412 r1 — while the feature is dark, an offer that was
   // armed BEFORE the switch went off still needs its clear path (a
   // strict armed offer is unfillable while dark). Read the live flag
@@ -1146,7 +1150,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   const cooldownDeadline = createdAt + Number(CANCEL_COOLDOWN_SECONDS);
   const rowExpiresAt =
     offer.expiresAt !== undefined && offer.expiresAt !== 0 ? offer.expiresAt : null;
-  const cooldownBase = isHolder && filled === 0n && createdAt > 0;
+  const cooldownBase = mayCancel && filled === 0n && createdAt > 0;
   const blockedGiven = (nowSec: number | null): boolean =>
     cooldownBase &&
     (nowSec === null || // chain time unknown yet — hold (fail closed)
@@ -1293,16 +1297,18 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
             </>
           ) : null}
         </span>
-        {isHolder ? (
+        {isHolder || mayCancel ? (
           <span className="cluster" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              title={text.amendTitle}
-              onClick={() => setAmending((a) => !a)}
-            >
-              <Pencil size={14} aria-hidden /> {text.amend}
-            </button>
+            {isHolder ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                title={text.amendTitle}
+                onClick={() => setAmending((a) => !a)}
+              >
+                <Pencil size={14} aria-hidden /> {text.amend}
+              </button>
+            ) : null}
             {canArmTariff ? (
               <button
                 type="button"
@@ -1313,17 +1319,19 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
                 {copy.tariff.armButton}
               </button>
             ) : null}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={!onSupportedChain || cancelling || cancelBlocked}
-              title={
-                cancelBlocked ? text.cancelCooldown(cooldownRemaining) : undefined
-              }
-              onClick={() => void cancel()}
-            >
-              {cancelling ? text.cancelling : text.cancel}
-            </button>
+            {mayCancel ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!onSupportedChain || cancelling || cancelBlocked}
+                title={
+                  cancelBlocked ? text.cancelCooldown(cooldownRemaining) : undefined
+                }
+                onClick={() => void cancel()}
+              >
+                {cancelling ? text.cancelling : text.cancel}
+              </button>
+            ) : null}
           </span>
         ) : (
           <span className="badge badge-neutral">
