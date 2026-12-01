@@ -76,7 +76,7 @@ import type { PassTick } from './passSchedule';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
-import { pickBatch } from './rotate';
+import { rotate } from './rotate';
 
 export const ABI: Abi = [
   ...(ExitInstructionFacetABI as Abi),
@@ -169,11 +169,14 @@ export function toPreview(raw: unknown): ExitPreview {
 /** What one window's previews say. Pure. */
 export function sortPreviews(ids: readonly bigint[], read: (id: bigint) => ExitPreview | undefined): {
   due: bigint[];
+  /** Each due loan's previewed health factor, which orders the attempts. */
+  dueHealth: Map<bigint, bigint>;
   set: number;
   skips: Map<string, bigint[]>;
   unread: bigint[];
 } {
   const due: bigint[] = [];
+  const dueHealth = new Map<bigint, bigint>();
   const skips = new Map<string, bigint[]>();
   const unread: bigint[] = [];
   let set = 0;
@@ -185,13 +188,45 @@ export function sortPreviews(ids: readonly bigint[], read: (id: bigint) => ExitP
     }
     if (!v.set) continue;
     set += 1;
-    if (v.due) due.push(id);
+    if (v.due) {
+      due.push(id);
+      dueHealth.set(id, v.healthFactor);
+    }
     else if (v.skip !== 0) {
       const k = skipName(v.skip);
       skips.set(k, [...(skips.get(k) ?? []), id]);
     }
   }
-  return { due, set, skips, unread };
+  return { due, set, skips, unread, dueHealth };
+}
+
+/**
+ * The run's attempts, at most `width`: the due loans closest to liquidation
+ * first, by previewed health factor, lowest first (BorrowingDesign §5,
+ * ExitBeforeLiquidationDesign §4.1). Equal health factors keep the run's
+ * rotation, so a capped run does not always serve the same loan among equals.
+ * A loan with no health factor read sorts last. Pure.
+ */
+export function pickDueByHealth(
+  due: readonly bigint[],
+  healthOf: (id: bigint) => bigint | undefined,
+  round: number,
+  width: number,
+): { picked: bigint[]; deferred: bigint[] } {
+  // The rotation the capped batch has always taken (`pickBatch`, rotate.ts).
+  const rotated = due.length <= width ? [...due] : rotate(due, round * width);
+  const rank = new Map(rotated.map((id, i) => [id, i]));
+  const ordered = [...rotated].sort((a, b) => {
+    const ha = healthOf(a);
+    const hb = healthOf(b);
+    if (ha !== hb) {
+      if (ha === undefined) return 1;
+      if (hb === undefined) return -1;
+      return ha < hb ? -1 : 1;
+    }
+    return (rank.get(a) ?? 0) - (rank.get(b) ?? 0);
+  });
+  return { picked: ordered.slice(0, width), deferred: ordered.slice(width) };
 }
 
 /** The executor an instruction form calls, or null for no instruction. */
@@ -263,7 +298,7 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     console.log(`[keeper] exitRunner chain=${chain.id} scan stopped: ${BUDGET_SPENT} ${spent()}`);
     return;
   }
-  const { due, set, skips, unread, window } = scan;
+  const { due, dueHealth, set, skips, unread, window } = scan;
   const where = `chain=${chain.id} window=${window.index + 1}/${window.count} active=${window.total}`;
   const skipNote = [...skips].map(([k, ids]) => `${k}:${ids.join(',')}`).join(' ');
   const head = `[keeper] exitRunner ${where} with-exit=${set} due=${due.length}${skipNote ? ` contract-skips ${skipNote}` : ''}${unread.length > 0 ? ` preview-unread=${unread.join(',')}` : ''}`;
@@ -292,7 +327,7 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       }),
   };
 
-  const { picked, deferred } = pickBatch(due, window.round, MAX_ATTEMPTS_PER_RUN);
+  const { picked, deferred } = pickDueByHealth(due, (id) => dueHealth.get(id), window.round, MAX_ATTEMPTS_PER_RUN);
   const lines: string[] = [];
   for (const loanId of picked) {
     if (Date.now() >= readCutoff) {

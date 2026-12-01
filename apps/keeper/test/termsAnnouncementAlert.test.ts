@@ -3,7 +3,7 @@
  * what the run says about the rest.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
 import type { ChainConfig } from '../src/env';
 import type { UserThresholds } from '../src/db';
@@ -19,6 +19,8 @@ import {
   versionsToConfirm,
   type ChainDeps,
   type TermsAlertStore,
+  lookChainsFairly,
+  type ChainReport,
 } from '../src/termsAnnouncementAlert';
 import type { KeeperD1 } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
@@ -296,5 +298,61 @@ describe('the alert record on its migration DDL', () => {
     expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(1);
     await store.record(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }, addr(1), NOW + 2, true);
     expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(2);
+  });
+});
+
+describe('lookChainsFairly — the chains share the tick', () => {
+  const A = { id: 1, diamond: '0xa' };
+  const B = { id: 2, diamond: '0xb' };
+  const report = (chain: { id: number }, over: Partial<ChainReport> = {}): ChainReport =>
+    ({ chain, looked: 0, current: 0, noCommitments: 0, sent: 0, retry: 0, unreachable: 0, waiting: 0, unread: [], ...over }) as ChainReport;
+
+  /** A tick over A then B on a fake clock: `slow` chains run to the deadline. */
+  async function tick(looks: Map<string, number>, run: number, nowSec: number, slow: Set<number>) {
+    let clock = nowSec * 1000;
+    const deadlineMs = clock + 40_000;
+    const served: { id: number; share: number }[] = [];
+    await lookChainsFairly([A, B], {
+      run,
+      nowSec,
+      deadlineMs,
+      now: () => clock,
+      look: async (chain, sliceEndMs) => {
+        served.push({ id: chain.id, share: sliceEndMs - clock });
+        clock = slow.has(chain.id) ? deadlineMs : clock + 1_000;
+        return report(chain, { idle: slow.has(chain.id) ? 'a read failed' : 'no announcement' });
+      },
+    }, looks);
+    return served;
+  }
+
+  it('gives each chain an equal share and the leftover to the next', async () => {
+    const served = await tick(new Map(), 0, 1_000, new Set());
+    expect(served).toEqual([{ id: 1, share: 20_000 }, { id: 2, share: 39_000 }]);
+  });
+
+  it('serves a chain an early chain starved, on the next tick, without an hour\'s wait', async () => {
+    const looks = new Map<string, number>();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const first = await tick(looks, 0, 1_000, new Set([1]));
+      expect(first.map((x) => x.id)).toEqual([1]);
+      // A ran out of its share: due again next tick. B never had a turn: still due.
+      expect(looks.get('1:0xa')).toBe(1_000);
+      expect(looks.get('2:0xb')).toBeUndefined();
+
+      const second = await tick(looks, 1, 1_060, new Set([1]));
+      expect(second[0].id).toBe(2);
+      expect(looks.get('2:0xb')).toBe(1_060 + QUIET_SEC);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('sets the hour\'s wait only from a look that finished in its share', async () => {
+    const looks = new Map<string, number>();
+    await tick(looks, 0, 1_000, new Set());
+    expect(looks.get('1:0xa')).toBe(1_000 + QUIET_SEC);
+    expect(looks.get('2:0xb')).toBe(1_000 + QUIET_SEC);
   });
 });

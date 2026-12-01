@@ -8,7 +8,9 @@
 // The pass is on every tick, because every staggered minute of the hour is
 // taken, and paces itself per chain: it looks again the next minute while
 // wallets wait only for the per-run cap, and otherwise an hour later
-// (`nextLook`). A look at a chain with nothing announced is one read.
+// (`nextLook`). A look at a chain with nothing announced is one read. The
+// chains share the tick's deadline in fair shares, and the first chain moves
+// each tick (`lookChainsFairly`), so a slow chain cannot starve the others.
 //
 // Each look, per chain with a Diamond:
 //
@@ -356,8 +358,62 @@ export function resetTermsAlertLooks(): void {
   nextLookAt.clear();
 }
 
+/** What {@link lookChainsFairly} needs to run one tick. */
+export interface FairLookArgs<C> {
+  /** This tick's index ({@link runIndex}); it moves which chain goes first. */
+  run: number;
+  /** The tick's start, in seconds; the next look is reckoned from it. */
+  nowSec: number;
+  /** When the tick's work must end, in milliseconds. */
+  deadlineMs: number;
+  /** The clock, in milliseconds (tests pass their own). */
+  now: () => number;
+  /** One chain's look, bounded by `sliceEndMs`; null when it failed. */
+  look: (chain: C, sliceEndMs: number) => Promise<ChainReport | null>;
+}
+
+/**
+ * One tick over the chains whose next look is due. The chains share the
+ * tick's one deadline, so each look gets a fair share of what is left of it
+ * (the time left divided by the chains still to look, so a chain that
+ * finishes early passes its leftover on), and the first chain moves by one
+ * each tick, so no chain is always the one left with the end of the window.
+ *
+ * A chain whose turn never came (the deadline passed first) keeps its next
+ * look, so the next tick looks at it. A chain whose look ran to the end of
+ * its share is looked at again the next tick too, since its report may say a
+ * read failed only because its share ran out; only a look that finished in
+ * time sets the next look by its report ({@link nextLook}).
+ */
+export async function lookChainsFairly<C extends { id: number; diamond?: string | null }>(
+  chains: readonly C[],
+  args: FairLookArgs<C>,
+  looks: Map<string, number> = nextLookAt,
+): Promise<void> {
+  const keyOf = (c: C) => `${c.id}:${String(c.diamond).toLowerCase()}`;
+  const due = rotate(
+    chains.filter((c) => args.nowSec >= (looks.get(keyOf(c)) ?? 0)),
+    args.run,
+  );
+  for (let i = 0; i < due.length; i++) {
+    const chain = due[i];
+    const start = args.now();
+    if (start >= args.deadlineMs) {
+      console.log(
+        `[keeper] termsAnnouncementAlert: ${due.length - i} chain(s) not reached before the deadline (${due.slice(i).map((c) => c.id).join(',')}); looked at next tick`,
+      );
+      return;
+    }
+    const sliceEnd = start + Math.floor((args.deadlineMs - start) / (due.length - i));
+    // eslint-disable-next-line no-await-in-loop
+    const rep = await args.look(chain, sliceEnd);
+    if (rep === null) continue;
+    looks.set(keyOf(chain), args.now() >= sliceEnd ? args.nowSec : nextLook(rep, args.nowSec));
+  }
+}
+
 /** One tick over every chain with a Diamond, each looked at when its next
- *  look is due (`nextLook`). */
+ *  look is due (`nextLook`), sharing the tick fairly ({@link lookChainsFairly}). */
 export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'termsAnnouncementAlert', 'TERMS_ALERT_ENABLED')) return;
   if (!env.DB || !env.KEEPER_DB) {
@@ -372,28 +428,32 @@ export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promi
   const run = runIndex(tick, 60_000);
   const nowSec = Math.floor(Date.now() / 1000);
   const chains = getChainConfigs(env).filter((c) => c.diamond);
-  for (const chain of chains) {
-    const key = `${chain.id}:${String(chain.diamond).toLowerCase()}`;
-    if (nowSec < (nextLookAt.get(key) ?? 0)) continue;
-    try {
-      const client = deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, tick.deadlineMs);
-      // eslint-disable-next-line no-await-in-loop
-      const rep = await alertChain(chain, {
-        client,
-        signedOffers: (wallets) => d1SignedOfferSigners(db, chain.id, wallets, nowSec),
-        store,
-        subscribers: () => listThresholdsForChain(db, chain.id),
-        deliver: (a) => alerts.deliver(a),
-        nowSec,
-        run,
-        budget: budget.value,
-        appOrigin: env.FRONTEND_ORIGIN ?? '',
-      });
-      console.log(describeReport(rep));
-      nextLookAt.set(key, nextLook(rep, nowSec));
-    } catch (err) {
-      console.error(`[keeper] termsAnnouncementAlert chain=${chain.id} failed: ${shortErr(err)}`);
-    }
-  }
+  await lookChainsFairly(chains, {
+    run,
+    nowSec,
+    deadlineMs: tick.deadlineMs,
+    now: Date.now,
+    look: async (chain, sliceEndMs) => {
+      try {
+        const client = deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, sliceEndMs);
+        const rep = await alertChain(chain, {
+          client,
+          signedOffers: (wallets) => d1SignedOfferSigners(db, chain.id, wallets, nowSec),
+          store,
+          subscribers: () => listThresholdsForChain(db, chain.id),
+          deliver: (a) => alerts.deliver(a),
+          nowSec,
+          run,
+          budget: budget.value,
+          appOrigin: env.FRONTEND_ORIGIN ?? '',
+        });
+        console.log(describeReport(rep));
+        return rep;
+      } catch (err) {
+        console.error(`[keeper] termsAnnouncementAlert chain=${chain.id} failed: ${shortErr(err)}`);
+        return null;
+      }
+    },
+  });
   alerts.disclose('termsAnnouncementAlert');
 }

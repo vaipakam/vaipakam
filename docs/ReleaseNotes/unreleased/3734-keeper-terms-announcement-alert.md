@@ -7,7 +7,9 @@ longer starts a new term. Until now nothing told it so ahead of time.
 
 A new keeper pass, the Terms announcement alert, looks at each network every
 hour (and again the next minute while wallets are still waiting) while an
-announcement is in its notice period. It looks at the wallets subscribed to
+announcement is in its notice period. The networks share each run's time in
+fair parts and take turns going first, so a slow network cannot hold the
+others back for an hour. It looks at the wallets subscribed to
 alerts on each network, and tells those that hold something the change
 affects (an open offer, on the book or signed off it, an active Auto-lend
 slot, standing instructions on a borrowing it owns, the exit instruction
