@@ -179,6 +179,7 @@ export interface DeploymentFacets {
   autoLifecycleFacet?: HexAddress;
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
+  autoExtendChargeFacet?: HexAddress;
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
   encumbranceMutateFacet?: HexAddress;

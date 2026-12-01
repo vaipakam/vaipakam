@@ -35,6 +35,7 @@
     "IntentDispatchFacet",
     "AutoLifecycleFacet",
     "AutoLifecycleSettingsFacet",
+    "AutoExtendChargeFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",

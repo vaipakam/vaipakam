@@ -11,6 +11,7 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
@@ -1885,7 +1886,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 chargeNow = quoted - _extensionFeeBound(loanId);
         assertGt(chargeNow, 0, "interest is owed");
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit AutoLifecycleFacet.ExtendChargeDrawn(
+        emit AutoExtendChargeFacet.ExtendChargeDrawn(
             loanId, borrower, mockERC20, chargeNow, 0, EXTEND_RESERVE - chargeNow
         );
         // #3649 — the added term's initiation fee is drawn next, from what is
@@ -1934,7 +1935,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(chargeThen, chargeAtEnd, "the view's ceiling is the charge at the grace end");
         chargeAtEnd -= bound;
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit AutoLifecycleFacet.ExtendChargeDrawn(
+        emit AutoExtendChargeFacet.ExtendChargeDrawn(
             loanId, borrower, mockERC20, chargeAtEnd, 0, EXTEND_RESERVE - chargeAtEnd
         );
         vm.prank(borrower);
@@ -2133,7 +2134,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertGt(fee, 0);
 
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit AutoLifecycleFacet.ExtensionFeeCharged(loanId, borrower, mockERC20, fee, 30, 72);
+        emit AutoExtendChargeFacet.ExtensionFeeCharged(loanId, borrower, mockERC20, fee, 30, 72);
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId, 500, 45);
         assertEq(_paidDays(loanId), 72);
@@ -2148,7 +2149,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, fee - 1);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(AutoLifecycleFacet.ExtensionFeeAboveCap.selector, fee, fee - 1));
+        vm.expectRevert(abi.encodeWithSelector(AutoExtendChargeFacet.ExtensionFeeAboveCap.selector, fee, fee - 1));
         _f().extendLoanInPlace(loanId, 500, 45);
         assertEq(_paidDays(loanId), 30, "unchanged");
 

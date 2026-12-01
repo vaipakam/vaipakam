@@ -44,6 +44,7 @@ import SwapToRepayIntentFacetABI from './SwapToRepayIntentFacet.json';
 import IntentDispatchFacetABI from './IntentDispatchFacet.json';
 import AutoLifecycleFacetABI from './AutoLifecycleFacet.json';
 import AutoLifecycleSettingsFacetABI from './AutoLifecycleSettingsFacet.json';
+import AutoExtendChargeFacetABI from './AutoExtendChargeFacet.json';
 import EncumbranceMutateFacetABI from './EncumbranceMutateFacet.json';
 import IntentConfigFacetABI from './IntentConfigFacet.json';
 import DefaultedFacetABI from './DefaultedFacet.json';
@@ -286,6 +287,7 @@ export {
   IntentDispatchFacetABI,
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
+  AutoExtendChargeFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,

@@ -366,6 +366,8 @@ FACETS=(
   "AutoLifecycleFacet"
   # #3410 — the consent and caps surface, split off AutoLifecycleFacet.
   "AutoLifecycleSettingsFacet"
+  # The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+  "AutoExtendChargeFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"
