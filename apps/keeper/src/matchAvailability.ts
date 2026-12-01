@@ -284,7 +284,14 @@ async function look(
     const reading = readingFrom(results[3 * i], results[3 * i + 1], results[3 * i + 2]);
     const l = classifyLook(reading, cfg);
     const episode = openByLoan.get(key);
-    if (l.kind === 'unread') continue;
+    if (l.kind === 'unread') {
+      // The loan's reads failed: nothing is concluded, so the episode neither
+      // ends nor counts as seen in the window. It is still a look that could
+      // not tell, and the record says so; a loan with no open episode has no
+      // record to count it in.
+      if (episode) await countUnreadLook(deps, episode.id);
+      continue;
+    }
     if (l.kind !== 'in-window') {
       if (episode) {
         await endEpisode(deps, episode.id, l);
@@ -443,6 +450,14 @@ async function recordInWindow(
         WHERE id = ?`,
     )
     .bind(answered, available, 1 - answered, available, at, available, at, at, previewed ? 1 : 0, at, episodeId)
+    .run();
+}
+
+/** One more look at an open episode that could not tell, from a failed read. */
+async function countUnreadLook(deps: MatchAvailabilityDeps, id: number): Promise<void> {
+  await deps.keeperDb
+    .prepare(`UPDATE match_availability_episode SET unread_looks = unread_looks + 1 WHERE id = ? AND ended_at IS NULL`)
+    .bind(id)
     .run();
 }
 

@@ -341,6 +341,28 @@ describe('observeMatchAvailability', () => {
     );
   });
 
+  it('a failed read of an open episode counts as a look that could not tell, and neither ends it nor counts it seen', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'none' }]]);
+    const { client } = chain(loans);
+    const now = Date.UTC(2026, 10, 25, 12) / 1000;
+    await observeMatchAvailability(deps(db, client, { nowSec: now }), [7n]);
+    // The loan's reads now fail (the fake answers InvalidLoan for an unknown id).
+    const kept = loans.get(7n)!;
+    loans.delete(7n);
+    await observeMatchAvailability(deps(db, client, { nowSec: now + 60 }), [7n]);
+    await observeMatchAvailability(deps(db, client, { nowSec: now + 120 }), []);
+    expect(episodes(db)[0]).toMatchObject({ looks: 1, unread_looks: 2, ended_at: null, last_seen_at: now });
+    loans.set(7n, kept);
+    await observeMatchAvailability(deps(db, client, { nowSec: now + 180 }), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ looks: 2, unread_looks: 2, ended_at: null, last_seen_at: now + 180 });
+
+    const posts: string[][] = [];
+    const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: Date.UTC(2026, 11, 1) / 1000 };
+    await weeklyMatchAvailabilityReport(d, true, async (h, lines) => (posts.push([h, ...lines]), true));
+    expect(posts[0]).toContain('Looks that could not tell: 2 of 4');
+  });
+
   it('past the run deadline nothing is read', async () => {
     const db = createKeeperD1();
     const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
