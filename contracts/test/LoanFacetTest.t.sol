@@ -632,7 +632,9 @@ contract LoanFacetTest is Test {
             lender,
             borrower,
             1000 ether,
-            2000 ether
+            2000 ether,
+            lender,
+            borrower
         );
         vm.prank(borrower);
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(

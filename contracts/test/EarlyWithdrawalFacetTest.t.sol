@@ -3237,7 +3237,7 @@ contract EarlyWithdrawalFacetTest is Test {
         );
 
         bytes32 initSig =
-            keccak256("LoanInitiated(uint256,uint256,address,address,uint256,uint256)");
+            LoanFacet.LoanInitiated.selector;
         for (uint256 i; i < logs.length; i++) {
             assertTrue(
                 logs[i].topics[0] != initSig,
@@ -5082,7 +5082,7 @@ contract EarlyWithdrawalFacetTest is Test {
         );
 
         bytes32 initSig =
-            keccak256("LoanInitiated(uint256,uint256,address,address,uint256,uint256)");
+            LoanFacet.LoanInitiated.selector;
         bytes32 statusSig = keccak256("LoanStatusChanged(uint256,uint8,uint8)");
         bool sawSaleCompleted;
         bytes32 completedSig = keccak256("LoanSaleCompleted(uint256,address,address)");
