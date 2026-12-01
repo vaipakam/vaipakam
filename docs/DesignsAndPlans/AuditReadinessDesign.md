@@ -7,7 +7,7 @@
 ## 1. What was approved
 
 1. **The refactor's order of goals:** security, then a simple structure that reads well, then gas where it costs no clarity. Written into `RefactorRulesDesign.md`.
-2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features, on top-tier assets only. NFT rentals follow as phase 1a. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them.
+2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with its early exits, NFT rentals and the safety features, on top-tier assets only, in one review. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them.
 3. **A change table with locking in steps:** everything that can change is listed once, in one of four classes, and the audit checks that nothing can change by a route the table does not list. The lending logic launches replaceable under a long published wait and is locked later by one-way steps that are already in the audited code.
 4. **An audit pack** readable in ten minutes.
 
@@ -44,40 +44,43 @@ Recorded in `RefactorRulesDesign.md` section 2. In short: no change may weaken a
 
 ### 4.1 The rule
 
-Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and on 2026-12-01 that the token is reviewed whole, in its own round:
+Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and on 2026-12-01 that the token is reviewed whole, in its own round, and that phase 1 is widened, as a fixed scope, by five features that sit beside code already in it and add no new kind of risk (section 4.3):
 
-- **Phase 1a: NFT rentals.**
+- **Phase 1: the lending core**, with NFT rentals, the discounted liquidation route, consolidation, the borrower's offset route and the listed lender sale.
 - **Phase 2: the token.** Hold discounts, recycling, fees paid in the token, and the reward programme with its cross-network accounting.
 
-There is no phase 1b. An earlier draft put the fee discounts there; they moved to phase 2 so that phases 1 and 1a carry no token code and send no cross-network message. Loans on collateral without a price, and every other feature, are later phases.
+There is no phase 1a and no phase 1b. Earlier drafts reviewed NFT rentals and the token's fee discounts as two additions; rentals are now inside phase 1 and the discounts are in phase 2, so phase 1 carries no token code and sends no cross-network message. Loans on collateral without a price, and every other feature, are later phases.
 
 ### 4.2 The table
 
 Lines of code on main today, by file, counted without comments and blank lines. A file is counted under one feature. The refactor redraws the files, so these are sizes to plan with; the pack's figures are regenerated from the phase manifest (section 4.6).
 
-| Feature | Files | Phase 1 | Phase 1a |
-| --- | ---: | ---: | ---: |
-| Core: the Diamond, roles, pause, settings, the batch entry, shared storage | 37 | 7,062 | |
-| Vaults, the outflow policy, liens and the Ready balance | 23 | 5,591 | |
-| Protected mode and recovery | 3 | 773 | |
-| Position token | 6 | 1,408 | |
-| Offers and loan opening | 33 | 6,304 | |
-| Auto-lend slots and the market ledger | 9 | 1,530 | |
-| Instant market and takeover at face value | 3 | 762 | |
-| Repayment, interest and claims | 16 | 3,319 | |
-| Borrower early close and refinance | 7 | 1,479 | |
-| Lender exit by direct sale | 7 | 1,175 | |
-| Default, liquidation and the fallback | 19 | 2,717 | |
-| Risk rules: loan-to-value, health factor, concentration, risk access | 6 | 1,151 | |
-| Prices and the unit of account | 20 | 3,841 | |
-| Fees, treasury and integrator share | 15 | 1,529 | |
-| Sanctions, Terms, profile and keeper approvals | 13 | 2,734 | |
-| Governance contracts | 7 | 1,434 | |
-| Read-only views and metrics | 4 | 1,869 | |
-| NFT rentals (branches inside the files above, see 4.3) | 0 | −(1,000 to 1,500) | 1,000 to 1,500 |
-| **Total** | **228** | **about 43,200 to 43,700** | **about 1,000 to 1,500** |
+| Feature | Files | Phase 1 |
+| --- | ---: | ---: |
+| Core: the Diamond, roles, pause, settings, the batch entry, shared storage | 37 | 7,062 |
+| Vaults, the outflow policy, liens and the Ready balance | 23 | 5,591 |
+| Protected mode and recovery | 3 | 773 |
+| Position token | 6 | 1,408 |
+| Offers and loan opening | 33 | 6,304 |
+| Auto-lend slots and the market ledger | 9 | 1,530 |
+| Instant market and takeover at face value | 3 | 762 |
+| Repayment, interest and claims | 16 | 3,319 |
+| Borrower early close and refinance | 7 | 1,479 |
+| Lender exit by direct sale | 7 | 1,175 |
+| Default, liquidation and the fallback | 19 | 2,717 |
+| Risk rules: loan-to-value, health factor, concentration, risk access | 6 | 1,151 |
+| Prices and the unit of account | 20 | 3,841 |
+| Fees, treasury and integrator share | 15 | 1,529 |
+| Sanctions, Terms, profile and keeper approvals | 13 | 2,734 |
+| Governance contracts | 7 | 1,434 |
+| Read-only views and metrics | 4 | 1,869 |
+| Discounted liquidation route (after the per-loan fee stamps of #3534) | 2 | 250 |
+| Consolidation | 2 | 347 |
+| Borrower offset route | 1 | 358 |
+| Listed lender sale | 2 | 539 |
+| **Total** | **235** | **46,172** |
 
-The seventeen phase 1 rows sum to 44,678 lines with the rental branches still inside them.
+NFT rentals have no files of their own: their branches, estimated at 1,000 to 1,500 lines, are inside the rows above and are counted there.
 
 Not yet on main and to be added when the batch lands: the lending balance, borrowing intents, and the batch's changes to the features above.
 
@@ -102,31 +105,29 @@ Not yet on main and to be added when the batch lands: the lending balance, borro
 | Backstop | 5 | 860 |
 | Aggregator adapters | 5 | 801 |
 | Internal match | 3 | 651 |
-| Listed lender sale | 2 | 539 |
 | Rate link and floating rates | 5 | 390 |
-| Borrower offset route | 1 | 358 |
-| Consolidation | 2 | 347 |
-| Discounted liquidation route | 2 | 250 |
 | Paid notifications and priority routing | 3 | 188 |
-| **Total later** | **68** | **13,152** |
+| **Total later** | **61** | **11,658** |
 
 Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. Flash loans and the rate auction are designed and not on main.
 
 ### 4.3 The two additions
 
-**Phase 1a, NFT rentals.** A rental has no files of its own. About 800 lines in 20 phase 1 files name a rental, and the branches around them are estimated at 1,000 to 1,500 lines; the refactor separates them and the manifest then gives the figure. Its review is a delta on phase 1 code, in three places:
+**The five features phase 1 was widened by.** Each was weighed against three tests: its code already lives inside phase 1 files; or it is a safety net for a phase 1 loan; and in every case it adds no new kind of risk, meaning no collateral without a price or below the top tier, no treasury capital lent, and no second way for value to leave a vault.
 
-- the vault: the renter writes and reads (the per-rental rows, the user and expiry answers) and the factory's route to them;
-- repayment and early close: the daily deduction from the prepaid rent, the buffer, and the renter reset;
-- default: the return of the rented token and the transfer of what is owed.
+- *NFT rentals.* A rental has no files of its own. About 800 lines in 20 phase 1 files name a rental, in three places: the vault (the renter writes and reads, the per-rental rows, the factory's route to them); repayment and early close (the daily deduction from the prepaid rent, the buffer, the renter reset); and default (the return of the rented token and the transfer of what is owed). The reviewers read those files in any case, and cutting the branches out to add them back later would have meant replacing reviewed code.
+- *The discounted liquidation route.* The liquidator pays the whole debt and takes the collateral at a discount, so a loan can be closed when no swap route works. It is a safety net for every phase 1 loan. It joins after #3534 stamps its fee and incentive cap per loan.
+- *Consolidation.* Its branches are already in 21 phase 1 files.
+- *The borrower's offset route.* One facet, on the early-close rules already in phase 1.
+- *The listed lender sale.* On the sale verdict and the solvency rule the direct sale already uses.
 
-Offer creation, acceptance and the loan record carry the rental's fields. In the phase 1 build an offer whose lent asset is an NFT is refused at creation by name, and those branches are absent.
+Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier, NFTs as collateral, the backstop (it lends treasury capital), swap-to-repay and limit-order intents (collateral leaves through an outside order protocol), standing instructions (permissionless executors pay out of reserves), signed offers (a new way to authorise a position), aggregator adapters, floating rates, and internal match while its condition is open.
 
 **Phase 2, the token.** One review of the token and everything that uses it: the hold discounts with the tier record and its message to other networks, the recycle ledger, the fees paid in the token, the return of the token to Base, buyback, and the reward programme with its cross-network accounting.
 
 *Why one round.* Read from main on 2026-12-01: fifteen reward files call the recycle ledger, because rewards are paid from what recycling books; the fee paid in the token credits that ledger in the same step; and the tier message that carries a discount to networks other than Base is sent and received by the messenger that also carries the reward accounting. The hold discount alone makes no call into recycling, so it could have been reviewed apart, but only by building a separate sender for the tier message and by cutting the token's registration facet away from the reward holdings. The owner chose the plainer cut: the tier message stays on the shared messenger and is reviewed with it, and no separate sender is built.
 
-*What phases 1 and 1a do not contain.* No token contract is deployed and none is registered with the Diamond. There is no deposit or withdrawal of the token as a tracked balance, no tier record, no lender entry reading, no fee paid in the token and no recycle ledger. No cross-network message is sent or received, and no messenger is deployed. Every fee is charged in the lending asset at its full rate.
+*What phase 1 does not contain.* No token contract is deployed and none is registered with the Diamond. There is no deposit or withdrawal of the token as a tracked balance, no tier record, no lender entry reading, no fee paid in the token and no recycle ledger. No cross-network message is sent or received, and no messenger is deployed. Every fee is charged in the lending asset at its full rate.
 
 *Where phase 1 code meets it.* Three places in phase 1 code reach this feature on main today:
 
@@ -155,7 +156,7 @@ Raising the ceiling arrives with the later phase's code, as a replacement under 
 
 ### 4.5 What the table leaves to decide
 
-Placements the rule does not settle by itself, confirmed by the owner on 2026-12-01: interest by period stays in (it is inside the repayment files and a loan's terms may carry it); the split liquidation route stays in beside the single route because both sell through the one forced-sale host; partial withdrawal of collateral and adding collateral stay in as safety for the borrower; the lender exit (takeover at face value and the direct sale) moves into phase 1 from the earlier phase table, with the listed sale later.
+Placements the rule does not settle by itself, confirmed by the owner on 2026-12-01: interest by period stays in (it is inside the repayment files and a loan's terms may carry it); the split liquidation route stays in beside the single route because both sell through the one forced-sale host; partial withdrawal of collateral and adding collateral stay in as safety for the borrower; the lender exit (takeover at face value and the direct sale) moves into phase 1 from the earlier phase table, and, by the widening of section 4.3, the listed sale with it.
 
 ### 4.6 Left out means not deployed
 
@@ -274,9 +275,9 @@ Estimates on 2026-11-30, each with what it depends on. They are estimates and no
 | Point | Estimate | Depends on |
 | --- | --- | --- |
 | The baseline tag before the refactor | mid December 2026 | Every wave of the November batch merged, the fresh testnet deploy and its rehearsal passing |
-| The end of the refactor (phase 1 and 1a) | mid February 2027 | About 44,700 lines rebuilt in a new structure under the differential run against the tag; the change table and the lock steps built with it |
+| The end of the refactor (phase 1) | mid February 2027 | About 46,200 lines rebuilt in a new structure under the differential run against the tag; the change table and the lock steps built with it |
 | The freeze | early March 2027 | The coverage pass and the register's tag rows closed on the refactored code |
-| The start of the review of phase 1 | mid March 2027 | The firm's calendar; phase 1a follows as a delta; phase 2 is rebuilt after phase 1 and does not hold its review |
+| The start of the review of phase 1 | mid March 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
 
 The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
 
@@ -346,12 +347,12 @@ All four are built with the refactor (#3926). The manifest and the route finder 
 
 ## 11. Recommendation
 
-Scope phase 1 by the one-loan rule on top-tier assets, hold that by the tier rule, and leave later features out of the deployment, with rentals and the token's discounts as two deltas. Generate the list of change routes from the compiler, class every row, and put the five lock steps into the phase 1 code. Have the refactor report, per later feature, whether it can live outside the Diamond so that the core's lock need not wait for it.
+Scope phase 1 by the one-loan rule on top-tier assets, hold that by the tier rule, and leave later features out of the deployment, with the token as one later round. Generate the list of change routes from the compiler, class every row, and put the five lock steps into the phase 1 code. Have the refactor report, per later feature, whether it can live outside the Diamond so that the core's lock need not wait for it.
 
 ## 12. Open items
 
-1. The placements of section 4.5, confirmed with the table.
-2. The measured size of phase 1a once the refactor separates the rental branches.
+1. The security thread's read of the five features phase 1 was widened by, for any open condition.
+2. The measured size of the rental branches once the manifest counts them.
 3. The quiet period for the vault code lock, and the wording of "critical fix".
 4. Per later feature: inside the Diamond or its own contract (the refactor design, read by the security thread).
 5. The generated list of change routes, read by the security thread before the classes are set.
