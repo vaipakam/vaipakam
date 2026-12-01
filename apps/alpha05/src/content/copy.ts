@@ -3050,6 +3050,7 @@ export const copy = {
       InterestPaymentAttemptFailed: B('A standing instruction to pay a loan’s interest was tried and did not go through.'),
       InterestPaymentBooked: B('An interest payment on a loan was recorded.'),
       InternalMatchExecuted: B('Loans were closed against each other by an internal match.'),
+      InternalMatchLegSettled: B('One loan’s part of an internal match was settled, with any matcher fee.'),
       InternalMatchRefusedShortDelivery: B('An internal match was refused because too little arrived.'),
       InviterBound: B('A new wallet was linked to the wallet that invited it.'),
       KeeperAccessUpdated: B('Keeper access changed.'),
