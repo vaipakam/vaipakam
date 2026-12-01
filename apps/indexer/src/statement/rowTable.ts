@@ -852,8 +852,12 @@ export const ROW_RULES: readonly RowRule[] = [
     erc20Only: true,
     legs: [
       { party: { arg: 'lender' }, direction: 'out', kind: 'Principal lent', side: 'lender' },
+      // The principal leaves the record lender's vault (the wallet that
+      // funded it) and arrives in the borrower position holder's vault as the
+      // loan opens, who differs from the record borrower when the offer's
+      // token changed hands before the fill (#3744): the event names both.
       {
-        party: { arg: 'borrower' },
+        party: { arg: 'borrowerHolder' },
         direction: 'in',
         kind: 'Principal received',
         side: 'borrower',
@@ -868,7 +872,8 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { unstated: 'The events do not state the opening fee charged on this loan.' },
     asset: { loan: 'principal' },
     erc20Only: true,
-    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Opening fee paid', side: 'borrower' }],
+    // The borrower position holder pays it, out of the principal it receives.
+    legs: [{ party: { arg: 'borrowerHolder' }, direction: 'out', kind: 'Opening fee paid', side: 'borrower' }],
   },
 
   // A repayment or a direct close, stated in full by its breakdown.
@@ -1798,9 +1803,9 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [{ party: { arg: 'lender' }, direction: 'out', kind: 'Treasury fee paid in VPFI', side: 'lender' }],
   },
-  // The Full tariff an accept charges each opted-in party in VPFI. The stamp
-  // names no party, so each leg takes the party the same transaction's
-  // LoanInitiated names.
+  // The Full tariff an accept charges each opted-in side in VPFI, paid by
+  // that side's position holder as the loan opens. The stamp names no party,
+  // so each leg takes the holder the same transaction's LoanInitiated names.
   {
     id: 'FeeEntitlementStamped.borrowerTariff',
     event: 'FeeEntitlementStamped',
@@ -1808,7 +1813,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [
       {
-        party: { namedBy: [{ event: 'LoanInitiated', arg: 'borrower' }], holder: 'borrower' },
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'borrowerHolder' }], holder: 'borrower' },
         direction: 'out',
         kind: 'Fee tariff paid in VPFI',
         side: 'borrower',
@@ -1822,7 +1827,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [
       {
-        party: { namedBy: [{ event: 'LoanInitiated', arg: 'lender' }], holder: 'lender' },
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'lenderHolder' }], holder: 'lender' },
         direction: 'out',
         kind: 'Fee tariff paid in VPFI',
         side: 'lender',

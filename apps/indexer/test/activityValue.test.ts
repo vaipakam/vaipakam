@@ -204,7 +204,7 @@ describe('loan start', () => {
   it('puts the principal and its asset on BOTH rows of the pair', async () => {
     const h = createSqliteD1(migrations());
     const rows = await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1_000_000n, collateralAmount: 10n }, 1, 0),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1_000_000n, collateralAmount: 10n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({}) }, 1, 1),
     ]);
     for (const r of rows) {
@@ -215,8 +215,8 @@ describe('loan start', () => {
   it('gives each loan of a multicall its OWN value, matched by id', async () => {
     const h = createSqliteD1(migrations());
     const rows = await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 111n, collateralAmount: 1n }, 1, 0),
-      realLog('LoanInitiated', { loanId: 6n, offerId: 10n, lender: A1, borrower: A2, principal: 222n, collateralAmount: 1n }, 1, 1),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 111n, collateralAmount: 1n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
+      realLog('LoanInitiated', { loanId: 6n, offerId: 10n, lender: A1, borrower: A2, principal: 222n, collateralAmount: 1n, lenderHolder: A1, borrowerHolder: A2 }, 1, 1),
       // Details emitted in the OTHER order: position must not decide.
       realLog('LoanInitiatedDetails', { loanId: 6n, lender: A1, borrower: A2, details: loanDetails({ principalAsset: WETH }) }, 1, 2),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({}) }, 1, 3),
@@ -232,7 +232,7 @@ describe('loan start', () => {
   it('records an NFT rental by token id, with no amount', async () => {
     const h = createSqliteD1(migrations());
     const rows = await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n }, 1, 0),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({ principalAsset: NFT, assetType: 1, tokenId: 42n }) }, 1, 1),
     ]);
     expect(value(rows[0])).toEqual({ asset: NFT, assetType: 1, amount: null, amountMax: null, tokenId: '42', quantity: null });
@@ -371,7 +371,7 @@ describe('ERC-1155 quantity — one copy and a hundred are different positions (
   it('a rental of an ERC-1155 states the copies the loan carries', async () => {
     const h = createSqliteD1(migrations());
     const rows = await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n }, 1, 0),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({ principalAsset: NFT, assetType: 2, tokenId: 42n, quantity: 5n }) }, 1, 1),
     ]);
     for (const r of rows) {
@@ -416,7 +416,7 @@ describe('ERC-1155 quantity — one copy and a hundred are different positions (
   it('an ERC-721 never carries a quantity', async () => {
     const h = createSqliteD1(migrations());
     const [r] = await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n }, 1, 0),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 1n, collateralAmount: 0n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({ principalAsset: NFT, assetType: 1, tokenId: 42n, quantity: 5n }) }, 1, 1),
     ]);
     expect(value(r).quantity).toBeNull();
@@ -489,7 +489,7 @@ describe('/activity serves the value — and a database before 0055 still serves
   it('serves the six fields', async () => {
     const h = createSqliteD1(migrations());
     await record(h, [
-      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 7n, collateralAmount: 1n }, 1, 0),
+      realLog('LoanInitiated', { loanId: 5n, offerId: 9n, lender: A1, borrower: A2, principal: 7n, collateralAmount: 1n, lenderHolder: A1, borrowerHolder: A2 }, 1, 0),
       realLog('LoanInitiatedDetails', { loanId: 5n, lender: A1, borrower: A2, details: loanDetails({}) }, 1, 1),
     ]);
     const [first] = await fetchRows(h);

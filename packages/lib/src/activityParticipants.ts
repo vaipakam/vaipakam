@@ -54,7 +54,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── A loan's terms, settings and outcomes (the loan's own parties also see
   //    these through the loan filter; listing them here keeps a row on the
   //    page of a party the event names, whatever the loan list says).
-  ['LoanInitiated', ['lender']],
+  // #3744 — the side holders as the loan opens, who take the principal and
+  // pay the opening charges when an offer token moved before the fill.
+  ['LoanInitiated', ['lender', 'lenderHolder', 'borrowerHolder']],
   ['LoanInitiatedDetails', ['lender', 'borrower']],
   // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
   // set them for that owner.
