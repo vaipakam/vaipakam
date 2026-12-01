@@ -16,7 +16,9 @@ import {
   weekFigures,
   weekStart,
   weeklyMatchAvailabilityReport,
+  MAX_LOOK_LOANS,
   MAX_PREVIEWS,
+  NEW_LOOK_ROOM,
   ROUTE_LOOKUP_SEC,
   type MatchAvailabilityDeps,
 } from '../src/matchAvailability';
@@ -291,6 +293,52 @@ describe('observeMatchAvailability', () => {
     expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: null, route_pending: 1 });
     await observeMatchAvailability(deps(db, client, { block: 1006n, ledger: ledgerOf([partial, edge(1005, '7', 3)]) }), []);
     expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: 'settled', route_pending: 0 });
+  });
+
+  it('open episodes cannot take the whole look limit: new loans keep their room, and what is skipped is counted for the week', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>();
+    const first: bigint[] = [];
+    for (let i = 1; i <= MAX_LOOK_LOANS; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n });
+      first.push(BigInt(i));
+    }
+    const { client } = chain(loans);
+    const now = Date.UTC(2026, 10, 25, 12) / 1000;
+    await observeMatchAvailability(deps(db, client, { nowSec: now }), first);
+    expect(episodes(db)).toHaveLength(MAX_LOOK_LOANS);
+
+    // 10 new loans arrive; the 100 open episodes alone would fill the limit.
+    const fresh: bigint[] = [];
+    for (let i = 1001; i <= 1010; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n });
+      fresh.push(BigInt(i));
+    }
+    const r = await observeMatchAvailability(deps(db, client, { nowSec: now + 60 }), [...fresh, ...first]);
+    expect(r).toMatchObject({ opened: 10, skipped: { new: 0, open: 10 } });
+    // The ten open episodes left unread are the least recently seen next time.
+    const unread = episodes(db).filter((e) => e.last_seen_at === now).map((e) => e.loan_id);
+    expect(unread).toHaveLength(10);
+    const r2 = await observeMatchAvailability(deps(db, client, { nowSec: now + 120 }), [...fresh, ...first]);
+    expect(r2.skipped).toEqual({ new: 0, open: 10 });
+    for (const e of episodes(db)) if (unread.includes(e.loan_id)) expect(e.last_seen_at).toBe(now + 120);
+
+    // More new loans than their room: the rest is counted, not dropped silently.
+    const many: bigint[] = [];
+    for (let i = 2001; i <= 2000 + NEW_LOOK_ROOM + 7; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n });
+      many.push(BigInt(i));
+    }
+    const r3 = await observeMatchAvailability(deps(db, client, { nowSec: now + 180 }), [...many, ...fresh, ...first]);
+    expect(r3.skipped.new).toBe(7);
+
+    const posts: string[][] = [];
+    const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: Date.UTC(2026, 11, 1) / 1000 };
+    await weeklyMatchAvailabilityReport(d, true, async (h, lines) => (posts.push([h, ...lines]), true));
+    const skippedOpen = 10 + 10 + r3.skipped.open;
+    expect(posts[0]).toContain(
+      `Left unread by the ${MAX_LOOK_LOANS}-loan look limit, over 4 looks: 7 sightings of liquidatable loans not yet in an episode, ${skippedOpen} of open episodes`,
+    );
   });
 
   it('past the run deadline nothing is read', async () => {

@@ -44,7 +44,7 @@ export async function runMatchAvailability(
     };
     const look = await observeMatchAvailability(deps, liquidatable);
     console.log(
-      `[keeper] match-availability chain=${chain.name} switch=${look.switchOn === null ? 'unread' : look.switchOn ? 'on' : 'off'} inWindow=${look.inWindow} opened=${look.opened} ended=${look.ended} previews=match:${look.previews.match}/none:${look.previews.noMatch}/unread:${look.previews.unread} routes=${look.routesResolved}`,
+      `[keeper] match-availability chain=${chain.name} switch=${look.switchOn === null ? 'unread' : look.switchOn ? 'on' : 'off'} inWindow=${look.inWindow} opened=${look.opened} ended=${look.ended} previews=match:${look.previews.match}/none:${look.previews.noMatch}/unread:${look.previews.unread} skipped=new:${look.skipped.new}/open:${look.skipped.open} routes=${look.routesResolved}`,
     );
     const weekly = await weeklyMatchAvailabilityReport(deps, look.switchOn, async (header, lines, footer) => {
       // Delivered or journaled (no ops chat configured) both count as done;
