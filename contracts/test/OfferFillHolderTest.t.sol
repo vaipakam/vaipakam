@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
@@ -576,5 +577,66 @@ contract OfferFillHolderTest is SetupTest {
         uint256 id = _borrowerRentalOffer();
         _signAndAcceptOffer(lender, lenderPk, id);
         assertEq(_renter(), borrower);
+    }
+
+    // ─── The opening event names the record and the holders ──────────────
+
+    /// @dev The parties `LoanInitiated` named, from the logs recorded since
+    ///      `vm.recordLogs()`: the record's lender and borrower, then the two
+    ///      side holders.
+    function _opening() internal returns (address lender_, address borrower_, address lenderHolder, address borrowerHolder) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics[0] != LoanFacet.LoanInitiated.selector) continue;
+            lender_ = address(uint160(uint256(logs[i].topics[3])));
+            (borrower_,,, lenderHolder, borrowerHolder) =
+                abi.decode(logs[i].data, (address, uint256, uint256, address, address));
+            return (lender_, borrower_, lenderHolder, borrowerHolder);
+        }
+        revert("no LoanInitiated");
+    }
+
+    /// @notice #3744 — a borrower offer whose token moved before the fill: the
+    ///         opening event keeps the creator as the record's borrower (its
+    ///         vault holds the collateral) and names the holder as the wallet
+    ///         that took the borrower side, the one the principal was paid to.
+    function test_openingEvent_namesTheBorrowerHolder_besideTheRecord() public {
+        uint256 id = _borrowerOffer();
+        _soldTo(id, buyer);
+        vm.recordLogs();
+        _signAndAcceptOffer(lender, lenderPk, id);
+        (address l, address b, address lh, address bh) = _opening();
+        assertEq(l, lender, "record lender");
+        assertEq(b, borrower, "record borrower: the creator whose vault holds the collateral");
+        assertEq(lh, lender, "lender side holder");
+        assertEq(bh, buyer, "borrower side holder: the principal's recipient");
+    }
+
+    function test_openingEvent_creatorHolding_holdersEqualTheRecord() public {
+        uint256 id = _borrowerOffer();
+        vm.recordLogs();
+        _signAndAcceptOffer(lender, lenderPk, id);
+        (address l, address b, address lh, address bh) = _opening();
+        assertEq(lh, l, "lender holder is the record lender");
+        assertEq(bh, b, "borrower holder is the record borrower");
+        assertEq(b, borrower);
+    }
+
+    /// @notice The lender side: a lender offer whose token moved before a
+    ///         match. The record's lender is the creator whose vault the
+    ///         principal left; the holder takes the lender side.
+    function test_openingEvent_namesTheLenderHolder_besideTheRecord() public {
+        _enableMatching();
+        _ensureRewardClockLaunched();
+        uint256 lo = _lenderOffer(PRINCIPAL);
+        _soldTo(lo, buyer);
+        uint256 bo = _borrowerOffer();
+        vm.recordLogs();
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        (address l, address b, address lh, address bh) = _opening();
+        assertEq(l, lender, "record lender: the creator whose vault funded it");
+        assertEq(lh, buyer, "lender side holder");
+        assertEq(b, borrower);
+        assertEq(bh, borrower);
     }
 }

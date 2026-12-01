@@ -338,7 +338,7 @@ describe('statement rows: scenarios', () => {
     // The re-lend is a new loan's opening, a separate row; the interest row stays.
     const events = [
       repay({ interest: '300' }, { tx: '0x04', at: T0 + 30 * DAY }),
-      ev('LoanInitiated', { loanId: '2', lender: LENDER, borrower: BUYER, principal: '1000300' }, { loanId: 2, tx: '0x04', at: T0 + 30 * DAY }),
+      ev('LoanInitiated', { loanId: '2', lender: LENDER, borrower: BUYER, lenderHolder: LENDER, borrowerHolder: BUYER, principal: '1000300' }, { loanId: 2, tx: '0x04', at: T0 + 30 * DAY }),
     ];
     const rows = buildStatement(input(LENDER, events, { openings: new Map([[1, opening()], [2, opening()]]) })).rows;
     expect(rows.map((r) => [r.kind, r.amount, r.at])).toEqual([
@@ -402,7 +402,7 @@ describe('statement rows: scenarios', () => {
   });
 
   it('states the opening fee as a row with no amount, and its total as incomplete', () => {
-    const e = ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, principal: '1000000', collateralAmount: '5000' });
+    const e = ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, lenderHolder: LENDER, borrowerHolder: BORROWER, principal: '1000000', collateralAmount: '5000' });
     const st = buildStatement(input(BORROWER, [e]));
     const fee = st.rows.find((r) => r.kind === 'Opening fee paid');
     expect(fee).toMatchObject({ direction: 'out', amount: null, value: null, valueReason: 'amount not stated' });
@@ -982,13 +982,36 @@ describe('statement rows: review round 8 (#4106)', () => {
   it('lists each party’s Full tariff as VPFI paid, from the party the opening names', () => {
     const tx = '0x' + '81'.repeat(32);
     const events = [
-      ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, principal: '1000' }, { tx }),
+      ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, lenderHolder: LENDER, borrowerHolder: BORROWER, principal: '1000' }, { tx }),
       ev('FeeEntitlementStamped', { borrowerMode: 2, lenderMode: 2, borrowerTariffPaid: '7', lenderTariffPaid: '10', cStarOpen: '0', keptFeeNumeraire18: '0' }, { tx }),
     ];
     const lender = buildStatement(input(LENDER, events), VPFI).rows.filter((r) => r.asset === VPFI);
     expect(lender.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Fee tariff paid in VPFI', 'out', '10']]);
     const borrower = buildStatement(input(BORROWER, events), VPFI).rows.filter((r) => r.asset === VPFI);
     expect(borrower.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Fee tariff paid in VPFI', 'out', '7']]);
+  });
+
+  it('credits the opening to the position holders when an offer token moved before the fill (#3744)', () => {
+    // The offer's tokens moved: BUYER holds the borrower side and HOLDER_L the lender side as the loan opens,
+    // while the loan record keeps the wallets whose vaults fund and hold its assets.
+    const HOLDER_L = '0x' + 'a4'.repeat(20);
+    const tx = '0x' + '83'.repeat(32);
+    const events = [
+      ev('LoanInitiated', { lender: LENDER, borrower: BORROWER, lenderHolder: HOLDER_L, borrowerHolder: BUYER, principal: '1000', collateralAmount: '5000' }, { tx }),
+      ev('FeeEntitlementStamped', { borrowerMode: 2, lenderMode: 2, borrowerTariffPaid: '7', lenderTariffPaid: '10', cStarOpen: '0', keptFeeNumeraire18: '0' }, { tx }),
+    ];
+    const rows = (w: string) => buildStatement(input(w, events), VPFI).rows.map((r) => [r.kind, r.direction, r.amount]);
+    // The principal arrives in the borrower holder's vault, who pays the opening fee and the borrower tariff.
+    expect(rows(BUYER)).toEqual([
+      ['Principal received', 'in', '1000'],
+      ['Opening fee paid', 'out', null],
+      ['Fee tariff paid in VPFI', 'out', '7'],
+    ]);
+    // The record borrower received nothing and paid nothing at the opening.
+    expect(rows(BORROWER)).toEqual([]);
+    // The principal leaves the record lender's vault; the lender holder pays the lender tariff.
+    expect(rows(LENDER)).toEqual([['Principal lent', 'out', '1000']]);
+    expect(rows(HOLDER_L)).toEqual([['Fee tariff paid in VPFI', 'out', '10']]);
   });
 
   it('lists the rent a rental handover pays as a named gap', () => {
