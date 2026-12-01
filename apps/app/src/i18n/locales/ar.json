@@ -2844,7 +2844,6 @@
         "FallbackEndScheduled": "تم تحديد موعد التسوية بعد تعذر البيع",
         "FallbackFinishedInKind": "تمت التسوية عينيًا في موعدها",
         "FallbackShortfallAtInternalMatch": "تسجيل المبلغ الذي بقي دون سداد عند المطابقة الداخلية",
-        "FallbackMatchInterestSettled": "تسوية الفائدة المدفوعة عبر المطابقة الداخلية",
         "PeriodicInterestSettled": "تمت تسوية الفائدة",
         "PeriodicInterestAutoLiquidated": "تمت التصفية تلقائيا بسبب الفائدة",
         "RepayPartialPeriodAdvanced": "تم تقديم فترة الفائدة",

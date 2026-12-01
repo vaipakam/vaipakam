@@ -1927,7 +1927,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
   OwedAtInternalMatchRecorded: 'A closed loan’s running total of its match steps; each step is stated by InternalMatchExecuted.',
   FallbackShortfallAtInternalMatch: 'What a match left unpaid, not a payment; each step is stated by InternalMatchExecuted.',
-  FallbackMatchInterestSettled: 'Book-keeping of interest a match already paid, which InternalMatchExecuted states; nothing moves.',
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',

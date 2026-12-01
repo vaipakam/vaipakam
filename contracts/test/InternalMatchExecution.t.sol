@@ -1067,15 +1067,15 @@ contract InternalMatchExecutionTest is SetupTest {
         _moveToFallbackPending(LOAN_A, borrower, mockCollateralERC20, 11_000, 8_500, 200, true);
         _mockLtv(LOAN_B, 9_000);
 
-        // First (partial) match — A pays 3_000 of principal (the bonus is
-        // last): 10_000 → 7_000, FallbackPending, row 11_000 → 7_970.
+        // First (partial) match — A pays 3_000 of principal (a leg never
+        // pays the bonus): 10_000 → 7_000, FallbackPending, row 11_000 → 7_970.
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
         assertEq(_getLoan(LOAN_A).principal, 7_000);
         assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.FallbackPending));
 
-        // Fresh opposing counterparty big enough to clear the 7_200 due left
-        // (7_000 principal, then the 200 bonus).
+        // Fresh opposing counterparty big enough to clear what A still owes
+        // (7_000 principal; the bonus is for the close-out in kind only).
         _seedLoan(LOAN_C, lender, borrowerB, mockCollateralERC20, 7_200, mockERC20, 7_272);
         _mockLtv(LOAN_C, 9_000);
 
@@ -1108,11 +1108,12 @@ contract InternalMatchExecutionTest is SetupTest {
         // so the later vault withdraw targets the right token.
         TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(LOAN_A, mockCollateralERC20);
 
-        // Partial match — A's due 10_200 → 7_200 (principal 10_000 → 7_000,
-        // the bonus still owed last), row 10_000 → 6_970, stays
-        // FallbackPending. #3819 — the lender slice follows the due, rounded
-        // up: 8_500 × 7_200 / 10_200 = 6_000; the treasury's scales by the
-        // row and the borrower takes the rest.
+        // Partial match — principal 10_000 → 7_000 (design ruling
+        // 2026-12-01: a leg never pays the bonus, which is rescaled to the
+        // principal left, 200 → 140), so A's due 10_200 → 7_140; row 10_000
+        // → 6_970, stays FallbackPending. #3819 — the lender slice follows
+        // the due, rounded up: 8_500 × 7_140 / 10_200 = 5_950; the
+        // treasury's scales by the row and the borrower takes the rest.
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
         assertEq(
@@ -1133,10 +1134,10 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN_A);
 
-        // Lender received the rescaled residual: 8_500 * 7_200 / 10_200.
+        // Lender received the rescaled residual: 8_500 * 7_140 / 10_200.
         assertEq(
             _owned(lender, address(mockCollateralERC20)) - lenderBalBefore,
-            6_000,
+            5_950,
             "lender claims the scaled partial-match residual"
         );
         assertEq(
@@ -1733,21 +1734,23 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
 
-        // The match paid A's lender 3_000 and took 3_030 of the row: row
-        // 12_000 -> 8_970, due 10_200 -> 7_200.
+        // The match paid A's lender 3_000 of principal and took 3_030 of the
+        // row: row 12_000 -> 8_970. No interest has accrued, and a leg never
+        // pays the bonus (design ruling 2026-12-01): the 200 bonus is
+        // rescaled to the 7_000 principal left, so due 10_200 -> 7_140.
         (uint256 lc, uint256 tc, uint256 bc, uint256 ld, uint256 td) = _snap(LOAN_A);
-        assertEq(ld, 7_200, "the due falls by what the match paid");
-        assertEq(lc, 7_200, "the lender slice is the due left at the split price");
+        assertEq(ld, 7_140, "the due: principal left, bonus rescaled to it");
+        assertEq(lc, 7_140, "the lender slice is the due left at the split price");
         assertEq(
             IERC20(mockERC20).balanceOf(aLenderVault) + lc,
-            10_200,
-            "paid plus slice is exactly the due at the split, never more"
+            10_140,
+            "paid plus slice: the due at the split less the bonus on the principal the leg cleared"
         );
         // Row scaling alone gives 300 * 8_970 / 12_000 = 224; the debt left
-        // gives 300 * 7_200 / 10_200 = 211. The lower binds.
-        assertEq(tc, 211, "the treasury slice falls with the debt left");
-        assertEq(td, (tdBefore * 7_200) / 10_200, "and so does the treasury's due");
-        assertEq(bc, 8_970 - 7_200 - 211, "the borrower slice takes what is capped off");
+        // gives 300 * 7_140 / 10_200 = 210. The lower binds.
+        assertEq(tc, 210, "the treasury slice falls with the debt left");
+        assertEq(td, (tdBefore * 7_140) / 10_200, "and so does the treasury's due");
+        assertEq(bc, 8_970 - 7_140 - 210, "the borrower slice takes what is capped off");
         assertEq(lc + tc + bc, 8_970, "the slices still equal the row");
     }
 
@@ -1763,46 +1766,49 @@ contract InternalMatchExecutionTest is SetupTest {
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
 
         (uint256 lc, uint256 tc, uint256 bc, uint256 ld, ) = _snap(LOAN_A);
-        assertEq(ld, 7_200);
-        assertEq(lc, 6_000, "8_500 x 7_200 / 10_200: the due left at the split price");
-        // Row: 200 * 6_970 / 10_000 = 139; debt left: 200 * 7_200 / 10_200 = 141.
+        assertEq(ld, 7_140, "principal left, the 200 bonus rescaled to it");
+        assertEq(lc, 5_950, "8_500 x 7_140 / 10_200: the due left at the split price");
+        // Row: 200 * 6_970 / 10_000 = 139; debt left: 200 * 7_140 / 10_200 = 140.
         assertEq(tc, 139, "the row is the lower fraction here");
-        assertEq(bc, 6_970 - 6_000 - 139);
+        assertEq(bc, 6_970 - 5_950 - 139);
     }
 
     function test_partialFallbackMatch_twoInARow_thenClaimInKind() public {
         _seedOverCollateralisedFallback(14_000);
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
-        // Row 14_000 -> 10_970, due 7_200: treasury min(235, 211) = 211.
+        // Row 14_000 -> 10_970, due 7_140 (the bonus rescaled to the 7_000
+        // principal left): treasury min(235, 210) = 210.
         (uint256 lc1, uint256 tc1, , uint256 ld1, ) = _snap(LOAN_A);
-        assertEq(ld1, 7_200);
-        assertEq(lc1, 7_200);
-        assertEq(tc1, 211);
+        assertEq(ld1, 7_140);
+        assertEq(lc1, 7_140);
+        assertEq(tc1, 210);
 
         _seedLoan(LOAN_C, lenderB, borrowerB, mockCollateralERC20, 3_000, mockERC20, 3_030);
         _mockLtv(LOAN_C, 9_000);
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_C, 0);
-        // Row 10_970 -> 7_940, due 4_200: lender 4_200; treasury
-        // min(211 * 7_940 / 10_970 = 152, 211 * 4_200 / 7_200 = 123) = 123.
+        // Row 10_970 -> 7_940, principal 4_000, the 140 bonus rescaled to
+        // 80: due 4_080, lender 4_080; treasury
+        // min(210 * 7_940 / 10_970 = 151, 210 * 4_080 / 7_140 = 120) = 120.
         (uint256 lc, uint256 tc, uint256 bc, uint256 ld, ) = _snap(LOAN_A);
         assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.FallbackPending));
-        assertEq(ld, 4_200);
-        assertEq(lc, 4_200);
-        assertEq(tc, 123);
-        assertEq(bc, 7_940 - 4_200 - 123);
+        assertEq(ld, 4_080);
+        assertEq(lc, 4_080);
+        assertEq(tc, 120);
+        assertEq(bc, 7_940 - 4_080 - 120);
 
         address aLenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 6_000, "two legs of 3_000 paid");
 
-        // Claim in kind: the lender takes the 4_200 slice, 10_200 in all.
+        // Claim in kind: the lender takes the 4_080 slice, 10_080 in all
+        // (the bonus only on the 4_000 principal closed out in kind).
         TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(LOAN_A, mockCollateralERC20);
         _mockLenderNft(LOAN_A, lender);
         uint256 before = _owned(lender, address(mockCollateralERC20));
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN_A);
-        assertEq(_owned(lender, address(mockCollateralERC20)) - before, 4_200, "the slice, no more");
+        assertEq(_owned(lender, address(mockCollateralERC20)) - before, 4_080, "the slice, no more");
         assertEq(uint8(_getLoan(LOAN_A).status), uint8(LibVaipakam.LoanStatus.Defaulted));
     }
 
@@ -1813,7 +1819,7 @@ contract InternalMatchExecutionTest is SetupTest {
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
         (, , , uint256 ld, uint256 td) = _snap(LOAN_A);
-        assertEq(ld, 7_200);
+        assertEq(ld, 7_140);
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 3_000, "the match leg, held for the lender");
         uint256 before = _owned(lender, address(mockERC20));
 
@@ -1822,14 +1828,15 @@ contract InternalMatchExecutionTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsLenderWithRetry(LOAN_A, defaultAdapterCalls());
 
         // The retry sells the 8_970 row. The lender's share of the proceeds
-        // is capped at the due left (7_200), and the claim releases it with
-        // the 3_000 the match held: 10_200, the due at the split, no more.
+        // is capped at the due left (7_140), and the claim releases it with
+        // the 3_000 the match held: 10_140, the due at the split less the
+        // bonus on the principal the match cleared, no more.
         (, uint256 row, bool claimed) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
         assertTrue(claimed, "the claim paid out");
-        assertEq(row, 7_200, "the retry's lender share is the due left");
-        assertEq(_owned(lender, address(mockERC20)) - before, 10_200, "held leg plus retry share");
-        assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 10_200);
-        assertEq(td, (tdBefore * 7_200) / 10_200, "the treasury's due follows the debt left");
+        assertEq(row, 7_140, "the retry's lender share is the due left");
+        assertEq(_owned(lender, address(mockERC20)) - before, 10_140, "held leg plus retry share");
+        assertEq(IERC20(mockERC20).balanceOf(aLenderVault), 10_140);
+        assertEq(td, (tdBefore * 7_140) / 10_200, "the treasury's due follows the debt left");
     }
 
     /// @dev Fuzz: whatever the row and the size of the part match, the lender's

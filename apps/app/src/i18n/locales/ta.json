@@ -2844,7 +2844,6 @@
         "FallbackEndScheduled": "விற்பனை தோல்விக்குப் பின் தீர்வு தேதி நிர்ணயிக்கப்பட்டது",
         "FallbackFinishedInKind": "தீர்வு தேதியில் பொருளாகத் தீர்க்கப்பட்டது",
         "FallbackShortfallAtInternalMatch": "உள் பொருத்தத்தில் செலுத்தப்படாமல் விடப்பட்ட தொகை பதிவு",
-        "FallbackMatchInterestSettled": "உள் பொருத்தத்தால் செலுத்தப்பட்ட வட்டி தீர்க்கப்பட்டது",
         "PeriodicInterestSettled": "வட்டி தீர்க்கப்பட்டது",
         "PeriodicInterestAutoLiquidated": "வட்டிக்காக தானாகக் கலைக்கப்பட்டது",
         "RepayPartialPeriodAdvanced": "வட்டிக் காலம் முன்னேற்றப்பட்டது",

@@ -378,25 +378,26 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      stack ceiling (#691).
     struct Leg {
         /// @dev Debt cleared on the receiving loan. All of it goes to that
-        ///      loan's lender side (the treasury's ordinary share of any
-        ///      interest in it aside).
+        ///      loan's lender side (the treasury's ordinary share of the
+        ///      interest and late fee in it aside).
         uint256 debt;
         /// @dev The matcher's fee, on top of `debt`, out of the paying
         ///      collateral. Cut first when the collateral is short.
         uint256 fee;
         /// @dev The part of `debt` that is not principal: unpaid interest plus
-        ///      the late fee on an Active loan, booked as interest; the frozen
-        ///      interest and the fallback bonus of the snapshot's lender due on
-        ///      a FallbackPending loan, paid on the snapshot's own basis.
+        ///      the late fee on the principal the leg clears, booked as interest
+        ///      through the one interest booking, whatever the loan's status.
         uint256 charge;
-        /// @dev The part of `charge` paid after principal: the late fee on an
-        ///      Active loan, the fallback bonus on a FallbackPending one.
+        /// @dev The part of `charge` that is the late fee.
         uint256 lateFee;
         /// @dev The part of `debt` that clears principal.
         uint256 principal;
-        /// @dev The accrual segment's gross interest before the match (both
-        ///      statuses: a FallbackPending part leg closes the segment at it).
+        /// @dev The accrual segment's gross interest before the match.
         uint256 segmentGross;
+        /// @dev What the treasury took of `charge` at the leg (the interest
+        ///      booking's treasury share). A FallbackPending loan's snapshot
+        ///      treasury due falls by it ({_settleFallbackOrTransitionPostMatch}).
+        uint256 treasuryPaid;
         /// @dev The leg paid all the unpaid interest (so the accrual restarts).
         bool interestPaid;
         /// @dev The leg cleared everything the receiving loan owes.
@@ -570,37 +571,24 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         _split(leg, z.owed[k], z.interest[k], z.lateFeeBps[k], loan.principal);
     }
 
-    /// @dev #3819 — what `loan` owes its lender now, in its principal asset,
-    ///      on the basis its status settles on:
-    ///      - Active: unpaid interest (the segment's gross accrual less the
-    ///        settled credit, as a partial liquidation reads it), principal,
-    ///        and the late fee on the whole principal (zero inside the term);
-    ///      - FallbackPending: the snapshot's lender due, paid frozen interest
-    ///        first, then principal, then the fallback bonus LAST
-    ///        (`lenderBonusDue`, returned as the late fee is for an Active
-    ///        loan): a bonus left unpaid is never read as principal lost.
+    /// @dev #3819 — what `loan` owes its lender now, in its principal asset:
+    ///      unpaid interest (the segment's gross accrual less the settled
+    ///      credit, as a partial liquidation reads it), principal, and the late
+    ///      fee on the whole principal (zero inside the term).
+    ///
+    ///      One rule for both statuses (design ruling 2026-12-01). A leg on a
+    ///      FallbackPending loan pays what a cure of that part would pay, on
+    ///      the loan's own clock and with the cure's late fee, and NEVER the
+    ///      fallback bonus: the bonus pays a lender for being closed out in
+    ///      kind, and a match pays the lender in the lending asset. The bonus
+    ///      stays in the snapshot for the close-out in kind only
+    ///      ({_settleFallbackOrTransitionPostMatch}).
     function _owed(LibVaipakam.Loan storage loan)
         private
         view
         returns (uint256 owed, uint256 interest, uint256 lateFeeBps, uint256 segmentGross)
     {
-        // The segment's gross accrual on the principal before the leg, read
-        // for both statuses: a part leg closes the segment at it ({_applyLeg}).
         segmentGross = LibEntitlement.grossBorrowInterest(loan);
-        if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
-            LibVaipakam.FallbackSnapshot storage snap = LibVaipakam.storageSlot().fallbackSnapshot[loan.id];
-            // The due never falls below the principal: it is entered as
-            // principal + interest + bonus, and a match lowers it by the
-            // whole leg while the principal falls only by the leg's principal
-            // part. A due below it fails closed (the subtraction reverts)
-            // rather than being read two ways.
-            owed = snap.lenderPrincipalDue;
-            uint256 bonus = snap.lenderBonusDue;
-            if (bonus > owed - loan.principal) bonus = owed - loan.principal;
-            // `lateFeeBps` is 0 here: the bonus is paid after the principal by
-            // the cap in {_split}, never alongside it.
-            return (owed, owed - loan.principal - bonus, 0, segmentGross);
-        }
         (interest, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
         lateFeeBps = LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp);
         owed = interest + loan.principal + (loan.principal * lateFeeBps) / LibVaipakam.BASIS_POINTS;
@@ -633,11 +621,11 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         }
         uint256 paidInterest = leg.interestPaid ? interest : leg.debt;
         uint256 rest = leg.debt - paidInterest;
+        // A part leg is short of `principal + fee` (fee = principal ×
+        // lateFeeBps / BPS, rounded down), so this rounds to less than the
+        // whole principal: a part leg never leaves a loan with no principal,
+        // and a FallbackPending loan with zero principal cannot exist.
         leg.principal = (rest * LibVaipakam.BASIS_POINTS) / (LibVaipakam.BASIS_POINTS + lateFeeBps);
-        // A FallbackPending leg (`lateFeeBps` 0) that clears all the principal
-        // pays the fallback bonus with what is left. An Active part leg never
-        // reaches this: it is short of `principal × (1 + lateFeeBps)`.
-        if (leg.principal > principal) leg.principal = principal;
         leg.lateFee = rest - leg.principal;
         leg.charge = paidInterest + leg.lateFee;
     }
@@ -709,16 +697,16 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      {_consumeLeg} runs first on the PAYING loan (row moves + lien
     ///      decrement), so the withdraw guard sees the reduced lien.
     ///
-    ///      #3819 — lender first, interest first:
-    ///      - Active receiving loan: the interest and late fee in the leg
-    ///        (`leg.charge`) go to the Diamond and are booked through the one
-    ///        interest booking (`RepayPeriodicFacet.bookInterestPayment`), so the
-    ///        treasury's share follows the ordinary rule and open seller claims
-    ///        are paid first; the principal goes into the stored lender's vault
-    ///        as before.
-    ///      - FallbackPending receiving loan: the whole leg goes into the stored
-    ///        lender's vault, on the snapshot's basis (the treasury's fallback
-    ///        share is the snapshot's own).
+    ///      #3819 — lender first, interest first, one rule for both statuses:
+    ///      the interest and late fee in the leg (`leg.charge`) go to the
+    ///      Diamond and are booked through the one interest booking
+    ///      (`RepayPeriodicFacet.bookInterestPayment`), so the treasury's share
+    ///      follows the ordinary rule, open seller claims are paid first and the
+    ///      loan's clock counts the interest settled once; the principal goes
+    ///      into the stored lender's vault. On a FallbackPending loan the
+    ///      treasury's share taken here comes off the snapshot's treasury due
+    ///      ({_settleFallbackOrTransitionPostMatch}), so a cured loan and one closed out in
+    ///      kind pay the treasury the same (#4127).
     ///      Every move is refused, reverting the whole match, unless it arrived
     ///      in full (`TokenDeliveryShort`, #2625 item 3), so the caller clears
     ///      exactly `leg.debt`. The matcher's fee is not measured: a charge on
@@ -740,7 +728,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         address payingBorrower = s.loans[payingLoanId].borrower;
         // Read before this leg moves anything, for the #2427 record.
         uint256 heldBefore = s.heldForLender[loanId];
-        uint256 booked = loan.status == LibVaipakam.LoanStatus.Active ? leg.charge : 0;
+        uint256 booked = leg.charge;
         uint256 toVault = leg.debt - booked;
 
         _consumeLeg(payingLoanId, leg.debt + leg.fee, leg.fee, loan.lender, matcher);
@@ -788,6 +776,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // that arrived short undoes the whole match.
             if (settled != booked) revert IVaipakamErrors.TokenDeliveryShort(asset, booked, settled);
             lenderPaid += paid;
+            leg.treasuryPaid = settled - paid;
         }
         // #2427 — the step's record, while `loan.status` is still the status
         // the step ran in.
@@ -799,37 +788,24 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @dev #3819 — the receiving loan's principal and accrual after its leg.
     ///      The principal falls through the ledger's single writer: delivered
     ///      to the held balance on a part match, left in the terminal lender
-    ///      claim row on a full one (#1209 / #1808). After an Active part match
+    ///      claim row on a full one (#1209 / #1808). After a part match
     ///      that paid the unpaid interest, the accrual restarts on the reduced
     ///      principal through the one restart writer, as after a part
     ///      liquidation (the late fee the leg charged is part of the closed
     ///      segment's gross, so it is never carried as credit); a leg too small
     ///      for the interest leaves the clock alone, so nothing is forgiven.
-    ///      Either way every period now covered closes. A FallbackPending part
-    ///      leg paid its interest on the snapshot's basis, outside the interest
-    ///      booking, so it is settled on the loan's clock here
-    ///      ({LibInterestLedger.settleFallbackMatchInterest}): a cure then
-    ///      charges only what the match did not pay.
+    ///      On an Active loan every period now covered closes. A
+    ///      FallbackPending loan follows the same rule (its leg was booked
+    ///      through the interest booking), so a cure charges only what the
+    ///      match did not pay.
     function _applyLeg(LibVaipakam.Storage storage s, uint256 loanId, Leg memory leg) private {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (leg.principal > 0) {
             LibInterestLedger.reducePrincipal(s, loan, leg.principal, leg.full ? 0 : leg.principal);
         }
         if (leg.full) return;
-        if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
-            // The interest this leg paid on the snapshot's basis is settled on
-            // the loan's own clock, once, so a cure does not charge it again.
-            // A leg that leaves the loan exhausted closes it in this match.
-            if (!leg.exhausted) {
-                LibInterestLedger.settleFallbackMatchInterest(
-                    loan, leg.charge - leg.lateFee, leg.segmentGross, leg.principal > 0
-                );
-            }
-            return;
-        }
-        if (loan.status != LibVaipakam.LoanStatus.Active) return;
         if (leg.interestPaid) LibInterestLedger.restartAccrual(loan, leg.segmentGross + leg.lateFee);
-        LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
+        if (loan.status == LibVaipakam.LoanStatus.Active) LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
     }
 
     /// @dev Internal helper for `triggerInternalMatchLiquidation` —
@@ -1026,17 +1002,19 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///        1. Loan was Active and is now fully matched (`principal == 0`)
     ///           → transition Active → InternalMatched (existing B.2 path).
     ///           Active partial matches stay Active — a no-op here.
-    ///        2. Loan was FallbackPending and is now fully matched →
-    ///           transition FallbackPending → InternalMatched. The lender
+    ///        2. Loan was FallbackPending and the leg cleared its interest,
+    ///           late fee and principal → the fallback ends as a cure would
+    ///           end it (design ruling 2026-12-01): FallbackPending →
+    ///           InternalMatched, no fallback bonus. The lender
     ///           was made whole in principal asset via `_payLeg`. The
     ///           residual collateral (the remaining fallback custody row
     ///           plus any top-up) is already in the borrower's vault under
     ///           the lien (#1566 slice 2), so nothing moves: the snapshot is
     ///           neutralised, the row returns to the ordinary pledge
     ///           (`ReturnedToPledge`) and the residual becomes the borrower
-    ///           claim. Treasury's at-fallback entitlement is forfeited
-    ///           (same as Active → InternalMatched — no treasury cut on an
-    ///           internal-match rescue).
+    ///           claim. The treasury took its ordinary share of the leg's
+    ///           interest at the leg; its at-fallback entitlement is dropped
+    ///           with the snapshot, as at a cure.
     ///        3. Loan was FallbackPending and is still partially open
     ///           (`principal > 0`) → stays FallbackPending. The residual row
     ///           stays in the borrower's vault under the lien (`_consumeLeg`
@@ -1052,10 +1030,10 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param collateralConsumed What this loan's collateral paid the leg it
     ///        funded (that leg's debt plus the matcher's fee).
     /// @param leg This loan's own leg (#3819). The lender proceeds it put
-    ///        into `loan.lender`'s vault directly are its principal part on an
-    ///        Active loan (its interest and late fee were booked through the
-    ///        one interest booking, held for the lender position there) and
-    ///        the whole leg on a FallbackPending one. On a FULL match they are
+    ///        into `loan.lender`'s vault directly are its principal part (its
+    ///        interest and late fee were booked through the one interest
+    ///        booking, held for the lender position there), whatever the
+    ///        loan's status. On a FULL match they are
     ///        recorded as a `lenderClaims` row (#585) so the CURRENT
     ///        lender-position-NFT holder claims them through the standard
     ///        lender-claim path; on a partial match they accumulate into
@@ -1065,9 +1043,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 collateralConsumed,
         Leg memory leg
     ) private {
-        uint256 lenderProceeds = loan.status == LibVaipakam.LoanStatus.Active
-            ? leg.principal
-            : leg.debt;
+        uint256 lenderProceeds = leg.principal;
         LibVaipakam.LoanStatus status = loan.status;
 
         // Active branch — same shape as the original B.2 code.
@@ -1210,14 +1186,15 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             uint256 row = LibFallbackCustody.held(loan.id);
             uint256 topUp = LibVaipakam.fallbackTopUp(loan.id);
 
-            // #3819 — full when the leg cleared the whole lender due, not when
-            // the principal reached zero: the fallback bonus is paid after the
-            // principal, so a leg can clear all the principal and still owe it.
+            // Full when the leg cleared the interest, late fee and principal:
+            // the fallback ends as a cure ends it, with no bonus (design ruling
+            // 2026-12-01). A part leg always leaves principal ({_split}).
             if (leg.full) {
                 // Full rescue. Lender was made whole in principal asset
                 // via `_payLeg`. The residual (`row + topUp`) is already
                 // in the borrower's vault under the lien (#1566 slice 2), so
-                // nothing moves. Treasury's at-fallback cut is forfeited.
+                // nothing moves. Treasury's at-fallback cut is dropped with
+                // the snapshot, as at a cure.
                 //
                 // #585 — record the matched proceeds as a lender claim
                 // (REPLACING the prior `delete`, which left a transferred
@@ -1377,11 +1354,12 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // dust goes to the lender's claim (lender first), the top-up (if
             // any) to the borrower's, and the rest of the due is written off.
             if ((row == 0 && topUp > 0) || leg.exhausted) {
-                // What the close leaves unpaid, stated apart: the lender's due
-                // (frozen interest, principal and bonus) and the principal alone.
-                LibOwedAtInternalMatch.onFallbackShortfall(
-                    loan, s.fallbackSnapshot[loan.id].lenderPrincipalDue - leg.debt, loan.principal
-                );
+                // What the close leaves unpaid, stated apart: what a cure would
+                // still charge (principal, unpaid interest and any late fee; the
+                // leg has already been applied) and the principal alone. No
+                // fallback bonus: a match pays none (design ruling 2026-12-01).
+                (uint256 owedLeft, , , ) = _owed(loan);
+                LibOwedAtInternalMatch.onFallbackShortfall(loan, owedLeft, loan.principal);
                 if (row > 0) {
                     LibFallbackCustody.debit(loan.id, row, LibFallbackCustody.Move.ToLender, loan.lender);
                     LibEncumbrance.decrementCollateralLien(loan.id, row);
@@ -1468,9 +1446,11 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // row`, `LibFallbackCustody.isLegacy`) stays false and no unit is
             // left attributed to no slice.
             //
-            // #3819 — lender first. The match paid this loan's lender `debt` of
-            // the snapshot's lender due, so the due falls by exactly that, and
-            // the lender's collateral slice follows the due still owed (rounded
+            // #3819 — lender first. The snapshot's lender due falls to what is
+            // still owed of it ({_fallbackDueLeft}): the principal left, the
+            // frozen interest the leg did not pay, and the bonus rescaled to the
+            // principal left (the leg itself pays no bonus). The lender's
+            // collateral slice follows the due still owed (rounded
             // UP, as it was sized at entry), never more than the row. So with
             // what the match already paid, the lender's side never exceeds the
             // due it had at the split. The treasury's slice follows the row or
@@ -1481,8 +1461,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // lender's side.
             LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loan.id];
             uint256 dueBefore = snap.lenderPrincipalDue;
-            snap.lenderPrincipalDue = dueBefore - leg.debt;
-            snap.lenderBonusDue -= leg.lateFee;
+            (snap.lenderPrincipalDue, snap.lenderBonusDue) = _fallbackDueLeft(loan, leg);
             uint256 lenderSlice = dueBefore == 0
                 ? 0
                 : Math.ceilDiv(snap.lenderCollateral * snap.lenderPrincipalDue, dueBefore);
@@ -1493,11 +1472,22 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // priced (any match not at a deeply fallen price) leave the treasury
             // a share of debt that no longer exists, taken from the borrower.
             uint256 treasurySlice = _scaleDown(snap.treasuryCollateral, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
+            uint256 treasuryDue = _scaleDown(snap.treasuryPrincipalDue, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
+            // #4127 — the treasury took its ordinary share of the leg's
+            // interest at the leg ({_payLeg}); its at-fallback due falls by the
+            // same amount, and its slice with it (rounded down), so the
+            // treasury is paid the same whether the loan is cured or closed
+            // out in kind. What it gives up goes to the borrower's slice.
+            if (leg.treasuryPaid > 0 && treasuryDue > 0) {
+                uint256 dueLeftT = treasuryDue > leg.treasuryPaid ? treasuryDue - leg.treasuryPaid : 0;
+                treasurySlice = (treasurySlice * dueLeftT) / treasuryDue;
+                treasuryDue = dueLeftT;
+            }
             if (treasurySlice > newCollat - lenderSlice) treasurySlice = newCollat - lenderSlice;
             snap.lenderCollateral = lenderSlice;
             snap.treasuryCollateral = treasurySlice;
             snap.borrowerCollateral = newCollat - lenderSlice - treasurySlice;
-            snap.treasuryPrincipalDue = _scaleDown(snap.treasuryPrincipalDue, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
+            snap.treasuryPrincipalDue = treasuryDue;
 
             LibVaipakam.ClaimInfo storage lenderClaim = s.lenderClaims[loan.id];
             lenderClaim.amount = snap.lenderCollateral;
@@ -1505,6 +1495,32 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             borrowerClaim.amount = snap.borrowerCollateral;
             borrowerClaim.claimed = snap.borrowerCollateral == 0;
         }
+    }
+
+    /// @dev What a FallbackPending loan's snapshot lender due is after its
+    ///      part leg (design ruling 2026-12-01): the principal left, the frozen
+    ///      interest the leg did not pay, and the fallback bonus rescaled to
+    ///      the principal left (rounded up: the bonus is the lender's). The leg
+    ///      pays no bonus, so the bonus falls only with the principal it is
+    ///      sized on. Read after {_applyLeg}, so `loan.principal` is the
+    ///      principal left and the principal before is that plus the leg's
+    ///      principal. The snapshot holds the due as principal + frozen
+    ///      interest + bonus; a due below the principal fails closed (the
+    ///      subtraction reverts) rather than being read two ways.
+    function _fallbackDueLeft(LibVaipakam.Loan storage loan, Leg memory leg)
+        private
+        view
+        returns (uint256 dueLeft, uint256 bonusLeft)
+    {
+        LibVaipakam.FallbackSnapshot storage snap = LibVaipakam.storageSlot().fallbackSnapshot[loan.id];
+        uint256 principalBefore = loan.principal + leg.principal;
+        uint256 rest = snap.lenderPrincipalDue - principalBefore;
+        uint256 bonus = snap.lenderBonusDue < rest ? snap.lenderBonusDue : rest;
+        uint256 frozen = rest - bonus;
+        uint256 paidInterest = leg.charge - leg.lateFee;
+        frozen = frozen > paidInterest ? frozen - paidInterest : 0;
+        bonusLeft = principalBefore == 0 ? 0 : Math.ceilDiv(bonus * loan.principal, principalBefore);
+        dueLeft = loan.principal + frozen + bonusLeft;
     }
 
     /// @dev `amount` scaled down by the lower of two fractions: the row left
