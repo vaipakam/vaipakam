@@ -339,20 +339,20 @@ describe('the finish card', () => {
 
   it('states each destination in full when payouts land in different places', () => {
     const guard = { enabled: true, locked: false, delaySeconds: 3600, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' as const };
-    const l = claimAllList(inputs({ protection: guard, payroll: { rows: [{ streamId: 2n, asset: WETH, withdrawable: 6n }], complete: true } }), copy, 1);
-    // A loan claim is credited to the vault; a protected payee's payroll is
-    // paid into its vault.
-    expect(l.legs.map((x) => x.route)).toEqual(['credit', 'vault']);
+    const pay = { rows: [{ streamId: 2n, asset: WETH, withdrawable: 6n }], complete: true };
+    const l = claimAllList(inputs({ protection: guard, vpfiFree: 5n, payroll: pay }), copy, 1);
+    // A loan claim and a salary are credited to the vault whatever the
+    // mode; free VPFI leaves the vault for the wallet, so the mode queues it.
+    expect(l.legs.map((x) => x.route)).toEqual(['credit', 'queued', 'credit']);
     const rows = claimAllReceipt(review(l.legs, { list: l }), copy, { symbol: words.symbol, nft: words.nft }).rows.filter((x) => x.label.startsWith('claimAll.rowToFor'));
-    expect(rows.map((x) => x.label)).toEqual([
-      'claimAll.rowToFor{"what":"claimAll.loanLender{\\"id\\":\\"7\\"}"}',
-      'claimAll.rowToFor{"what":"claimAll.payroll{\\"id\\":\\"2\\"}"}',
+    expect(rows.map((x) => x.value)).toEqual([
+      { kind: 'text', text: 'payout.toCredit' },
+      { kind: 'text', text: expect.stringContaining('payout.toQueued') },
     ]);
-    expect(rows[0]!.value).toEqual({ kind: 'text', text: 'payout.toCredit' });
-    expect(rows[1]!.value).toEqual({ kind: 'text', text: 'payout.toVault' });
-    expect(claimAllList(inputs({ protection: null, payroll: { rows: [{ streamId: 2n, asset: WETH, withdrawable: 6n }], complete: true } }), copy, 1).legs.at(-1)!.route).toBe(
-      'unknown',
-    );
+    // A salary is credited even when the mode could not be read, and for an
+    // ordinary account: the transaction never pays it to a wallet.
+    for (const protection of [null, { enabled: false } as never])
+      expect(claimAllList(inputs({ protection, payroll: pay }), copy, 1).legs.at(-1)!.route).toBe('credit');
   });
 
   it('lets a payroll stream’s accrual through the recheck, and reads a lower figure as a change', () => {
