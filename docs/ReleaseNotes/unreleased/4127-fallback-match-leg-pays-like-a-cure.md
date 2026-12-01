@@ -23,8 +23,17 @@ leg always leaves some principal, so no waiting loan can be left with none.
 
 After a part leg the fallback record describes the principal left, the frozen
 interest the leg did not pay, and the bonus rescaled to the principal left.
-The treasury's share of the record falls by the share the treasury already
-took at the leg, so the treasury takes the same with or without a cure.
+The treasury's fallback share and its part of the collateral scale with what
+is left, and nothing else. The share of the interest the treasury took at the
+leg is a different fee with a different payer: it comes out of the lender's
+interest, while the fallback share is the borrower's, paid from the collateral
+at a close-out in kind. So the two are never netted, and the borrower's part of
+the collateral gains nothing from the leg's interest share.
+
+A match also closes a loan it leaves with a crumb of collateral that a later
+match could never size: one whose value buys back no whole unit of the asset
+(a token with few decimals or a high price). Such a loan used to stay open
+with collateral no match could use.
 
 This replaces the separate interest record for fallback match legs from #4096
 (its event, FallbackMatchInterestSettled, is gone; it never reached a chain).

@@ -394,10 +394,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 principal;
         /// @dev The accrual segment's gross interest before the match.
         uint256 segmentGross;
-        /// @dev What the treasury took of `charge` at the leg (the interest
-        ///      booking's treasury share). A FallbackPending loan's snapshot
-        ///      treasury due falls by it ({_settleFallbackOrTransitionPostMatch}).
-        uint256 treasuryPaid;
         /// @dev The leg paid all the unpaid interest (so the accrual restarts).
         bool interestPaid;
         /// @dev The leg cleared everything the receiving loan owes.
@@ -496,18 +492,31 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         for (uint256 k; k < n; ++k) _sizeLeg(z, legs[k], ids, n, k, v, feeBps);
         // Exhaustion is read from the state the legs leave, never from the
         // sizing figures (two rounding paths can tie or miss by a unit): a
-        // loan the match does not clear in full is exhausted when what is left
-        // of its matchable collateral, after the leg it pays, is worth nothing
-        // a later match could size (the same gross value {_sizeLoan} refuses
-        // at zero).
+        // loan the match does not clear in full is exhausted when no debt
+        // amount can be sized from what is left of its matchable collateral
+        // after the leg it pays. A later match sizes a leg's debt as the
+        // amount of this asset its value buys, rounded down ({_sizeLeg}), so
+        // a remainder worth a unit of value that buys no whole unit back (a
+        // low-decimal or high-priced asset) is exhausted too, not only one
+        // worth nothing.
         for (uint256 k; k < n; ++k) {
             if (legs[k].full) continue;
             Leg memory paid = legs[(k + n - 1) % n];
-            uint256 left = z.matchable[k] - paid.debt - paid.fee;
-            legs[k].exhausted = left == 0 || NumeraireValueFacet(address(this)).getNumeraireValue(
-                LibVaipakam.storageSlot().loans[ids[k]].collateralAsset, left, false
-            ) == 0;
+            legs[k].exhausted = !_canSizeDebtFrom(
+                LibVaipakam.storageSlot().loans[ids[k]].collateralAsset, z.matchable[k] - paid.debt - paid.fee
+            );
         }
+    }
+
+    /// @dev Whether a later match could size any debt from `left` of
+    ///      `asset`: its gross value, rounded down, buys back at least one
+    ///      unit of the asset, rounded down (the two reads {_sizeLoan} and
+    ///      {_sizeLeg} make).
+    function _canSizeDebtFrom(address asset, uint256 left) private view returns (bool) {
+        if (left == 0) return false;
+        NumeraireValueFacet nv = NumeraireValueFacet(address(this));
+        uint256 value = nv.getNumeraireValue(asset, left, false);
+        return value != 0 && nv.getAmountForNumeraireValue(asset, value, false) != 0;
     }
 
     /// @dev Per-loan figures {_planMatch} sizes from, one memory pointer.
@@ -704,9 +713,9 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      follows the ordinary rule, open seller claims are paid first and the
     ///      loan's clock counts the interest settled once; the principal goes
     ///      into the stored lender's vault. On a FallbackPending loan the
-    ///      treasury's share taken here comes off the snapshot's treasury due
-    ///      ({_settleFallbackOrTransitionPostMatch}), so a cured loan and one closed out in
-    ///      kind pay the treasury the same (#4127).
+    ///      treasury's share taken here is the treasury's cut of the lender's
+    ///      interest, and stays apart from the snapshot's treasury due, which
+    ///      is the borrower's and scales with the principal left (#4127).
     ///      Every move is refused, reverting the whole match, unless it arrived
     ///      in full (`TokenDeliveryShort`, #2625 item 3), so the caller clears
     ///      exactly `leg.debt`. The matcher's fee is not measured: a charge on
@@ -776,7 +785,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // that arrived short undoes the whole match.
             if (settled != booked) revert IVaipakamErrors.TokenDeliveryShort(asset, booked, settled);
             lenderPaid += paid;
-            leg.treasuryPaid = settled - paid;
         }
         // #2427 — the step's record, while `loan.status` is still the status
         // the step ran in.
@@ -1473,16 +1481,14 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // a share of debt that no longer exists, taken from the borrower.
             uint256 treasurySlice = _scaleDown(snap.treasuryCollateral, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
             uint256 treasuryDue = _scaleDown(snap.treasuryPrincipalDue, newCollat, oldCollat, snap.lenderPrincipalDue, dueBefore);
-            // #4127 — the treasury took its ordinary share of the leg's
-            // interest at the leg ({_payLeg}); its at-fallback due falls by the
-            // same amount, and its slice with it (rounded down), so the
-            // treasury is paid the same whether the loan is cured or closed
-            // out in kind. What it gives up goes to the borrower's slice.
-            if (leg.treasuryPaid > 0 && treasuryDue > 0) {
-                uint256 dueLeftT = treasuryDue > leg.treasuryPaid ? treasuryDue - leg.treasuryPaid : 0;
-                treasurySlice = (treasurySlice * dueLeftT) / treasuryDue;
-                treasuryDue = dueLeftT;
-            }
+            // #4127 (design correction 2026-12-01) — the treasury's ordinary
+            // cut of the interest the leg paid ({_payLeg}) is NOT netted
+            // against this due. The two are different fees with different
+            // payers: the fallback due is the borrower's, paid from the
+            // collateral at a close-out in kind; the interest cut came out of
+            // the lender's interest receipt. Netting them would hand the
+            // borrower's slice an amount the lender paid. So the due and slice
+            // scale with what is left only.
             if (treasurySlice > newCollat - lenderSlice) treasurySlice = newCollat - lenderSlice;
             snap.lenderCollateral = lenderSlice;
             snap.treasuryCollateral = treasurySlice;

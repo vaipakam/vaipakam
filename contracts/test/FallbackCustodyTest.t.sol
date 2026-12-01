@@ -10,7 +10,6 @@ import {CustodyInvariantBase} from "./invariants/CustodyInvariantBase.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibFallbackCustody} from "../src/libraries/LibFallbackCustody.sol";
-import {LibInterestPayment} from "../src/libraries/LibInterestPayment.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -721,7 +720,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 lien0 = _fcLien(a);
         uint256 vault0 = _fcBal(weth, aVault);
         uint256 diamond0 = _fcBal(weth, address(diamond));
-        (,,, uint256 due0, uint256 td0,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,, uint256 due0,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
 
         vm.recordLogs();
         vm.prank(fcMatcher);
@@ -742,10 +741,10 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(l2 + t2 + b2, n, "the snapshot total equals the row: no unit owned by nobody");
         uint256 lExp = Math.ceilDiv(lc * due1, due0);
         if (lExp > n) lExp = n;
-        uint256 tExp = _fcExpTreasurySlice(tc, n, o, due1, due0, td0, _fcTreasuryPaid(logs, a));
+        uint256 tExp = _fcExpTreasurySlice(tc, n, o, due1, due0);
         if (tExp > n - lExp) tExp = n - lExp;
         assertEq(l2, lExp, "the lender slice follows the due still owed, rounded up (lender first, #3819)");
-        assertEq(t2, tExp, "the treasury slice: the lower of the row and debt fractions, less its share taken at the leg");
+        assertEq(t2, tExp, "the treasury slice: the lower of the row and debt fractions, never netted by its interest cut");
         assertEq(b2, n - l2 - t2, "the borrower slice absorbs the remainder");
 
         FcMove[] memory moves = _fcMoves(logs, a);
@@ -766,30 +765,16 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     }
 
     /// @dev The treasury slice after a part leg: it falls with the row or with
-    ///      the debt left, whichever fraction is lower, floored; then by the
-    ///      share of its due the treasury already took at the leg (#4127),
-    ///      floored; and it gives way to the lender's (the caller's cap).
-    function _fcExpTreasurySlice(
-        uint256 tc,
-        uint256 n,
-        uint256 o,
-        uint256 due1,
-        uint256 due0,
-        uint256 td0,
-        uint256 tPaid
-    ) internal pure returns (uint256 tExp) {
+    ///      the debt left, whichever fraction is lower, floored, and gives way
+    ///      to the lender's (the caller's cap). The treasury's cut of the
+    ///      leg's interest is not netted against it (#4127, design correction
+    ///      2026-12-01): that cut is the lender's, the slice the borrower's.
+    function _fcExpTreasurySlice(uint256 tc, uint256 n, uint256 o, uint256 due1, uint256 due0)
+        internal
+        pure
+        returns (uint256 tExp)
+    {
         tExp = Math.min((tc * n) / o, (tc * due1) / due0);
-        uint256 td = Math.min((td0 * n) / o, (td0 * due1) / due0);
-        if (tPaid > 0 && td > 0) tExp = (tExp * (td > tPaid ? td - tPaid : 0)) / td;
-    }
-
-    /// @dev The treasury's share of the interest the leg booked on loan `a`.
-    function _fcTreasuryPaid(Vm.Log[] memory logs, uint256 a) internal pure returns (uint256 tPaid) {
-        bytes32 topic = LibInterestPayment.InterestPaymentBooked.selector;
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] != topic || uint256(logs[i].topics[1]) != a) continue;
-            (,,,, tPaid,) = abi.decode(logs[i].data, (address, uint256, uint256, uint256, uint256, uint256));
-        }
     }
 
     /// @dev A part leg on a FallbackPending loan of `FC_PRINCIPAL` that

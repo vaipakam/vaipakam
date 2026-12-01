@@ -492,7 +492,6 @@ contract InternalMatchAutoDispatchTest is SetupTest {
             LibTestGuard.release(address(diamond));
             return;
         }
-        (,, uint256 cfgFee) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         uint256[2] memory ids = [LOAN_A, LOAN_B];
         for (uint256 i; i < 2; ++i) {
             LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(ids[i]);
@@ -500,7 +499,12 @@ contract InternalMatchAutoDispatchTest is SetupTest {
             uint256 value = l.collateralAmount == 0
                 ? 0
                 : NumeraireValueFacet(address(diamond)).getNumeraireValue(l.collateralAsset, l.collateralAmount, false);
-            assertGt((value * 10_000) / (10_000 + cfgFee), 0, "an open loan keeps collateral a match can size");
+            // A later match sizes debt as the amount this value buys back,
+            // rounded down: an open loan keeps collateral that sizes a unit.
+            uint256 sizable = value == 0
+                ? 0
+                : NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(l.collateralAsset, value, false);
+            assertGt(sizable, 0, "an open loan keeps collateral a match can size debt from");
         }
     }
 }
