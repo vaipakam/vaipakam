@@ -760,3 +760,34 @@ export async function withdrawWholeReserve(opts: {
   const { receipt } = await opts.write('withdrawBorrowingReserve', [opts.account, opts.borrowingId, opts.kind, amount]);
   return receipt.logs;
 }
+
+/**
+ * What a reserve withdrawal released, read from the protocol's own
+ * `BorrowingReserveWithdrawn` record in the receipt: the reserve is released
+ * as free balance in the holder's own vault, never paid to a wallet. `null`
+ * when the receipt carries no such record for this borrowing, kind and
+ * account, so the caller says it could not tell rather than state a figure.
+ */
+export function reserveReleased(
+  logs: readonly Log[],
+  diamond: Address,
+  borrowingId: bigint,
+  kind: ReserveKind,
+  account: Address,
+): bigint | null {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const events = parseEventLogs({ abi: DIAMOND_ABI_VIEM, logs: [...own], eventName: 'BorrowingReserveWithdrawn', strict: false }) as unknown as {
+    args: { borrowingId?: bigint; holder?: string; kind?: number; amount?: bigint };
+  }[];
+  const hits = events
+    .map((e) => e.args)
+    .filter(
+      (a) =>
+        a.borrowingId === borrowingId &&
+        Number(a.kind) === Number(kind) &&
+        String(a.holder).toLowerCase() === account.toLowerCase() &&
+        typeof a.amount === 'bigint',
+    );
+  if (hits.length === 0) return null;
+  return hits.reduce((t, a) => t + (a.amount as bigint), 0n);
+}

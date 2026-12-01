@@ -5303,7 +5303,12 @@ const copySource = {
       added: 'Added to your reserve.',
       withdraw: 'Withdraw unused reserve',
       withdrawing: 'Withdrawing…',
-      withdrawn: 'Your unused reserve was withdrawn.',
+      withdrawn: tmpl(
+        '{{amount}} of unused reserve is now free balance in your vault. Withdraw it from your vault to move it to your wallet.',
+        ['amount'],
+      ),
+      withdrawnUnread:
+        'The withdrawal went through, but its receipt did not say how much was released. Check your vault’s free balance.',
       nothingLeft: 'Nothing is reserved any more: an extension may have just drawn it.',
       fundClosed: 'A reserve can be added only while this loan could be extended.',
       fundUnknown:
@@ -5332,7 +5337,7 @@ const copySource = {
       reviewWithdraw: 'Review withdrawal',
       receiptWithdraw: {
         youReceive: tmpl(
-          'Your whole unused reserve for this borrowing, read again just before signing. At the last read it was {{amount}}. Where the payment goes is stated above.',
+          'Your whole unused reserve for this borrowing, read again just before signing, released as free balance in your own vault, not to your wallet. At the last read it was {{amount}}. Withdraw it from your vault to move it to your wallet.',
           ['amount'],
         ),
         youLock: 'Nothing.',

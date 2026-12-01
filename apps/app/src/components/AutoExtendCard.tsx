@@ -27,8 +27,7 @@ import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
-import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useOwnPayoutRoute, useProtectedAccount } from '../data/protectedAccount';
-import { payoutOutcomesText, payoutRouteText } from '../lib/payoutRouteText';
+import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
@@ -51,6 +50,7 @@ import {
   useReserveOutcomes,
   windowPhase,
   withdrawWholeReserve,
+  reserveReleased,
   PAYMENT_RESERVE,
   type AutoExtendState,
   type BorrowingReserve,
@@ -143,11 +143,10 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
   const client = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
-  const route = payoutRouteText(useOwnPayoutRoute());
   const protection = useProtectedAccount();
   // The contract refuses a withdrawal from a wallet whose account a
-  // replacement retired; a locked account or a full queue only holds the
-  // payment in the vault, which the outcome then says.
+  // replacement retired. Nothing here reaches a wallet: the reserve is
+  // released into the holder's own vault, so no payout route applies.
   const verdict = ownWithdrawalVerdict(protection.data, protection.isError);
   const record = useRecordReserveOutcome();
   const [confirming, setConfirming] = useState(false);
@@ -176,10 +175,16 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
         setError(copy.autoExtend.reserve.nothingLeft);
         return;
       }
-      const note = payoutOutcomesText([payoutOutcome(logs as Log[], address)], address);
+      // The reserve is released as free balance in the holder's own vault,
+      // never paid to a wallet, so the outcome is the protocol's own record
+      // of the release, and says so when the receipt carries none.
+      const released = reserveReleased(logs as Log[], diamond, borrowingId, kind, address as Address);
       // Recorded outside this component: the refreshed reserve reads zero and
       // unmounts it, and the outcome must stay in view.
-      record(reserveKey(borrowingId, kind), note ? `${r.withdrawn} ${note}` : r.withdrawn);
+      record(
+        reserveKey(borrowingId, kind),
+        released === null || !meta ? r.withdrawnUnread : r.withdrawn(exactAmountText(released, meta)),
+      );
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -190,7 +195,6 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
 
   return (
     <>
-      {route ? <p className="muted">{route}</p> : null}
       {verdict.kind === 'retired' ? (
         <p className="muted">{r.retired(shortAddress(verdict.controller))}</p>
       ) : verdict.kind === 'unread' ? (
