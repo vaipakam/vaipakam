@@ -92,14 +92,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
     category: 'loan-close',
     priority: 8,
   },
-  // A part match on a loan in the fallback settled the interest it paid on
-  // the loan's own clock, so a cure does not charge it again. Book-keeping
-  // beside the match, at the same LOW priority.
-  FallbackMatchInterestSettled: {
-    label: 'Interest paid by internal match settled',
-    category: 'loan-repay',
-    priority: 8,
-  },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },

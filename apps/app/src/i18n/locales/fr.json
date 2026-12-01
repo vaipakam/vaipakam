@@ -2845,7 +2845,6 @@
         "FallbackEndScheduled": "Date de règlement fixée après une vente échouée",
         "FallbackFinishedInKind": "Réglé en nature à sa date de règlement",
         "FallbackShortfallAtInternalMatch": "Montant resté impayé lors d’un appariement interne enregistré",
-        "FallbackMatchInterestSettled": "Intérêts payés par appariement interne réglés",
         "PeriodicInterestSettled": "Intérêts réglés",
         "PeriodicInterestAutoLiquidated": "Liquidé automatiquement pour intérêts",
         "RepayPartialPeriodAdvanced": "Période d'intérêts avancée",

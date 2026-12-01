@@ -7100,7 +7100,6 @@ const copySource = {
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
       FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
-      FallbackMatchInterestSettled: 'Interest paid by internal match settled',
       BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',

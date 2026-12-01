@@ -2845,7 +2845,6 @@
         "FallbackEndScheduled": "Abwicklungstermin nach gescheitertem Verkauf festgelegt",
         "FallbackFinishedInKind": "Am Abwicklungstermin in Sachwerten abgewickelt",
         "FallbackShortfallAtInternalMatch": "Beim internen Matching unbezahlt gebliebener Betrag festgehalten",
-        "FallbackMatchInterestSettled": "Durch internes Matching gezahlte Zinsen verbucht",
         "PeriodicInterestSettled": "Zinsen abgerechnet",
         "PeriodicInterestAutoLiquidated": "Für Zinsen automatisch liquidiert",
         "RepayPartialPeriodAdvanced": "Zinsperiode vorgerückt",

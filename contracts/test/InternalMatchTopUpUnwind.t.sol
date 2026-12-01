@@ -274,12 +274,14 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         // A: 600 principal X, collateral = an 800 custody row + a 200
         //    top-up (= 1000 total Y); the producer's lender due is 760.
         //    B: 800 Y debt, 800 X collateral.
-        // #3819 — match value 760 (A's due): leg X clears A's 760 out of
-        //    767 of B's X (7 to the matcher); leg Y clears 760 of B's debt
-        //    out of 767 of A's custody row, never the top-up.
+        // Design ruling 2026-12-01: a leg pays what a cure would pay, so A
+        //    owes 600 (no interest has accrued; the snapshot's bonus is for
+        //    the close-out in kind only). Match value 600: leg X clears A's
+        //    600 out of 606 of B's X (6 to the matcher); leg Y clears 600 of
+        //    B's debt out of 606 of A's custody row, never the top-up.
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 600, mockCollateralERC20, 800, 200, 760, 20);
-        // #3819 — B owes more than A's 760 due and covers it plus the fee,
-        // so the match value is A's due and A is cleared whole.
+        // B owes more than A's 600 and covers it plus the fee, so the match
+        // value is what A owes and A is cleared whole.
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 800, mockERC20, 800);
         _mockLtv(LOAN_B, 9_000);
 
@@ -294,12 +296,12 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         // A fully matched.
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.InternalMatched), "A InternalMatched");
         assertEq(a.principal, 0, "A principal cleared");
-        // collateralAmount after = 1000 - 767 = 233 residual
-        // (= row residual 33 + topUp 200).
-        assertEq(a.collateralAmount, 233, "A collateral residual = row residual + topUp");
+        // collateralAmount after = 1000 - 606 = 394 residual
+        // (= row residual 194 + topUp 200).
+        assertEq(a.collateralAmount, 394, "A collateral residual = row residual + topUp");
 
-        // #1566 S2b: only the 767 left the borrower's vault (to B's lender
-        // and the matcher), drawn from the custody row; the 233 residual never
+        // #1566 S2b: only the 606 left the borrower's vault (to B's lender
+        // and the matcher), drawn from the custody row; the 394 residual never
         // moved, and the Diamond was never a waypoint.
         assertEq(
             IERC20(mockCollateralERC20).balanceOf(address(diamond)),
@@ -308,22 +310,22 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         );
         assertEq(
             vaultYBefore - IERC20(mockCollateralERC20).balanceOf(aVault),
-            767,
-            "only the matched 767 left the borrower's vault"
+            606,
+            "only the matched 606 left the borrower's vault"
         );
         (uint256 rowAfter, ) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(LOAN_A);
         assertEq(rowAfter, 0, "the custody row returned to the pledge");
 
-        // Borrower residual claim covers the WHOLE residual (233).
+        // Borrower residual claim covers the WHOLE residual (394).
         (, uint256 borrowerClaimAmt, ) =
             ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, false);
-        assertEq(borrowerClaimAmt, 233, "borrowerClaims = full residual");
+        assertEq(borrowerClaimAmt, 394, "borrowerClaims = full residual");
 
-        // The lien is exactly the whole residual (33 row residual + 200
-        // top-up): the match decremented it by the 767 that left.
+        // The lien is exactly the whole residual (194 row residual + 200
+        // top-up): the match decremented it by the 606 that left.
         (uint256 lienAmt, bool released) =
             TestMutatorFacet(address(diamond)).getLoanCollateralLienAmount(LOAN_A);
-        assertEq(lienAmt, 233, "the lien is exactly the whole residual");
+        assertEq(lienAmt, 394, "the lien is exactly the whole residual");
         assertFalse(released, "lien not released at match");
 
         // The CURRENT borrower-position holder (transferred away) claims the
@@ -336,7 +338,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN_A);
         assertEq(
             _owned(newHolder, address(mockCollateralERC20)) - holderYBefore,
-            233,
+            394,
             "current holder receives the full residual (top-up + row residual)"
         );
     }
@@ -353,8 +355,8 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         // B: principal 900 (Y), collateral 900 (X).
         // #3819 — A's row is the binding limit: its value net of the 1%
         //    fee is 800, the match value. Leg Y clears 800 of B's debt out
-        //    of all 808 of A's row; leg X clears 800 of A's due (all of it
-        //    principal, the 18 bonus being last) out of B's X, and 100 of A's
+        //    of all 808 of A's row; leg X clears 800 of A's debt (all of it
+        //    principal; a leg never pays the bonus) out of B's X, and 100 of A's
         //    principal remains with no row left.
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 900, mockCollateralERC20, 808, 200, 760, 20);
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 900, mockERC20, 900);
@@ -417,7 +419,8 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         // B: 3_000 Y debt, 3_030 X collateral (Active).
         // #3819 — match value 3_000 (B's debt): leg Y clears B's 3_000 out
         //   of 3_030 of A's row (30 to the matcher); leg X clears 3_000 of
-        //   A's due, all of it principal (the 200 bonus is paid last).
+        //   A's debt, all of it principal (no interest has accrued; a leg
+        //   never pays the fallback bonus, design ruling 2026-12-01).
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 10_000, mockCollateralERC20, 8_000, 2_000, 6_800, 200);
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 3_000, mockERC20, 3_030);
         _mockLtv(LOAN_B, 9_000);
@@ -432,13 +435,15 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
 
         LibVaipakam.Loan memory a = _getLoan(LOAN_A);
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.FallbackPending), "A stays FallbackPending");
-        assertEq(a.principal, 7_000, "A principal reduced by 3_000, the bonus still owed");
+        assertEq(a.principal, 7_000, "A principal reduced by 3_000");
         // collateralAmount = 10_000 - 3_030 = 6_970 (= row 4_970 + topUp 2_000).
         assertEq(a.collateralAmount, 6_970, "A collateral residual");
 
         // Snapshot rescaled to the custody row (#3819, lender first): the
-        // lender slice follows the due still owed, 6_800 * 7_200 / 10_200 =
-        // 4_800 (rounded up); the treasury's follows the row; the borrower
+        // due left is the 7_000 principal plus the 200 bonus rescaled to it
+        // (140, for the close-out in kind only), so the lender slice is
+        // 6_800 * 7_140 / 10_200 = 4_760 (rounded up); the treasury's
+        // follows the row; the borrower
         // slice takes the remainder (#1566 S2b, K5) so the total equals the
         // row exactly.
         (
@@ -450,7 +455,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
             bool active,
         ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertTrue(active, "snapshot stays active");
-        assertEq(lenderCollat, 4_800, "lenderCollateral follows the due 7200/10200");
+        assertEq(lenderCollat, 4_760, "lenderCollateral follows the due 7140/10200");
         (uint256 rowAfter, ) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(LOAN_A);
         assertEq(rowAfter, 4_970, "the row dropped by the 3_030 consumed");
         assertEq(lenderCollat + treasuryCollat + borrowerCollat, rowAfter, "the snapshot totals the row");
@@ -521,8 +526,8 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
     ///         liened residual.
     function test_toppedUp_fullMatch_transferredPositionPaysNewHolder() public {
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 600, mockCollateralERC20, 800, 200, 760, 20);
-        // #3819 — B owes more than A's 760 due and covers it plus the fee,
-        // so the match value is A's due and A is cleared whole.
+        // B owes more than A's 600 and covers it plus the fee, so the match
+        // value is what A owes and A is cleared whole.
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 800, mockERC20, 800);
         _mockLtv(LOAN_B, 9_000);
 
@@ -548,7 +553,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN_A);
         assertEq(
             _owned(newHolder, address(mockCollateralERC20)) - holderYBefore,
-            233,
+            394,
             "new holder receives the residual, not the stale borrower"
         );
     }
@@ -568,8 +573,8 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
 
         // Topped-up A: an 800 custody row + a 200 top-up of the SAME asset (Y).
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 600, mockCollateralERC20, 800, 200, 760, 20);
-        // #3819 — B owes more than A's 760 due and covers it plus the fee,
-        // so the match value is A's due and A is cleared whole.
+        // B owes more than A's 600 and covers it plus the fee, so the match
+        // value is what A owes and A is cleared whole.
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 800, mockERC20, 800);
         _mockLtv(LOAN_B, 9_000);
 
@@ -585,14 +590,14 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         vm.prank(matcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
 
-        // Only A's matched 767 left A's vault; D's custody is untouched.
+        // Only A's matched 606 left A's vault; D's custody is untouched.
         (uint256 dRowAfter, ) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(LOAN_D);
         assertEq(IERC20(mockCollateralERC20).balanceOf(dVault), dVaultBefore, "D's vault untouched");
         assertEq(dRowAfter, dRowBefore, "D's custody row untouched");
         assertEq(
             aVaultBefore - IERC20(mockCollateralERC20).balanceOf(aVault),
-            767,
-            "only A's matched 767 left A's vault"
+            606,
+            "only A's matched 606 left A's vault"
         );
         assertEq(
             IERC20(mockCollateralERC20).balanceOf(address(diamond)),
@@ -608,8 +613,8 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
     ///         FallbackPending leg; it matches successfully.
     function test_toppedUp_directTrigger_matchesInsteadOfReverting() public {
         _seedToppedUpFallback(LOAN_A, lender, borrower, mockERC20, 600, mockCollateralERC20, 800, 200, 760, 20);
-        // #3819 — B owes more than A's 760 due and covers it plus the fee,
-        // so the match value is A's due and A is cleared whole.
+        // B owes more than A's 600 and covers it plus the fee, so the match
+        // value is what A owes and A is cleared whole.
         _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 800, mockERC20, 800);
         _mockLtv(LOAN_B, 9_000);
 
