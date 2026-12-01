@@ -169,7 +169,9 @@ abstract contract DiamondFacetNames {
     ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
     ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
     ///      `RewardStagingViewFacet` (EIP-170).
-    function cutFacetNames() internal pure returns (string[147] memory) {
+    ///      147 → 148 with `AutoExtendChargeFacet` (the in-place
+    ///      extension's charge, split off AutoLifecycleFacet for EIP-170).
+    function cutFacetNames() internal pure returns (string[148] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -380,6 +382,8 @@ abstract contract DiamondFacetNames {
             // #3902 — split off near-full facets (EIP-170).
             "EarlyWithdrawalSettleFacet",
             "RewardStagingViewFacet",
+            // The in-place extension's charge (EIP-170 split).
+            "AutoExtendChargeFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

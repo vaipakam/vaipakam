@@ -41,6 +41,7 @@ import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
+import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
@@ -698,6 +699,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
             EarlyWithdrawalSettleFacet(ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name));
         RewardStagingViewFacet rewardStagingViewFacet =
             RewardStagingViewFacet(ArtifactDeploy.deploy(type(RewardStagingViewFacet).name));
+        // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+        AutoExtendChargeFacet autoExtendChargeFacet =
+            AutoExtendChargeFacet(ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -744,7 +748,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](147);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](148);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -906,6 +910,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3902 — the two split-off facets.
         cuts[145] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
         cuts[146] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
+        // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+        cuts[147] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1733,6 +1739,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("legalFacet",              address(legalFacet));
         Deployments.writeFacet("autoLifecycleFacet",      address(autoLifecycleFacet));
         Deployments.writeFacet("autoLifecycleSettingsFacet", address(autoLifecycleSettingsFacet));
+        Deployments.writeFacet("autoExtendChargeFacet", address(autoExtendChargeFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -3537,6 +3544,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // variant was retired with #3412. The settlement moved to
         // EarlyWithdrawalSettleFacet in #3902.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
+    }
+
+    /// @dev The in-place extension's charge (the interest routing, the
+    ///      reserve draw and the added initiation fee), split off
+    ///      {AutoLifecycleFacet} for EIP-170 room. Diamond-internal: only
+    ///      `extendLoanInPlace` self-calls it.
+    function _getAutoExtendChargeSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = AutoExtendChargeFacet.chargeExtension.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off
