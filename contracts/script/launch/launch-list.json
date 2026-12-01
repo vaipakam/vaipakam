@@ -38,6 +38,26 @@
         "testnet": "off"
       },
       "proof": "Not readable yet: the floating-rate switch is built with the floating core, so the row reads unknown until then."
+    },
+    {
+      "id": "flash-lending",
+      "title": "Flash lending from consenting vaults",
+      "phase": "1",
+      "launch": {
+        "mainnet": "off",
+        "testnet": "off"
+      },
+      "proof": "The Diamond's flash lending switch, the first value of getFlashLendingConfig(). Approved for phase 1 and deployed switched off on every network; turning it on is an admin step that waits the Timelock's standard delay after handover."
+    },
+    {
+      "id": "internal-match",
+      "title": "The internal liquidation match",
+      "phase": "unassigned",
+      "launch": {
+        "mainnet": "off",
+        "testnet": "off"
+      },
+      "proof": "The Diamond's internal match switch, the first value of getInternalMatchConfigBundle(). Off on every network until the match build and its slice fix are deployed."
     }
   ]
 }

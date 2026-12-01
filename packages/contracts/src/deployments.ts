@@ -317,6 +317,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'backstop',
   'rate-reference',
   'floating-rate-loans',
+  'flash-lending',
+  'internal-match',
 ] as const;
 
 /** One launch list row id. */

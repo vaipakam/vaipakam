@@ -1034,6 +1034,12 @@ The deploy follows the list in three places:
 - **`DeployDiamond`** deploys the rate reference only where the
   `rate-reference` row is not `not-installed`; elsewhere the protocol
   registry names none and every market-linked read reports "no reference".
+- **`flash-lending` and `internal-match`** are switches, not installs: the
+  deploy leaves both off on every network (the Diamond's defaults; no deploy
+  or configure step turns either on), and the list says `off` everywhere.
+  The handover gate and the daily launch check read each from the Diamond's
+  own settings getter and report a chain that shows one on as a difference.
+  Turning either on is a decision recorded by changing its row first.
 - **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
   writes the chain's `notInstalled` declaration into its `addresses.json`:
   every row the list expects `not-installed`, each proved on the chain

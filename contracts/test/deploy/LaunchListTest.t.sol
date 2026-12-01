@@ -44,6 +44,29 @@ contract LaunchListStubDiamond {
         registry = r;
     }
 
+    bool public flashOn;
+    bool public matchOn;
+    bool public switchesUnrouted;
+
+    function setSwitches(bool flash, bool matchSwitch) external {
+        flashOn = flash;
+        matchOn = matchSwitch;
+    }
+
+    function setSwitchesUnrouted(bool u) external {
+        switchesUnrouted = u;
+    }
+
+    function getFlashLendingConfig() external view returns (bool, uint16, uint16, uint8) {
+        require(!switchesUnrouted, "FunctionDoesNotExist");
+        return (flashOn, 5, 30, 8);
+    }
+
+    function getInternalMatchConfigBundle() external view returns (bool, uint256, uint256) {
+        require(!switchesUnrouted, "FunctionDoesNotExist");
+        return (matchOn, 200, 100);
+    }
+
     // forge-lint: disable-next-line(mixed-case-function)
     function getVPFIToken() external view returns (address) {
         return token;
@@ -135,11 +158,13 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 4);
+        assertEq(r.length, 6);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -148,6 +173,8 @@ contract LaunchListTest is Test {
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -238,6 +265,38 @@ contract LaunchListTest is Test {
         assertEq(uint8(o), uint8(LaunchRows.Observed.On));
     }
 
+    /// @notice The two switches read on and off from the Diamond's own
+    ///         settings getters; a getter that is not routed is unknown.
+    function test_Switches_States() public {
+        (LaunchRows.Observed f,) = h.read(LaunchRows.FLASH_LENDING, address(diamond));
+        (LaunchRows.Observed m,) = h.read(LaunchRows.INTERNAL_MATCH, address(diamond));
+        assertEq(uint8(f), uint8(LaunchRows.Observed.Off));
+        assertEq(uint8(m), uint8(LaunchRows.Observed.Off));
+        diamond.setSwitches(true, true);
+        (f,) = h.read(LaunchRows.FLASH_LENDING, address(diamond));
+        (m,) = h.read(LaunchRows.INTERNAL_MATCH, address(diamond));
+        assertEq(uint8(f), uint8(LaunchRows.Observed.On));
+        assertEq(uint8(m), uint8(LaunchRows.Observed.On));
+        diamond.setSwitchesUnrouted(true);
+        (f,) = h.read(LaunchRows.FLASH_LENDING, address(diamond));
+        (m,) = h.read(LaunchRows.INTERNAL_MATCH, address(diamond));
+        assertEq(uint8(f), uint8(LaunchRows.Observed.Unknown));
+        assertEq(uint8(m), uint8(LaunchRows.Observed.Unknown));
+    }
+
+    /// @notice Flash lending switched on differs on a main network and on a
+    ///         test network: the launch list says off everywhere.
+    function test_Compare_FlashLendingOnDiffers() public {
+        diamond.setSwitches(true, false);
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && !r[4].agrees, "mainnet");
+        assertEq(h.publicLine(r[4]), "flash-lending: expected off, observed on");
+        vm.chainId(TESTNET);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[4].compared && !r[4].agrees, "testnet");
+    }
+
     // ── The one comparison ──────────────────────────────────────────────
 
     /// @dev A main network as launched: both not-installed rows agree; the
@@ -249,6 +308,8 @@ contract LaunchListTest is Test {
         assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network");
         assertTrue(r[2].compared && r[2].agrees, "rate reference");
         assertTrue(r[3].compared && !r[3].agrees, "unknown is never a pass");
+        assertTrue(r[4].compared && r[4].agrees, "flash lending off");
+        assertTrue(r[5].compared && r[5].agrees, "internal match off");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
     }
 
