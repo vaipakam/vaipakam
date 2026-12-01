@@ -1306,14 +1306,21 @@ function logKeepersPausedOnce(ctx: KeeperContext): void {
  * Size the fill for an (intent, borrower) pair from BOTH sides' bounds, or
  * null when no legal amount exists. Mirrors `matchIntent`'s reserve accounting:
  *   lo = max(intent dust floor, borrower min);
- *   hi = min(remaining exposure headroom, un-lent funded capital, borrower
- *           remaining capacity).
+ *   hi = min(remaining exposure headroom, un-lent funded capital, what this
+ *           run has left of the owner's lending balance, borrower remaining
+ *           capacity).
  * A non-AON fill deploys the most capital the window allows (`hi`); an AON
  * borrower pins the fill to its full `amount` (admits exactly one fill).
+ *
+ * `balanceLeft` is the owner's lending balance in the asset less what this run
+ * has already drawn from it ({@link ownerBalanceKey}); undefined until the run
+ * draws from that owner. `couldFill` alone cannot say it: it was read before
+ * the run, and every slot of the owner on the asset shares the one balance.
  */
-function sizeIntentFill(
+export function sizeIntentFill(
   intent: LenderIntentSummary,
   b: OfferLite,
+  balanceLeft?: bigint,
 ): bigint | null {
   const exposureHeadroom =
     intent.maxExposure > intent.livePrincipal
@@ -1326,12 +1333,19 @@ function sizeIntentFill(
     exposureHeadroom < intent.couldFill
       ? exposureHeadroom
       : intent.couldFill;
+  if (balanceLeft !== undefined && balanceLeft < hi) hi = balanceLeft;
   if (borrowerRemaining < hi) hi = borrowerRemaining;
   if (hi === 0n || hi < lo) return null;
   if (b.fillMode === FILL_MODE_AON) {
     return b.amount >= lo && b.amount <= hi ? b.amount : null;
   }
   return hi;
+}
+
+/** The key one owner's lending balance in one asset is drawn under: every
+ *  slot of the owner on that asset shares it. */
+function ownerBalanceKey(intent: LenderIntentSummary): string {
+  return `${intent.owner.toLowerCase()}|${intent.lendingAsset.toLowerCase()}`;
 }
 
 /**
@@ -1422,6 +1436,14 @@ export async function runIntentFillPass(
    *  times, and `readAt` says in which one an intent was last read. */
   let spentEpoch = capacitySpent ? 1 : 0;
   const readAt = new Map<LenderIntentSummary, number>();
+  /** Each owner's lending balance per asset as this run has drawn it
+   *  ({@link ownerBalanceKey}): the balance the latest preview read, less
+   *  every fill sent since. Two slots of one owner then plan against one
+   *  balance rather than each against the whole of it; the contract re-checks
+   *  at fill time either way. */
+  const balanceLeft = new Map<string, bigint>();
+  const sizeFor = (i: LenderIntentSummary, o: OfferLite) =>
+    sizeIntentFill(i, o, balanceLeft.get(ownerBalanceKey(i)));
   for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run), {
     deadA: (i) => deadIntents.has(i),
     // Cheap client-side pre-filters (they cut previewIntent eth_calls): the
@@ -1433,7 +1455,7 @@ export async function runIntentFillPass(
       notCurrent.has(i.owner) ||
       notCurrent.has(o.creator) ||
       !borrowerFitsIntent(i, o) ||
-      sizeIntentFill(i, o) === null,
+      sizeFor(i, o) === null,
     stop: overBudget,
     maxLive: MAX_PREVIEW_CALLS_PER_TICK,
   })) {
@@ -1461,7 +1483,7 @@ export async function runIntentFillPass(
     // `b.amountFilled` is kept fresh as same-tick fills land (below + in the
     // matchOffers loop), so `sizeIntentFill` sees live residual capacity and
     // doesn't oversize into a `previewIntent` rejection (Codex #748 r1).
-    let fillAmount = sizeIntentFill(intent, b);
+    let fillAmount = sizeFor(intent, b);
     if (fillAmount === null) continue;
 
     previews += 1;
@@ -1567,6 +1589,17 @@ export async function runIntentFillPass(
       logKeepersPausedOnce(ctx);
       return submits;
     }
+
+    // Draw the fill from the owner's balance before sending, whatever the
+    // outcome: a mined fill spent it, and an uncertain one may have. The
+    // preview's balance does not yet show a fill still in flight, so the
+    // lesser of it and what the run already holds is the one drawn from.
+    const key = ownerBalanceKey(intent);
+    const held = balanceLeft.get(key);
+    const before =
+      held !== undefined && held < preview.lendingBalance ? held : preview.lendingBalance;
+    const drawn = preview.matchAmount > fillAmount ? preview.matchAmount : fillAmount;
+    balanceLeft.set(key, before > drawn ? before - drawn : 0n);
 
     submits += 1;
     const outcome = await submitIntentFill(ctx, intent, b.id, fillAmount, preview);

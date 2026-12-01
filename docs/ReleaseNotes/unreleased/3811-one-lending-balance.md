@@ -26,7 +26,9 @@ paid by whoever sends that transaction, which is why the day limit stops at 4.
 The keeper feed now lists funded balances instead of slots: a balance is listed
 while its owner has an active slot on the asset and the balance covers the
 smallest fill of at least one of them, and the reader returns each owner's slots
-with what each could fill now. The common ledger states, per lending asset, Set
+with what each could fill now. Within one run the keeper draws each fill it
+sends from the owner's balance, so a second slot of the same owner is planned
+against what the first left, never against the whole balance. The common ledger states, per lending asset, Set
 aside (every balance, counted once), Available (per lender, the lesser of the
 balance and the open room of its active slots, zero below the smallest fill,
 leaving at the end of a slot's closing day with no transaction) and Lent, which
