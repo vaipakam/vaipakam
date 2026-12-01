@@ -11,6 +11,7 @@ import {
   statesIntegrator,
   termsBagOf,
   warningsOf,
+  recordPartyOf,
 } from './termsNotification';
 import type { IndexedNotification } from '../data/indexer';
 
@@ -133,5 +134,17 @@ describe('#3719 — reading a terms bag', () => {
 
   it('reads the small value from the shared library: 100 numeraire units, 1e18-scaled', () => {
     expect(SMALL_VALUE_NUMERAIRE).toBe(100n * 10n ** 18n);
+  });
+});
+
+describe('#3744 — a loan opening told to the loan record’s party', () => {
+  it('names the side only on a loan_matched row that says so', () => {
+    expect(recordPartyOf({ kind: 'loan_matched', data: { recordParty: 'lender', principal: '1' } })).toBe('lender');
+    expect(recordPartyOf({ kind: 'loan_matched', data: { recordParty: 'borrower' } })).toBe('borrower');
+    // The side's holder, a malformed value or another kind: no record party.
+    expect(recordPartyOf({ kind: 'loan_matched', data: { principal: '1' } })).toBeNull();
+    expect(recordPartyOf({ kind: 'loan_matched', data: { recordParty: 'treasury' } })).toBeNull();
+    expect(recordPartyOf({ kind: 'loan_matched', data: null })).toBeNull();
+    expect(recordPartyOf({ kind: 'offer_terms', data: { recordParty: 'lender' } })).toBeNull();
   });
 });

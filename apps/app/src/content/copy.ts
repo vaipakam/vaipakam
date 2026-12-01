@@ -1020,6 +1020,11 @@ const copySource = {
     // already carries the tap affordance, so this says only the two
     // things the reference cannot.
     correctionNote: 'We found this by checking — we can’t tell when it happened.',
+    // #3744 — a loan's opening told to the loan record's party when another
+    // wallet holds the side (an offer token that changed hands before the
+    // fill): what that wallet's vault did, and that it does not hold the side.
+    openedRecordLender: 'A loan opened from your offer, lent from your vault. Another wallet holds the lender side.',
+    openedRecordBorrower: 'A loan opened from your offer, with its collateral locked in your vault. Another wallet holds the borrower side and received the principal.',
     // The row's headline, by outcome kind. Each row deep-links to the
     // position, which re-verifies the exact state on chain.
     line: {

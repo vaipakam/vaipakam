@@ -452,6 +452,8 @@
       "title": "通知",
       "loading": "正在加载您的通知…",
       "correctionNote": "这是我们核对时发现的——无法确定发生的时间。",
+      "openedRecordLender": "一笔贷款已根据您的报价开立，从您的 Vault 出借。出借方一侧由另一个钱包持有。",
+      "openedRecordBorrower": "一笔贷款已根据您的报价开立，其抵押品锁定在您的 Vault 中。借款方一侧由另一个钱包持有，并已收到本金。",
       "empty": "还没有。贷款更新会显示在这里。",
       "unavailable": "刚才无法加载您的通知。连接恢复后会显示在这里。",
       "connectFirst": "连接钱包以查看有关您贷款的更新。",

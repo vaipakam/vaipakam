@@ -544,9 +544,7 @@ export function planNotifications(
         !isTerminalStatus(parties?.status)
       )
         continue;
-      for (const side of sides) {
-      const recipient = recipientFor(parties, side);
-      if (!recipient) continue;
+      for (const { recipient, data } of openingRecipients(log, parties, sides, dataJson)) {
       const dedupKey = `${chainId}:${recipient}:${mapping.kind}:${loanId}:${blockNumber}:${log.logIndex}`;
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
@@ -560,12 +558,53 @@ export function planNotifications(
         logIndex: log.logIndex,
         createdAt,
         dedupKey,
-        dataJson,
+        dataJson: data,
       });
       }
     }
   }
   return rows;
+}
+
+/**
+ * Who a row tells, per side, and the bag each one reads.
+ *
+ * Every row tells the side's current position holder (`recipientFor`). A
+ * loan's opening (#3744) names, per side, both the wallet that took the side
+ * as the loan opened (`lenderHolder` / `borrowerHolder`) and the loan record's
+ * party (`lender` / `borrower`), the wallet whose vault funded the principal
+ * or holds the collateral. They differ when an offer's token changed hands
+ * before the fill, and then each is told: the holder as the side's holder,
+ * the record party with `recordParty` set to its side in the bag, so the bell
+ * says what that wallet's vault did and that another wallet holds the side.
+ * A wallet that holds the side is never told as a record party only.
+ */
+export function openingRecipients(
+  log: NotifSourceLog,
+  parties: LoanParties | undefined,
+  sides: readonly ('lender' | 'borrower')[],
+  dataJson: string | null,
+): { recipient: string; data: string | null }[] {
+  const out: { recipient: string; data: string | null }[] = [];
+  const holders = new Set<string>();
+  const opening = log.eventName === 'LoanInitiated';
+  for (const side of sides) {
+    const current = recipientFor(parties, side);
+    const atOpen = opening ? addrOf(log.args[side === 'lender' ? 'lenderHolder' : 'borrowerHolder']) : null;
+    for (const who of [current, atOpen]) {
+      if (who === null || who === ZERO_ADDR || holders.has(who)) continue;
+      holders.add(who);
+      out.push({ recipient: who, data: dataJson });
+    }
+  }
+  if (!opening) return out;
+  for (const side of sides) {
+    const record = addrOf(log.args[side]);
+    if (record === null || record === ZERO_ADDR || holders.has(record)) continue;
+    const bag = dataJson === null ? {} : (JSON.parse(dataJson) as Record<string, unknown>);
+    out.push({ recipient: record, data: JSON.stringify({ ...bag, recordParty: side }) });
+  }
+  return out;
 }
 
 /** A decimal string for a whole-number event value; null otherwise. */
