@@ -61,6 +61,8 @@ const EXPECTED_PRIVATE = [
   'keeper_switch_history',
   'keeper_work_cursor',
   'keeper_work_open',
+  'match_availability_episode',
+  'match_availability_report',
   'terms_alert_sent',
 ];
 

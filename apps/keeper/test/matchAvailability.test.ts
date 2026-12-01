@@ -1,0 +1,302 @@
+/**
+ * The internal match availability record (#4142): the window rule, how an
+ * episode opens, is looked at and ends, how its closing route is read from the
+ * event log, and the weekly figures. Read-only: the fake client has no way to
+ * send, and the module is never given one.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Address } from 'viem';
+import { INTERNAL_MATCH_EXECUTED_TOPIC } from '@vaipakam/lib/routeBuilder';
+import type { EventLedger, LedgerRow } from '../src/eventLedger';
+import {
+  classifyLook,
+  median,
+  observeMatchAvailability,
+  reportLines,
+  weekFigures,
+  weekStart,
+  weeklyMatchAvailabilityReport,
+  ROUTE_LOOKUP_SEC,
+  type MatchAvailabilityDeps,
+} from '../src/matchAvailability';
+import { createKeeperD1 } from './helpers/schemas';
+
+const A = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
+const DIAMOND = A(0xd1);
+const KEEPER = A(0xee);
+const OTHER = A(0x77);
+const E18 = 10n ** 18n;
+const topicOf = (id: bigint) => `0x${id.toString(16).padStart(64, '0')}`;
+
+interface LoanState {
+  status: number;
+  threshold: number;
+  ltv: bigint;
+  hf: bigint;
+  /** What the match preview shows. */
+  preview?: 'match' | 'none' | 'revert';
+}
+
+function chain(loans: Map<bigint, LoanState>, cfg = { enabled: true, window: 500n }) {
+  const previewed: bigint[] = [];
+  const client = {
+    readContract: async (args: { functionName: string; args?: readonly unknown[] }) => {
+      if (args.functionName === 'getInternalMatchConfigBundle') return [cfg.enabled, cfg.window, 100n];
+      throw new Error(`unexpected read ${args.functionName}`);
+    },
+    multicall: async (args: { contracts: { functionName: string; args: readonly [bigint] }[] }) =>
+      args.contracts.map((c) => {
+        const l = loans.get(c.args[0]);
+        if (!l) return { status: 'failure', error: new Error('InvalidLoan') };
+        if (c.functionName === 'getLoanDetails')
+          return { status: 'success', result: { status: l.status, liquidationLtvBpsAtInit: l.threshold } };
+        if (c.functionName === 'calculateLTV') return { status: 'success', result: l.ltv };
+        return { status: 'success', result: l.hf };
+      }),
+    simulateCalls: async (args: { calls: { data: `0x${string}` }[] }) => {
+      // The loan id is the call's first argument word.
+      const id = BigInt(`0x${args.calls[0]!.data.slice(10, 74)}`);
+      previewed.push(id);
+      const l = loans.get(id)!;
+      if (l.preview === 'revert') return { results: [{ status: 'failure', logs: [] }] };
+      const logs =
+        l.preview === 'match'
+          ? [{ address: DIAMOND, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, topicOf(id)] }]
+          : [];
+      return { results: [{ status: 'success', logs }] };
+    },
+  };
+  return { client, previewed };
+}
+
+function ledgerOf(rows: LedgerRow[] | null): EventLedger {
+  return {
+    matching: async (_chain, kinds, arg, values) =>
+      rows === null
+        ? null
+        : rows.filter((r) => kinds.includes(r.kind) && values.includes(String(r.args[arg]))),
+    page: async () => null,
+  };
+}
+
+const row = (kind: string, block: number, args: Record<string, unknown>): LedgerRow => ({
+  kind,
+  args,
+  blockAt: 0,
+  block,
+  log: 0,
+  tx: '0x',
+});
+
+function deps(
+  db: ReturnType<typeof createKeeperD1>,
+  client: ReturnType<typeof chain>['client'],
+  over: Partial<MatchAvailabilityDeps> = {},
+): MatchAvailabilityDeps {
+  return {
+    keeperDb: db.d1,
+    ledger: ledgerOf([]),
+    client: client as unknown as MatchAvailabilityDeps['client'],
+    chainId: 84532,
+    chainName: 'base-sepolia',
+    diamond: DIAMOND,
+    keeper: KEEPER,
+    block: 1000n,
+    nowSec: 1_000_000,
+    deadlineMs: Number.POSITIVE_INFINITY,
+    ...over,
+  };
+}
+
+const episodes = (db: ReturnType<typeof createKeeperD1>) =>
+  db.db.prepare(`SELECT * FROM match_availability_episode ORDER BY id`).all() as Record<string, unknown>[];
+
+describe('classifyLook — the window rule', () => {
+  const cfg = { enabled: true, windowBps: 500n };
+  it('liquidatable below threshold plus window is in the window', () => {
+    expect(classifyLook({ status: 0, thresholdBps: 8000, ltvBps: 8200n, hf: E18 - 1n }, cfg)).toMatchObject({
+      kind: 'in-window',
+      ceilingBps: 8500n,
+    });
+  });
+  it('at the ceiling the outside routes are open', () => {
+    expect(classifyLook({ status: 0, thresholdBps: 8000, ltvBps: 8500n, hf: E18 - 1n }, cfg).kind).toBe('above-window');
+  });
+  it('a health factor of 1 is not liquidatable', () => {
+    expect(classifyLook({ status: 0, thresholdBps: 8000, ltvBps: 7000n, hf: E18 }, cfg).kind).toBe('cured');
+  });
+  it('a closed loan is closed whatever else it reads', () => {
+    expect(classifyLook({ status: 1 }, cfg).kind).toBe('closed');
+  });
+  it('switch off, missing reads and a zero threshold', () => {
+    expect(classifyLook({ status: 0, hf: 1n }, { ...cfg, enabled: false }).kind).toBe('switch-off');
+    expect(classifyLook({}, cfg).kind).toBe('unread');
+    expect(classifyLook({ status: 0, thresholdBps: 0, ltvBps: 1n, hf: 1n }, cfg).kind).toBe('unread');
+  });
+});
+
+describe('observeMatchAvailability', () => {
+  it('opens an episode, counts the looks and ends it matched by the platform keeper', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: E18 - 5n, preview: 'none' }]]);
+    const { client } = chain(loans);
+
+    const r1 = await observeMatchAvailability(deps(db, client, { nowSec: 100 }), [7n]);
+    expect(r1).toMatchObject({ switchOn: true, inWindow: 1, opened: 1 });
+    loans.get(7n)!.preview = 'match';
+    await observeMatchAvailability(deps(db, client, { nowSec: 160 }), [7n]);
+    await observeMatchAvailability(deps(db, client, { nowSec: 220 }), [7n]);
+    let [e] = episodes(db);
+    expect(e).toMatchObject({ looks: 3, available_looks: 2, first_available_at: 160, last_available_at: 220, ended_at: null });
+
+    // Matched: the loan is no longer Active, and the event log names this
+    // keeper as the matcher with the loan as leg B.
+    loans.get(7n)!.status = 3;
+    const ledger = ledgerOf([row('InternalMatchExecuted', 1001, { loanIdA: '9', loanIdB: '7', loanIdC: '0', matcher: KEEPER })]);
+    const r4 = await observeMatchAvailability(deps(db, client, { nowSec: 280, block: 1002n, ledger }), []);
+    expect(r4).toMatchObject({ ended: 1, routesResolved: 1 });
+    [e] = episodes(db);
+    expect(e).toMatchObject({ ended_at: 280, outcome: 'matched', matcher: 'platform', route: 'internal-match', route_pending: 0 });
+  });
+
+  it('an outside matcher is told apart from the keeper', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'match' }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client), [7n]);
+    loans.get(7n)!.status = 3;
+    const ledger = ledgerOf([row('InternalMatchExecuted', 1000, { loanIdA: '7', loanIdB: '8', loanIdC: '0', matcher: OTHER })]);
+    await observeMatchAvailability(deps(db, client, { ledger, nowSec: 1_000_060 }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'matched', matcher: 'outside' });
+  });
+
+  it('a loan that leaves upward waits for the route that closes it', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'none' }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client, { block: 1000n }), [7n]);
+    loans.get(7n)!.ltv = 8600n;
+    // A partial liquidation from before the episode ended does not count.
+    const early = row('LoanPartiallyLiquidated', 1001, { loanId: '7' });
+    await observeMatchAvailability(deps(db, client, { block: 1005n, ledger: ledgerOf([early]) }), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'left_upward', route_pending: 1, route: null });
+    const ledger = ledgerOf([early, row('HFLiquidationTriggered', 1010, { loanId: '7' })]);
+    await observeMatchAvailability(deps(db, client, { block: 1011n, ledger }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'left_upward', route: 'hf-liquidation', route_pending: 0 });
+  });
+
+  it('a cure ends the episode with no route to find; a loan back in the window opens a new one', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client), [7n]);
+    loans.get(7n)!.hf = E18;
+    await observeMatchAvailability(deps(db, client), []);
+    loans.get(7n)!.hf = 1n;
+    await observeMatchAvailability(deps(db, client), [7n]);
+    const all = episodes(db);
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ outcome: 'cured', route_pending: 0 });
+    expect(all[1]).toMatchObject({ ended_at: null });
+  });
+
+  it('the switch going off ends open episodes; while off with none open nothing is read', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
+    const on = chain(loans);
+    await observeMatchAvailability(deps(db, on.client), [7n]);
+    const off = chain(loans, { enabled: false, window: 500n });
+    await observeMatchAvailability(deps(db, off.client), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'switch_off' });
+    const r = await observeMatchAvailability(deps(db, off.client), [7n]);
+    expect(r).toMatchObject({ switchOn: false, inWindow: 0 });
+    expect(off.previewed).toEqual([]);
+  });
+
+  it('a failed preview, or one past the deadline, is an unread look and never "no match"', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'revert' }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ looks: 0, unread_looks: 1, available_looks: 0 });
+  });
+
+  it('past the run deadline nothing is read', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
+    const { client, previewed } = chain(loans);
+    const r = await observeMatchAvailability(deps(db, client, { deadlineMs: 0 }), [7n]);
+    expect(r.switchOn).toBeNull();
+    expect(previewed).toEqual([]);
+    expect(episodes(db)).toHaveLength(0);
+  });
+
+  it('an unreadable ledger keeps the route pending; seven days on it is unresolved', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client), [7n]);
+    loans.get(7n)!.status = 2;
+    await observeMatchAvailability(deps(db, client, { ledger: ledgerOf(null) }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route_pending: 1 });
+    await observeMatchAvailability(deps(db, client, { nowSec: 1_000_000 + ROUTE_LOOKUP_SEC }), []);
+    expect(episodes(db)[0]).toMatchObject({ outcome: 'closed', route: 'unresolved', route_pending: 0 });
+  });
+});
+
+describe('the weekly report', () => {
+  it('weekStart is the Monday 00:00 UTC that opens the week', () => {
+    // 2026-12-01 is a Tuesday.
+    const tue = Date.UTC(2026, 11, 1, 15) / 1000;
+    expect(new Date(weekStart(tue) * 1000).toISOString()).toBe('2026-11-30T00:00:00.000Z');
+  });
+
+  it('weekFigures and median', () => {
+    const base = { looks: 2, unread_looks: 1 };
+    const f = weekFigures([
+      { ...base, first_available_at: null, last_available_at: null, ended_at: 50, outcome: 'cured', matcher: null },
+      { ...base, first_available_at: 10, last_available_at: 70, ended_at: 100, outcome: 'matched', matcher: 'platform' },
+      { ...base, first_available_at: 10, last_available_at: 40, ended_at: 50, outcome: 'matched', matcher: 'outside' },
+      { ...base, first_available_at: 10, last_available_at: 30, ended_at: 90, outcome: 'left_upward', matcher: null },
+      { ...base, first_available_at: 10, last_available_at: 10, ended_at: null, outcome: null, matcher: null },
+    ]);
+    expect(f).toMatchObject({ seen: 5, available: 4, matched: 2, matchedOutside: 1, leftUnmatched: 1, stillOpen: 1, unreadLooks: 5, looks: 15 });
+    // Spans 90, 40, 20 → median 40.
+    expect(f.medianAvailableSec).toBe(40);
+    expect(median([1, 2, 3, 4])).toBe(3);
+    expect(reportLines(f, true)[0]).toContain('on');
+  });
+
+  it('posts last week once per network, counting episodes by the week they opened', async () => {
+    const db = createKeeperD1();
+    const now = Date.UTC(2026, 11, 1, 12) / 1000;
+    const lastWeek = Date.UTC(2026, 10, 25) / 1000;
+    db.db
+      .prepare(
+        `INSERT INTO match_availability_episode (chain_id, diamond, loan_id, opened_at, opened_block, open_ltv_bps, ceiling_bps,
+           looks, available_looks, first_available_at, last_available_at, last_seen_at, ended_at, outcome, matcher)
+         VALUES (84532, ?, '7', ?, 1, 8100, 8500, 3, 2, ?, ?, ?, ?, 'matched', 'outside')`,
+      )
+      .run(DIAMOND.toLowerCase(), lastWeek, lastWeek + 60, lastWeek + 120, lastWeek + 120, lastWeek + 180);
+    const posts: string[][] = [];
+    const deliver = async (h: string, lines: string[]) => {
+      posts.push([h, ...lines]);
+      return true;
+    };
+    const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: now };
+    expect(await weeklyMatchAvailabilityReport(d, true, deliver)).toBe('sent');
+    expect(await weeklyMatchAvailabilityReport(d, true, deliver)).toBe('not-due');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]![0]).toContain('week from 2026-11-23');
+    expect(posts[0]).toContain('Episodes seen: 1');
+    expect(posts[0]).toContain('  matched by an outside matcher: 1 (100%)');
+    expect(posts[0]).toContain('Median time a match stayed available: 2m');
+  });
+
+  it('a failed delivery is tried again', async () => {
+    const db = createKeeperD1();
+    const d = { keeperDb: db.d1, chainId: 84532, chainName: 'base-sepolia', diamond: DIAMOND, nowSec: 2_000_000 };
+    expect(await weeklyMatchAvailabilityReport(d, false, async () => false)).toBe('failed');
+    expect(await weeklyMatchAvailabilityReport(d, false, async () => true)).toBe('sent');
+  });
+});

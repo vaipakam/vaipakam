@@ -415,6 +415,10 @@
   //     whose committed flag disagrees with the oracle (flagged and not
   //     registered, or registered and now clean). No fee, nothing to the
   //     keeper. Ships unset.
+  //   - MATCH_AVAILABILITY_ENABLED — 'true' adds the #4142 internal match
+  //     availability record to the liquidator as a read-only last phase:
+  //     window episodes in the private database and a weekly report per
+  //     network to the ops chat. Sends nothing. Ships unset.
   //   - PREPAY_AUTO_LIST_ENABLED — 'true' arms the #2984 grace auto-list
   //     pass: autoListAtFloorOnGrace for NFT-collateral loans in grace, every
   //     minute. Permissionless; it pays only gas and moves nothing to the
