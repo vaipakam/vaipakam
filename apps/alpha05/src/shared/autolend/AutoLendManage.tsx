@@ -242,10 +242,19 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
         // or kept in the vault for a protected account. Measured from the
         // token's own transfer to the wallet and the protocol's routing
         // records, as the vault's own Withdraw is.
+        const outcomes = payoutOutcomes(receipt.logs, diamond, account, lending);
+        const routedTotal = outcomes.reduce((t, o) => t + o.amount, 0n);
+        // Without the vault's address the wallet part cannot be measured, so
+        // unless the routing records account for the whole amount the
+        // payment stays unknown rather than read as nothing received.
+        if (vault === null && routedTotal !== d.amount) {
+          legs.push({ status: 'unknown', label: format('autoLend.mLegReceived', { what: amt(d.amount) }), reason: text('accept.vaultUnknown') });
+          return legs;
+        }
         legs.push(
           ...payoutLegs(
             {
-              outcomes: payoutOutcomes(receipt.logs, diamond, account, lending),
+              outcomes,
               wallet: vault === null ? 0n : moved(receipt.logs, lending, vault, account),
               expected: d.amount,
               protection: review.facts.protection,
