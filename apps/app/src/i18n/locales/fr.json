@@ -4342,7 +4342,8 @@
         "added": "Ajouté à votre réserve.",
         "withdraw": "Retirer la réserve inutilisée",
         "withdrawing": "Retrait…",
-        "withdrawn": "Votre réserve inutilisée a été retirée.",
+        "withdrawn": "{{amount}} de réserve inutilisée est désormais un solde libre dans votre coffre. Retirez-le de votre coffre pour l’envoyer vers votre portefeuille.",
+        "withdrawnUnread": "Le retrait a abouti, mais son reçu n’indiquait pas le montant libéré. Vérifiez le solde libre de votre coffre.",
         "nothingLeft": "Plus rien n’est réservé : une prolongation vient peut-être de l’utiliser.",
         "fundClosed": "Une réserve ne peut être ajoutée que tant que ce prêt pourrait être prolongé.",
         "fundUnknown": "Nous n’avons pas pu lire si ce prêt peut être prolongé en ce moment, donc l’ajout à la réserve est désactivé jusqu’à ce que nous le puissions. Son retrait n’est pas concerné.",
@@ -4358,7 +4359,7 @@
         },
         "reviewWithdraw": "Vérifier le retrait",
         "receiptWithdraw": {
-          "youReceive": "Toute votre réserve inutilisée pour ce groupe d’emprunts, relue juste avant la signature. À la dernière lecture, elle était de {{amount}}. La destination du paiement est indiquée ci-dessus.",
+          "youReceive": "Toute votre réserve inutilisée pour ce groupe d’emprunts, relue juste avant la signature, libérée en solde libre dans votre propre coffre, pas vers votre portefeuille. Au dernier relevé, elle était de {{amount}}. Retirez-la de votre coffre pour l’envoyer vers votre portefeuille.",
           "youLock": "Rien.",
           "youMayOwe": "Rien.",
           "youCanLose": "Rien du fait du retrait. Tant que le groupe d’emprunts est à vous, une prolongation ou une instruction permanente ultérieure ne peut puiser que dans votre autre solde libre du vault, et n’aboutit pas s’il ne suffit pas.",

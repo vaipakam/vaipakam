@@ -4342,7 +4342,8 @@
         "added": "Añadido a tu reserva.",
         "withdraw": "Retirar la reserva no usada",
         "withdrawing": "Retirando…",
-        "withdrawn": "Se retiró tu reserva no usada.",
+        "withdrawn": "{{amount}} de reserva no usada es ahora saldo libre en tu bóveda. Retíralo de tu bóveda para llevarlo a tu cartera.",
+        "withdrawnUnread": "El retiro se completó, pero su recibo no indicó cuánto se liberó. Revisa el saldo libre de tu bóveda.",
         "nothingLeft": "Ya no queda nada reservado: puede que una extensión acabe de usarlo.",
         "fundClosed": "Solo se puede añadir una reserva mientras este préstamo pueda extenderse.",
         "fundUnknown": "No pudimos leer si este préstamo puede extenderse ahora, así que añadir a la reserva queda desactivado hasta que podamos. Retirarla no se ve afectado.",
@@ -4358,7 +4359,7 @@
         },
         "reviewWithdraw": "Revisar retiro",
         "receiptWithdraw": {
-          "youReceive": "Toda tu reserva no usada para este grupo de préstamos, leída de nuevo justo antes de firmar. En la última lectura era {{amount}}. A dónde va el pago se indica arriba.",
+          "youReceive": "Toda tu reserva no usada para este grupo de préstamos, leída de nuevo justo antes de firmar, liberada como saldo libre en tu propia bóveda, no a tu cartera. En la última lectura era {{amount}}. Retírala de tu bóveda para llevarla a tu cartera.",
           "youLock": "Nada.",
           "youMayOwe": "Nada.",
           "youCanLose": "Nada por el retiro. Mientras el grupo de préstamos sea tuyo, una extensión o instrucción permanente posterior solo puede tomar tu otro saldo libre del vault, y no se realiza si este no alcanza.",

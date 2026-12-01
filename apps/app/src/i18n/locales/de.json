@@ -4342,7 +4342,8 @@
         "added": "Zu Ihrer Reserve hinzugefügt.",
         "withdraw": "Ungenutzte Reserve abheben",
         "withdrawing": "Wird abgehoben…",
-        "withdrawn": "Ihre ungenutzte Reserve wurde abgehoben.",
+        "withdrawn": "{{amount}} ungenutzte Reserve ist jetzt freies Guthaben in Ihrem Tresor. Heben Sie es aus Ihrem Tresor ab, um es in Ihre Wallet zu bringen.",
+        "withdrawnUnread": "Die Abhebung ist durchgegangen, aber ihr Beleg nannte nicht, wie viel freigegeben wurde. Prüfen Sie das freie Guthaben Ihres Tresors.",
         "nothingLeft": "Es ist nichts mehr reserviert: Eine Verlängerung hat sie vielleicht gerade verbraucht.",
         "fundClosed": "Eine Reserve kann nur hinzugefügt werden, solange dieser Kredit verlängert werden könnte.",
         "fundUnknown": "Wir konnten nicht lesen, ob dieser Kredit gerade verlängert werden kann, daher ist das Aufstocken der Reserve aus, bis wir es können. Das Abheben ist davon nicht betroffen.",
@@ -4358,7 +4359,7 @@
         },
         "reviewWithdraw": "Abhebung prüfen",
         "receiptWithdraw": {
-          "youReceive": "Ihre gesamte ungenutzte Reserve für diese Kreditgruppe, kurz vor dem Signieren erneut gelesen. Beim letzten Lesen waren es {{amount}}. Wohin die Zahlung geht, steht oben.",
+          "youReceive": "Ihre gesamte ungenutzte Reserve für diese Kreditgruppe, kurz vor dem Signieren erneut gelesen, freigegeben als freies Guthaben in Ihrem eigenen Tresor, nicht an Ihre Wallet. Beim letzten Lesen waren es {{amount}}. Heben Sie sie aus Ihrem Tresor ab, um sie in Ihre Wallet zu bringen.",
           "youLock": "Nichts.",
           "youMayOwe": "Nichts.",
           "youCanLose": "Durch die Abhebung nichts. Solange Ihnen die Kreditgruppe gehört, kann eine spätere Verlängerung oder ein Dauerauftrag nur Ihr übriges freies Vault-Guthaben nutzen und wird nicht ausgeführt, wenn es nicht reicht.",
