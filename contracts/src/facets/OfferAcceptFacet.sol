@@ -9,6 +9,7 @@ import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -720,8 +721,13 @@ contract OfferAcceptFacet is
         );
     }
 
-    /// @dev #902 — record the borrower as the renter of an NFT rental for
-    ///      its term. Runs right after `initiateLoan`, because the vault
+    /// @dev #902 — record the borrower position's holder as the renter of an
+    ///      NFT rental for its term. The renter is the holder of the loan's
+    ///      borrower token, never `loan.borrower`: under #3744 a borrower
+    ///      offer's token may change hands before it fills, and the holder
+    ///      takes the borrower position and its prepay while `loan.borrower`
+    ///      stays the creator whose vault funded it. Every later renter
+    ///      write reads the same holder. Runs right after `initiateLoan`, because the vault
     ///      keeps one row per rental keyed by the loan id and this is the
     ///      first point the id exists. `initiateLoan` is reached only from
     ///      this facet, so every origination passes here; the rented NFT is
@@ -734,7 +740,7 @@ contract OfferAcceptFacet is
             abi.encodeWithSelector(
                 VaultFactoryFacet.vaultSetRentalUser.selector,
                 loanId,
-                loan.borrower,
+                LibPositionNFT.ownerOf(loan.borrowerTokenId),
                 uint64(block.timestamp + loan.durationDays * 1 days)
             ),
             NFTRenterUpdateFailed.selector

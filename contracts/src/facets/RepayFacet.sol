@@ -978,7 +978,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 abi.encodeWithSelector(
                     VaultFactoryFacet.vaultSetRentalUser.selector,
                     loan.id,
-                    loan.borrower, // Still the stored renter (not a manager calling for it)
+                    // The borrower position's holder, as at origination
+                    // (#3744), not a manager calling for it.
+                    LibPositionNFT.ownerOf(loan.borrowerTokenId),
                     newExpires
                 ),
                 NFTRenterUpdateFailed.selector

@@ -288,7 +288,9 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
             abi.encodeWithSelector(
                 VaultFactoryFacet.vaultSetRentalUser.selector,
                 loan.id,
-                loan.borrower,
+                // The borrower position's holder, as at origination (#3744):
+                // never the funding creator once the token has moved.
+                LibPositionNFT.ownerOf(loan.borrowerTokenId),
                 newExpires
             ),
             NFTRenterUpdateFailed.selector

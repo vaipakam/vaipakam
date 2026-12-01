@@ -6,6 +6,7 @@ import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -96,6 +97,23 @@ contract VaultProtectionTest is SetupTest {
     function test_theCodeRefusesADirectCall() public {
         vm.expectRevert(VaultProtectionBase.NotDelegateCall.selector);
         code.lock(P.direct(acct));
+    }
+
+    /// @dev #3379 B3 — the balance record's two guards: its code refuses a
+    ///      direct call, and a vault runs a write only for its Diamond.
+    function test_theLedgerRefusesADirectCall_andEveryCallerButTheDiamond() public {
+        VaultLedger ledgerCode = VaultLedger(vault.LEDGER());
+        vm.expectRevert(VaultLedger.NotDelegateCall.selector);
+        ledgerCode.adjust(1, mockERC20, 0, 1 ether, true);
+
+        bytes memory write = abi.encodeCall(VaultLedger.adjust, (1, mockERC20, 0, 1 ether, true));
+        address stranger = makeAddr("ledgerStranger");
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, stranger));
+        vault.ledger(write);
+        vm.prank(acct);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, acct));
+        vault.ledger(write);
     }
 
     function test_onlyTheOwnerKeyAddsADestination() public {
@@ -189,6 +207,11 @@ contract VaultProtectionTest is SetupTest {
     function test_theVaultPaysOnlyAFinalizedDestination() public {
         ERC20Mock t = new ERC20Mock("T", "T", 18);
         t.mint(address(vault), 10 ether);
+        // The vault pays its owner only what its own balance record shows
+        // free (#3379 B3), so the deposit is booked there as the Diamond
+        // books every arrival.
+        vm.prank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(t), 0, 10 ether, true)));
         VaultOutflowTypes.Outflow memory o;
         o.class_ = VaultOutflowTypes.OutflowClass.OwnerAllowlisted;
         o.kind = VaultOutflowTypes.AssetKind.ERC20;
