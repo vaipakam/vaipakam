@@ -217,6 +217,15 @@ export interface RowRule {
    */
   lessOwnInterest?: true;
   /**
+   * The event's figure also holds the interest and late fee an internal
+   * match's leg cleared on this rule's loan, which the leg books, with its
+   * treasury share, in an InterestPaymentBooked of the match's source before
+   * the match states itself. That part is taken off this rule's amount, so
+   * the match's row and the interest row describe one payment, each its own
+   * part of it (see `matchInterestOf`).
+   */
+  lessMatchInterest?: true;
+  /**
    * The event states what was due after the fee (`net`, a field or a
    * difference of fields) and what the recipient's vault received
    * (`received`): a shortfall between them (a token that charges on
@@ -672,6 +681,32 @@ export function ownInterestOf(tx: TxScope): bigint | null {
   return own.length === 1 ? num(own[0]!.args.gross) : 0n;
 }
 
+/** The source an internal match books its legs' interest under (`LibInterestPayment.SOURCE_INTERNAL_MATCH`). */
+export const INTEREST_SOURCE_INTERNAL_MATCH = 3n;
+
+/**
+ * The interest (with its late fee) the internal match at `self` booked on the
+ * scope's loan: the `recovered` of the InterestPaymentBooked of the match's
+ * source that its leg emitted, after any earlier match in the transaction and
+ * before this one. 0 when the leg cleared none (a booking of nothing emits
+ * none); null when more than one is there, so no figure is guessed.
+ */
+export function matchInterestOf(tx: TxScope): bigint | null {
+  if (tx.self === undefined || tx.self < 0) return null;
+  let from = 0;
+  for (let j = tx.self - 1; j >= 0; j--) {
+    if (tx.events[j]!.name === 'InternalMatchExecuted') {
+      from = j + 1;
+      break;
+    }
+  }
+  const own = tx.events
+    .slice(from, tx.self)
+    .filter((e) => e.name === 'InterestPaymentBooked' && num(e.args.source) === INTEREST_SOURCE_INTERNAL_MATCH);
+  if (own.length > 1) return null;
+  return own.length === 1 ? num(own[0]!.args.recovered) : 0n;
+}
+
 /** The events that state a sale of a loan's lender position. */
 const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
 
@@ -707,18 +742,23 @@ export function parkedReleaseAtSale(tx: TxScope): boolean {
 const CONSOLIDATION_NOTE =
   'The figure is what the new holder’s vault received; for a token that charges on transfer, more left the previous holder’s vault.';
 
-const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
+const PROCEEDS_NOTE = 'The principal part of the match’s payment; the interest and late fee it cleared are stated in their own row, with the treasury share.';
 
 // ─── The table ─────────────────────────────────────────────────────────────
 
 /**
  * An internal match settles two or three loans in one event. Each loan's own
- * leg (its notional, less the matcher's incentive) is paid to its lender side
- * and clears that much of its debt; each loan's collateral pays the NEXT
- * loan's leg (two-way: A pays B's leg and B pays A's; three-way: A pays C's,
- * B pays A's, C pays B's), in that loan's principal asset. The incentive goes
- * to the matcher. Every figure is the event's own; the match takes no
- * treasury share.
+ * leg (its notional, less the matcher's incentive) clears that much of its
+ * debt; each loan's collateral pays the NEXT loan's leg (two-way: A pays B's
+ * leg and B pays A's; three-way: A pays C's, B pays A's, C pays B's), in that
+ * loan's principal asset. The incentive goes to the matcher.
+ *
+ * A leg pays the loan's unpaid interest and late fee first, and books that
+ * part through the one interest booking (an InterestPaymentBooked of the
+ * match's source, with its treasury share and its seller claims), which
+ * states it as interest paid and received. The match's own rows therefore
+ * state only the rest, the principal part (`lessMatchInterest`): one payment,
+ * each part in one row, never the interest twice.
  */
 function internalMatchRules(): RowRule[] {
   const twoWay = (a: Args) => num(a.loanIdC) === 0n;
@@ -733,6 +773,7 @@ function internalMatchRules(): RowRule[] {
         event: 'InternalMatchExecuted',
         loanArg,
         amount: { diff: { from: `notional${x}`, less: `incentivePaid${x}` } },
+        lessMatchInterest: true,
         asset: { loan: 'principal' },
         erc20Only: true,
         when,
@@ -752,6 +793,7 @@ function internalMatchRules(): RowRule[] {
         event: 'InternalMatchExecuted',
         loanArg,
         amount: { arg: `notional${x}` },
+        lessMatchInterest: true,
         asset: { loan: 'principal' },
         erc20Only: true,
         when,
@@ -761,7 +803,7 @@ function internalMatchRules(): RowRule[] {
             direction: 'out',
             kind: 'Debt settled by internal match',
             side: 'borrower',
-            note: 'Paid with this loan’s collateral, stated in its own row.',
+            note: 'Paid with this loan’s collateral, stated in its own row. The interest and late fee the match cleared are stated in their own row.',
           },
         ],
       },

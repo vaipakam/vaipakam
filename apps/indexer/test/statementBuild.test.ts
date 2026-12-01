@@ -563,6 +563,50 @@ describe('statement rows: review round 1 (#4106)', () => {
     ]);
   });
 
+  it('states a match leg that cleared interest as one payment: the interest row carries the interest, the match rows the rest', () => {
+    // Loan 1's leg clears 1,000 of debt (notional 1,010 less the matcher's 10): 100 of it is interest, booked with a
+    // 10 treasury share, so the lender receives 900 + 90 = 990.
+    const tx = '0x' + '9'.repeat(64);
+    const events = [
+      ev('InterestPaymentBooked', { source: 3, asset: USDC, gross: '100', recovered: '100', lenderPaid: '90', treasuryPaid: '10', settled: '100' }, { tx }),
+      ev(
+        'InternalMatchExecuted',
+        { loanIdA: '1', loanIdB: '2', loanIdC: '0', matcher: MATCHER, notionalA: '1010', notionalB: '40', notionalC: '0', incentivePaidA: '10', incentivePaidB: '1', incentivePaidC: '0' },
+        { tx, loanId: 1 },
+      ),
+    ];
+    const rows = (w: string) =>
+      buildStatement(input(w, events, twoLoans())).rows.map((r) => [r.loanId, r.kind, r.direction, r.amount, r.fee]);
+    expect(rows(LENDER)).toEqual([
+      [1, 'Interest received', 'in', '100', '10'],
+      [1, 'Internal match proceeds received', 'in', '900', null],
+    ]);
+    const lenderIn = buildStatement(input(LENDER, events, twoLoans())).rows.reduce((t, r) => t + BigInt(r.amount!) - BigInt(r.fee ?? '0'), 0n);
+    expect(lenderIn).toBe(990n);
+    // The borrower's debt row is the leg less the interest, which its own row states: 1,010 in all.
+    expect(rows(BORROWER)).toEqual([
+      [1, 'Interest paid', 'out', '100', null],
+      [1, 'Debt settled by internal match', 'out', '910', null],
+      [1, 'Collateral handed over (match)', 'out', '40', null],
+    ]);
+    // The other loan's leg booked no interest, so its rows are the event's figures.
+    expect(rows(OTHER_L)).toEqual([[2, 'Internal match proceeds received', 'in', '39', null]]);
+  });
+
+  it('takes only the match leg\'s own booking off the match rows, never another payment\'s in the transaction', () => {
+    const tx = '0x' + '9'.repeat(64);
+    const events = [
+      ev('InterestPaymentBooked', { source: 2, asset: USDC, gross: '7', recovered: '7', lenderPaid: '7', treasuryPaid: '0', settled: '7' }, { tx }),
+      ev(
+        'InternalMatchExecuted',
+        { loanIdA: '1', loanIdB: '2', loanIdC: '0', matcher: MATCHER, notionalA: '1000', notionalB: '40', notionalC: '0', incentivePaidA: '10', incentivePaidB: '1', incentivePaidC: '0' },
+        { tx, loanId: 1 },
+      ),
+    ];
+    const proceeds = buildStatement(input(LENDER, events, twoLoans())).rows.find((r) => r.kind === 'Internal match proceeds received')!;
+    expect(proceeds.amount).toBe('990');
+  });
+
   it('gives a plain fallback hand-over to the lender token holder, not to the stored lender the event names', () => {
     const e = ev('FallbackCustodyMoved', { asset: WETH, amount: '5', move: FALLBACK_MOVE.ToLender, counterparty: LENDER });
     const out = custodyOut(WETH, '5');
