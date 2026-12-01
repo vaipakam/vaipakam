@@ -1998,6 +1998,7 @@
 {"type":"error","name":"PositionNFTAlreadySet","inputs":[]},
 {"type":"error","name":"PositionNFTNotForThisDiamond","inputs":[{"name":"core","type":"address","internalType":"address"},{"name":"itsDiamond","type":"address","internalType":"address"}]},
 {"type":"error","name":"PositionStateChanged","inputs":[{"name":"tokenId","type":"uint256","internalType":"uint256"},{"name":"expected","type":"uint256","internalType":"uint256"},{"name":"current","type":"uint256","internalType":"uint256"}]},
+{"type":"error","name":"PositionToAggregatorAdapter","inputs":[{"name":"adapter","type":"address","internalType":"address"}]},
 {"type":"error","name":"PositionToVault","inputs":[{"name":"vault","type":"address","internalType":"address"}]},
 {"type":"error","name":"TransferFromRecoveredAccount","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"to","type":"address","internalType":"address"}]},
 {"type":"error","name":"TransferFromRetiredAccount","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"to","type":"address","internalType":"address"}]},

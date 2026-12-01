@@ -187,6 +187,9 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @notice A position token may not be moved into a user vault: a vault
     ///         cannot claim, so the position's payouts would be stranded.
     error PositionToVault(address vault);
+    /// @notice A position token may not be moved into an aggregator adapter:
+    ///         an adapter holds only the lender positions its own slot opens.
+    error PositionToAggregatorAdapter(address adapter);
     /// @notice A cooldown outside {LibPositionNFT.MIN_TRANSFER_COOLDOWN_SEC}..
     ///         {LibPositionNFT.MAX_TRANSFER_COOLDOWN_SEC}.
     error InvalidPositionTransferCooldown(uint32 sec);

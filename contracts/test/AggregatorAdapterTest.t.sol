@@ -14,6 +14,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -30,6 +31,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC4907Mock} from "./mocks/ERC4907Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -891,4 +893,131 @@ contract AggregatorAdapterTest is SetupTest {
         adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
         assertGt(IERC20(mockERC20).balanceOf(address(adapter)), rawBefore, "proceeds held in the adapter, sweepable");
     }
+
+    // ─── NAV counts everything the adapter owns in its lending asset ────────
+
+    function _live() internal view returns (uint256) {
+        return LenderIntentViewFacet(address(diamond)).getLenderIntentLivePrincipal(
+            address(adapter), mockERC20, mockCollateralERC20, 0
+        );
+    }
+
+    function _vaultHolding() internal view returns (uint256) {
+        return VaultFactoryFacet(address(diamond)).getTrackedHolding(address(adapter), mockERC20, 0);
+    }
+
+    function _repay(uint256 loanId) internal {
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+    }
+
+    /// @dev The repaid claim is counted at face from the repayment on: NAV does
+    ///      not dip between the repayment and the roll, and the roll changes it
+    ///      by nothing.
+    function test_nav_noDipBetweenRepayAndRoll() public {
+        _deposit(DEPOSIT);
+        uint256 loanId = _match(500 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        uint256 navLive = adapter.totalAssets();
+
+        _repay(loanId);
+        uint256 navRepaid = adapter.totalAssets();
+        assertEq(_live(), 0, "the repaid loan left live principal");
+        assertEq(navRepaid, _vaultHolding(), "NAV is the vault holding: the claim is in it");
+        // Up by the haircut on the returned principal plus the interest paid.
+        assertGe(navRepaid, navLive + (500 ether * uint256(HAIRCUT_BPS)) / BPS, "no dip at the repayment");
+
+        vm.prank(keeper);
+        adapter.rollLoan(loanId);
+        assertEq(adapter.totalAssets(), navRepaid, "the roll moves nothing in or out");
+        assertEq(adapter.totalAssets(), _idle(), "all of it is idle again");
+    }
+
+    /// @dev The claim path: NAV is unchanged across the claim, both when the
+    ///      proceeds are re-funded and when the re-fund is skipped (they then
+    ///      sit on the adapter itself and are still counted). A sweep lowers
+    ///      NAV by exactly what the principal receives.
+    function test_nav_unchangedAcrossClaim_evenWhenTheRefundIsSkipped() public {
+        _deposit(DEPOSIT);
+        uint256 loanId = _match(500 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        _repay(loanId);
+        uint256 navRepaid = adapter.totalAssets();
+
+        vm.prank(aggregator);
+        adapter.windDownIntent(); // the re-fund is skipped from here on
+        vm.prank(keeper);
+        adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
+        uint256 raw = IERC20(mockERC20).balanceOf(address(adapter));
+        assertGt(raw, 500 ether, "the proceeds stayed on the adapter");
+        assertEq(adapter.totalAssets(), navRepaid, "and are still counted");
+
+        uint256 before = IERC20(mockERC20).balanceOf(aggregator);
+        vm.prank(aggregator);
+        adapter.sweepToPrincipal(mockERC20);
+        assertEq(IERC20(mockERC20).balanceOf(aggregator) - before, raw, "swept to the principal");
+        assertEq(adapter.totalAssets(), navRepaid - raw, "NAV fell by exactly the sweep");
+    }
+
+    /// @dev The adapter's own token balance counts, however it got there.
+    function test_nav_countsTheAdaptersOwnBalance() public {
+        _deposit(DEPOSIT);
+        uint256 nav = adapter.totalAssets();
+        ERC20Mock(mockERC20).mint(address(adapter), 7 ether);
+        assertEq(adapter.totalAssets(), nav + 7 ether, "counted at face");
+    }
+
+    /// @dev A payment held for an open adapter loan is counted from the moment
+    ///      it is paid, and its re-commit changes nothing.
+    function test_nav_unchangedAcrossHeldPaymentAndRecommit() public {
+        _deposit(DEPOSIT);
+        uint256 loanId = _match(500 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        uint256 navBefore = adapter.totalAssets();
+
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        vm.prank(borrower);
+        uint256 paid = RepayPeriodicFacet(address(diamond)).payInterest(loanId, type(uint256).max);
+        assertGt(paid, 0, "interest paid");
+        uint256 navHeld = adapter.totalAssets();
+        assertGt(navHeld, navBefore, "the held payment is counted when paid");
+        assertEq(_live(), 500 ether, "the loan is still out");
+        uint256 idleBefore = _idle();
+
+        vm.prank(keeper);
+        adapter.recommitHeld(loanId);
+        assertGt(_idle(), idleBefore, "the held part is lendable again");
+        assertEq(adapter.totalAssets(), navHeld, "the re-commit moves nothing in or out");
+    }
+
+    /// @dev A deposit between the repayment and the roll mints at the same
+    ///      price as one after the roll.
+    function test_depositBetweenRepayAndRoll_mintsAtTheFairPrice() public {
+        _deposit(DEPOSIT);
+        uint256 loanId = _match(500 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        _repay(loanId);
+        uint256 sharesInTheGap = adapter.previewDeposit(100 ether);
+        vm.prank(keeper);
+        adapter.rollLoan(loanId);
+        assertEq(adapter.previewDeposit(100 ether), sharesInTheGap, "same price before and after the roll");
+    }
+
+    /// @dev An adapter holds only the lender positions its own slot opens: no
+    ///      position token may be moved into one.
+    function test_positionToken_cannotBeMovedIntoAnAdapter() public {
+        _deposit(DEPOSIT);
+        uint256 loanId = _match(500 ether);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        vm.roll(block.number + 10);
+        address core = address(LibTestPositionNFT.core(address(diamond)));
+        vm.prank(loan.borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(VaipakamNFTFacet.PositionToAggregatorAdapter.selector, address(adapter))
+        );
+        IERC721(core).transferFrom(loan.borrower, address(adapter), loan.borrowerTokenId);
+    }
+
 }

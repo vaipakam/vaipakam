@@ -48,6 +48,8 @@ interface IVaipakamIntentSurface {
 
     function getLendingBalance(address owner, address lendingAsset) external view returns (uint256);
 
+    function getTrackedHolding(address user, address asset, uint256 tokenId) external view returns (uint256);
+
     function getLenderIntentLivePrincipal(
         address owner,
         address lendingAsset,
@@ -74,6 +76,8 @@ interface IVaipakamIntentSurface {
     ) external returns (uint256 loanId);
 
     function rollIntentLoan(uint256 loanId) external;
+
+    function recommitHeldToIntent(uint256 loanId) external;
 
     function getLenderIntent(
         address owner,
@@ -367,21 +371,36 @@ contract AggregatorAdapterImplementation is
     // ─── NAV (conservative-haircut mark) ────────────────────────────────────
 
     /// @inheritdoc ERC4626Upgradeable
-    /// @dev idle (the un-lent lending balance, incl. realized/auto-rolled interest)
-    ///      + live principal marked at FACE − `haircutBps`. Unrealized interest
-    ///      is excluded (live counts original principal only; a roll realizes
-    ///      interest into idle). See design §5.
-    /// @dev #626 round-6 P2 (accepted limitation): a Defaulted/FallbackPending
-    ///      loan stays in `live` (marked face−haircut) until the keeper's
-    ///      `claimAndCompound` realizes the write-down via `releaseIntentExposure`,
-    ///      so NAV is conservative-PENDING-CLAIM and can briefly overstate a
-    ///      default. Safe at the adapter (single-principal: no inter-holder
-    ///      extraction); precise per-loan exclusion needs loan enumeration the
-    ///      aggregate intent counters don't expose — see design §5.
+    /// @dev One rule: everything the adapter owns in its lending asset.
+    ///      - `held`: the adapter's tracked vault holding of the asset. That is
+    ///        its lending balance (idle), every payment held for its lender
+    ///        position on an open loan (partial repayments, periodic interest,
+    ///        rental days, sale proceeds) until it is re-committed, and the
+    ///        lender claim of a repaid or closed loan until it is rolled or
+    ///        claimed. All of it is realized money, counted at face. The
+    ///        adapter only ever holds the lender positions its own slot opens
+    ///        (the Diamond refuses a position token moved to an adapter), so
+    ///        nothing in that vault is owed to anyone else.
+    ///      - `raw`: the asset sitting on this contract itself (a claim whose
+    ///        re-fund was skipped, a wind-down, a kickback).
+    ///      - live principal of the slot's open loans, marked at face less
+    ///        `haircutBps`. A loan leaves live principal when it leaves the
+    ///        active set (repaid, defaulted, liquidated, closed), and whatever
+    ///        that close-out pays the adapter in the lending asset reaches its
+    ///        vault in the same step, so the value moves from the marked part
+    ///        to the realized part with no gap and is never counted twice.
+    ///      What it does NOT count: interest accrued but not yet paid (it
+    ///      enters at face when paid), and a close-out paid in the collateral
+    ///      asset (an in-kind default), which has no price in this asset here;
+    ///      the principal can sweep that collateral with {sweepToPrincipal}.
+    ///      So a repayment raises NAV by the interest it pays plus the haircut
+    ///      on the principal it returns, and the later roll or claim changes
+    ///      nothing. Every term is one read; no loop over loans.
     function totalAssets() public view override returns (uint256) {
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         address lend = asset();
-        uint256 idle = d.getLendingBalance(address(this), lend);
+        uint256 held = d.getTrackedHolding(address(this), lend, 0);
+        uint256 raw = IERC20(lend).balanceOf(address(this));
         uint256 live = d.getLenderIntentLivePrincipal(
             address(this),
             lend,
@@ -390,7 +409,7 @@ contract AggregatorAdapterImplementation is
         );
         uint256 riskAdjustedLive =
             (live * (BASIS_POINTS - haircutBps)) / BASIS_POINTS;
-        return idle + riskAdjustedLive;
+        return held + raw + riskAdjustedLive;
     }
 
     /// @notice Idle (immediately withdrawable) capital: the adapter's lending
@@ -665,6 +684,20 @@ contract AggregatorAdapterImplementation is
         IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
     }
 
+    /// @notice Keeper/principal: re-commit what is held for an OPEN adapter
+    ///         loan (an interest payment, rental days, sale proceeds) back into
+    ///         the intent, so it can be lent again before the loan ends. The
+    ///         loan runs on. Same gates as {rollLoan}: re-committing is new
+    ///         lending. Moves nothing out of the adapter's vault, so NAV is
+    ///         unchanged (the held part is counted at face before and after).
+    function recommitHeld(uint256 loanId) external {
+        _onlyKeeperOrPrincipal();
+        _screenCaller();
+        _screenPrincipal();
+        _requireUpToDate();
+        IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
+    }
+
     // ─── Principal wind-down + recovery (#626 Codex P1/P2) ──────────────────
 
     /// @notice Principal-only: wind the standing intent down by cancelling it.
@@ -757,9 +790,13 @@ contract AggregatorAdapterImplementation is
     ///         adapter (not in the intent) to the principal — including
     ///         COLLATERAL-token proceeds from an in-kind default claim (#626
     ///         round-2 P2), and lending-asset proceeds that couldn't be re-funded
-    ///         during a wind-down. Safe: the adapter is single-principal (it owns
-    ///         100% of the non-transferable shares) and these raw balances are
-    ///         not counted in `totalAssets`, so no shareholder is diluted.
+    ///         during a wind-down. A lending-asset balance here IS counted in
+    ///         `totalAssets`, so sweeping it lowers NAV by exactly what the
+    ///         principal receives, with no shares burned. The adapter is
+    ///         single-principal (it owns 100% of the non-transferable shares),
+    ///         so no other shareholder is affected; an aggregator that sweeps
+    ///         must account for the swept amount itself. A collateral-asset
+    ///         balance is not counted, so sweeping it leaves NAV unchanged.
     function sweepToPrincipal(address token) external {
         if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
         // #626 round-3 P1 — funds-OUT to the principal: screen it (Tier-1). The
