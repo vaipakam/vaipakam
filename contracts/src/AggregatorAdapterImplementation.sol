@@ -395,7 +395,16 @@ contract AggregatorAdapterImplementation is
     ///      the principal can sweep that collateral with {sweepToPrincipal}.
     ///      So a repayment raises NAV by the interest it pays plus the haircut
     ///      on the principal it returns, and the later roll or claim changes
-    ///      nothing. Every term is one read; no loop over loans.
+    ///      nothing.
+    ///      A liquid loan whose forced sale falls back (FallbackPending) is a
+    ///      stated exception: it stays in the active set, so its principal
+    ///      stays in live at face less the haircut, while the collateral waits
+    ///      in the borrower's vault. What a later retry sale recovers in the
+    ///      lending asset reaches the adapter's vault only at that claim. NAV
+    ///      therefore does not track the fallback's real worth meanwhile, and
+    ///      moves by the difference when the claim settles (down if the
+    ///      recovery is short of the marked principal, up if it is more).
+    ///      Every term is one read; no loop over loans.
     function totalAssets() public view override returns (uint256) {
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         address lend = asset();

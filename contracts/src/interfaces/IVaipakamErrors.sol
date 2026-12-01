@@ -1905,4 +1905,12 @@ interface IVaipakamErrors {
     ///         nothing; the holder keeps the token and may still cancel the
     ///         offer and collect what it holds.
     error HandoverOfferTokenMoved(uint256 offerId, address holder, address creator);
+
+    /// @notice A position may not come to an aggregator adapter except by its
+    ///         own slot's fill: no transfer of a position token into one, and
+    ///         no sale or takeover with one as the incoming lender. The
+    ///         adapter's share price counts everything its vault holds in the
+    ///         lending asset, which is right only while every position it
+    ///         holds is one its slot opened.
+    error PositionToAggregatorAdapter(address adapter);
 }

@@ -33,6 +33,8 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 /**
@@ -1015,9 +1017,22 @@ contract AggregatorAdapterTest is SetupTest {
         address core = address(LibTestPositionNFT.core(address(diamond)));
         vm.prank(loan.borrower);
         vm.expectRevert(
-            abi.encodeWithSelector(VaipakamNFTFacet.PositionToAggregatorAdapter.selector, address(adapter))
+            abi.encodeWithSelector(IVaipakamErrors.PositionToAggregatorAdapter.selector, address(adapter))
         );
         IERC721(core).transferFrom(loan.borrower, address(adapter), loan.borrowerTokenId);
+    }
+
+
+    /// @dev The adapter fills only through its slot's match, which refuses a
+    ///      lender-sale listing: it never buys a position, so every position it
+    ///      holds is one its slot opened (its share price relies on that).
+    function test_adapterCannotFillASaleListing() public {
+        _deposit(DEPOSIT);
+        uint256 cp = _postBorrower(500 ether);
+        TestMutatorFacet(address(diamond)).setSaleOfferToLoanIdRaw(cp, 4242);
+        vm.prank(keeper);
+        vm.expectRevert(LibOfferMatchExecute.SaleVehicleNotMatchable.selector);
+        adapter.matchLoan(cp, 500 ether);
     }
 
 }

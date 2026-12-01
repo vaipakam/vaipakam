@@ -6,6 +6,7 @@ import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibAdvance} from "./LibAdvance.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title  LibPositionMoveVerdict
@@ -63,7 +64,7 @@ library LibPositionMoveVerdict {
             // position moved in from outside would put value owed under that
             // position into the price.
             if (s.isAggregatorAdapter[to]) {
-                out[n++] = abi.encodeWithSelector(VaipakamNFTFacet.PositionToAggregatorAdapter.selector, to);
+                out[n++] = abi.encodeWithSelector(IVaipakamErrors.PositionToAggregatorAdapter.selector, to);
             }
         }
         // #3526 / #3246 part 2 — a retired wallet moves only to its manager;
