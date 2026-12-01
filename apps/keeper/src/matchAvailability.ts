@@ -203,6 +203,29 @@ const emptyReport = (): LookReport => ({
   routesResolved: 0,
 });
 
+/** What {@link byDeadline} answers for a read the run's deadline cut short. */
+const LATE: unique symbol = Symbol('late');
+
+/**
+ * `read`, or {@link LATE} once the run's deadline passes, whichever comes
+ * first. Every chain read this pass makes goes through it, so the pass, which
+ * the liquidator awaits, returns by the deadline however slow the node is. A
+ * read cut short is left to settle on its own and its answer is dropped.
+ */
+async function byDeadline<T>(read: Promise<T>, deadlineMs: number, nowMs: () => number): Promise<T | typeof LATE> {
+  read.catch(() => undefined);
+  const left = deadlineMs - nowMs();
+  if (left <= 0) return LATE;
+  // Past setTimeout's range there is no deadline to keep (tests run without).
+  if (left > 2_147_483_647) return read;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read, new Promise<typeof LATE>((resolve) => (timer = setTimeout(() => resolve(LATE), left)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * One look on one network. `liquidatable` is the scan's loans with a health
  * factor below 1, lowest first. Never throws on a chain or ledger failure; a
@@ -248,12 +271,18 @@ async function look(
   try {
     // Read by position, not name: #4131 appends a fourth return
     // (`incentiveSet`) after the two this reads.
-    const bundle = (await client.readContract({
-      address: deps.diamond,
-      abi: CONFIG_ABI,
-      functionName: 'getInternalMatchConfigBundle',
-      blockNumber: block,
-    })) as readonly unknown[];
+    const read = await byDeadline(
+      client.readContract({
+        address: deps.diamond,
+        abi: CONFIG_ABI,
+        functionName: 'getInternalMatchConfigBundle',
+        blockNumber: block,
+      }),
+      deps.deadlineMs,
+      nowMs,
+    );
+    if (read === LATE) throw new Error('run deadline reached');
+    const bundle = read as readonly unknown[];
     if (typeof bundle[0] !== 'boolean' || typeof bundle[1] !== 'bigint') throw new Error('unexpected config shape');
     cfg = { enabled: bundle[0], windowBps: bundle[1] };
   } catch (err) {
@@ -278,7 +307,16 @@ async function look(
     { address: deps.diamond, abi: RISK_ABI, functionName: 'calculateLTV', args: [id] },
     { address: deps.diamond, abi: RISK_ABI, functionName: 'calculateHealthFactor', args: [id] },
   ]);
-  const results = await batchedRead(client, calls, `match-availability chain=${deps.chainName}`, block);
+  // One aggregate, never the per-entry serial retry (about 300 calls), and
+  // bounded by the run's deadline: what it has not answered by then is an
+  // unread look. A read-only metric must never hold up the liquidator.
+  const read = await byDeadline(
+    batchedRead(client, calls, `match-availability chain=${deps.chainName}`, block, 'unread'),
+    deps.deadlineMs,
+    nowMs,
+  );
+  if (read === LATE) console.log(`[keeper] match-availability chain=${deps.chainName} run deadline reached; this look is unread`);
+  const results = read === LATE ? [] : read;
 
   // Every open episode is checked for its end; the in-window loans wait for
   // the preview budget below.
@@ -320,16 +358,20 @@ async function look(
   const previewOf = new Map<number, MatchPreview>();
   for (const i of order) {
     if (previewOf.size >= MAX_PREVIEWS || nowMs() >= deps.deadlineMs) break;
-    previewOf.set(
-      i,
-      await previewMatchLiquidation({
+    const preview = await byDeadline(
+      previewMatchLiquidation({
         client,
         diamond: deps.diamond,
         account: deps.keeper,
         loanId: inWindow[i]!.id,
         blockNumber: block,
       }),
+      deps.deadlineMs,
+      nowMs,
     );
+    // A preview the deadline cut short is unread, and none starts after it.
+    previewOf.set(i, preview === LATE ? 'unknown' : preview);
+    if (preview === LATE) break;
   }
 
   for (let i = 0; i < inWindow.length; i++) {

@@ -5,7 +5,7 @@
  * send, and the module is never given one.
  */
 import { describe, expect, it } from 'vitest';
-import type { Address } from 'viem';
+import { encodeErrorResult, type Address } from 'viem';
 import { INTERNAL_MATCH_EXECUTED_TOPIC } from '@vaipakam/lib/routeBuilder';
 import type { EventLedger, LedgerRow } from '../src/eventLedger';
 import {
@@ -37,9 +37,16 @@ interface LoanState {
   threshold: number;
   ltv: bigint;
   hf: bigint;
-  /** What the match preview shows. */
+  /** What the match preview shows. In the window, no match is the priority
+   *  window's refusal (`InternalMatchOnlyBand`), as on chain. */
   preview?: 'match' | 'none' | 'revert';
 }
+
+const BAND_REFUSAL = encodeErrorResult({
+  abi: [{ type: 'error', name: 'InternalMatchOnlyBand', inputs: [{ type: 'uint256' }, { type: 'uint256' }] }],
+  errorName: 'InternalMatchOnlyBand',
+  args: [8100n, 8500n],
+});
 
 function chain(loans: Map<bigint, LoanState>, cfg = { enabled: true, window: 500n }) {
   const previewed: bigint[] = [];
@@ -62,12 +69,9 @@ function chain(loans: Map<bigint, LoanState>, cfg = { enabled: true, window: 500
       const id = BigInt(`0x${args.calls[0]!.data.slice(10, 74)}`);
       previewed.push(id);
       const l = loans.get(id)!;
-      if (l.preview === 'revert') return { results: [{ status: 'failure', logs: [] }] };
-      const logs =
-        l.preview === 'match'
-          ? [{ address: DIAMOND, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, topicOf(id)] }]
-          : [];
-      return { results: [{ status: 'success', logs }] };
+      if (l.preview === 'revert') return { results: [{ status: 'failure', data: '0xdeadbeef', logs: [] }] };
+      if (l.preview !== 'match') return { results: [{ status: 'failure', data: BAND_REFUSAL, logs: [] }] };
+      return { results: [{ status: 'success', logs: [{ address: DIAMOND, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, topicOf(id)] }] }] };
     },
   };
   return { client, previewed };
@@ -438,6 +442,44 @@ describe('observeMatchAvailability', () => {
     const rows = episodes(db);
     expect(lookedUp(rows)).toBe(60);
     expect(rows.filter((e) => e.route_looked_at === 220)).toHaveLength(50);
+  });
+
+  it('a node slower than the run\'s deadline cannot hold the pass: the look returns by it, unread', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'none' }]]);
+    const { client } = chain(loans);
+    await observeMatchAvailability(deps(db, client), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ looks: 1, unread_looks: 0 });
+
+    let multicalls = 0;
+    const slow = {
+      ...client,
+      multicall: () => {
+        multicalls += 1;
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const started = Date.now();
+    const r = await observeMatchAvailability(deps(db, slow, { deadlineMs: started + 100 }), [7n]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // One aggregate, no per-loan serial retry; the open episode's look is unread.
+    expect(multicalls).toBe(1);
+    expect(r).toMatchObject({ switchOn: true, inWindow: 0 });
+    expect(episodes(db)[0]).toMatchObject({ looks: 1, unread_looks: 1, ended_at: null });
+
+    // A preview that outlasts the deadline is unread too, and no other starts.
+    const slowPreview = { ...client, simulateCalls: () => new Promise<never>(() => undefined) };
+    await observeMatchAvailability(deps(db, slowPreview, { deadlineMs: Date.now() + 100 }), [7n]);
+    expect(episodes(db)[0]).toMatchObject({ looks: 1, unread_looks: 2, ended_at: null });
+  });
+
+  it('no match in the window is the priority window\'s refusal, read as no match, not as unread', async () => {
+    const db = createKeeperD1();
+    const loans = new Map<bigint, LoanState>([[7n, { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'none' }]]);
+    const { client } = chain(loans);
+    const r = await observeMatchAvailability(deps(db, client), [7n]);
+    expect(r.previews).toEqual({ match: 0, noMatch: 1, unread: 0 });
+    expect(episodes(db)[0]).toMatchObject({ looks: 1, unread_looks: 0, available_looks: 0 });
   });
 
   it('past the run deadline nothing is read', async () => {
