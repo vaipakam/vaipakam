@@ -22,7 +22,7 @@ A discount that starts small and rises lets buyers compete on time. The first bu
 
 **The episode.** A loan's falling price runs in an episode. An episode holds five figures: the start time, the start discount, the cap, the duration and the number of steps.
 
-- An episode opens on the first call of the route that passes every gate of section 2. The cap is the loan's stamped tier discount. The start discount, the duration and the step count are the settings in force at that moment, and they are stamped into the episode, so a later change of a setting never moves an open episode.
+- An episode opens through `openDiscountEpisode(loanId)`, which anyone may call and which settles nothing, or through a buy on a loan with no episode. Either way the call must pass every gate of section 2. The open call is its own transaction step because a buy that refuses reverts and would take the opening with it; without it no episode could outlive a refused first buy, and the keeper could not open one without buying. The cap is the loan's stamped tier discount. The start discount, the duration and the step count are the settings in force at that moment, and they are stamped into the episode, so a later change of a setting never moves an open episode.
 - A start discount at or above the cap opens the episode at the cap.
 
 **The discount at a moment.**
@@ -35,9 +35,9 @@ discount    = start + step size x steps done; at the last step, exactly the cap
 
 With the defaults (start 1%, ten steps of 30 seconds) a loan with a 7.7% cap reads 1.00%, 1.67%, 2.34% and so on, and 7.7% from the fifth minute. A loan with a 5% cap moves 0.4% a step.
 
-**The buy.** The buyer calls one entry with the loan, the lowest discount it accepts and the least collateral it accepts. The call refuses, moving nothing, when the discount in force is lower than the first or the seizure is smaller than the second. Otherwise it settles exactly as the fixed route does today, at the discount in force. The call that opens an episode may buy in the same transaction, at the start discount.
+**The buy.** The buyer calls one entry with the loan, the lowest discount it accepts and the least collateral it accepts. The call refuses, moving nothing, when the discount in force is lower than the first or the seizure is smaller than the second. Otherwise it settles exactly as the fixed route does today, at the discount in force. A buy on a loan with no episode opens one and buys in the same transaction, at the start discount; if that buy refuses, nothing is opened, and the buyer or anyone else opens with `openDiscountEpisode`.
 
-**Counted time.** Time the platform was paused does not count, and neither does time a network's sequencer was down. An episode opened before an outage continues from where it stood when the outage ended. This is the rule the loan clock already uses for due dates.
+**Counted time.** Time in which no buy could run for a reason outside the loan does not count. Time the platform was paused does not count. Neither does the whole of a sequencer outage window: the time the sequencer was down and the recovery period after it (one hour today), during which the sequencer gate of section 2 still refuses every buy. That recovery period is longer than the longest episode, so counting it would hand the cap to the first buyer after every outage. An episode opened before an outage continues, when buys are allowed again, from the step it had reached. The loan clock already moves due dates past the same window.
 
 **The end.** An episode ends when the loan closes by any route. While the loan stays open and may be liquidated, the episode stays, and after its last step the discount is the cap for as long as it takes. Once the loan's health factor is back at 1 or above, anyone may clear the episode; the next fall then starts at the start discount again. A clear on a loan that may still be liquidated is refused, so nobody can restart the price to stall a sale.
 
@@ -57,7 +57,7 @@ The settings are admin-set at first and move to governance with the other settin
 
 ## 5. The priority window and internal match
 
-- **Priority window.** While a loan's loan-to-value sits in the internal match priority window, no route that sells or seizes its collateral outside the platform may run. The opening of an episode and every buy ask the same one rule (`LibInternalMatchPriority.requireOutside`). So no episode exists while the window holds a loan, and the clock starts only when outside buyers are allowed at all. If the loan falls back into the window during an episode, buys refuse while it is there and the clock keeps running.
+- **Priority window.** While a loan's loan-to-value sits in the internal match priority window, no route that sells or seizes its collateral outside the platform may run. The opening of an episode and every buy ask the same one rule (`LibInternalMatchPriority.requireOutside`). So no episode exists while the window holds a loan, and the clock starts only when outside buyers are allowed at all. If the loan falls back into the window during an episode, buys refuse while it is there and the clock keeps running: that state follows the loan's own price, and a clock that stopped on it could be held by moving the price.
 - **Internal match.** A match may settle the loan at any time, in or out of an episode, and ends the episode like any close. A match costs the borrower its per-leg fee; the start discount is below that fee and the cap is above it, so neither route is always the cheaper one and neither waits for the other.
 - **The ordinary sale, the part sale and the split route** stay open throughout. A part sale that brings the health factor back to 1 makes buys refuse and lets the episode be cleared.
 
@@ -77,11 +77,12 @@ A buyer cannot gain by opening an episode early: opening needs the loan to be li
 - `LibDiscountedLiquidation`: `currentDiscount(loanId, loan)` returns the step, the discount and the cap; it is the one rule the entry and the preview read.
 - One new storage row per loan, the episode, and three settings with their switch.
 - The entry gains the two buyer limits; the fixed signature is retired, with no second entry kept.
+- `openDiscountEpisode(loanId)`, permissionless, with the gates of section 2 and the priority window rule; it moves no funds. It refuses when an episode is already open.
 - `clearDiscountEpisode(loanId)`, permissionless, refused while the health factor is below 1.
 - Events: episode opened (start time, start discount, cap, duration, steps), episode cleared, and the settlement event states the step, the discount paid and the cap.
 - The preview returns the same figures and the time of the next step.
-- Keeper: one pass that opens episodes and clears stale ones, shipped disarmed, with a row in the permissionless-steps ledger.
-- App: the liquidation notice and the loan page state the episode, the discount in force and the cap. No figure is shown for a loan with no episode.
+- Keeper: one pass that opens episodes and clears stale ones, shipped disarmed, with rows in the permissionless-steps ledger for the open and the clear.
+- App: the liquidation notice and the loan page state which of three states the loan is in. With the falling price on and no episode: the start discount, the cap and the duration an episode would have, and that none is open. With an episode open: its start, the discount in force, the time of the next step and the cap. With the falling price switched off on this network: that it is off, and that a buyer may take the cap discount at once. No discount in force is shown for a loan with no episode.
 
 Estimate: about 250 lines of contract code, plus the keeper pass and the app surface.
 
@@ -106,5 +107,5 @@ The stepped five-minute episode of sections 3 to 6, with the fixed discount as i
 
 1. Whether a block producer can gain by holding a buy until the next step, and whether the lowest step length on each launch network is long enough.
 2. The clear call: that it cannot be used to restart a price while the loan may be liquidated, including across a part sale in the same transaction.
-3. Counted time across a pause and a sequencer outage.
+3. Counted time across a pause and a sequencer outage, with its recovery period.
 4. A price that moves between the opening and the buy: the buyer's two limits and the lender's whole debt.
