@@ -203,8 +203,10 @@ describe('manageReceipt', () => {
   });
   const to = (route: ManageReview['route']) => manageReceipt(review(route), null, copy).rows.find((r) => r.label === 'autoLend.mRowTo')?.value;
 
-  it('states that a take-back is freed in the vault, and leaves an unread route unknown', () => {
+  it('states where a take-back is paid, and leaves an unread route unknown', () => {
     expect(to('credit')).toEqual({ kind: 'text', text: 'payout.toCredit' });
+    expect(to('wallet')).toEqual({ kind: 'text', text: 'autoLend.mToWallet' });
+    expect(to('unknown')).toEqual({ kind: 'unknown', why: 'receipt.unknown' });
     expect(to(null)).toEqual({ kind: 'unknown', why: 'receipt.unknown' });
   });
 });

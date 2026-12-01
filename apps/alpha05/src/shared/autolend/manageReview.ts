@@ -158,7 +158,9 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
       consequences.push(text('autoLend.mLoseStopLoans'));
     }
     if (d.amount > 0n) {
-      const where = r.route === null ? null : routedDestination(r.route, f.protection, copy);
+      // The plain wallet route is named here; the shared copy names only
+      // what the mode changes.
+      const where = r.route === null ? null : r.route === 'wallet' ? text('autoLend.mToWallet') : routedDestination(r.route, f.protection, copy);
       rows.push({ label: text('autoLend.mRowTakeBack'), value: amount(d.amount), binding: true });
       rows.push({
         label: text('autoLend.mRowTo'),

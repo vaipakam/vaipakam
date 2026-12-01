@@ -5989,7 +5989,7 @@ export const copy = {
     mReceivedOther: A('{{amount}} reached your wallet, not the {{expected}} reviewed.'),
     mWhySummary: B('What adding, taking back and stopping do'),
     mWhy: C(
-      'Adding money moves it from your wallet into your own vault, set aside for this Auto-lend, after your wallet approves exactly the amount. It is lent only when a request fits your limits, and never more at once than your most lent out at once. Taking money back reaches only money set aside and not lent: money lent out comes back as each loan is repaid. Money taken back becomes free balance in your own vault, and your vault’s Withdraw takes it to your wallet; with protected mode on, that withdrawal waits out your delay. Stopping ends new loans at once; loans already made run to their end and are repaid to you as usual. The money not lent stays set aside until you take it back, and the stop can take it back in the same transaction. A paused asset stops adding but not taking back. A paused protocol stops both, but never the stop itself.',
+      'Adding money moves it from your wallet into your own vault, set aside for this Auto-lend, after your wallet approves exactly the amount. It is lent only when a request fits your limits, and never more at once than your most lent out at once. Taking money back reaches only money set aside and not lent: money lent out comes back as each loan is repaid. Money taken back is paid to your wallet at once, as any withdrawal of your own money is; with protected mode on, it waits out your delay, or stays in your vault while the account is locked. Stopping ends new loans at once; loans already made run to their end and are repaid to you as usual. The money not lent stays set aside until you take it back, and the stop can take it back in the same transaction. A paused asset stops adding but not taking back. A paused protocol stops both, but never the stop itself.',
       'lend-auto',
     ),
     mTitleAdd: B('Add money to Auto-lend'),
@@ -6011,6 +6011,7 @@ export const copy = {
     mLoseStopLoans: A('Loans already made run to their end and are repaid to you as usual.'),
     mRowTakeBack: B('Taken back'),
     mRowTo: B('Paid to'),
+    mToWallet: B('Your wallet, at once'),
     mLoseStopKeeps: A('The {{amount}} not lent stays set aside in your vault. You can take it back later.'),
     mWhatBalance: B('Money set aside in {{lend}}, with no Auto-lend setting lending it'),
     mLoseBalanceOnly: A('This takes back only money set aside and not lent. It changes no Auto-lend setting, and loans already made run on: each is on its own loan page under Positions, and is repaid to you as usual.'),
