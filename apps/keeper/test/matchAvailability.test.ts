@@ -16,6 +16,7 @@ import {
   weekFigures,
   weekStart,
   weeklyMatchAvailabilityReport,
+  MAX_PREVIEWS,
   ROUTE_LOOKUP_SEC,
   type MatchAvailabilityDeps,
 } from '../src/matchAvailability';
@@ -219,6 +220,35 @@ describe('observeMatchAvailability', () => {
     const { client } = chain(loans);
     await observeMatchAvailability(deps(db, client), [7n]);
     expect(episodes(db)[0]).toMatchObject({ looks: 0, unread_looks: 1, available_looks: 0 });
+  });
+
+  it('with more loans in the window than the preview budget, the budget rotates so every episode is read', async () => {
+    const db = createKeeperD1();
+    const n = MAX_PREVIEWS + 5;
+    const loans = new Map<bigint, LoanState>();
+    const ids: bigint[] = [];
+    for (let i = 1; i <= n; i++) {
+      loans.set(BigInt(i), { status: 0, threshold: 8000, ltv: 8100n, hf: 1n, preview: 'none' });
+      ids.push(BigInt(i));
+    }
+    const { client, previewed } = chain(loans);
+
+    const r1 = await observeMatchAvailability(deps(db, client, { nowSec: 100 }), ids);
+    expect(r1).toMatchObject({ inWindow: n, opened: n, previews: { noMatch: MAX_PREVIEWS, unread: 5 } });
+    expect(previewed).toEqual(ids.slice(0, MAX_PREVIEWS));
+
+    // The second run previews the five the first could not reach first, then
+    // the longest-unpreviewed of the rest.
+    previewed.length = 0;
+    await observeMatchAvailability(deps(db, client, { nowSec: 160 }), ids);
+    expect(previewed.slice(0, 5)).toEqual(ids.slice(MAX_PREVIEWS));
+    expect(previewed).toHaveLength(MAX_PREVIEWS);
+    for (const e of episodes(db)) expect(Number(e.looks)).toBeGreaterThanOrEqual(1);
+
+    // Every open episode is still checked for its end, budget or not.
+    loans.get(ids[n - 1]!)!.hf = E18;
+    const r3 = await observeMatchAvailability(deps(db, client, { nowSec: 220 }), ids.slice(0, n - 1));
+    expect(r3.ended).toBe(1);
   });
 
   it('past the run deadline nothing is read', async () => {
