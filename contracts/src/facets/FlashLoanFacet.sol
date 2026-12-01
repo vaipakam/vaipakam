@@ -15,7 +15,7 @@ import {LibFlashPlan} from "../libraries/LibFlashPlan.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /// @dev The borrower callback of the single-transaction lending standard
@@ -204,8 +204,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///         current on the Terms, a flash-eligible asset, a fee inside the
     ///         governed bounds, and a lender that is not an aggregator
     ///         adapter. No slot has to be active and the instant-market
-    ///         consents are not needed. Turning it off is always open and
-    ///         takes effect at once. A draw waits the slot minimum age from
+    ///         consents are not needed. Turning it off is always open, a
+    ///         pause included, and takes effect at once: only turning it on
+    ///         asks the pause check. A draw waits the slot minimum age from
     ///         this call (#3443). Setting a slot's terms does not clear it.
     ///         It needs no protected-account delay: it cannot make a balance
     ///         leave, because every lending vault ends its own call whole
@@ -216,10 +217,11 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         uint16 feeBps,
         bool riskAndTermsConsent,
         uint64 validUntil
-    ) external nonReentrant whenNotPaused {
+    ) external nonReentrant {
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (on) {
+            LibPausable.requireNotPaused();
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.flashCfg.enabled) revert FlashLendingDisabled();
             LibVaipakam._assertNotSanctioned(msg.sender);
@@ -254,7 +256,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
 
     /**
      * @notice Borrow `amount` of `asset` for this transaction from the named
-     *         lenders' lending balances, cheapest first. The caller is the receiver: the
+     *         lenders' lending balances, drawn in the order the caller lists
+     *         them (the list is not re-sorted by fee; a caller that wants the
+     *         cheapest sources first lists them so). The caller is the receiver: the
      *         amount is sent to it and its `onFlashLoan` is called with the
      *         total fee. It must have approved the Diamond for amount plus
      *         fee, which is pulled back to each lending vault after the
@@ -265,7 +269,11 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
      *         together give less than `amount`, revert. Each source's fee is
      *         rounded up, so no draw is free. While the loan is out nothing
      *         else may enter the Diamond, so the money cannot be used on the
-     *         platform in the same transaction.
+     *         platform in the same transaction. That includes reads: every
+     *         call into the Diamond during the callback, a view included,
+     *         reverts `FlashLoanInProgress`, from the receiver or from any
+     *         contract it calls. Read {flashFee} and {maxFlashLoan} before
+     *         the call.
      * @return totalFee The fee paid, summed over the sources.
      */
     function flashLoan(
@@ -354,6 +362,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///         now, by the same walk (a repeated lender is refused, a short
     ///         list reverts `FlashShort`). The caller is the one screened for
     ///         self-lending; the borrower's own fee limit is not applied.
+    ///         Like every Diamond view it reverts `FlashLoanInProgress` while a
+    ///         flash loan is open, so read it before calling {flashLoan}.
     function flashFee(address asset, uint256 amount, address[] calldata lenders)
         external
         view
@@ -369,6 +379,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     }
 
     /// @notice The most {flashLoan} could lend of `asset` from `sources` now.
+    ///         Reverts `FlashLoanInProgress` while a flash loan is open, like
+    ///         every Diamond view.
     function maxFlashLoan(address asset, address[] calldata lenders) external view returns (uint256 got) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (,,, got) = _walk(s, asset, type(uint256).max, type(uint16).max, lenders, msg.sender);

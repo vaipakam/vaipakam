@@ -14,6 +14,7 @@ import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LibFillLock} from "../src/libraries/LibFillLock.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -510,5 +511,62 @@ contract FlashLoanTest is InstantMarketBase {
         vm.prank(lender2);
         vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 101, 1, 100));
         FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 101, true, type(uint64).max);
+    }
+
+    // ─── Consent under a pause: off stays open, on waits ───────────────────
+
+    /// @dev A lender must be able to withdraw its consent while the platform
+    ///      is paused; only granting it asks the pause check.
+    function test_pause_consentOffStaysOpen_consentOnRefused() public {
+        _flashSlot(lender2, 0, 1_000 ether, 30);
+        AdminFacet(address(diamond)).pause();
+
+        vm.prank(lender3);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 30, true, type(uint64).max);
+
+        vm.prank(lender2);
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, false, 0, false, type(uint64).max);
+        (bool on, uint16 fee,,) = FlashLoanFacet(address(diamond)).getFlashConsent(lender2, mockERC20);
+        assertFalse(on);
+        assertEq(fee, 0);
+
+        AdminFacet(address(diamond)).unpause();
+        _consent(lender2, 30);
+        (on,,,) = FlashLoanFacet(address(diamond)).getFlashConsent(lender2, mockERC20);
+        assertTrue(on);
+    }
+
+    // ─── The source maximum at its ceiling ─────────────────────────────────
+
+    /// @dev At the governed ceiling (16) a loan drawing from all sixteen
+    ///      lenders opens, one vault per lender; a seventeenth is refused by
+    ///      the entry and by both views.
+    function test_sixteenSources_open_seventeenRefused() public {
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashMaxSources(16);
+        address[] memory s = new address[](17);
+        for (uint256 i; i < 17; ++i) {
+            s[i] = _newParty(string(abi.encodePacked("flashSrc", vm.toString(i))));
+            _flashSlot(s[i], 0, 1_000 ether, 30);
+        }
+        _age();
+
+        address[] memory sixteen = new address[](16);
+        for (uint256 i; i < 16; ++i) sixteen[i] = s[i];
+        mode = Mode.Repay;
+        uint256 fee = _flash(16_000 ether, sixteen);
+        assertGt(fee, 0);
+        for (uint256 i; i < 16; ++i) {
+            assertGt(ERC20(mockERC20).balanceOf(_vault(s[i])), 1_000 ether, "each source earned its fee share");
+        }
+        _assertLockClear();
+
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashTooManySources.selector, 17, 16));
+        _flash(1 ether, s);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashTooManySources.selector, 17, 16));
+        FlashLoanFacet(address(diamond)).flashFee(mockERC20, 1 ether, s);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashTooManySources.selector, 17, 16));
+        FlashLoanFacet(address(diamond)).maxFlashLoan(mockERC20, s);
     }
 }
