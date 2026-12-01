@@ -1,0 +1,334 @@
+# Audit readiness: the phase 1 scope, the change table and the audit pack
+
+**Status:** design for the builders. The owner approved the three decisions on 2026-11-30. Design first, no code yet. Everything here feeds the refactor pass (#3926) and is built with it.
+**Related:** `RefactorRulesDesign.md` (the order that settles a conflict between goals is its section 2, items 4 to 6), `CanonicalSpecDesign.md`, `VaultCentralImplementationDesign.md` (the vault code switch), `VaultOutflowPolicyDesign.md` (the registry), `GovernanceConfigDesign.md`.
+**Base:** read on main at `788c5e26df`.
+
+## 1. What was approved
+
+1. **The refactor's order of goals:** security, then a simple structure that reads well, then gas where it costs no clarity. Written into `RefactorRulesDesign.md`.
+2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features, on top-tier assets only. NFT rentals follow as phase 1a and the token's fee discounts and recycling as phase 1b. Later features are left out of the deployed contracts, not switched off inside them.
+3. **A change table with locking in steps:** everything that can change is listed once, in one of four classes, and the audit checks that nothing can change by a route the table does not list. The lending logic launches replaceable under a long published wait and is locked later by one-way steps that are already in the audited code.
+4. **An audit pack** readable in ten minutes.
+
+## 2. What the scout found
+
+**Size.** `contracts/src` holds 372 Solidity files and 83,213 lines of code, counted without comments and blank lines: 141 facets (40,149), 127 libraries (27,447) and the standalone contracts. The November batch is not on main and is not in these figures.
+
+**What cannot change today, by its own code**
+
+- `VaultBeacon` (which code each vault runs) is not upgradeable. A new current version or a revoke is a proposal and an execution no sooner than 7 days later (`MIN_CODE_DELAY`). A vault's owner may pin a version; the pin delay is capped (`MAX_PIN_DELAY`, 30 days). The guardian can cancel a proposal, and only while the platform is paused can it revoke onto code already registered.
+- `ProtocolRegistry` (the price guard pointer and the membership sets) is not upgradeable. A change that adds trust waits at least 3 days (`MIN_DELAY`), and a change of the price guard at least 7 (`PRICE_GUARD_MIN_DELAY`).
+- `PositionNFT` is its own contract. Its replaceable components wait at least 3 days (`MIN_COMPONENT_DELAY`).
+- `VaipakamTimelock` cannot lower its delay below the one it was deployed with, and an independent canceller can veto a queued operation.
+- The treasury is the vault code's own fixed address.
+
+**What can change today**
+
+- **The Diamond's facets**, by a cut from its owner (the timelock after handover). A facet runs in the Diamond's storage, so one new facet can write any stored figure. Locking some facets and leaving the cut open therefore bounds nothing: this was ruled on 2026-11-19.
+- **Settings**, by role-gated setters: about 260 role or owner checks across 47 facets. Many carry limits in the code; the limits are not listed in one place.
+- **Switches**, in the same setters.
+- **Thirteen upgradeable (UUPS) contracts**: the token and its cross-network contracts, the backstop vault, the aggregator adapter and the collateral listing executor. Of these, phase 1 deploys none; phase 1b brings the token and its cross-network contracts.
+
+**What does not exist yet**
+
+- No one-way step that stops the vault code switch taking new versions, and none that closes the Diamond's cut. Because the beacon is not upgradeable, a lock step on it must be in its code before it is deployed.
+- No single list of every route by which code, a pointer, a limit or a setting can change, and no check that such a list is complete. `contracts/permissionless-steps.json` does this for functions anyone may call; nothing does it for functions a role may call.
+- No way to deploy a subset of features. Every facet is cut by `DeployDiamond`, the shared storage struct carries every feature's fields, and phase 1 code self-calls hosts of later features (the reward hooks, the tier record).
+
+## 3. The refactor's order of goals
+
+Recorded in `RefactorRulesDesign.md` section 2. In short: no change may weaken a guard whatever it saves; clarity outranks a saving; a gas change that costs clarity needs a measured saving on an action that is run often, and is never taken on a guard.
+
+## 4. The phase 1 audit scope
+
+### 4.1 The rule
+
+Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, with one early exit each, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and named two additions that follow it, each with its own review:
+
+- **Phase 1a: NFT rentals.**
+- **Phase 1b: the token's fee discounts and recycling.**
+
+Loans on collateral without a price, and every other feature, are later phases. The reward programme comes after 1b.
+
+### 4.2 The table
+
+Lines of code on main today, by file, counted without comments and blank lines. A file is counted under one feature. The refactor redraws the files, so these are sizes to plan with; the pack's figures are regenerated from the phase manifest (section 4.6).
+
+| Feature | Files | Phase 1 | Phase 1a | Phase 1b |
+| --- | ---: | ---: | ---: | ---: |
+| Core: the Diamond, roles, pause, settings, the batch entry, shared storage | 37 | 7,062 | | |
+| Vaults, the outflow policy, liens and the Ready balance | 23 | 5,591 | | |
+| Protected mode and recovery | 3 | 773 | | |
+| Position token | 6 | 1,408 | | |
+| Offers and loan opening | 33 | 6,304 | | |
+| Auto-lend slots and the market ledger | 9 | 1,530 | | |
+| Instant market and takeover at face value | 3 | 762 | | |
+| Repayment, interest and claims | 16 | 3,319 | | |
+| Borrower early close and refinance | 7 | 1,479 | | |
+| Lender exit by direct sale | 7 | 1,175 | | |
+| Default, liquidation and the fallback | 19 | 2,717 | | |
+| Risk rules: loan-to-value, health factor, concentration, risk access | 6 | 1,151 | | |
+| Prices and the unit of account | 20 | 3,841 | | |
+| Fees, treasury and integrator share | 17 | 1,887 | | |
+| Sanctions, Terms, profile and keeper approvals | 13 | 2,734 | | |
+| Governance contracts | 7 | 1,434 | | |
+| Read-only views and metrics | 4 | 1,869 | | |
+| NFT rentals (branches inside the files above, see 4.3) | 0 | −(1,000 to 1,500) | 1,000 to 1,500 | |
+| The token, hold discounts, the tier record and recycling | 26 | | | 5,326 |
+| **Total** | **256** | **about 43,500 to 44,000** | **about 1,000 to 1,500** | **5,326** |
+
+The seventeen phase 1 rows sum to 45,036 lines with the rental branches still inside them.
+
+Not yet on main and to be added when the batch lands: the lending balance, borrowing intents, and the batch's changes to the features above.
+
+**Later phases**
+
+| Feature | Files | Lines |
+| --- | ---: | ---: |
+| Reward programme, with its cross-network accounting | 48 | 19,699 |
+| NFT as collateral: collection offers and collateral sales | 25 | 4,988 |
+| Standing instructions, auto-extension and auto-refinance | 5 | 1,527 |
+| Swap-to-repay and limit-order intents | 7 | 1,362 |
+| Signed offers | 3 | 891 |
+| Backstop | 5 | 860 |
+| Aggregator adapters | 5 | 801 |
+| Internal match | 3 | 651 |
+| Listed lender sale | 2 | 539 |
+| Rate link and floating rates | 5 | 390 |
+| Borrower offset route | 1 | 358 |
+| Consolidation | 2 | 347 |
+| Discounted liquidation route | 2 | 250 |
+| Paid notifications and priority routing | 3 | 188 |
+| **Total later** | **116** | **32,851** |
+
+Loans on collateral without a price have no files of their own: they are branches inside offers, loan opening and default, and the refactor removes them from the phase 1 build and measures what that removes. Flash loans and the rate auction are designed and not on main.
+
+### 4.3 The two additions
+
+**Phase 1a, NFT rentals.** A rental has no files of its own. About 800 lines in 20 phase 1 files name a rental, and the branches around them are estimated at 1,000 to 1,500 lines; the refactor separates them and the manifest then gives the figure. Its review is a delta on phase 1 code, in three places:
+
+- the vault: the renter writes and reads (the per-rental rows, the user and expiry answers) and the factory's route to them;
+- repayment and early close: the daily deduction from the prepaid rent, the buffer, and the renter reset;
+- default: the return of the rented token and the transfer of what is owed.
+
+Offer creation, acceptance and the loan record carry the rental's fields. In the phase 1 build an offer whose lent asset is an NFT is refused at creation by name, and those branches are absent.
+
+**Phase 1b, the token's fee discounts and recycling.** Phase 1 charges every fee with no hold discount. Three places in phase 1 code reach this feature today:
+
+1. the tier record refresh inside every tracked balance write;
+2. the lender entry stamp on every mint and transfer of a lender position;
+3. the discount read where a fee is sized, at acceptance and at settlement.
+
+Leaving them out is cleaner than a switch. Each becomes a named extension point (section 4.6): "a tracked balance changed", "a lender position has a holder", and "the fee discount for this party". With nothing installed the first two do nothing and the third answers zero. The third changes the size of a fee, so its bound is phase 1 code and class A: the answer is clamped to the coded ceiling whatever is installed. A lender position opened before 1b is installed has no entry stamp and so reads as no discount, which is the existing rule for an entry that names someone else.
+
+### 4.4 How "top tier only" is held on the chain
+
+By the tier rule, never by a list of named assets. The code already gives every vault a risk access level whose default admits only top-tier legs, and decides "top tier" from the asset's standing: a quote asset of the price sources, the wrapped native asset, or an asset whose own depth earns the top liquidity tier. Phase 1 holds the scope by two things:
+
+- **One setting inside coded limits:** the highest risk access level a vault may hold. In the phase 1 build its coded ceiling is the default level, so no vault can raise its level and no leg below the top tier is admitted at loan opening.
+- **The branches for lower tiers and for collateral without a price are absent** from the phase 1 build, so the ceiling is not the only thing between a user and unreviewed code.
+
+Raising the ceiling arrives with the later phase's code, as a replacement under the long wait with its own review. An asset enters or leaves the top tier by the tier rule and its published grounds alone.
+
+### 4.5 What the table leaves to decide
+
+Placements the rule does not settle by itself, proposed here and confirmed by the owner with the table: interest by period stays in (it is inside the repayment files and a loan's terms may carry it); the split liquidation route stays in beside the single route because both sell through the one forced-sale host; partial withdrawal of collateral and adding collateral stay in as safety for the borrower; the lender exit (takeover at face value and the direct sale) moves into phase 1 from the earlier phase table, with the listed sale later.
+
+### 4.6 Left out means not deployed
+
+A later feature is absent from the phase 1 contracts. It is not present and switched off. The refactor (#3926) arranges the code so that this holds:
+
+1. **A phase manifest.** One file lists every contract and facet with its phase. The deploy script cuts only the facets of the phases named for the run. The audit scope, the line counts and the deploy all read this one file.
+2. **Storage per feature.** A feature's stored figures live in its own namespace. The shared storage struct carries no field of a feature that is not deployed.
+3. **No call into an absent feature.** A check reads the compiled bytecode of the phase 1 set and refuses a selector of a later-phase function, the way the numeraire host's consumers are found today. Where phase 1 code must notify a later feature (a reward hook, a tier record), it calls a named extension point. The list of extension points is short, is in the manifest, and each states what it does when nothing is installed. An extension point never moves funds and never gates a close-out. One may change the size of a fee, and then only inside a ceiling that is phase 1 code (section 4.3).
+4. **Adding a later phase** is a cut through the timelock under the long wait, with its own audit. It adds facets and its own namespace, and changes no phase 1 facet. Where a later feature needs a change inside a phase 1 facet, that is a replacement of audited code and is treated as one: its own review and the long wait.
+5. **A test per phase.** The whole test catalogue for phase 1 passes on a Diamond built from the phase 1 manifest alone.
+
+## 5. The change table
+
+### 5.1 The four classes
+
+Every thing that can change is in exactly one class.
+
+| Class | Meaning | What a user is told |
+| --- | --- | --- |
+| **A. Fixed for good** | No call by anyone changes it. A different rule is a new deployment that users choose to move to. | It cannot change. |
+| **B. Replaceable by a guarded step** | Code or a pointer that can be replaced only through a published proposal, a long wait, and a route to cancel. For vault code, the owner also chooses when their vault moves. | What can change, how long you have to react, and how to leave first. |
+| **C. A setting inside limits written in the code** | A figure a role may set between a floor and a ceiling that are class A. | The range, the present value, and the wait before a change takes effect. |
+| **D. A switch** | A feature or a route turned on or off. The first switch-on waits the long wait; a restart of something already started may be faster where the timelock's fixed list says so. | What each switch stops, and that close-outs and withdrawals have none. |
+
+**A guarantee is only as strong as the code that holds it.** A limit written in a contract that can be replaced is fixed against every setter, but not against a replacement of that contract: a new facet, or the initialiser a cut may run, can write past it. So the table records, for every class A and class C row, **the contract that enforces it**, and the row's class is read together with that contract's own class:
+
+- A limit enforced by a contract no one can replace is class A outright.
+- A limit enforced inside replaceable code is **fixed against every setting and switch, and changeable only by replacing that code** under class B's proposal, long wait and cancel route. The table says exactly that, and the users' page does too. It becomes class A outright on the day the lock step for that code is taken.
+
+### 5.2 Fixed from the first day
+
+Enforced by contracts that are not upgradeable, so class A outright:
+
+- The position token's core: who holds a position, and the rule that a payout follows the holder.
+- The shortest wait before any code change: the floors in the vault code switch, the registry, the position token and the timelock.
+- The vault code switch, the registry and the timelock's own rules.
+- The owner's pin on their vault's code, within the limits the vault code switch fixes: new vault code cannot reach a pinned vault before those limits allow, so the owner has that time to withdraw their free balance under the code they know.
+- The lock steps of section 5.4 that live in those contracts (steps 3 and 4), and the closing of the cut itself (step 5).
+
+Enforced inside the lending logic or the vault code, so fixed against every setting and changeable only by a code replacement under the long wait, until that code is locked:
+
+- The highest fee each fee setting can reach, and the limits of every other class C setting.
+- The longest pause before the escape withdrawal opens.
+- The rule that no role and no pause can stop an owner withdrawing what no loan or open commitment holds.
+
+**The refactor moves what it can from the second list to the first.** For each limit in the second list the refactor design states whether it can be enforced at a point the lending logic cannot bypass (the vault code the owner has chosen, for anything that leaves a vault; a non-upgradeable limits contract read by that vault code, for a ceiling), and builds it there where it can. A fee ceiling enforced where the fee leaves the payer's vault holds whatever facet computes the fee. What cannot be moved stays in the second list and is stated as such. The security thread reads that list.
+
+### 5.3 Replaceable under the long wait at launch
+
+- The lending logic: the Diamond's facets, by a cut through the timelock.
+- The vault code: a new version through the vault code switch, with the owner's pin.
+- The price guard: through the registry.
+- The position token's replaceable components.
+
+### 5.4 Locking in steps
+
+Each lock is a one-way step on the chain, with conditions published before launch. Each is part of the phase 1 audit, so locking later needs no new code. A lock step takes no argument that could widen anything, is callable only through the timelock under the long wait, and emits one event.
+
+| Step | What it closes | Published condition |
+| --- | --- | --- |
+| 1. Narrow a setting | A class C limit moves inward (a ceiling down, a floor up), and no setter can widen it again. Offered per setting. | Any time; it only tightens. |
+| 2. Retire a switch | A switch that is off can no longer be turned on, or a restriction that is on can no longer be turned off, by any setter. | When the feature is withdrawn, or the restriction is made permanent. |
+| 3. Lock the vault code | The vault code switch takes no new version. Vaults keep the versions registered; the owner's pin still chooses among them. | A stated quiet period with no critical fix to vault code after the last audit phase that touches vaults. |
+| 4. Lock the price guard pointer | The registry takes no new price guard. The guard's own sources stay under its own delayed changes and limits. | After the unit of account's guarded change has been exercised or declined for good. |
+| 5. Lock the lending logic | The Diamond's cut is closed. | A stated quiet period after the last phase is live with no critical fix, restarting on each critical fix. |
+
+**Steps 1 and 2 are as strong as where they are recorded** (section 5.1). A narrowing or a retirement recorded in the Diamond's own storage binds every setter at once, but a later cut could still write past it; it is permanent only once step 5 is taken. One recorded in a non-upgradeable contract and enforced at a point the lending logic cannot bypass (section 5.2) is permanent on the day it is taken. The table states which, per setting and per switch, and no published text calls a step 1 or step 2 "for good" before that is true.
+
+Step 5 is whole or nothing, because a facet shares the Diamond's storage. It is therefore the last step, and it waits for the last phase. Two consequences the refactor must weigh, and report on before the structure is fixed:
+
+- **The core should not wait for the last feature.** Where a later feature can live in its own contract, with a narrow, registry-listed power over the Diamond instead of a facet inside it, the lending core can be locked while that feature is still young. The refactor design states, per later feature, whether it can be built that way and what power it would need. The security thread reads that list.
+- **What a locked Diamond still allows** is exactly classes C and D inside their class A limits, which is why step 1 and step 2 exist: by the time the cut closes, every limit has been narrowed to what the platform will live with.
+
+The quiet period's length and the definition of a critical fix are published with the table. The earlier ruling stands: six months, restarting on a critical fix.
+
+### 5.5 The table as a file, and its check
+
+- **One file**, `contracts/change-table.json`, with one row per route by which anything can change: the contract, the function, who may call it, what it changes, its class, its wait, its cancel route, and for class C the constants that bound it.
+- **Every row states its reach** as a set, one entry for each holder that can use the route independently, each entry one of five kinds with its own wait, so a reader sees at a glance what a set of signers can do without a wait: *through the timelock* (proposed by the administration wallet, takes effect after the row's wait, can be cancelled); *the administration wallet alone* (no wait); *the pause wallet alone* (no wait; each such row says what it stops or withdraws, and one of them does more than stop: while the platform is paused, the pause wallet can withdraw a vault code version at once, which moves vaults on it to a successor that is already registered and seasoned, never to new code); *no signer* (the route is open only to a named contract of the platform, or to an account's own owner for that account, such as an owner's request to pin their vault's code, which the vault code switch accepts only from the Diamond on the owner's signature; the row names which, and no wallet of the platform can use it); *anyone, once ready* (the route is open to any caller but can only apply something that was already proposed and has finished its wait, so it decides nothing: the timelock's execution of a ready operation, where the executor is open, and the application of an owner's matured pin request; the row names the route that proposed it and the wait that came before, and the check refuses the kind for a route that can start, choose or shorten anything). The kinds are the kinds of declared caller, so a route whose caller fits none of the five fails the check and gets a new kind by review; it is never forced into one that misdescribes it. A route that more than one holder can use on its own carries an entry for each. The timelock's cancel is the plain case: the administration wallet and the pause wallet each hold the cancelling role and each can cancel a queued operation without a wait, so the row carries both entries and appears in both groups. No entry is dropped because another holder also has the power, and none implies a wait its holder does not have. The reach is derived from the route's declared callers, checked below against every holder the chain shows, so it cannot say more or less than the code does. The rendered table groups rows by reach, a row appearing once in each group it has an entry for, and leads with the administration wallet's group, because that is the list a careful reader asks for first. The aim is that this group is empty for anything that changes code, a pointer, a limit or a fee; each row left in it carries its reason, and the launch check refuses a row found there that the file does not list.
+- **The routes are found by the compiler, not by hand.** A script reads the AST of every contract in the phase manifest and lists: every function whose caller is restricted to a role, an owner or a named contract and that writes storage; every upgrade authorisation; every proxy, beacon or pointer whose target can be set; every `delegatecall` whose target is not fixed; every self-destruct. A route with no row fails the check. A row with no route fails it too.
+- **Class A is checked, not claimed.** Every class A and class C row names the contract that enforces it. For each thing listed as fixed outright, the script shows there is no writer: no setter, no upgrade route on the enforcing contract, no initialiser that can run again, and no `delegatecall` from it to a target that can change. A row whose enforcing contract is replaceable is refused as class A outright and must carry the "until locked" form of section 5.1. For each class C row it shows the setter refuses a value outside the named constants.
+- **Each route is checked against the caller its row declares.** The script reads the route's actual authorisation from the code (the role, the owner, or the named contract its guard admits) and refuses a row whose declared caller differs. A route restricted to a named contract, such as the position token's mint or the vault code switch's pin request, which only the Diamond may call, is correct when the row names that contract; its own change routes are the rows of the contract that calls it.
+- **The wait is checked on the chain, by what each row declares.** Every row declares who holds its caller's place on a live network, and the launch check reads the contract on each network and refuses a holder that differs, a wait below the row's, or a current value outside its limits. Three kinds of row, each with its own rule:
+  - *A change to a governed contract* (declared caller a role or an owner on any contract other than the timelock): the holder must be the timelock, so the change waits. The only exceptions are rows that declare a faster holder by name and whose effect the row states in full: a guardian's pause, a cancel, and the guardian's withdrawal of a vault code version while the platform is paused, which can move vaults only onto code already registered.
+  - *The timelock's own control routes* (schedule, execute, cancel, and the grant of those roles): the holders are the ones the row declares, which are not the timelock for scheduling, executing and cancelling. A proposer is the governance multi-signature wallet, since something outside the timelock has to queue an operation. The check refuses any holder of those roles beyond the declared ones, a delay below the row's floor, and a role-granting power held by anything but the timelock itself.
+  - *A route restricted to a named contract*: the address held must be that contract.
+- The check runs in the pre-deploy gate beside the permissionless-steps check, with fixtures.
+
+The security thread reads the generated list of routes when it is first drafted, before the classes are argued.
+
+### 5.6 Words for users
+
+The page that states this to users is generated from the file. It says, per part: what can change, who can propose it, how long users have to react, how a user leaves before it takes effect, and the condition under which the part becomes permanent. It never says a part is "immutable" without that sentence, and it never says the platform as a whole is. A limit held inside replaceable code is described as "cannot be changed by any setting; could change only with a code replacement, which waits the long wait", never as fixed for good, until the code that holds it is locked. A locked part says when it was locked, with the transaction.
+
+## 6. The audit pack
+
+One folder, generated, that a reader finishes in ten minutes and can go deeper from:
+
+1. **One page:** what the platform is, the phase 1 rule, the size, what is fixed and what can change, and where everything else is.
+2. **The scope:** the phase manifest rendered as the table of section 4.2, with line counts produced by one script at the audited commit, and the list of extension points.
+3. **The change table**, rendered, with the lock steps and their conditions.
+4. **A threat summary:** per domain, the count of threats and how each is answered (a never statement, a refusal, or a recorded acceptance). Ids and counts only.
+5. **The specification:** the canonical folder, with the trace figures: statements, statements tested, paths covered.
+6. **The test catalogue** and the gap table.
+7. **The timeline** of section 7.
+8. **The review record:** per unit of code, which of the four review marks it holds. Counts only; no finding is in the pack.
+9. **How to build and run:** the commit, the toolchain pins, the commands.
+10. **Team and key holding:** who can propose a change and who can stop one, stated as it is on the day the pack is built. For the administration multi-signature wallet: the number of signers and the threshold, the kind of key each signer holds, that the keys are kept apart, any relation between signers (signers who are related parties are stated as such, never left for a reader to find), whether any signer is outside the team, and the stated point at which an outside signer joins. For the pause role: that it is a separate wallet with separate holders, and exactly what it can do without a wait, taken from every change table row whose reach includes it and not from a summary. It can pause, cancel where a row gives it a cancel, and, while the platform is paused, withdraw a vault code version in favour of one already registered; it cannot register code or set a pointer, a limit or a fee. No one employed by a firm reviewing the code holds a key. The text comes from the owner's record and is published with the pack; until then it is not in the repository.
+
+The pack is one document, reused unchanged for every funding programme and every review firm. It is built at the baseline tag after the refactor and rebuilt at every audited commit. Funding programmes read the exact scope with line counts, the maturity of the work and the timeline, so those three lead the first page. The register rows this adds are in `CanonicalSpecDesign.md` section 22, rows C1 to C5.
+
+## 7. The timeline
+
+Estimates on 2026-11-30, each with what it depends on. They are estimates and not commitments (owner decision 2026-11-30): a later date is acceptable, and no date is met by lowering quality. A point is reached when what it depends on is true, never because its estimated date has come. They are published in the pack with the same caveats and revised when a dependency moves.
+
+| Point | Estimate | Depends on |
+| --- | --- | --- |
+| The baseline tag before the refactor | mid December 2026 | Every wave of the November batch merged, the fresh testnet deploy and its rehearsal passing |
+| The end of the refactor (phase 1, 1a and 1b) | mid February 2027 | About 50,000 lines rebuilt in a new structure under the differential run against the tag; the change table and the lock steps built with it |
+| The freeze | early March 2027 | The coverage pass and the register's tag rows closed on the refactored code |
+| The start of the review of phase 1 | mid March 2027 | The firm's calendar; phase 1a and 1b follow as deltas |
+
+The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
+
+### 7.1 Funding applications on the timeline
+
+Which programmes are applied to, and their terms, are in the owner's private record (register row C5). The pack and this design carry only the order and the rules, so the same text serves every application.
+
+Every step is tied to an event, not to a date, so a later timeline moves the applications with it and none goes out on work that is not ready.
+
+| Step | The event that opens it | Depends on |
+| --- | --- | --- |
+| First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | The baseline tag before the refactor, cut after the fresh testnet deploy | The first application's snapshot, below |
+| A programme that pays part of the first review and starts about a month after approval | The freeze, about a month before the review starts. The review's start is booked to leave that month | The firm on that programme's list |
+| A subsidy that pays a share of the review fee | The freeze | The firm on that subsidy's list |
+| A programme that can cover later phases, where it is closed today | Its next opening, aimed at phases 1a and 1b | The phase 1 review under way |
+| Partner discounts | The fallback | None |
+
+**The first application's snapshot.** The pack of section 6 is generated on the refactored code, so it does not exist at the baseline tag, and the first application does not wait for it. It carries a snapshot made at that tag from the reports section 9 allows on today's tree: the phase manifest as a report (every contract placed in one phase, with line counts from the count script at the tagged commit), the scope table rendered from it, and the estimates of this section. The snapshot is labelled as taken before the refactor, says that the sizes are of the code as it stood then and that the review is of the refactored code at a later commit, and is replaced by the generated pack when that exists. It claims nothing the reports do not show: it has no change table and no results of the leave-out check, since both are built with the refactor. Register rows C1 and C4 stay tied to the tag the review is made at; the snapshot closes neither.
+
+Every programme the platform qualifies for is applied to (owner decision 2026-11-30), under the rules below.
+
+Rules, the same for every application:
+
+- Every application states all other funding applied for or received.
+- No cost is claimed twice. Where two programmes reduce the same fee, each is asked in writing whether it combines with the other; if they do not, the larger is taken.
+- A firm is engaged only if it is on the list of every programme that is to pay toward its fee.
+- No term may restrict the platform on any other network. A programme that asks for that is declined.
+- Line counts and dates in an application are the pack's, at a named commit.
+
+### 7.2 Networks
+
+The launch set is six mainnet networks: Ethereum, Base, Polygon, Arbitrum, Optimism and BNB Chain (the sixth by owner decision on 2026-11-30). The contract code is the same on every one, so the scope table and its line counts do not depend on the network count. What differs per network is configuration, which the launch check reads: the price sources, whether a sequencer setting exists, the sale routes, the token lane to Base. The pack lists the networks and states that difference in one paragraph.
+
+## 8. Tests
+
+1. The line-count script: a fixture tree with known counts; a file in no phase fails; a file in two fails.
+2. The leave-out check: a phase 1 facet calling a later-phase selector fails; an extension point passes only when listed.
+3. The phase 1 Diamond: the phase 1 test catalogue passes on a Diamond built from the phase 1 manifest alone; every extension point is exercised with nothing installed.
+4. The change-table check: a new role-gated setter with no row fails; a row whose function is gone fails; a class A row with a writer fails; a class C setter that accepts a value outside its constants fails.
+5. Each lock step: callable only through the timelock; one-way (a second call and any reverse are refused); after it, the closed route is refused by name; nothing else changes.
+6. The owner's reach: with every switch off, the platform paused past the escape period, and a code replacement proposed, an owner withdraws their free balance.
+7. The users' page: every row of the file appears; the refused word check passes.
+
+## 9. What is built, by whom
+
+| Part | Card |
+| --- | --- |
+| The phase manifest, the line-count script and the leave-out check | #4111 |
+| The change table file, the route finder and its checks | #4112 |
+| The lock steps, in the vault code switch, the registry, the settings and the Diamond | #4113 |
+| The audit pack and the users' page | #4114 |
+
+All four are built with the refactor (#3926). The manifest and the route finder can be started on today's tree as reports, like the refactor's five reports.
+
+## 10. Alternatives considered
+
+- **Audit everything at once.** More than 83,000 lines, a quarter of it the reward programme, which a first loan does not need. The cost and the time rise, and the first users wait for features they do not use.
+- **Deploy everything and switch later features off.** A switched-off feature is still code in the audited contracts and still shares their storage. It has to be audited or trusted.
+- **Make everything fixed at launch.** No fix is possible for a fault found in the first months, and the only remedy is asking every user to move.
+- **Keep everything replaceable for good, behind the wait.** Users must trust the proposers for ever, and the wait only helps those who watch.
+- **Lock facet by facet.** A facet shares the Diamond's storage, so a single open cut reaches everything. It reads as safety and gives none.
+- **Hold "top tier only" by a list of approved assets.** That is asset gating, which the platform's principles refuse. The tier rule already decides it.
+- **Keep the discount, the tier refresh and the entry stamp in phase 1 behind a switch.** The code would be in the reviewed contracts and in every balance write. Three extension points are smaller and say what happens with nothing installed.
+- **A hand-kept list of what can change.** It is wrong the first time a setter is added. The compiler finds the routes.
+- **Write the lock steps when they are needed.** Then locking is itself a code change to audited contracts, and for the vault code switch it is impossible, since that contract cannot be replaced.
+
+## 11. Recommendation
+
+Scope phase 1 by the one-loan rule on top-tier assets, hold that by the tier rule, and leave later features out of the deployment, with rentals and the token's discounts as two deltas. Generate the list of change routes from the compiler, class every row, and put the five lock steps into the phase 1 code. Have the refactor report, per later feature, whether it can live outside the Diamond so that the core's lock need not wait for it.
+
+## 12. Open items
+
+1. The placements of section 4.5, confirmed with the table.
+2. The measured size of phase 1a once the refactor separates the rental branches.
+3. The quiet period for the vault code lock, and the wording of "critical fix".
+4. Per later feature: inside the Diamond or its own contract (the refactor design, read by the security thread).
+5. The generated list of change routes, read by the security thread before the classes are set.

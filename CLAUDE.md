@@ -1813,11 +1813,15 @@ the handover gate refuses a canonical chain whose token guardian is not the
 Pauser Safe. A paused inbound reverts; CCIP records it as a failed
 message, manually re-executable once unpaused, so nothing is lost.
 
-**Chain scope (Phase 1)**: Ethereum, Base, Polygon, Arbitrum, Optimism.
-BNB Chain is **testnet-tier only** (a cross-chain mirror / rehearsal
-network), NOT a Phase-1 mainnet target — the FunctionalSpecs
-(`ProjectDetailsREADME.md`, `TokenomicsTechSpec.md` §10) are the source
-of truth for the mainnet set. zk-rollup chains and Solana are out of scope.
+**Chain scope (Phase 1)**: Ethereum, Base, Polygon, Arbitrum, Optimism and
+BNB Chain. BNB Chain joined the mainnet set by owner decision on 2026-11-30;
+it was testnet tier only before, and the FunctionalSpecs
+(`ProjectDetailsREADME.md`, `TokenomicsTechSpec.md` §10) still say so until
+the owner's list of specification lines is applied. It adds no contract
+code: it is a mirror network for VPFI (Base stays canonical) and a full
+lending network, and it has no sequencer, so the sequencer rules do not
+apply there. Its launch rows are #4116. zk-rollup chains and Solana are out
+of scope.
 
 Full detail in
 [`docs/DesignsAndPlans/LayerZeroToChainlinkCcipMigration.md`](docs/DesignsAndPlans/LayerZeroToChainlinkCcipMigration.md).

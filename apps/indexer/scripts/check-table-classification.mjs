@@ -125,6 +125,7 @@ export const CLASSIFICATION = {
   activity_events: { class: 'replay-derived', reason: 'append-only chain audit feed' },
   chain_event_log: { class: 'replay-derived', reason: 'every platform contract log, the full event record (#3921)' },
   settings_history: { class: 'replay-derived', reason: 'settings changes with the settings read at each block (#3921)' },
+  statement_prices: { class: 'replay-derived', reason: "the price guard's answer at each block holding a money event, read by the scan (#4103)" },
   facet_history: { class: 'replay-derived', reason: 'the Diamond routing changes, from DiamondCut (#3921)' },
   oracle_snapshot_state: { class: 'replay-derived', reason: 'chain-read snapshots' },
   liquidity_confidence: { class: 'replay-derived', reason: 'chain-read derivation' },

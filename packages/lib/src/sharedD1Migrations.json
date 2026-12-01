@@ -109,5 +109,6 @@
   "0130_ledgers_last_event.sql",
   "0131_service_errors.sql",
   "0132_rate_curve_daily.sql",
-  "0133_terms_acceptance.sql"
+  "0133_terms_acceptance.sql",
+  "0134_statement_prices.sql"
 ]

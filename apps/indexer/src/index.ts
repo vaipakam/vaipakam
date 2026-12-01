@@ -75,6 +75,7 @@ import {
 } from '@vaipakam/lib/d1Maintenance';
 import { handleApiIndex } from './apiIndex';
 import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
+import { handleStatement, handleStatementPreflight } from './statement/route';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
@@ -861,6 +862,18 @@ const worker = {
       if (m) {
         if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
         if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    // ─── /statements/{address} ──────────────────────────────────
+    // #4103 — one wallet's activity statement (CSV or JSON). An app read for
+    // the connected wallet, not part of the public feed catalogue.
+    {
+      const m = url.pathname.match(/^\/statements\/([^/]+)$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleStatementPreflight();
+        if (req.method === 'GET') return handleStatement(req, resolved, m[1]);
         return new Response('Not found', { status: 404 });
       }
     }

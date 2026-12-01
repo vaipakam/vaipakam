@@ -180,6 +180,7 @@ import {
   type ProtectionRoleLog,
 } from './protectionRoleScan';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
+import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
@@ -2635,6 +2636,7 @@ async function runChainPass(
     // #3921 — the settings history's values, after the pending lane (which
     // users read) and before the heal lanes (which take what is left).
     await fillSettingsHistoryStep(env, budget, chainId, client, diamond, lastBlock);
+    await fillStatementPricesStep(env, budget, chainId, client, diamond, lastBlock);
     const quietHeal = await runHealLanes(
       client,
       diamond,
@@ -2852,6 +2854,18 @@ async function runChainPass(
     // A block that carries only other platform contracts' logs runs no
     // handler: none of them reads those contracts.
     const done = logs.length > 0 ? await handleBlock(blockNumber, logs) : EMPTY_BLOCK_RESULT;
+    // #4103 — the pending price rows of the block's money events, after the
+    // handlers so a loan's stored opening names its assets. Keyed, so a block
+    // recorded again changes nothing; read later by `fillStatementPricesStep`.
+    if (logs.length > 0) {
+      await recordBlockPrices({
+        db: env.DB,
+        chainId,
+        blockNumber: Number(blockNumber),
+        blockAt: blockTimestamps.get(blockNumber)!,
+        logs,
+      });
+    }
     return done;
   };
 
@@ -3247,6 +3261,7 @@ async function runChainPass(
   // the pending lane (which users read), before the heal lanes (which take
   // what is left).
   await fillSettingsHistoryStep(env, budget, chainId, client, diamond, scanTo);
+  await fillStatementPricesStep(env, budget, chainId, client, diamond, scanTo);
   const { detailRefreshes, loanDetailRefreshes, ledgerSettledLoanIds } =
     stoppedAt === null
       ? await runHealLanes(
@@ -8502,6 +8517,42 @@ async function fillSettingsHistoryStep(
     });
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: settings history fill failed`, redactedError(err));
+  }
+}
+
+/** #4103 — what one block's price read costs: the batched multicall
+ *  (external) and the row update (D1). */
+const PRICE_READ_COST: Cost = { external: 1, d1Queries: 1 };
+/** Blocks of statement prices read per pass at most. */
+const PRICE_FILL_BLOCKS_PER_PASS = 8;
+
+/**
+ * #4103 — read the statement's pending prices at or below `through`
+ * (`statement/prices.fillStatementPrices`), one batched read per block, while
+ * this pass affords another read and the scan's tail. Fail-open like the
+ * settings history: no cursor or route waits on it, and a block not read now
+ * is read by a later pass (the statement says "pending" meanwhile).
+ */
+async function fillStatementPricesStep(
+  env: Env,
+  budget: TickBudget,
+  chainId: number,
+  client: PublicClient,
+  diamond: Address,
+  through: bigint,
+): Promise<void> {
+  try {
+    if (!affords(budget, plus({ external: 0, d1Queries: 1 }, SCAN_TAIL_RESERVE))) return;
+    await fillStatementPrices({
+      db: env.DB,
+      chainId,
+      throughBlock: Number(through),
+      maxBlocks: PRICE_FILL_BLOCKS_PER_PASS,
+      canRead: () => affords(budget, plus(PRICE_READ_COST, SCAN_TAIL_RESERVE)),
+      read: (blockNumber, assets) => readPricesAt({ client, diamond, blockNumber, assets }),
+    });
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: statement price fill failed`, redactedError(err));
   }
 }
 

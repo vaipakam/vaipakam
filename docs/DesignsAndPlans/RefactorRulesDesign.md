@@ -49,6 +49,24 @@ Decided by the owner on 2026-11-22:
 3. **No location text in errors.** A unique reason plus a generated catalogue
    gives the place without the contract size, the gas, or the staleness.
 
+Decided by the owner on 2026-11-30, the order that settles a conflict
+between two goals during the pass:
+
+4. **Security first.** No change in the pass may weaken a guard, widen who
+   can reach a function, or remove a check, whatever it saves.
+5. **Then a simple structure that reads well**, with NatSpec on every
+   external function and a worked example where a rule has figures. A review
+   is priced and paced by lines and by how hard they are to follow, so
+   clarity is worth more than a saving.
+6. **Then gas, where it costs no clarity.** A gas change that makes code
+   harder to follow is taken only with a measured saving from the gas suite
+   written in the pull request, on a user action that is run often, and
+   never on a guard. Where the reader and the meter disagree and no
+   measurement is given, the reader wins.
+
+This order ranks goals when they conflict. It does not reorder the work of
+section 5.2, where roots are fixed before details.
+
 ## 3. The order of work
 
 | Stage | When | What |

@@ -386,7 +386,7 @@ const EXCLUDED_PREFIXES = [
  */
 const PINNED = new Map([
   [".github/scripts/README.md", [2, "TOOLING — documents this gate and quotes the dead names as examples — digest re-pinned #1734: both mentions unchanged; the scope paragraph above them was rewritten for the prose-only scope", "3b4122c91eaa"]],
-  ["CLAUDE.md", [13, "RETRACTION — the \"VpfiBuyAdapter — REMOVED\" section, the cross-chain note and the omit-keys note, each naming the removed flow to say it is gone (triaged #1728)", "08e6f3bd456f"]],
+  ["CLAUDE.md", [13, "RETRACTION — the \"VpfiBuyAdapter — REMOVED\" section, the cross-chain note and the omit-keys note, each naming the removed flow to say it is gone (triaged #1728)", "75af7d6a8f3d"]],
   ["SECURITY.md", [3, "RETRACTION — the CCIP section's note that there is no purchase surface and the removed contracts are out of scope; #1728 took them out of the live scope lists", "8f06034746ef"]],
   ["apps/agent/README.md", [2, "RETRACTION — #1651 notes where the buy-watchdog responsibility stood (triaged #1728)", "abf12c10c2e6"]],
   ["apps/www/src/content/whitepaper/Whitepaper.en.md", [3, "LIVE-TEXT — user-facing; verify against the §8 supersede banner before raising", "285f32e0bdcf"]],
