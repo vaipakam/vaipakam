@@ -1,3 +1,35 @@
+# Release Notes — 2026-11-30
+
+Three changes landed. The deploy plan now records the owner's decision to leave the old testnet offers and loans behind, so a fresh deploy no longer stops at its first contracts phase. And a wallet's activity statement arrived in two parts: the index now serves each wallet's payments and receipts for a period, with the value at the time where it holds a price, and the app has a statement page that shows them, explains every empty cell, and downloads them as CSV or JSON.
+
+## Local testing — the deploy plan carries the decision to leave old offers and loans behind (PR #4094)
+
+The fresh deploy replaces the testnet Diamonds, which still hold open offers and loans. The deploy script's contracts phase refuses to replace such a Diamond unless the operator passes a flag stating that the old state is left behind. The owner decided to leave it behind for this deploy, but the generated plan never passed the flag. So a fork rehearsal of the batch head stopped at the first contracts phase, and the real deploy would have stopped at the same point.
+
+The desired-state file now records that decision, with its reason, in a new `priorDiamonds` entry. The plan passes the flag to each chain's contracts phase only when the file records it. Leave the entry out and the plan omits the flag, so the phase refuses as before. The check refuses any other value, and an entry with no reason.
+
+Advances #3911.
+
+_Committed 2026-11-30 07:06 UTC (b6a628bef)._
+<!-- assembled-fragment: 3911-plan-orphans-prior-diamonds.md sha256=3211fe123c57faddfb01b5a6208682d93bdc3dc2497f95921ead698742994086 -->
+
+## App — The activity statement page
+
+The app now has a statement page, reached from Activity. It lists the connected wallet's payments and receipts on the network it is reading, for a period of up to one year. There is one row for each money event, with the amount, the value at the time where the index has a price, and the loan and transaction it belongs to. The reader picks a period from a preset (last 30 days, last quarter, this year so far, last year) or two days of their own, and can narrow it to one asset or one loan. A period over one year is refused on the page with its reason, before anything is asked.
+
+Everything the page shows is the index's own figures; the page computes none. Where a cell is empty, the page gives the index's reason: a price not kept for that event, not read yet, not trusted at that block, no price for the asset, or an amount no event states (the opening fee, a loan sale's price, a full swap-to-repay's receipt). A row whose party the index derived from who held the loan side says "Derived", a row where two holders fall in the same second says it is a tie, and a lender receipt that leaves an earlier holder's seller claim open says that part of it goes to that holder later. The statement's own limits (how far the index has read, an event it could not read) are listed above the table. Totals cover the whole period, per asset and direction, and say when they are incomplete.
+
+With a loan chosen, the page also shows that loan in the period: the wallet's sides, the terms, when it opened, the due date its opening stated, whether it was still open at the end or when and how it ended (repaid, defaulted or liquidated, settled, or closed by an internal match), and any seller claim: what was paid on it while the loan was open, and each close apart, as it paid (in its own asset, the collateral for a close in kind) beside what the claim still owed then before and after the fee, never added together. A date the index does not hold says so. It does not state an amount held for the lender, because the index cannot substantiate that figure from events; the loan's own page reads it from the chain. Two downloads hold the same rows: a CSV streamed by the index, and a JSON file the page joins from every page of the statement. If a very busy period stops the JSON file early, the page says so.
+
+Every kind of row the index names has its own words, in all ten languages, as do the page's other words. Closes #4103.
+
+The first page of a statement is now its snapshot. A network reconnect no longer reads it again behind the further pages already shown, and any fresh read of it starts the further pages over, so the totals and the rows always come from the same read.
+
+Every "Show statement" is now a fresh read, including one that switches back to a statement shown earlier, and a file still being prepared for a statement that has since been replaced is dropped with the button set back.
+
+_Committed 2026-11-30 23:31 UTC (106b9ebdb)._
+<!-- assembled-fragment: 4103-activity-statement-app.md sha256=142ace3e32ae445fb0b0a1a66c3efe0ef17eef7ddd6634f05eda8ff76aecb126 -->
+
 ## Thread — The activity statement, on the index (PR #4106)
 
 The index can now give any wallet a statement of its activity on one network for a period of up to one year: one row for each money event that moved the wallet's holdings, as a lender, a borrower, a buyer or seller of a position, a keeper or a reward recipient. The read is `GET /statements/{address}` with the network, the period, and an optional asset and loan, in JSON (paged by event, with the whole period's totals on every page) or as a streamed CSV with the columns the design names. It is an app read for the connected wallet and is not part of the public feed. Nothing lists wallets.
@@ -77,3 +109,6 @@ The thirtieth pass applies the same measured-delivery rule to a fallback hand-ov
 The thirty-first pass finds the settlement that a batched seller-claim close reduces by the settlement's own statement: the last terminal statement before the close (a full repayment's or preclose's breakdown, a terminal forced sale, or a settlement stated as one figure). It no longer depends on which events sit beside that statement, so the status change a repayment states between its breakdown and LoanRepaid no longer hides the repayment. A terminal repayment of no interest takes the close for itself, never a partial repayment before it.
 
 The thirty-second pass places a rental's fees with the wallet whose vault paid them: the borrower the loan record names at the time, from the loan's opening and every obligation handover or borrower-side consolidation since. A transfer of the borrower position token on its own no longer moves a daily fee, a rent, a late fee or a kept prepayment onto the new token holder, who paid none of it. Where the index has no opening for the loan, the row is placed with the token holder and marked as such. The same pass reads a loan's seller-claim history once instead of replaying it for every receipt, so a statement with many receipts on one loan builds in a moment.
+
+_Committed 2026-11-30 23:31 UTC (94d4077f2)._
+<!-- assembled-fragment: 4103-activity-statement-index.md sha256=308aa8899262207edbcd00e356a59a17912d73b7ac06d77531033ec52e08d042 -->
