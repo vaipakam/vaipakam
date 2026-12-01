@@ -218,7 +218,7 @@ describe('#642 partial-liquidation re-size helpers', () => {
       const out = await runPartialAttempts(5_000n, route, {
         ...deps().d,
         submit: async () => {
-          throw revert('PartialAfterMaturity');
+          throw revert('PartialAfterGrace');
         },
       });
       expect(out).toEqual({ kind: 'escalate' });

@@ -25,6 +25,7 @@ import {
   runExitRunner,
   skipName,
   sortPreviews,
+  pickDueByHealth,
   VALID_FOR_SEC,
   type ExitDeps,
   type ExitPreview,
@@ -153,6 +154,36 @@ function harness(scene: Scene) {
   };
   return { deps, writes, quoted, simulations, readBlocks };
 }
+
+describe('pickDueByHealth — closest to liquidation first', () => {
+  const hf = (x: number) => BigInt(Math.round(x * 100)) * 10n ** 16n;
+
+  it('attempts the loan at 1.01 before the one at 1.20 when only one fits', () => {
+    for (const round of [0, 1, 2, 3]) {
+      const health = new Map([[1n, hf(1.2)], [2n, hf(1.01)]]);
+      const r = pickDueByHealth([1n, 2n], (id) => health.get(id), round, 1);
+      expect(r.picked).toEqual([2n]);
+      expect(r.deferred).toEqual([1n]);
+    }
+  });
+
+  it('keeps the run rotation among equal health factors, and puts an unread one last', () => {
+    const health = new Map<bigint, bigint>([[1n, hf(1.1)], [2n, hf(1.1)], [3n, hf(1.1)], [4n, hf(1.05)]]);
+    const firsts = new Set<bigint>();
+    for (const round of [0, 1, 2, 3]) {
+      const r = pickDueByHealth([1n, 2n, 3n, 4n, 5n], (id) => health.get(id), round, 2);
+      expect(r.picked[0]).toBe(4n);
+      expect(r.deferred[r.deferred.length - 1]).toBe(5n);
+      firsts.add(r.picked[1]);
+    }
+    expect(firsts.size).toBeGreaterThan(1);
+  });
+
+  it('carries each due loan\'s health factor from the previews', () => {
+    const r = sortPreviews([1n, 2n], (id) => preview({ healthFactor: id === 1n ? hf(1.2) : hf(1.01) }));
+    expect(r.dueHealth.get(2n)).toBe(hf(1.01));
+  });
+});
 
 describe('sortPreviews', () => {
   it('counts loans with an instruction, lists the due ones and names each skip', () => {

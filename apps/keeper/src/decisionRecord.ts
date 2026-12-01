@@ -37,6 +37,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getDeployment } from '@vaipakam/contracts/deployments';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { KeeperD1 } from './env';
 
 /** The five outcomes a decision can have (§4.4). */
@@ -267,9 +268,12 @@ export async function recordedRun(pass: string, fn: () => Promise<void>): Promis
   if (failed) throw failure;
 }
 
+/** A failure as text for the run record and its log line: through the
+ *  shared formatter, never the raw message. A viem RPC error puts the request
+ *  URL, provider key included, near the start of its message, and the record
+ *  is kept for 180 days. Every caller passes the result through `clean()`. */
 function describeError(err: unknown): string {
-  if (err instanceof Error) return `${err.name}: ${err.message}`;
-  return String(err);
+  return redactedError(err, { stack: false });
 }
 
 /** The pass's own switch, as `passIsArmed` judged it. `heldBy` names what

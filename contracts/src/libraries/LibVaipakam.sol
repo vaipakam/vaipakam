@@ -1675,8 +1675,9 @@ library LibVaipakam {
 
     /// @dev #3811 — what one Auto-lend slot last added to its lender's open
     ///      room, and the UTC day its fill window closes (0 = none). A
-    ///      slot's room is capped at `type(uint192).max`, so no sum of rooms
-    ///      can overflow.
+    ///      slot's room is capped at `LibMarketLedger.SLOT_ROOM_CAP`
+    ///      (2^128 - 1), so every sum of rooms, overall and per closing
+    ///      day, is exact.
     struct SlotRoomRecord {
         uint192 room;
         uint64 day;
@@ -9171,10 +9172,11 @@ library LibVaipakam {
         ///      delay). A vault lock cancels every one; bounded by
         ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingGathersOf;
-        /// @dev Borrowing A — per borrowing owner, the borrowings with an
-        ///      exit-instruction change waiting (a protected delay). A vault
-        ///      lock applies the ones already due and cancels the rest;
-        ///      bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        /// @dev Borrowing A — per borrowing owner, the borrowings with a
+        ///      settings change waiting out a protected delay: an exit
+        ///      instruction change, a raise of the renewal limits, or both.
+        ///      A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingExitChangesOf;
         /// @dev #3744 — an open offer's escrow that a step someone else
         ///      triggered could not pay to the holder of the offer's position
@@ -9340,6 +9342,11 @@ library LibVaipakam {
     /// @param extendCaps      The borrower's renewal limits (§6).
     /// @param loans           The stored list, pruned lazily; never longer
     ///                        than the governed cap.
+    /// @param extendCapsPending   A raise of the renewal limits waiting out
+    ///                            the owner's protected delay (switching
+    ///                            them on, or a higher highest rate).
+    /// @param extendCapsPendingAt When `extendCapsPending` takes effect
+    ///                            (0 = none).
     struct Borrowing {
         address owner;
         uint64 settingsVersion;
@@ -9351,6 +9358,8 @@ library LibVaipakam {
         ExitSettings exitPending;
         BorrowerExtendLimits extendCaps;
         uint256[] loans;
+        BorrowerExtendLimits extendCapsPending;
+        uint64 extendCapsPendingAt;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -12399,7 +12408,29 @@ library LibVaipakam {
         returns (uint256 fee)
     {
         Loan storage loan = storageSlot().loans[loanId];
-        return (loan.principal * lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp)) / 10000; // Basis points
+        return lateFeeOnPrincipal(loan, loan.principal, asOfTimestamp);
+    }
+
+    /// @dev The late-fee rate `loan` owes at `asOfTimestamp`, in BPS of the
+    ///      principal it is charged on: {lateFeeBpsAt} measured from the
+    ///      loan's own late-fee start ({LibLoanClock.lateFeeStart}). The one
+    ///      reading of the schedule for an ERC-20 loan; every late fee below
+    ///      is this rate on some principal.
+    function loanLateFeeBpsAt(Loan storage loan, uint256 asOfTimestamp) internal view returns (uint256) {
+        return lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp);
+    }
+
+    /// @dev The late fee on `principalAmount` of `loan`'s principal at
+    ///      `asOfTimestamp` ({loanLateFeeBpsAt}, rounded down). The whole
+    ///      principal for a full settlement ({calculateLateFeeAt}); the part a
+    ///      partial repayment retires after the due date, so retiring the
+    ///      principal in parts never escapes the fee the whole would owe.
+    function lateFeeOnPrincipal(Loan storage loan, uint256 principalAmount, uint256 asOfTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        return (principalAmount * loanLateFeeBpsAt(loan, asOfTimestamp)) / BASIS_POINTS;
     }
 
     /// @dev The late-fee schedule, in BPS of the principal the fee is based

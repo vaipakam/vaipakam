@@ -219,7 +219,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   // ── #3808 borrowings (a group of one owner's loans) ────────────────
   BorrowingOpened: "#3808 — the owner's own grouping of their loans; the app shows it, no inbox row",
   BorrowingLoanAdded:
-    "#3808 — membership of the owner's own borrowing, no row of its own; when it completes a queued gather it updates that gather's `borrowing_gather` row (planGatherUpdates)",
+    "#3808 — membership of the owner's own borrowing, no row of its own; it updates a waiting gather's `borrowing_gather` row: joined when it completes that gather, replaced when it adds the loan to another borrowing (planGatherUpdates)",
   BorrowingLoanDropped: "#3808 — follows the loan's own close or token move, whose event carries the row",
   BorrowingLoanSeparated: "#3808 — the owner's own change to a borrowing; the app shows it, no inbox row",
   BorrowingGatherCancelled:
@@ -613,11 +613,14 @@ export interface GatherUpdate {
 /**
  * #3808 — the in-place updates a scan makes to waiting `borrowing_gather`
  * rows, in chain order: `BorrowingLoanAdded` for the waiting pair marks it
- * joined (an immediate gather has no waiting row, so it changes nothing),
- * `BorrowingGatherCancelled` marks it cancelled, and a later
+ * joined, `BorrowingGatherCancelled` marks it cancelled, and a later
  * `BorrowingGatherQueued` of the same loan marks any earlier waiting row
  * replaced (the contract overwrites the waiting gather without a cancel
- * event). Pure, for the unit test.
+ * event). `BorrowingLoanAdded` into ANY other borrowing also marks a waiting
+ * row replaced: every add clears the loan's waiting gather
+ * (`LibBorrowing.add` → `clearGather`) and emits only the add, so an
+ * immediate gather into C ends a gather still waiting for B (#4096 r7).
+ * Pure, for the unit test.
  */
 export function planGatherUpdates(
   chainId: number,
@@ -638,16 +641,23 @@ export function planGatherUpdates(
     if (state === null) continue;
     const loanId = toLoanId(log.args.loanId);
     if (loanId === null) continue;
-    out.push({
+    const at = {
       chainId,
       loanId,
-      borrowingId: state === 'replaced' ? null : decOf(log.args.borrowingId),
-      state,
       blockNumber: Number(log.blockNumber),
       logIndex: log.logIndex,
       closedAt: blockTimestamps.get(log.blockNumber) ?? nowSec,
+    };
+    out.push({
+      ...at,
+      borrowingId: state === 'replaced' ? null : decOf(log.args.borrowingId),
+      state,
       by: state === 'cancelled' ? addrOf(log.args.by) : null,
     });
+    // An add clears whatever gather was waiting: after the join above has
+    // closed a waiting row for this same borrowing, any row still pending
+    // for the loan was waiting for another borrowing and is replaced.
+    if (state === 'joined') out.push({ ...at, borrowingId: null, state: 'replaced', by: null });
   }
   return out;
 }

@@ -31,7 +31,7 @@ are opposite directions of integration. Both are answered here.
   its keep when a protocol must treat *many heterogeneous yield sources uniformly* downstream —
   which is a yield-tokenization use case, not ours. For us, yield-bearing collateral is an *edge*
   case, not the core flow.
-- **If yield-bearing collateral accrues while escrowed**, the question is *who gets the yield*
+- **If yield-bearing collateral accrues while set aside**, the question is *who gets the yield*
   (borrower / lender / protocol). That's a **policy** decision, not a wrapper-standard problem; a
   thin per-asset adapter that routes accrued yield per policy is sufficient and far less audit
   surface than adopting a whole wrapper standard.

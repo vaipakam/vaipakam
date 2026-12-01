@@ -141,7 +141,8 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
             else LibProtectedAccount.cancelRowsBeforeLock(account, c.lockCount, address(this));
             if (handover || a.cosignOffLockGen < c.lockCount) a.pendingCosignOffAt = 0;
             // Borrowing A — what the owner's borrowings will act on is held
-            // too: every gather and every exit-instruction change waiting a
+            // too: every gather, every exit-instruction change and every
+            // raise of the renewal limits waiting a
             // delay is cancelled, due or not (a lock ends any change that
             // waited but did not apply). Bounded per owner. The index key is
             // the account itself, which a replacement never changes.

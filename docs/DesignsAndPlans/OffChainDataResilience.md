@@ -295,7 +295,8 @@ the date it was last read from the account.** This section used to carry
 its own table of who holds which slot; that table was wrong, along with
 every other copy of the same arithmetic, because none of them could see
 `vaipakam-offchain-data-archive` — a Worker with no source in this
-repository that has been holding a trigger throughout (#1977). A design
+repository that held a trigger until the owner deleted it on 2026-10-28
+(#1977). A design
 doc is a particularly bad place for such a count: it is read for
 planning, months after it was written, by someone deciding whether a new
 Worker fits.

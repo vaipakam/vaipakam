@@ -96,6 +96,9 @@ const Protection = lazy(() =>
 const Activity = lazy(() =>
   import('./pages/Activity').then((m) => ({ default: m.Activity })),
 );
+const Statement = lazy(() =>
+  import('./pages/Statement').then((m) => ({ default: m.Statement })),
+);
 const Vpfi = lazy(() => import('./pages/Vpfi').then((m) => ({ default: m.Vpfi })));
 const Settings = lazy(() =>
   import('./pages/Settings').then((m) => ({ default: m.Settings })),
@@ -240,6 +243,7 @@ export function App() {
         <Route path="/vault" element={<Vault />} />
         <Route path="/vault/protection" element={<Protection />} />
         <Route path="/activity" element={<Activity />} />
+        <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />
         <Route path="/nft" element={<NftVerifier />} />
         <Route path="/nft/:tokenId" element={<NftVerifier />} />

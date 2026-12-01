@@ -2,28 +2,31 @@
  * #3734 — the Terms announcement alert: which wallets are told, once, and
  * what the run says about the rest.
  */
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
 import type { ChainConfig } from '../src/env';
 import type { UserThresholds } from '../src/db';
-import type { EventLedger } from '../src/eventLedger';
 import {
   WALLETS_PER_RUN,
   alertChain,
+  d1TermsAlertStore,
   dailyBudget,
   describeReport,
-  instructionHolders,
   nextLook,
   QUIET_SEC,
   pendingAnnouncement,
   versionsToConfirm,
   type ChainDeps,
   type TermsAlertStore,
+  lookChainsFairly,
+  type ChainReport,
 } from '../src/termsAnnouncementAlert';
+import type { KeeperD1 } from '../src/env';
+import { createSqliteD1 } from './helpers/sqliteD1';
+import { addr, borrowing, fakeClient, NOW, type WalletState } from './helpers/fakeCommitmentChain';
 
-const NOW = 1_800_000_000;
 const CHAIN = { id: 84532, name: 'Base Sepolia', rpc: 'http://x', diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
-const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
 
 describe('pendingAnnouncement', () => {
   it('is null when nothing is announced or its date has come', () => {
@@ -46,31 +49,6 @@ describe('versionsToConfirm', () => {
   });
 });
 
-describe('instructionHolders', () => {
-  const row = (kind: string, loanId: string, owner: string) => ({ kind, args: { loanId, owner } });
-  it('lets the latest row per loan decide, then needs the loan active', async () => {
-    const rows = [
-      row('StandingInstructionsSet', '1', addr(1).toUpperCase().replace('0X', '0x')),
-      row('StandingInstructionsSet', '2', addr(2)),
-      row('StandingInstructionsCleared', '2', addr(2)),
-      row('StandingInstructionsSet', '3', addr(3)),
-    ];
-    const asked: bigint[][] = [];
-    const h = await instructionHolders(rows, async (ids) => {
-      asked.push(ids);
-      return new Map([['1', true], ['3', false]]);
-    });
-    expect(asked).toEqual([[1n, 3n]]);
-    expect([...h!]).toEqual([addr(1)]);
-  });
-  it('is null when the loans cannot be read, and asks nothing when no loan has a set row', async () => {
-    expect(await instructionHolders([row('StandingInstructionsSet', '1', addr(1))], async () => null)).toBeNull();
-    let calls = 0;
-    expect([...(await instructionHolders([], async () => { calls += 1; return new Map(); }))!]).toEqual([]);
-    expect(calls).toBe(0);
-  });
-});
-
 describe('dailyBudget', () => {
   it('reads a positive whole number and says when it falls back', () => {
     expect(dailyBudget(undefined)).toEqual({ value: 500 });
@@ -79,82 +57,18 @@ describe('dailyBudget', () => {
   });
 });
 
-interface WalletState {
-  accepted: number[];
-  offers?: number;
-  autoLend?: boolean;
-  fail?: boolean;
-  /** Position tokens held: [loanId, tokenId]. */
-  positions?: [number, number][];
-  /** The balance the position read reports (defaults to the count). */
-  held?: number;
-}
-
-/** A loan's token ids and which due-date caps are switched on. */
-interface LoanState {
-  status: number;
-  lenderTokenId: number;
-  borrowerTokenId: number;
-  extendB?: boolean;
-  refinance?: boolean;
-  extendL?: boolean;
-  failCaps?: boolean;
-}
-
-/** A fake chain: the announcement, each wallet's reads, the versions in force
- *  and the loans' status. */
-function fakeClient(opts: {
-  announcement?: readonly [number, string, bigint, number, boolean] | 'throw';
-  wallets: Record<string, WalletState>;
-  inForce?: Record<number, bigint>;
-  loanStatus?: Record<string, number>;
-  loans?: Record<string, LoanState>;
-}) {
-  return {
-    async readContract({ functionName, args }: { functionName: string; args?: readonly unknown[] }) {
-      if (functionName === 'getAnnouncedTos') {
-        if (opts.announcement === 'throw') throw new Error('rpc down');
-        return opts.announcement ?? [5, '0x', BigInt(NOW + 86_400), 4, false];
-      }
-      if (functionName === 'getTosVersionInForceAt') return opts.inForce?.[Number(args![0])] ?? 0n;
-      throw new Error(`unexpected ${functionName}`);
-    },
-    async multicall({ contracts }: { contracts: { functionName: string; args: readonly unknown[] }[] }) {
-      return contracts.map((c) => {
-        if (c.functionName === 'getLoanDetails') {
-          const l = opts.loans?.[String(c.args[0])];
-          if (l) return { status: 'success', result: { status: l.status, lenderTokenId: BigInt(l.lenderTokenId), borrowerTokenId: BigInt(l.borrowerTokenId) } };
-          const s = opts.loanStatus?.[String(c.args[0])];
-          return s === undefined ? { status: 'failure' } : { status: 'success', result: { status: s } };
-        }
-        const caps = { getAutoExtendBorrowerCaps: 'extendB', getAutoRefinanceCaps: 'refinance', getAutoExtendLenderCaps: 'extendL' } as const;
-        if (c.functionName in caps) {
-          const l = opts.loans?.[String(c.args[0])];
-          if (!l || l.failCaps) return { status: 'failure' };
-          return { status: 'success', result: { enabled: l[caps[c.functionName as keyof typeof caps]] ?? false } };
-        }
-        const w = opts.wallets[String(c.args[0]).toLowerCase()];
-        if (!w || w.fail) return { status: 'failure' };
-        if (c.functionName === 'getUserAcceptedTosVersions') return { status: 'success', result: w.accepted };
-        if (c.functionName === 'getUserActiveOffers') return { status: 'success', result: Array.from({ length: w.offers ?? 0 }, (_, i) => BigInt(i + 1)) };
-        if (c.functionName === 'getLenderIntentsByOwner') return { status: 'success', result: [[{ active: w.autoLend ?? false }], 1n] };
-        if (c.functionName === 'getUserPositionLoansPaginated') {
-          const p = w.positions ?? [];
-          return { status: 'success', result: [p.map(([l]) => BigInt(l)), p.map(([, tk]) => BigInt(tk)), BigInt(w.held ?? p.length)] };
-        }
-        throw new Error(`unexpected ${c.functionName}`);
-      });
-    },
-  };
-}
-
+/** An in-memory store keyed like the D1 one: per announcement (version and
+ *  date). `seed.alerted` are wallets seen for the default announcement. */
 function memStore(seed: { alerted?: string[]; deliveredToday?: number } = {}) {
   const records: { wallet: string; delivered: boolean }[] = [];
+  const seen = new Map<string, Set<string>>([[`5:${NOW + 86_400}`, new Set(seed.alerted ?? [])]]);
+  const key = (a: { version: number; effectiveAt: number }) => `${a.version}:${a.effectiveAt}`;
   const store: TermsAlertStore = {
-    alerted: async () => new Set(seed.alerted ?? []),
+    alerted: async (_c, _d, a) => new Set(seen.get(key(a)) ?? []),
     deliveredSince: async () => seed.deliveredToday ?? 0,
-    record: async (_c, _d, _v, wallet, _at, wasDelivered) => {
+    record: async (_c, _d, a, wallet, _at, wasDelivered) => {
       records.push({ wallet, delivered: wasDelivered });
+      seen.set(key(a), (seen.get(key(a)) ?? new Set()).add(wallet));
     },
   };
   return { store, records };
@@ -164,9 +78,8 @@ const sub = (wallet: string, push = false): UserThresholds =>
   ({ wallet, chain_id: CHAIN.id, warn_hf: 0, alert_hf: 0, critical_hf: 0, push_channel: push ? 'x' : null, locale: 'en', notify_maturity_approaching: 1 });
 
 function deps(over: Partial<ChainDeps> & { client: ChainDeps['client'] }, sent: Alert[] = [], outcome: DeliveryOutcome = { telegram: 'sent', push: 'off' }): ChainDeps {
-  const ledger: EventLedger = { matching: async () => [], page: async () => [] } as unknown as EventLedger;
   return {
-    ledger,
+    signedOffers: async () => new Set(),
     store: memStore().store,
     subscribers: async () => [],
     deliver: async (a) => {
@@ -199,7 +112,7 @@ describe('alertChain', () => {
         [A]: { accepted: [3], offers: 2 },
         [B]: { accepted: [5], offers: 1 },
         [C]: { accepted: [], offers: 0 },
-        [D]: { accepted: [4], autoLend: true },
+        [D]: { accepted: [4], slots: [false, true] },
       },
       inForce: { 4: 0n },
     });
@@ -226,6 +139,23 @@ describe('alertChain', () => {
     const client = fakeClient({ wallets: { [A]: { accepted: [], offers: 1 } } });
     const r = await alertChain(CHAIN, deps({ client: client as never, store, subscribers: async () => [sub(A)] }));
     expect(r.idle).toContain('every subscribed wallet has been seen');
+  });
+
+  it('tells a wallet again when the version is withdrawn and announced again with a new date', async () => {
+    const { store, records } = memStore();
+    const first = fakeClient({ wallets: { [A]: { accepted: [], offers: 1 } } });
+    const r1 = await alertChain(CHAIN, deps({ client: first as never, store, subscribers: async () => [sub(A)] }));
+    expect(r1.sent).toBe(1);
+    // Same announcement again: already told.
+    const again = await alertChain(CHAIN, deps({ client: first as never, store, subscribers: async () => [sub(A)] }));
+    expect(again.idle).toContain('every subscribed wallet has been seen');
+    // Same version, a new date: a new notice.
+    const later = fakeClient({ announcement: [5, '0x', BigInt(NOW + 10 * 86_400), 4, false], wallets: { [A]: { accepted: [], offers: 1 } } });
+    const sent: Alert[] = [];
+    const r2 = await alertChain(CHAIN, deps({ client: later as never, store, subscribers: async () => [sub(A)] }, sent));
+    expect(r2.sent).toBe(1);
+    expect((sent[0].telegram?.message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
+    expect(records).toHaveLength(2);
   });
 
   it('stops at the day budget and says how many wait', async () => {
@@ -263,21 +193,33 @@ describe('alertChain', () => {
     expect(off.records).toEqual([{ wallet: A, delivered: false }]);
   });
 
-  it('tells a wallet whose only commitment is a standing instruction on an active loan', async () => {
+  it.each([
+    ['a borrower instruction', { payInterest: true }],
+    ['an exit instruction', { exit: 1 }],
+  ] as const)('tells a wallet whose only commitment is %s on a borrowing it owns', async (_label, set) => {
     const sent: Alert[] = [];
-    const client = fakeClient({ wallets: { [A]: { accepted: [] } }, loanStatus: { '7': 0 } });
-    const asked: string[][] = [];
-    const ledger = {
-      matching: async (_c: number, _k: readonly string[], _arg: string, values: readonly string[]) => {
-        asked.push([...values]);
-        return [{ kind: 'StandingInstructionsSet', args: { loanId: '7', owner: A } }];
-      },
-    } as unknown as EventLedger;
-    const r = await alertChain(CHAIN, deps({ client: client as never, ledger, subscribers: async () => [sub(A)] }, sent));
+    // A holds loan 7's borrower position; the loan counts in borrowing 3.
+    const client = fakeClient({
+      wallets: { [A]: { accepted: [], positions: [[7, 70]] } },
+      loans: { '7': { status: 0, lenderTokenId: 71, borrowerTokenId: 70, borrowing: 3 } },
+      borrowings: { '3': borrowing(A, [7], set) },
+    });
+    const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A)] }, sent));
     expect(r.sent).toBe(1);
-    // Both spellings of the address are asked for.
-    expect(asked[0]).toHaveLength(2);
     expect((sent[0].telegram?.message.alert as { instructions: boolean }).instructions).toBe(true);
+  });
+
+  it('tells a wallet whose only commitment is a signed offer off the book, asking the book once for the batch', async () => {
+    const sent: Alert[] = [];
+    const asked: string[][] = [];
+    const client = fakeClient({ wallets: { [A]: { accepted: [] }, [B]: { accepted: [] } } });
+    const r = await alertChain(
+      CHAIN,
+      deps({ client: client as never, subscribers: async () => [sub(A), sub(B)], signedOffers: async (w) => (asked.push([...w]), new Set([B])) }, sent),
+    );
+    expect(asked).toHaveLength(1);
+    expect(r).toMatchObject({ sent: 1, noCommitments: 1 });
+    expect((sent[0].telegram?.message.alert as { offers: boolean }).offers).toBe(true);
   });
 
   it('tells a wallet whose only commitment is a due-date plan on its own side of a loan', async () => {
@@ -302,26 +244,27 @@ describe('alertChain', () => {
     expect(sent[0].text).toContain('runs to its agreed end');
   });
 
-  it('does not count a plan it could not read, and says when positions went unread', async () => {
+  it('alerts nothing on a wallet read in part, names what it could not read, and tells the rest', async () => {
     const sent: Alert[] = [];
     const client = fakeClient({
-      wallets: { [A]: { accepted: [], offers: 1, positions: [[7, 70]] }, [B]: { accepted: [], offers: 1, positions: [], held: 65 } },
+      wallets: { [A]: { accepted: [], offers: 1, positions: [[7, 70]] }, [B]: { accepted: [], offers: 1 }, [C]: { accepted: [], fail: true } },
       loans: { '7': { status: 0, lenderTokenId: 71, borrowerTokenId: 70, failCaps: true } },
     });
-    const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A), sub(B)] }, sent));
+    const { store, records } = memStore();
+    const r = await alertChain(CHAIN, deps({ client: client as never, store, subscribers: async () => [sub(A), sub(B), sub(C)] }, sent));
     expect(r.sent).toBe(1);
-    expect(r.unread.join(' ')).toContain(`${A} (its loans' due-date plans`);
-    expect(r.unread.join(' ')).toContain(`${B} (positions beyond the first 64`);
-    expect(sent[0].text).not.toContain('agreed end');
+    expect(r.noCommitments).toBe(0);
+    expect(r.unread.join(' ')).toContain(`${A} (its loans' due-date plans and borrowings`);
+    expect(r.unread.join(' ')).toContain(`${C} (its acceptances`);
+    // Neither is recorded, so both are read again next run.
+    expect(records).toEqual([{ wallet: B, delivered: true }]);
   });
 
-  it('says when the ledger or a wallet could not be read, and alerts only on what it read', async () => {
-    const client = fakeClient({ wallets: { [A]: { accepted: [], fail: true }, [B]: { accepted: [], offers: 1 } } });
-    const ledger = { matching: async () => null } as unknown as EventLedger;
-    const r = await alertChain(CHAIN, deps({ client: client as never, ledger, subscribers: async () => [sub(A), sub(B)] }));
-    expect(r.sent).toBe(1);
-    expect(r.unread.join(' ')).toContain('the event ledger');
-    expect(r.unread.join(' ')).toContain(A);
+  it('reads no wallet as uncommitted when the signed-offer book cannot be read', async () => {
+    const client = fakeClient({ wallets: { [A]: { accepted: [] } } });
+    const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A)], signedOffers: async () => null }));
+    expect(r.noCommitments).toBe(0);
+    expect(r.unread.join(' ')).toContain('the signed offers off the book');
   });
 });
 
@@ -335,5 +278,81 @@ describe('nextLook', () => {
     expect(nextLook({ ...base, sent: 3 }, 1000)).toBe(1000 + QUIET_SEC);
     // Nothing went out (every delivery left to retry): no tight loop.
     expect(nextLook({ ...base, retry: 60, waiting: 12 }, 1000)).toBe(1000 + QUIET_SEC);
+  });
+});
+
+describe('the alert record on its migration DDL', () => {
+  const DDL = readFileSync(new URL('../migrations/0011_terms_alert_sent.sql', import.meta.url), 'utf8');
+  const a = { version: 5, effectiveAt: NOW + 86_400, minVersion: 4 };
+
+  it('keys a wallet by the announcement, version and date, and counts the delivered ones', async () => {
+    const { d1 } = createSqliteD1([DDL]);
+    const store = d1TermsAlertStore(d1 as unknown as KeeperD1);
+    const D = CHAIN.diamond as string;
+    await store.record(CHAIN.id, D.toUpperCase(), a, addr(1).toUpperCase(), NOW, true);
+    await store.record(CHAIN.id, D, a, addr(1), NOW + 1, false); // the same notice: kept as first written
+    await store.record(CHAIN.id, D, a, addr(2), NOW, false);
+    expect([...(await store.alerted(CHAIN.id, D, a))].sort()).toEqual([addr(1), addr(2)]);
+    // The same version announced again with a new date: nobody has heard it.
+    expect([...(await store.alerted(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }))]).toEqual([]);
+    expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(1);
+    await store.record(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }, addr(1), NOW + 2, true);
+    expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(2);
+  });
+});
+
+describe('lookChainsFairly — the chains share the tick', () => {
+  const A = { id: 1, diamond: '0xa' };
+  const B = { id: 2, diamond: '0xb' };
+  const report = (chain: { id: number }, over: Partial<ChainReport> = {}): ChainReport =>
+    ({ chain, looked: 0, current: 0, noCommitments: 0, sent: 0, retry: 0, unreachable: 0, waiting: 0, unread: [], ...over }) as ChainReport;
+
+  /** A tick over A then B on a fake clock: `slow` chains run to the deadline. */
+  async function tick(looks: Map<string, number>, run: number, nowSec: number, slow: Set<number>) {
+    let clock = nowSec * 1000;
+    const deadlineMs = clock + 40_000;
+    const served: { id: number; share: number }[] = [];
+    await lookChainsFairly([A, B], {
+      run,
+      nowSec,
+      deadlineMs,
+      now: () => clock,
+      look: async (chain, sliceEndMs) => {
+        served.push({ id: chain.id, share: sliceEndMs - clock });
+        clock = slow.has(chain.id) ? deadlineMs : clock + 1_000;
+        return report(chain, { idle: slow.has(chain.id) ? 'a read failed' : 'no announcement' });
+      },
+    }, looks);
+    return served;
+  }
+
+  it('gives each chain an equal share and the leftover to the next', async () => {
+    const served = await tick(new Map(), 0, 1_000, new Set());
+    expect(served).toEqual([{ id: 1, share: 20_000 }, { id: 2, share: 39_000 }]);
+  });
+
+  it('serves a chain an early chain starved, on the next tick, without an hour\'s wait', async () => {
+    const looks = new Map<string, number>();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const first = await tick(looks, 0, 1_000, new Set([1]));
+      expect(first.map((x) => x.id)).toEqual([1]);
+      // A ran out of its share: due again next tick. B never had a turn: still due.
+      expect(looks.get('1:0xa')).toBe(1_000);
+      expect(looks.get('2:0xb')).toBeUndefined();
+
+      const second = await tick(looks, 1, 1_060, new Set([1]));
+      expect(second[0].id).toBe(2);
+      expect(looks.get('2:0xb')).toBe(1_060 + QUIET_SEC);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('sets the hour\'s wait only from a look that finished in its share', async () => {
+    const looks = new Map<string, number>();
+    await tick(looks, 0, 1_000, new Set());
+    expect(looks.get('1:0xa')).toBe(1_000 + QUIET_SEC);
+    expect(looks.get('2:0xb')).toBe(1_000 + QUIET_SEC);
   });
 });

@@ -402,8 +402,12 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         if (next.repayAtDue && next.repayLeadSeconds > LibVaipakam.STANDING_REPAY_LEAD_MAX) {
             revert RepayLeadTooLong(next.repayLeadSeconds, LibVaipakam.STANDING_REPAY_LEAD_MAX);
         }
-        // One plan for the due date: the borrowing's renewal limits.
-        if (next.repayAtDue && br.extendCaps.enabled) revert DueDatePlanExists(0);
+        // One plan for the due date: the borrowing's renewal limits, live
+        // or waiting out a protected delay.
+        if (
+            next.repayAtDue
+                && (br.extendCaps.enabled || (br.extendCapsPendingAt != 0 && br.extendCapsPending.enabled))
+        ) revert DueDatePlanExists(0);
         // #3752 — with the exit instruction set too, the top-up acts first.
         LibStandingInstructions.requireExitBelowTopUp(
             LibStandingInstructions.exitLevelOf(br), next.topUpTriggerHf, _cfgMargin(s)

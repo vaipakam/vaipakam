@@ -29,7 +29,7 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { pageHandoff } from '../../routes/pageMap';
-import { setupCall, setupLogs, type AutoLendDraft } from './autoLend';
+import { fundingMeasured, setupCall, setupLogs, type AutoLendDraft } from './autoLend';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { autoLendReceipt, presetLegs, readAutoLendReview, reviewBlockers, reviewKey, type AutoLendReview } from './autoLendReview';
 import { AUTOLEND_KEY } from './AutoLendForm';
@@ -183,17 +183,20 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       } catch {
         vault = null;
       }
-      // What moved into the vault, from the token's own Transfer logs, and
-      // what the protocol recorded as set aside, must both be the amount.
+      // What the protocol recorded as set aside must be the amount, and the
+      // part it says came from the wallet must be what the token's own
+      // Transfer logs show moving into the vault (money already free in the
+      // vault moves no token).
       const into = vault === null ? null : moved(receipt.logs, d.lending, account, vault);
       if (into === null) {
         legs.push({ status: 'unknown', label, reason: text('accept.vaultUnknown') });
       } else {
-        const lv = legVerdict(logs.funded === into ? into : 0n, fund);
+        const measured = fundingMeasured(logs.funded, logs.fromWallet, into);
+        const lv = legVerdict(measured, fund);
         legs.push(
           lv === 'done'
             ? { status: 'done', label }
-            : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(d.lending, into), expected: exact(d.lending, fund) }) },
+            : { status: lv, label, reason: format('autoLend.fundedOther', { amount: exact(d.lending, measured), expected: exact(d.lending, fund) }) },
         );
       }
       return legs;

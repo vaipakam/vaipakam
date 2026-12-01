@@ -180,6 +180,7 @@ import {
   type ProtectionRoleLog,
 } from './protectionRoleScan';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
+import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
@@ -2635,6 +2636,7 @@ async function runChainPass(
     // #3921 — the settings history's values, after the pending lane (which
     // users read) and before the heal lanes (which take what is left).
     await fillSettingsHistoryStep(env, budget, chainId, client, diamond, lastBlock);
+    await fillStatementPricesStep(env, budget, chainId, client, diamond, lastBlock);
     const quietHeal = await runHealLanes(
       client,
       diamond,
@@ -2852,6 +2854,18 @@ async function runChainPass(
     // A block that carries only other platform contracts' logs runs no
     // handler: none of them reads those contracts.
     const done = logs.length > 0 ? await handleBlock(blockNumber, logs) : EMPTY_BLOCK_RESULT;
+    // #4103 — the pending price rows of the block's money events, after the
+    // handlers so a loan's stored opening names its assets. Keyed, so a block
+    // recorded again changes nothing; read later by `fillStatementPricesStep`.
+    if (logs.length > 0) {
+      await recordBlockPrices({
+        db: env.DB,
+        chainId,
+        blockNumber: Number(blockNumber),
+        blockAt: blockTimestamps.get(blockNumber)!,
+        logs,
+      });
+    }
     return done;
   };
 
@@ -2936,8 +2950,9 @@ async function runChainPass(
       if (!Number.isFinite(mirrorChainId) || mirrorChainId <= 0) continue;
       await env.DB.prepare(
         `INSERT OR IGNORE INTO keeper_commitment_reconciled
-           (base_chain_id, base_diamond, day_id, mirror_chain_id, reconciled_at)
-         VALUES (?, ?, ?, ?, ?)`,
+           (base_chain_id, base_diamond, day_id, mirror_chain_id, reconciled_at,
+            last_event_block, last_event_tx_index, last_event_log_index)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -2945,6 +2960,8 @@ async function runChainPass(
           dayId,
           mirrorChainId,
           Math.floor(Date.now() / 1000),
+          // #3921 B2 — the row is the reconcile event's record: it names it.
+          ...lastEventBinds(eventPosition(log)),
         )
         .run();
     }
@@ -3244,6 +3261,7 @@ async function runChainPass(
   // the pending lane (which users read), before the heal lanes (which take
   // what is left).
   await fillSettingsHistoryStep(env, budget, chainId, client, diamond, scanTo);
+  await fillStatementPricesStep(env, budget, chainId, client, diamond, scanTo);
   const { detailRefreshes, loanDetailRefreshes, ledgerSettledLoanIds } =
     stoppedAt === null
       ? await runHealLanes(
@@ -4186,10 +4204,10 @@ export async function processSignedOfferLogs(
         `UPDATE signed_offers
          SET status = 'filled',
              filled_amount = CASE WHEN amount_max = '0' THEN amount ELSE amount_max END,
-             updated_at = ?
+             updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, chainId, orderHash)
+        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4221,6 +4239,12 @@ export async function processSignedOfferLogs(
       // failure propagates → the scan aborts → the cursor doesn't advance →
       // this event is re-processed next tick.
       let absFilled: bigint;
+      // #3921 B2 — where the figure came from. A read at the event's block
+      // returns its end, so the row names that read; the poisoned path
+      // rebuilds the cumulative as it stood right after THIS event (the
+      // ledger before the block plus this block's fills so far), so it names
+      // the event.
+      let filledAt: RowPosition;
       try {
         const poisonKey = `${orderHash}|${log.blockNumber}`;
         if (cancelPoisonedBlocks.has(poisonKey)) {
@@ -4240,6 +4264,7 @@ export async function processSignedOfferLogs(
           }
           absFilled = base + (a.fillAmount as bigint);
           poisonedBlockCumulative.set(poisonKey, absFilled);
+          filledAt = eventPosition(log);
         } else {
           absFilled = (await client.readContract({
             address: diamond,
@@ -4248,6 +4273,7 @@ export async function processSignedOfferLogs(
             args: [orderHash],
             blockNumber: log.blockNumber,
           })) as bigint;
+          filledAt = readPosition(log.blockNumber);
         }
       } catch (err) {
         // eslint-disable-next-line no-console
@@ -4262,13 +4288,13 @@ export async function processSignedOfferLogs(
       const r = await env.DB.prepare(
         fullyFilled
           ? `UPDATE signed_offers
-             SET status = 'filled', filled_amount = ?, updated_at = ?
+             SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers
-             SET filled_amount = ?, updated_at = ?
+             SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(absFilled.toString(), now, chainId, orderHash)
+        .bind(absFilled.toString(), now, ...lastEventBinds(filledAt), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedCollectionOfferFilled') {
@@ -4310,21 +4336,23 @@ export async function processSignedOfferLogs(
       const done = Number(a.loansLeft) === 0;
       const r = await env.DB.prepare(
         done
-          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, updated_at = ?
+          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
-          : `UPDATE signed_offers SET filled_amount = ?, updated_at = ?
+          : `UPDATE signed_offers SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(absFilled.toString(), now, chainId, orderHash)
+        // #3921 B2 — the filled amount is read at the event's block (its
+        // end), so the row names that read.
+        .bind(absFilled.toString(), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedOfferCancelled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'cancelled', updated_at = ?
+        `UPDATE signed_offers SET status = 'cancelled', updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, chainId, orderHash)
+        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4337,10 +4365,10 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const nonce = (a.nonce as bigint).toString();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?
+        `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND signer = ? AND nonce = ? AND status = 'active'`,
       )
-        .bind(now, chainId, signer, nonce)
+        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
         .run();
       const changed = r.meta?.changes ?? 0;
       if (changed > 0) {
@@ -4362,10 +4390,11 @@ export async function processSignedOfferLogs(
       const below = (rows.results ?? []).filter((r) => BigInt(r.nonce) < floor);
       if (below.length > 0) {
         const stmt = env.DB.prepare(
-          `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?
+          `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
         );
-        const results = await env.DB.batch(below.map((r) => stmt.bind(now, chainId, r.order_hash)));
+        const at = lastEventBinds(eventPosition(log));
+        const results = await env.DB.batch(below.map((r) => stmt.bind(now, ...at, chainId, r.order_hash)));
         for (const r of results) updates += r.meta?.changes ?? 0;
       } else {
         console.log(
@@ -8488,6 +8517,42 @@ async function fillSettingsHistoryStep(
     });
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: settings history fill failed`, redactedError(err));
+  }
+}
+
+/** #4103 — what one block's price read costs: the batched multicall
+ *  (external) and the row update (D1). */
+const PRICE_READ_COST: Cost = { external: 1, d1Queries: 1 };
+/** Blocks of statement prices read per pass at most. */
+const PRICE_FILL_BLOCKS_PER_PASS = 8;
+
+/**
+ * #4103 — read the statement's pending prices at or below `through`
+ * (`statement/prices.fillStatementPrices`), one batched read per block, while
+ * this pass affords another read and the scan's tail. Fail-open like the
+ * settings history: no cursor or route waits on it, and a block not read now
+ * is read by a later pass (the statement says "pending" meanwhile).
+ */
+async function fillStatementPricesStep(
+  env: Env,
+  budget: TickBudget,
+  chainId: number,
+  client: PublicClient,
+  diamond: Address,
+  through: bigint,
+): Promise<void> {
+  try {
+    if (!affords(budget, plus({ external: 0, d1Queries: 1 }, SCAN_TAIL_RESERVE))) return;
+    await fillStatementPrices({
+      db: env.DB,
+      chainId,
+      throughBlock: Number(through),
+      maxBlocks: PRICE_FILL_BLOCKS_PER_PASS,
+      canRead: () => affords(budget, plus(PRICE_READ_COST, SCAN_TAIL_RESERVE)),
+      read: (blockNumber, assets) => readPricesAt({ client, diamond, blockNumber, assets }),
+    });
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: statement price fill failed`, redactedError(err));
   }
 }
 

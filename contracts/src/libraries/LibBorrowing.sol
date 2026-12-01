@@ -300,6 +300,15 @@ library LibBorrowing {
         if (e.pendingTo != 0) s.pendingGathersOf[s.borrowings[e.pendingTo].owner].remove(loanId);
     }
 
+    /// @notice How many loans count in `b` now: the length its stored list
+    ///         would have after a {prune}, read without writing.
+    function countedCount(LibVaipakam.Storage storage s, uint256 b) internal view returns (uint256 n) {
+        uint256[] storage list = s.borrowings[b].loans;
+        for (uint256 i; i < list.length; ++i) {
+            if (dropReason(s, b, list[i]) == 0) ++n;
+        }
+    }
+
     /// @notice The loans that count in `b` now, in stored order, without
     ///         writing. Every walk reads this.
     function countedLoans(LibVaipakam.Storage storage s, uint256 b) internal view returns (uint256[] memory out) {

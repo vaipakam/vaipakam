@@ -1,0 +1,17 @@
+{
+  "why": "Facets whose functions alpha05 calls with a struct argument. Each listed facet gets a typed module of its functions (src/shared/abi/typed/<Facet>.ts), so a struct built in the app is typed from the compiled ABI and a new or renamed field is a compile error, not a run-time encoding failure (#4096).",
+  "facets": [
+    "InstantMarketFacet",
+    "LenderIntentFacet",
+    "MulticallFacet",
+    "OfferAcceptFacet",
+    "OfferCreateFacet",
+    "OfferMutateFacet",
+    "OfferPreviewFacet",
+    "RiskAccessFacet",
+    "RiskPreviewFacet",
+    "SignedOfferFacet",
+    "VPFIDiscountFacet",
+    "VaultProtection"
+  ]
+}

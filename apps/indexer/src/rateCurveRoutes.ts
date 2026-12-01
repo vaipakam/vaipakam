@@ -30,14 +30,30 @@ import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { NO_CROSS_MEAN, NO_VALUE_TOTAL, ONE_ADDRESS_RULE } from './figureRules';
 import {
+  RATE_CURVE_NOTICE,
+  RATE_CURVE_OWN_LOANS_SOURCE,
+  RATE_CURVE_REFERENCE_SOURCE,
+  RATE_REFERENCE_NOT_PUBLISHED,
+  type RateCurveAnswerWire,
+  type RateCurveHistoryAnswerWire,
+  type RateCurveOwnFigure,
+  type RateCurveOwnState,
+  type RateCurveReferenceFigure,
+  type RateCurveRuleWire,
+} from '@vaipakam/lib/rateCurveAnswer';
+import {
   CURVE_TERMS,
   MAX_LOOKBACK_DAYS,
   OWN_LOANS_RULE,
+  LOAN_STATUS_REPAID,
   PAID_INTEREST_FIELDS,
+  REPAID_EDGE_KIND,
   TERM_RANGES,
+  WITHHELD_REASONS,
   lookbackDays,
   ownLoansCurve,
   paidInterestOf,
+  repaidAtOf,
   type CurveLoanRow,
   type CurveTerm,
   type OwnTermFigure,
@@ -62,12 +78,11 @@ export const EVENT_SCAN_CAP = 40_000;
  *  one write. */
 export const RATE_CURVE_D1_PER_CHAIN = 4;
 
-/** The reference half's state until the term-average view exists. */
-export const REFERENCE_NOT_PUBLISHED = 'not-published';
-
-/** The sentence-free notice key every response carries; the page renders
- *  it as "observed averages, not advice, a forecast or an offer". */
-export const CURVE_NOTICE = 'observed-averages-not-advice-forecast-or-offer';
+/** The reference half's state until the term-average view exists, and the
+ *  notice key every response carries. Both live in the shared answer shape
+ *  (`@vaipakam/lib/rateCurveAnswer`), which every reader parses with. */
+export const REFERENCE_NOT_PUBLISHED = RATE_REFERENCE_NOT_PUBLISHED;
+export const CURVE_NOTICE = RATE_CURVE_NOTICE;
 
 interface CurveRow {
   asset: string;
@@ -133,13 +148,24 @@ export async function refreshRateCurveForChain(
   const since = earliestAsOf - MAX_LOOKBACK_DAYS * DAY;
 
   // Market fills only, the same row scope the candles use: ERC-20 legs, no
-  // lender-sale vehicle. Placement and status are judged per loan in
-  // `loanWeight`, so a loan's history counts on the days it qualified.
+  // lender-sale vehicle. Placement and the close by repayment are judged
+  // per loan in `classifyLoan`, so a loan's history counts on the days it
+  // qualified. The row's status is not read (see `repaidAtOf`).
   const loanRes = await db
     .prepare(
-      `SELECT loan_id, lender, borrower, status, start_at, terminal_at,
+      `SELECT loan_id, lender, borrower, start_at,
               init_rate_bps, init_duration_days, init_terms_unbacked, lending_asset,
-              init_lender, init_borrower
+              init_lender, init_borrower,
+              -- The opening event's rate-link flag, through the same
+              -- indexed probe reverifyInitTerms uses (0058): 1 linked,
+              -- 0 not (an event from before links counts as 0), NULL when
+              -- the event is not held.
+              (SELECT CASE WHEN json_extract(ae.args_json, '$.details.rateFromLink') = 1 THEN 1 ELSE 0 END
+                 FROM activity_events ae
+                WHERE ae.chain_id = loans.chain_id
+                  AND ae.kind = 'LoanInitiatedDetails'
+                  AND CAST(json_extract(ae.args_json, '$.loanId') AS INTEGER) = loans.loan_id
+                LIMIT 1) AS init_rate_from_link
          FROM loans
         WHERE chain_id = ? AND start_at >= ? AND is_sale_vehicle = 0
           AND asset_type = 0 AND collateral_asset_type = 0
@@ -155,23 +181,30 @@ export async function refreshRateCurveForChain(
     coveredFrom = loans[loans.length - 1].start_at;
   }
 
+  // One scan for both event sets: the interest payments (the weight) and
+  // each loan's status edge to Repaid (its close by repayment), so the
+  // pass's statement count does not grow.
   const kinds = Object.keys(PAID_INTEREST_FIELDS);
   const eventRes = await db
     .prepare(
       `SELECT loan_id, kind, args_json, block_at
          FROM activity_events
-        WHERE chain_id = ? AND kind IN (${kinds.map(() => '?').join(', ')})
+        WHERE chain_id = ?
+          AND (kind IN (${kinds.map(() => '?').join(', ')})
+               OR (kind = ? AND json_valid(args_json)
+                   AND CAST(json_extract(args_json, '$.to') AS INTEGER) = ?))
           AND block_at >= ? AND loan_id IS NOT NULL
         ORDER BY block_number DESC, log_index DESC
         LIMIT ?`,
     )
-    .bind(chainId, ...kinds, since, EVENT_SCAN_CAP + 1)
+    .bind(chainId, ...kinds, REPAID_EDGE_KIND, LOAN_STATUS_REPAID, since, EVENT_SCAN_CAP + 1)
     .all<PaidInterestEvent>();
   let events = eventRes.results ?? [];
   if (events.length > EVENT_SCAN_CAP) {
     events = events.slice(0, EVENT_SCAN_CAP);
-    // A payment always follows its loan's start, so a loan that started
-    // after the oldest retained payment has every payment in the scan.
+    // A payment and a status edge always follow their loan's start, so a
+    // loan that started after the oldest retained event has every one of
+    // its events in the scan.
     const oldest = events[events.length - 1].block_at ?? Number.POSITIVE_INFINITY;
     coveredFrom = Math.max(coveredFrom, oldest);
   }
@@ -184,11 +217,12 @@ export async function refreshRateCurveForChain(
     byAsset.set(a, list);
   }
 
+  const repaidAt = repaidAtOf(events);
   const rows: unknown[] = [];
   for (const { day, asOf } of days) {
     const paid = paidInterestOf(events, asOf);
     for (const [asset, assetLoans] of byAsset) {
-      for (const f of ownLoansCurve(assetLoans, paid, asOf, coveredFrom)) {
+      for (const f of ownLoansCurve(assetLoans, paid, repaidAt, asOf, coveredFrom)) {
         rows.push(curveRowJson(chainId, asset, day, f, now));
       }
     }
@@ -289,15 +323,18 @@ export function handleRateCurvePreflight(): Response {
 }
 
 /** The rule as a response states it: every setting, each point's duration
- *  range and look-back, and what is counted. */
+ *  range and look-back, and what is counted. Typed against the shared
+ *  answer shape; a new list belongs in `RATE_CURVE_RULE_LISTS` there, and
+ *  a new setting must be a scalar (the reader refuses anything else). */
 export function ruleStatement() {
-  return {
+  const rule = {
     ...OWN_LOANS_RULE,
     provisional: true,
     excludes: [
       'open-loans',
       'defaulted-or-liquidated-loans',
       'linked-rate-loans',
+      'opening-event-not-held',
       'one-address-at-opening',
       'opening-parties-unknown',
       'unconfirmed-terms',
@@ -311,17 +348,21 @@ export function ruleStatement() {
     rates: NO_CROSS_MEAN,
     interestSources: Object.keys(PAID_INTEREST_FIELDS),
     interestNotYetCounted: ['refinance-payoff', 'swap-to-repay', 'partial-repayment'],
+    // Why a point may be withheld; a withheld point carries one of these.
+    withheldReasons: WITHHELD_REASONS,
     points: CURVE_TERMS.map((days) => ({
       days,
       termRange: TERM_RANGES[days],
       lookbackDays: lookbackDays(days),
     })),
   };
+  return rule satisfies RateCurveRuleWire;
 }
 
-function ownOf(r: CurveRow) {
+function ownOf(r: CurveRow): RateCurveOwnFigure {
   return {
-    state: r.own_state,
+    // The pass writes only the shared states (`curveRowJson`).
+    state: r.own_state as RateCurveOwnState,
     reason: r.own_reason,
     p25Bps: r.own_p25_bps,
     medianBps: r.own_median_bps,
@@ -333,7 +374,7 @@ function ownOf(r: CurveRow) {
   };
 }
 
-function referenceOf(r: CurveRow) {
+function referenceOf(r: CurveRow): RateCurveReferenceFigure {
   return {
     state: r.ref_state,
     valueBps: r.ref_value_bps,
@@ -378,7 +419,7 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
       .all<CurveRow>();
     const rows = res.results ?? [];
     const byTerm = new Map(rows.map((r) => [r.term_days, r]));
-    return json({
+    const answer: RateCurveAnswerWire = {
       chainId,
       asset,
       notice: CURVE_NOTICE,
@@ -388,7 +429,7 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
       day: rows[0]?.day ?? null,
       asOf: rows.length ? Math.max(...rows.map((r) => r.computed_at)) : null,
       reference: {
-        source: 'outside-rate-reference',
+        source: RATE_CURVE_REFERENCE_SOURCE,
         terms: CURVE_TERMS.map((days) => {
           const r = byTerm.get(days);
           return r
@@ -397,17 +438,29 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
         }),
       },
       ownLoans: {
-        source: 'platform-repaid-loans',
+        source: RATE_CURVE_OWN_LOANS_SOURCE,
         rule: ruleStatement(),
         terms: CURVE_TERMS.map((days: CurveTerm) => {
           const r = byTerm.get(days);
           const range = { days, termRange: TERM_RANGES[days], lookbackDays: lookbackDays(days) };
           return r
             ? { ...range, ...ownOf(r) }
-            : { ...range, state: 'not-computed', reason: null, p25Bps: null, medianBps: null, p75Bps: null, loans: 0, lenders: 0, borrowers: 0 };
+            : {
+                ...range,
+                state: 'not-computed',
+                reason: null,
+                p25Bps: null,
+                medianBps: null,
+                p75Bps: null,
+                loans: 0,
+                lenders: 0,
+                borrowers: 0,
+                leftOut: null,
+              };
         }),
       },
-    });
+    };
+    return json(answer);
   } catch (err) {
     console.error('[rateCurve] curve read failed', redactedError(err));
     return json({ error: 'rate-curve-failed' }, 500, 'no-store');
@@ -439,7 +492,7 @@ export async function handleRateCurveHistory(req: Request, env: Env): Promise<Re
     )
       .bind(chainId, asset, days, since)
       .all<CurveRow>();
-    return json({
+    const answer: RateCurveHistoryAnswerWire = {
       chainId,
       asset,
       days,
@@ -454,7 +507,8 @@ export async function handleRateCurveHistory(req: Request, env: Env): Promise<Re
         reference: referenceOf(r),
         ownLoans: ownOf(r),
       })),
-    });
+    };
+    return json(answer);
   } catch (err) {
     console.error('[rateCurve] history read failed', redactedError(err));
     return json({ error: 'rate-curve-history-failed' }, 500, 'no-store');

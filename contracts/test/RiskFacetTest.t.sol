@@ -3936,38 +3936,149 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Past the loan's maturity, the partial path is locked out so
-    ///      late-fee accounting stays out of its math — operators use
-    ///      `triggerLiquidation` (full + late fee) or
-    ///      `DefaultedFacet.markDefaulted` (time-based) instead.
-    function testPartialLiq_RevertsAfterMaturity() public {
+    /// @dev After the grace period the loan is defaultable and the partial
+    ///      path is closed: the default route applies.
+    function testPartialLiq_RevertsAfterGrace() public {
         uint256 loanId = createAndAcceptOffer();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        uint256 endTime = uint256(loan.startTime) + loan.durationDays * 1 days;
-
-        // Warp to just past maturity.
-        vm.warp(endTime + 1);
-
-        // Mock HF < 1 so we reach the maturity gate rather than the HF gate.
+        uint256 graceEnd = uint256(loan.startTime) + loan.durationDays * 1 days
+            + LibVaipakam.gracePeriod(loan.durationDays);
+        vm.warp(graceEnd + 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
             abi.encode(HF_SCALE - 1)
         );
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                RiskFacet.PartialAfterMaturity.selector,
-                endTime,
-                block.timestamp
-            )
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
+        vm.expectRevert(abi.encodeWithSelector(RiskFacet.PartialAfterGrace.selector, graceEnd, block.timestamp));
+        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
         vm.clearMockedCalls();
+    }
+
+    // ─── Late fee on a partial liquidation inside grace ─────────────────────
+
+    struct PartialRun {
+        uint256 proceeds;
+        uint256 retired;
+        uint256 interest;
+        uint256 lateFee;
+        uint256 bonus;
+        uint256 hfAfter;
+        bool feeStated;
+    }
+
+    /// @dev The happy-path fixture (collateral at 0.65, HF ~0.994), a 50%
+    ///      slice at `at`, with the slice's split read back from the events
+    ///      and the liquidator's balance.
+    function _partialAt(uint256 loanId, uint256 at, uint256 price8) internal returns (PartialRun memory r) {
+        return _partialAt(loanId, at, price8, 5_000);
+    }
+
+    function _partialAt(uint256 loanId, uint256 at, uint256 price8, uint256 fractionBps)
+        internal
+        returns (PartialRun memory r)
+    {
+        vm.warp(at);
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encode(price8, 8)
+        );
+        MockVaultWithdraw.deliversAll(address(diamond));
+        deal(mockCollateralERC20, address(diamond), 1800 ether);
+        deal(mockERC20, address(diamond), 5_000 ether);
+        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
+        uint256 before = IERC20(mockERC20).balanceOf(address(this));
+        vm.recordLogs();
+        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, fractionBps, defaultAdapterCalls());
+        r.bonus = IERC20(mockERC20).balanceOf(address(this)) - before;
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 partialTopic = keccak256(
+            "LoanPartiallyLiquidated(uint256,address,uint256,uint256,uint256,uint256,uint256,uint256)"
+        );
+        bytes32 feeTopic = keccak256("PartialRepayLateFee(uint256,uint256,uint256,uint256)");
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] == partialTopic) {
+                (,, r.proceeds, r.retired, r.interest, r.hfAfter) =
+                    abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256));
+            } else if (logs[i].topics[0] == feeTopic) {
+                uint256 retired;
+                (retired, r.lateFee,) = abi.decode(logs[i].data, (uint256, uint256, uint256));
+                assertEq(retired, r.retired, "the fee event names the principal retired");
+                r.feeStated = true;
+            }
+        }
+    }
+
+    function _maturityOf(uint256 loanId) internal view returns (uint256) {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        return uint256(loan.startTime) + loan.durationDays * 1 days;
+    }
+
+    /// @dev Inside the term there is no late fee and nothing new is stated.
+    function testPartialLiq_InsideTerm_NoLateFee() public {
+        uint256 loanId = createAndAcceptOffer();
+        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) - 1, 0.65e8);
+        assertEq(r.lateFee, 0);
+        assertFalse(r.feeStated, "no late-fee event inside the term");
+        assertGt(r.retired, 0);
+    }
+
+    /// @dev Past the due date, inside grace: the slice pays interest, then the
+    ///      late fee on the principal it retires (the one rule), then that
+    ///      principal. The liquidator's bonus is on interest plus principal
+    ///      only, never on the fee, and nothing is short.
+    function testPartialLiq_AfterDueDate_PaysLateFee_BonusExcludesIt() public {
+        uint256 loanId = createAndAcceptOffer();
+        uint256 principalBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
+        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) + 1 hours, 0.65e8);
+        assertTrue(r.feeStated, "the late fee is stated");
+        assertEq(r.lateFee, (r.retired * 100) / 10_000, "1% on the principal retired, first day");
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(loanId).principal,
+            principalBefore - r.retired,
+            "only principal retires the principal"
+        );
+        uint256 d = r.interest + r.retired;
+        // The bonus is a whole-bps rate on interest + principal retired.
+        uint256 b = (r.bonus * 10_000) / d;
+        if ((d * b) / 10_000 != r.bonus) b += 1;
+        assertEq((d * b) / 10_000, r.bonus, "bonus sized on interest + principal");
+        assertGt(b, 0, "fixture: a bonus is paid");
+        assertLt(r.bonus, ((d + r.lateFee) * b) / 10_000, "and never on the late fee");
+        // Never short: the proceeds cover all of it with the charges.
+        assertGe(r.proceeds, d + r.lateFee + r.bonus, "the slice covers interest, fee, principal and bonus");
+        assertGe(r.hfAfter, HF_SCALE, "HF restored with the fee");
+    }
+
+    /// @dev Late on the second day the rate steps to 1.5%; a recovery a short
+    ///      time after the due date pays only the first day's.
+    function testPartialLiq_AfterDueDate_SecondDayRate() public {
+        uint256 loanId = createAndAcceptOffer();
+        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) + 1 days + 1, 0.65e8);
+        assertEq(r.lateFee, (r.retired * 150) / 10_000, "1.5% on the second day");
+    }
+
+    /// @dev Two partials past the due date plus the rest charge no more late
+    ///      fee than one settlement of the whole principal on the same day:
+    ///      each part is the one rule on what it retires, rounded down, so
+    ///      the parts never sum above the whole and fall short of it by at
+    ///      most a unit per part.
+    function testPartialLiq_TwoPartialsAndTheRest_NoDoubleCharge() public {
+        uint256 loanId = createAndAcceptOffer();
+        uint256 principal0 = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
+        uint256 due = _maturityOf(loanId);
+        // 10% slices: the first at 0.65 (HF ~0.99 to ~1.1), the second after
+        // a further fall to 0.55 (HF ~0.94 to ~1.07).
+        PartialRun memory a = _partialAt(loanId, due + 1 hours, 0.65e8, 1_000);
+        PartialRun memory c = _partialAt(loanId, due + 2 hours, 0.55e8, 1_000);
+        assertGt(c.retired, 0, "a second partial ran");
+        uint256 rest = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
+        assertEq(a.retired + c.retired + rest, principal0, "the principal splits exactly");
+        uint256 total = a.lateFee + c.lateFee + (rest * 100) / 10_000;
+        uint256 whole = (principal0 * 100) / 10_000;
+        assertLe(total, whole, "never above one settlement of the whole");
+        assertGe(total + 2, whole, "short by at most a unit per part");
     }
 
     /// @dev fractionBps must be in (0, cap]. Zero rejects.

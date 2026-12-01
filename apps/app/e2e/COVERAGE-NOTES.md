@@ -1848,6 +1848,16 @@ The unit half, `src/data/rewardExpiry.test.ts`, pins soonest non-zero selection 
 
 **Live-only reason.** No spec asserts the shared note's text on each surface: it renders only after a change the user did not make lands while ticked, which the specs do not stage.
 
+<a id="cov-protection-offer-first-deposit"></a>
+
+## Protection offer at the first deposit and one later reminder (#4064)
+
+**The rule is shared.** When the offer and the reminder show is `@vaipakam/lib/protectionPrompt`, the same rule alpha05 uses, so the two apps cannot drift. The app only feeds it what it reads: the first deposit is the one made while the protection read names no vault for the wallet on the network the card writes to, and protection must be read as off.
+
+**The reminder's value is backed or absent.** The vault's value is the protocol's own numeraire value of each listed ERC-20 (collateral leg), with an illiquid token at nothing. A distrusted price, a failed read or a list the page itself calls incomplete makes the sum a floor: at or above the threshold it still proves the figure, below it no reminder shows. The reminder records itself in browser storage under the `vaipakam.` prefix, so "Delete my data" clears it, and a storage that cannot be read counts as shown, so it never repeats.
+
+**What the copy leaves out.** The three-signer fast route to Ready is not on chain yet, so neither the offer nor the reminder names it.
+
 <a id="cov-depository-vault-and-protected-account"></a>
 
 ## Depository vault and protected account mode (protected-vault app)
@@ -2039,3 +2049,10 @@ The rest is the agent's: the phrase rule, the order of phrase requests, the per-
 
 **Gap.** Add a fork drive with no token registered when the VPFI surface next gets a spec: assert the banner, and that no tier row or explainer renders.
 
+<a id="cov-request-reference"></a>
+
+## Request reference (#3922)
+
+Every write the app sends to its own services (the agent, and the indexer's signed-offer post) carries a fresh ten-character reference in `x-request-ref`; a read carries none and the service makes one. The response returns it, exposed to the browser, and the app shows it beside a failure from that service and nowhere else: the Alerts card and its phrase section, the support ticket form, the diagnostics erasure card and the desk's gasless post. The reference lives in memory only, never in browser storage, and it is kept apart from the message the app's own error record captures, so that record is unchanged. The e2e stubs that answer the app's writes allow the header, as the Workers do.
+
+Reads (design option A): an indexer read that fails keeps the reference its answer carried (an error status, or a body that was not JSON; none when nothing answered). The hooks behind the offers list, the positions lists, the offer and loan detail pages, the desk panels and the offer pickers report which source failed: the indexer alone, the network read alone, or both. A chain fallback that answers shows no failure, and a chain revert is the chain's answer (no such loan), not a failed read. The unavailable state shows the indexer's reference, or says the indexer answered without one, or that it did not answer, and says when the network read failed, which has none. Vitest pins `ReadFailures`, `getJson`'s failure callback (and that the live-review probe never carries the reference) and `useLoan`'s verdicts (`src/data/failedReadHooks.test.ts`); spec 58 drives the loan page with the indexer refusing (a reference shown) and silent (no reference stated). The protection, vault, desk chart/tape/ladder/history and approvals surfaces are not wired yet.

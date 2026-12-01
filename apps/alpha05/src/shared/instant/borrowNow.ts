@@ -24,7 +24,8 @@
  */
 import { decodeEventLog, formatUnits, type Abi, type Log, type PublicClient } from 'viem';
 import { InstantMarketFacetABI } from '@vaipakam/contracts/abis';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { InstantBorrowRequest, InstantBorrowResult, InstantPreviewResult, InstantSource } from '../abi/contractStructs';
+import { FILL_AON, type StoredOffer } from '../offers/acceptTerms';
 import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
 import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intents';
@@ -40,20 +41,38 @@ export const MAX_SOURCES = 16;
 /** `InstantMarketFacet.KIND_FIXED`: the only kind the market fills today. */
 export const KIND_FIXED = 0;
 
-export interface InstantSource {
-  /** 0 = an Auto-lend slot (`owner`, `slot`); 1 = a lender offer (`offerId`). */
-  kind: 0 | 1;
-  owner: Hex;
-  slot: number;
-  offerId: bigint;
-}
+/** One source as `borrowInstant` takes it: kind 0 = an Auto-lend slot
+ *  (`owner`, `slot`), kind 1 = a lender offer (`offerId`). Typed from the
+ *  compiled ABI, so the struct cannot drift from the contract. */
+export type { InstantSource };
 
 /** A source with what the app read about it, to order the list. */
 export interface Candidate {
   source: InstantSource;
   rateBps: bigint;
-  /** What it could lend now, as read (the protocol decides). */
+  /** What it could lend now, as read (the protocol decides). For an
+   *  Auto-lend slot this is the slot's own figure, capped at its owner's
+   *  whole lending balance; {@link replayFills} then draws that balance
+   *  fill by fill, as the protocol does. */
   room: bigint;
+  /** Set on an Auto-lend slot whose owner's lending balance was read: the
+   *  balance it shares with the owner's other slots on the asset (#3811),
+   *  and the smallest fill the slot takes. */
+  shared?: SharedBalance;
+  /** Set on an all-or-nothing lender offer: it lends `room`, its whole
+   *  amount, in one fill or not at all, so the protocol refuses it once
+   *  less than that is still wanted. */
+  whole?: true;
+}
+
+/** An owner's one lending balance on an asset, as a slot draws on it. */
+export interface SharedBalance {
+  /** {@link balanceKey} of the owner and lending asset. */
+  key: string;
+  /** The whole balance, as read. */
+  balance: bigint;
+  /** The slot's smallest fill: below it the slot is left out. */
+  minFill: bigint;
 }
 
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
@@ -62,18 +81,11 @@ const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 /**
  * The Auto-lend slots on the pair that could take this borrow, before their
  * instant-market consent is read: not the borrower's own, open to any
- * filler, taking interest by time, at or under the rate limit, with a term
- * long enough and room at or above their smallest fill.
- *
- * An owner's slots on the asset all lend from one balance (#3811), so they
- * are taken cheapest first against that balance's running remainder
- * (`balances`, keyed by {@link balanceKey}): two slots over a balance of 100
- * offer 100 between them, never 200, and a slot the remainder no longer
- * covers to its smallest fill is left out rather than handed to the protocol
- * to skip. An owner whose balance was not read is taken at each slot's own
- * figure, which the protocol still bounds.
+ * filler, taking interest by time, at or under the rate limit, and with a
+ * term long enough. Room is not judged here: it depends on which of an
+ * owner's slots consent, so {@link allocateSlots} sizes it afterwards.
  */
-export function slotCandidates(
+export function eligibleSlots(
   intents: readonly IntentSummary[],
   lending: Hex,
   collateral: Hex,
@@ -81,9 +93,8 @@ export function slotCandidates(
   borrower: Hex,
   termDays: number,
   maxRateBps: bigint,
-  balances: ReadonlyMap<string, bigint> = new Map(),
-): Candidate[] {
-  const eligible = intents.filter(
+): IntentSummary[] {
+  return intents.filter(
     (i) =>
       same(i.lendingAsset, lending) &&
       same(i.collateralAsset, collateral) &&
@@ -94,19 +105,43 @@ export function slotCandidates(
       intentTermDays(i, at) >= termDays &&
       termDays <= i.maxDurationDays,
   );
-  // Cheapest first, so the shared balance goes to the slot the borrower pays least.
-  eligible.sort((a, b) => (a.minRateBps < b.minRateBps ? -1 : a.minRateBps > b.minRateBps ? 1 : 0));
-  const left = new Map<string, bigint>();
+}
+
+/**
+ * The room each slot can offer on its own, given only slots whose owner
+ * consented to instant fills. Pass the consenting slots alone: a slot
+ * without consent must not take a share of its owner's balance, or a
+ * cheaper slot the market cannot fill would crowd out a sibling it can.
+ *
+ * Each room is the lowest of the slot's exposure room, what it could fill,
+ * the amount `wanted` (the protocol never fills a slot past what is still
+ * wanted) and its owner's whole lending balance (`balances`, keyed by
+ * {@link balanceKey}). A slot whose smallest fill is above that is left out.
+ *
+ * An owner's slots on the asset all lend from that one balance (#3811), but
+ * which of them draws it, and how much, depends on the order and on what the
+ * fills before it took, so no split is made here: each slot carries the
+ * balance it shares, every slot stays in the list as a fallback for its
+ * siblings, and {@link replayFills} draws the balance fill by fill. An owner
+ * whose balance was not read is taken at each slot's own figure, which the
+ * protocol still bounds.
+ */
+export function allocateSlots(
+  consenting: readonly IntentSummary[],
+  balances: ReadonlyMap<string, bigint> = new Map(),
+  wanted?: bigint,
+): Candidate[] {
   const out: Candidate[] = [];
-  for (const i of eligible) {
+  for (const i of consenting) {
     const key = balanceKey(i.owner, i.lendingAsset);
     const exposureRoom = i.maxExposure > i.livePrincipal ? i.maxExposure - i.livePrincipal : 0n;
     let room = exposureRoom < i.couldFill ? exposureRoom : i.couldFill;
-    const remaining = left.get(key) ?? balances.get(key);
-    if (remaining !== undefined && remaining < room) room = remaining;
+    if (wanted !== undefined && wanted < room) room = wanted;
+    const balance = balances.get(key);
+    if (balance !== undefined && balance < room) room = balance;
     if (room === 0n || room < i.minFillAmount) continue;
-    if (remaining !== undefined) left.set(key, remaining - room);
-    out.push({ source: { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n }, rateBps: i.minRateBps, room });
+    const source: InstantSource = { kind: 0, owner: i.owner, slot: i.slot, offerId: 0n };
+    out.push(balance === undefined ? { source, rateBps: i.minRateBps, room } : { source, rateBps: i.minRateBps, room, shared: { key, balance, minFill: i.minFillAmount } });
   }
   return out;
 }
@@ -140,10 +175,14 @@ export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, co
   if (o.allowsPartialRepay !== want.allowsPartialRepay && (o.lifecycleFlex & FLEX_PARTIAL_REPAY) === 0) return null;
   if (o.allowsPrepayListing && (o.lifecycleFlex & FLEX_PREPAY_LISTING) === 0) return null;
   if (o.periodicInterestCadence !== 0) return null;
+  const source: InstantSource = { kind: 1, owner: ZERO, slot: 0, offerId };
+  // An all-or-nothing offer lends its whole amount or nothing, as the
+  // protocol sizes it; any other mode lends what is left under its ceiling.
+  if (o.fillMode === FILL_AON) return o.amount === 0n ? null : { source, rateBps: o.interestRateBps, room: o.amount, whole: true };
   const cap = o.amountMax === 0n ? o.amount : o.amountMax;
   const room = cap > o.amountFilled ? cap - o.amountFilled : 0n;
   if (room === 0n) return null;
-  return { source: { kind: 1, owner: ZERO, slot: 0, offerId }, rateBps: o.interestRateBps, room };
+  return { source, rateBps: o.interestRateBps, room };
 }
 
 /**
@@ -168,7 +207,10 @@ const byRate = (a: Candidate, b: Candidate) => (a.rateBps !== b.rateBps ? (a.rat
 const byRoom = (a: Candidate, b: Candidate) => (a.room !== b.room ? (a.room > b.room ? -1 : 1) : a.rateBps < b.rateBps ? -1 : a.rateBps > b.rateBps ? 1 : 0);
 
 /** The sources in the chosen order, at most the number the protocol reads.
- *  Each fill is priced at its own source's rate. */
+ *  Each fill is priced at its own source's rate. Every source stays in the
+ *  list, a lender's sibling slots included: one the protocol refuses (its
+ *  smallest fill no longer fits) is skipped and the next tried, so a sibling
+ *  is the fallback for it. */
 export function orderSources(cands: readonly Candidate[], order: SourceOrder = BEST_RATE): Candidate[] {
   const cheap = [...cands].sort(byRate);
   if (order.kind === 'best-rate' || cheap.length === 0) return cheap.slice(0, MAX_SOURCES);
@@ -178,10 +220,51 @@ export function orderSources(cands: readonly Candidate[], order: SourceOrder = B
   return [...within, ...beyond].slice(0, MAX_SOURCES);
 }
 
-/** What a list would give if every source lent all the room the app read,
- *  in order, up to `amount`: how many lenders, and the lowest, highest and
- *  amount-weighted rates across them. An estimate from the read only; the
- *  protocol decides each fill, and the review's figures come from it. */
+/** One fill the read expects the protocol to make. */
+export interface ReplayedFill {
+  candidate: Candidate;
+  amount: bigint;
+}
+
+/**
+ * The protocol's own walk over a source list, replayed on what the app read:
+ * sources in order, while something is still wanted and fewer than
+ * `maxFills` have filled. A source offers the lowest of its room and what is
+ * still wanted; an Auto-lend slot also of what its owner's lending balance
+ * has left after the earlier fills of this borrow. An all-or-nothing offer
+ * whose amount is more than is still wanted is refused and skipped. A slot whose offer is
+ * below its smallest fill is refused and skipped, and the walk goes on to the
+ * next source, its siblings included; the balance is drawn only by a fill
+ * that is made. The one replay both orders' estimates use. An estimate from
+ * the read only: the protocol decides each fill, and the review's figures
+ * come from its preview.
+ */
+export function replayFills(ordered: readonly Candidate[], amount: bigint, maxFills: number = Number.POSITIVE_INFINITY): ReplayedFill[] {
+  const drawn = new Map<string, bigint>();
+  const out: ReplayedFill[] = [];
+  let left = amount;
+  for (const c of ordered) {
+    if (left === 0n || out.length >= maxFills) break;
+    if (c.whole && c.room > left) continue;
+    let take = c.room < left ? c.room : left;
+    if (c.shared !== undefined) {
+      const used = drawn.get(c.shared.key) ?? 0n;
+      const balanceLeft = c.shared.balance > used ? c.shared.balance - used : 0n;
+      if (balanceLeft < take) take = balanceLeft;
+      if (take < c.shared.minFill) continue;
+    }
+    if (take === 0n) continue;
+    if (c.shared !== undefined) drawn.set(c.shared.key, (drawn.get(c.shared.key) ?? 0n) + take);
+    left -= take;
+    out.push({ candidate: c, amount: take });
+  }
+  return out;
+}
+
+/** What a list would give, as {@link replayFills} walks it up to `amount`:
+ *  how many lenders, and the lowest, highest and amount-weighted rates
+ *  across them. An estimate from the read only; the protocol decides each
+ *  fill, and the review's figures come from it. */
 export interface SourceEstimate {
   lenders: number;
   covered: bigint;
@@ -191,41 +274,39 @@ export interface SourceEstimate {
   acrossBps: bigint;
 }
 
-export function estimateFills(ordered: readonly Candidate[], amount: bigint): SourceEstimate | null {
-  let left = amount;
-  let lenders = 0;
-  let low: bigint | null = null;
-  let high = 0n;
+export function estimateFills(ordered: readonly Candidate[], amount: bigint, maxFills: number = Number.POSITIVE_INFINITY): SourceEstimate | null {
+  const fills = replayFills(ordered, amount, maxFills);
+  if (fills.length === 0) return null;
+  let covered = 0n;
+  let low = fills[0]!.candidate.rateBps;
+  let high = low;
   let weighted = 0n;
-  for (const c of ordered) {
-    if (left === 0n) break;
-    const take = c.room < left ? c.room : left;
-    if (take === 0n) continue;
-    left -= take;
-    lenders += 1;
-    if (low === null || c.rateBps < low) low = c.rateBps;
-    if (c.rateBps > high) high = c.rateBps;
-    weighted += take * c.rateBps;
+  for (const f of fills) {
+    const rate = f.candidate.rateBps;
+    covered += f.amount;
+    if (rate < low) low = rate;
+    if (rate > high) high = rate;
+    weighted += f.amount * rate;
   }
-  const covered = amount - left;
-  if (lenders === 0 || low === null) return null;
-  return { lenders, covered, lowBps: low, highBps: high, acrossBps: weighted / covered };
+  return { lenders: fills.length, covered, lowBps: low, highBps: high, acrossBps: weighted / covered };
 }
 
 /** The chosen list's estimate beside the other order's, so the review can
- *  say what choosing the other way would change. */
+ *  say what choosing the other way would change. Each order is built from
+ *  the same candidates and replayed on its own, so neither estimate inherits
+ *  the other's draw on a shared lending balance. */
 export interface SourceChoice {
   order: SourceOrder;
   chosen: SourceEstimate | null;
   other: { order: SourceOrder; estimate: SourceEstimate | null };
 }
 
-export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint): SourceChoice {
+export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint, maxFills?: number): SourceChoice {
   const otherOrder: SourceOrder = order.kind === 'best-rate' ? { kind: 'fewest-lenders', spreadBps: otherSpreadBps } : BEST_RATE;
   return {
     order,
-    chosen: estimateFills(orderSources(cands, order), amount),
-    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder), amount) },
+    chosen: estimateFills(orderSources(cands, order), amount, maxFills),
+    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder), amount, maxFills) },
   };
 }
 
@@ -242,20 +323,11 @@ export interface BorrowNowTerms {
   order: SourceOrder;
 }
 
-export interface InstantBorrowRequest {
-  lendingAsset: Hex;
-  collateralAsset: Hex;
-  amountWanted: bigint;
-  collateralOffered: bigint;
-  kind: number;
-  termDays: number;
-  maxRateBps: bigint;
-  allowsPartialRepay: boolean;
-  minTotal: bigint;
-  validUntil: bigint;
-  riskAndTermsConsent: boolean;
-  rateFarFromAverageAcknowledged: boolean;
-}
+/** The request `borrowInstant` and its preview take, typed from the compiled ABI. */
+export type { InstantBorrowRequest };
+
+/** `borrowingId` for a request that starts a new borrowing (#3808). */
+export const NEW_BORROWING = 0n;
 
 /** The request as the call carries it. `minTotal` is the least the
  *  borrower accepts: 0 for the question "what would fill", the figure shown
@@ -274,6 +346,7 @@ export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: 
     validUntil,
     riskAndTermsConsent: true,
     rateFarFromAverageAcknowledged: false,
+    borrowingId: NEW_BORROWING,
   };
 }
 
@@ -298,7 +371,7 @@ export interface BorrowNowPlan {
 
 /** The plan from `borrowInstant`'s result. */
 export function planFrom(result: unknown, sources: readonly InstantSource[]): BorrowNowPlan {
-  const [, fills] = result as readonly [bigint, readonly { sourceIndex: bigint; loanId: bigint; amount: bigint; rateBps: bigint; collateral: bigint }[]];
+  const [, fills] = result as InstantBorrowResult;
   const out: PlannedFill[] = fills.map((f) => ({ source: sources[Number(f.sourceIndex)]!, amount: f.amount, rateBps: f.rateBps, collateral: f.collateral }));
   return { fills: out, total: out.reduce((s, f) => s + f.amount, 0n), collateralLocked: out.reduce((s, f) => s + f.collateral, 0n) };
 }
@@ -322,13 +395,7 @@ export function previewBorrowCall(req: InstantBorrowRequest, sources: readonly I
 
 /** The preview from `previewBorrowInstant`'s result. */
 export function previewFrom(result: unknown, sources: readonly InstantSource[]): BorrowPreview {
-  const [fills, skipped, , fromVault, fromWallet] = result as readonly [
-    readonly { sourceIndex: bigint; amount: bigint; rateBps: bigint; collateral: bigint }[],
-    readonly { sourceIndex: bigint; reason: Hex }[],
-    bigint,
-    bigint,
-    bigint,
-  ];
+  const [fills, skipped, , fromVault, fromWallet] = result as InstantPreviewResult;
   // A preview naming a source the app did not send is refused, never read
   // as some other source.
   const at = (i: bigint): InstantSource => {
@@ -490,8 +557,13 @@ export interface BorrowNowReview {
   approvalSteps: number;
   /** The wallet and network the review was read under (`reviewIdentity`). */
   identity: string;
-  /** The chosen list's estimate beside the other order's (§12). */
+  /** The chosen list's estimate beside the other order's (§12), each
+   *  stopped at {@link maxFills} lenders. */
   choice: SourceChoice;
+  /** The most lenders one borrow fills from in one transaction, as the
+   *  network's instant market sets it now (`getInstantMarketConfig`, #4067).
+   *  Read, never assumed: governance may move it inside its bounds. */
+  maxFills: number;
   /** The risk-access step a fill on the pair would refuse without, if any. */
   risk: RiskNeed | null;
   /** The loan initiation fee's term rule, or null when it could not be read

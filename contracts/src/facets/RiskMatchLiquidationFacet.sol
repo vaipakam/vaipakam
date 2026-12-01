@@ -394,7 +394,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 lateFee;
         /// @dev The part of `debt` that clears principal.
         uint256 principal;
-        /// @dev Active: the accrual segment's gross interest before the match.
+        /// @dev The accrual segment's gross interest before the match (both
+        ///      statuses: a FallbackPending part leg closes the segment at it).
         uint256 segmentGross;
         /// @dev The leg paid all the unpaid interest (so the accrual restarts).
         bool interestPaid;
@@ -461,17 +462,23 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///
     ///      - `owed_i` is what loan `i` owes its lender now ({_owed});
     ///      - `V = min_i(value(owed_i) rounded up,
-    ///                  value(matchable_i) rounded down × BPS / (BPS + fee))`;
+    ///                  value(matchable_i) rounded down)`, the GROSS value of
+    ///        the collateral, never net of the fee;
     ///      - leg `i` clears debt worth `V` on loan `i` (rounded down; all of
     ///        `owed_i` for the loan whose debt is `V`), and the paying loan
-    ///        gives that debt plus the matcher's fee from its collateral.
+    ///        gives that debt plus the matcher's fee from its collateral, the
+    ///        fee bounded by what the paying collateral has left after the
+    ///        debt ({_sizeLeg}).
     ///
     ///      So no loan gives more than the debt cleared for it plus the stated
-    ///      fee, an under-water loan's lender is paid only up to its own
-    ///      collateral's value, and the fee never comes out of a lender's side.
-    ///      Where rounding leaves the paying collateral short, the fee is cut
-    ///      first (lender first). A sanctioned matcher's fee is zero (#817):
-    ///      it stays with the paying borrower.
+    ///      fee, an under-water loan's lender is paid up to its own
+    ///      collateral's whole value, and the fee never comes out of a
+    ///      lender's side: where the collateral covers the debt but not the
+    ///      debt plus the fee (a thin margin, or a loan under water), the fee
+    ///      shrinks, to zero if need be, before the lender's leg does (lender
+    ///      first). The executed event states the fee actually taken. A
+    ///      sanctioned matcher's fee is zero (#817): it stays with the paying
+    ///      borrower.
     function _planMatch(uint256[3] memory ids, uint256 n, address matcher)
         private
         view
@@ -482,7 +489,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         Sizing memory z;
         uint256 v = type(uint256).max;
         for (uint256 k; k < n; ++k) {
-            uint256 kv = _sizeLoan(z, legs[k], ids[k], k, feeBps);
+            uint256 kv = _sizeLoan(z, legs[k], ids[k], k);
             if (kv < v) v = kv;
         }
         for (uint256 k; k < n; ++k) _sizeLeg(z, legs[k], ids, n, k, v, feeBps);
@@ -490,19 +497,15 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // sizing figures (two rounding paths can tie or miss by a unit): a
         // loan the match does not clear in full is exhausted when what is left
         // of its matchable collateral, after the leg it pays, is worth nothing
-        // a later match could size (the same net-of-fee value {_sizeLoan}
-        // refuses at zero, at the configured fee, which a sanctioned matcher's
-        // zero fee never undercuts).
-        uint256 cfgFeeBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
+        // a later match could size (the same gross value {_sizeLoan} refuses
+        // at zero).
         for (uint256 k; k < n; ++k) {
             if (legs[k].full) continue;
             Leg memory paid = legs[(k + n - 1) % n];
             uint256 left = z.matchable[k] - paid.debt - paid.fee;
-            legs[k].exhausted = left == 0 || (
-                NumeraireValueFacet(address(this)).getNumeraireValue(
-                    LibVaipakam.storageSlot().loans[ids[k]].collateralAsset, left, false
-                ) * LibVaipakam.BASIS_POINTS
-            ) / (LibVaipakam.BASIS_POINTS + cfgFeeBps) == 0;
+            legs[k].exhausted = left == 0 || NumeraireValueFacet(address(this)).getNumeraireValue(
+                LibVaipakam.storageSlot().loans[ids[k]].collateralAsset, left, false
+            ) == 0;
         }
     }
 
@@ -513,13 +516,15 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256[3] lateFeeBps;
         uint256[3] owedValue;
         uint256[3] matchable;
-        /// @dev Matchable collateral value net of the matcher's fee.
+        /// @dev Matchable collateral value, gross (never net of the fee).
         uint256[3] capValue;
     }
 
     /// @dev Loan `k`'s figures; returns the smaller of its owed value and its
-    ///      collateral's value net of the fee.
-    function _sizeLoan(Sizing memory z, Leg memory leg, uint256 loanId, uint256 k, uint256 feeBps)
+    ///      collateral's gross value. The fee is not taken out here: sizing a
+    ///      leg net of the fee would hand the fee the lender's share of a thin
+    ///      or under-water collateral. {_sizeLeg} bounds the fee instead.
+    function _sizeLoan(Sizing memory z, Leg memory leg, uint256 loanId, uint256 k)
         private
         view
         returns (uint256 kv)
@@ -528,10 +533,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         (z.owed[k], z.interest[k], z.lateFeeBps[k], leg.segmentGross) = _owed(loan);
         z.matchable[k] = _matchable(loan);
         z.owedValue[k] = NumeraireValueFacet(address(this)).getNumeraireValue(loan.principalAsset, z.owed[k], true);
-        z.capValue[k] = (
-            NumeraireValueFacet(address(this)).getNumeraireValue(loan.collateralAsset, z.matchable[k], false)
-                * LibVaipakam.BASIS_POINTS
-        ) / (LibVaipakam.BASIS_POINTS + feeBps);
+        z.capValue[k] =
+            NumeraireValueFacet(address(this)).getNumeraireValue(loan.collateralAsset, z.matchable[k], false);
         // #591 (Codex #605 P1) — a leg with nothing matchable would make the
         // match one-sided: refuse it before anything moves.
         if (z.capValue[k] == 0) revert InternalMatchNoMatchableCollateral(loanId);
@@ -557,6 +560,9 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 payerMatchable = z.matchable[(k + 1) % n];
         if (debt > payerMatchable) debt = payerMatchable;
         if (debt == 0) revert InternalMatchNoMatchableCollateral(ids[(k + 1) % n]);
+        // The fee is on top of the debt and takes only what the paying
+        // collateral has left after it: a thin or under-water collateral cuts
+        // the fee, to zero if need be, never the lender's leg.
         uint256 fee = (debt * feeBps) / LibVaipakam.BASIS_POINTS;
         if (debt + fee > payerMatchable) fee = payerMatchable - debt;
         leg.debt = debt;
@@ -578,6 +584,9 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         view
         returns (uint256 owed, uint256 interest, uint256 lateFeeBps, uint256 segmentGross)
     {
+        // The segment's gross accrual on the principal before the leg, read
+        // for both statuses: a part leg closes the segment at it ({_applyLeg}).
+        segmentGross = LibEntitlement.grossBorrowInterest(loan);
         if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
             LibVaipakam.FallbackSnapshot storage snap = LibVaipakam.storageSlot().fallbackSnapshot[loan.id];
             // The due never falls below the principal: it is entered as
@@ -590,11 +599,10 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             if (bonus > owed - loan.principal) bonus = owed - loan.principal;
             // `lateFeeBps` is 0 here: the bonus is paid after the principal by
             // the cap in {_split}, never alongside it.
-            return (owed, owed - loan.principal - bonus, 0, 0);
+            return (owed, owed - loan.principal - bonus, 0, segmentGross);
         }
-        segmentGross = LibEntitlement.grossBorrowInterest(loan);
         (interest, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
-        lateFeeBps = LibVaipakam.lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, block.timestamp), block.timestamp);
+        lateFeeBps = LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp);
         owed = interest + loan.principal + (loan.principal * lateFeeBps) / LibVaipakam.BASIS_POINTS;
     }
 
@@ -797,13 +805,29 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      liquidation (the late fee the leg charged is part of the closed
     ///      segment's gross, so it is never carried as credit); a leg too small
     ///      for the interest leaves the clock alone, so nothing is forgiven.
-    ///      Either way every period now covered closes.
+    ///      Either way every period now covered closes. A FallbackPending part
+    ///      leg paid its interest on the snapshot's basis, outside the interest
+    ///      booking, so it is settled on the loan's clock here
+    ///      ({LibInterestLedger.settleFallbackMatchInterest}): a cure then
+    ///      charges only what the match did not pay.
     function _applyLeg(LibVaipakam.Storage storage s, uint256 loanId, Leg memory leg) private {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (leg.principal > 0) {
             LibInterestLedger.reducePrincipal(s, loan, leg.principal, leg.full ? 0 : leg.principal);
         }
-        if (leg.full || loan.status != LibVaipakam.LoanStatus.Active) return;
+        if (leg.full) return;
+        if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
+            // The interest this leg paid on the snapshot's basis is settled on
+            // the loan's own clock, once, so a cure does not charge it again.
+            // A leg that leaves the loan exhausted closes it in this match.
+            if (!leg.exhausted) {
+                LibInterestLedger.settleFallbackMatchInterest(
+                    loan, leg.charge - leg.lateFee, leg.segmentGross, leg.principal > 0
+                );
+            }
+            return;
+        }
+        if (loan.status != LibVaipakam.LoanStatus.Active) return;
         if (leg.interestPaid) LibInterestLedger.restartAccrual(loan, leg.segmentGross + leg.lateFee);
         LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
     }

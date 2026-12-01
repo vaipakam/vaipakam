@@ -102,6 +102,14 @@ export const CLASSIFICATION = {
     reason: 'the failed transaction record (#3918): errors and explanations decoded while the node still had the state, which no replay can give back',
   },
   failed_tx_cursor: { class: 'born-off-chain', reason: 'the failed-tx pass\'s position per network (#3918), kept with the records it covers' },
+  service_errors: {
+    class: 'born-off-chain',
+    reason: 'each failed or refused request to a service, with its reference (#3922): seen as it failed, so no replay recreates it',
+  },
+  service_error_hours: {
+    class: 'born-off-chain',
+    reason: 'the per-hour count of failed requests the service error record is capped by (#3922)',
+  },
   service_build_history: {
     class: 'born-off-chain',
     reason: 'which build of each service ran from when (#3921): seen as it ran, so no replay recreates it',
@@ -117,6 +125,7 @@ export const CLASSIFICATION = {
   activity_events: { class: 'replay-derived', reason: 'append-only chain audit feed' },
   chain_event_log: { class: 'replay-derived', reason: 'every platform contract log, the full event record (#3921)' },
   settings_history: { class: 'replay-derived', reason: 'settings changes with the settings read at each block (#3921)' },
+  statement_prices: { class: 'replay-derived', reason: "the price guard's answer at each block holding a money event, read by the scan (#4103)" },
   facet_history: { class: 'replay-derived', reason: 'the Diamond routing changes, from DiamondCut (#3921)' },
   oracle_snapshot_state: { class: 'replay-derived', reason: 'chain-read snapshots' },
   liquidity_confidence: { class: 'replay-derived', reason: 'chain-read derivation' },
@@ -390,8 +399,8 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
-      'table re-sends at most one alert per committed wallet for each announced version still ' +
-      'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'table re-sends at most one alert per committed wallet for each announcement (version and ' +
+      'date) still pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
       'Terms banner still shows',
   },
   keeper_pass_run: {
@@ -787,6 +796,10 @@ const EXTERNAL_WRITERS = {
   // #3921 — the build history is written through the shared library, which
   // the indexer and agent Workers and the failed-tx write route all call.
   service_build_history: { script: 'packages/lib/src/buildHistory.ts' },
+  // #3922 — the service error record is written through the shared library's
+  // request wrapper, which the indexer and agent Workers both install.
+  service_errors: { script: 'packages/lib/src/serviceErrors.ts' },
+  service_error_hours: { script: 'packages/lib/src/serviceErrors.ts' },
 };
 
 const dead = Object.keys(CLASSIFICATION)

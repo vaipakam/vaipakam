@@ -207,7 +207,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      # setup-node v4 caches only when given `cache:`, which this step is not,
+      # and the job installs no packages: nothing is restored from a cache.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 22
       # The coverage report comes from the coverage tooling's JSON command

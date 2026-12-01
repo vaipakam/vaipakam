@@ -7,6 +7,7 @@ import {
   DEFAULT_AUTOLEND_INPUT,
   earliestLendUntil,
   fillPosture,
+  fundingMeasured,
   inputFromIntent,
   BALANCE,
   INTENT,
@@ -24,7 +25,7 @@ import {
   type SetupFacts,
 } from './autoLend';
 import { autoLendOption } from './lendChoice';
-import { autoLendState, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
+import { autoLendState, balanceOnly, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
 
 type Hex = `0x${string}`;
 const USDC = '0x1111111111111111111111111111111111111111' as Hex;
@@ -312,10 +313,32 @@ describe('what a setup’s logs record', () => {
       {
         set: true,
         funded: 700n,
+        fromWallet: 700n,
       },
     );
     const other = '0x9999999999999999999999999999999999999999' as Hex;
-    expect(setupLogs([log('LenderIntentSet', other, setData)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: null });
+    expect(setupLogs([log('LenderIntentSet', other, setData)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: null, fromWallet: null });
+  });
+
+  it('keeps the part of an addition that came from the wallet apart from the whole', () => {
+    // 100 added, 40 of it already free in the vault: 60 came from the wallet.
+    const part = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [100n, 60n, 100n]);
+    expect(setupLogs([added(ME, USDC, part)], DIAMOND, ME, USDC, WETH, 0)).toEqual({ set: false, funded: 100n, fromWallet: 60n });
+  });
+});
+
+describe('fundingMeasured', () => {
+  it('measures the whole addition when the wallet part matches the tokens that moved into the vault', () => {
+    expect(fundingMeasured(100n, 60n, 60n)).toBe(100n);
+    expect(fundingMeasured(100n, 100n, 100n)).toBe(100n);
+    // All of it was already free in the vault: no token moved.
+    expect(fundingMeasured(100n, 0n, 0n)).toBe(100n);
+  });
+
+  it('measures nothing when the wallet part and the moved tokens disagree, or nothing was recorded', () => {
+    expect(fundingMeasured(100n, 60n, 100n)).toBe(0n);
+    expect(fundingMeasured(100n, 60n, 0n)).toBe(0n);
+    expect(fundingMeasured(null, null, 60n)).toBe(0n);
   });
 });
 
@@ -396,5 +419,25 @@ describe('the Auto-lend cards on Positions', () => {
   it('shows a balance in an asset with no listed setting as waiting and idle', () => {
     const balances = new Map([[ME.toLowerCase(), 50n]]);
     expect(shareLentByAsset([], NOW, balances)).toEqual([{ lendingAsset: ME.toLowerCase(), lent: 0n, waiting: 50n, idle: 50n, shareBps: 0, settings: 0 }]);
+  });
+
+  it('gives every positive balance no listed setting names its own entry, so it is never hidden (#4096)', () => {
+    const balances = new Map([
+      [USDC.toLowerCase(), 800n],
+      [WETH.toLowerCase(), 5n],
+      [ME.toLowerCase(), 70n],
+      ['0x5555555555555555555555555555555555555555', 0n],
+    ]);
+    const active = new Map([
+      [WETH.toLowerCase(), 0n],
+      [ME.toLowerCase(), 2n],
+    ]);
+    // The last USDC setting is stopped but still listed, so USDC has its card.
+    expect(balanceOnly([row({}, false)], balances, active)).toEqual([
+      { lendingAsset: ME, balance: 70n, activeSlots: 2n },
+      { lendingAsset: WETH, balance: 5n, activeSlots: 0n },
+    ]);
+    // With nothing listed (the last setting stopped, money kept set aside).
+    expect(balanceOnly([], balances, active).map((b) => b.lendingAsset)).toEqual([USDC, ME, WETH]);
   });
 });

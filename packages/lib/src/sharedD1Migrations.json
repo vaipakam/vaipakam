@@ -98,13 +98,17 @@
   "0117_asset_issuer_powers.sql",
   "0118_loan_opening_parties.sql",
   "0119_rental_rights.sql",
-  "0120_rate_curve_daily.sql",
   "0121_activity_payload_loan_index.sql",
-  "0122_terms_acceptance.sql",
   "0123_failed_transactions.sql",
   "0124_failed_tx_pass_state.sql",
   "0125_event_and_state_history.sql",
   "0126_service_build_history.sql",
   "0127_offers_loans_last_event.sql",
-  "0128_loan_side_last_event.sql"
+  "0128_loan_side_last_event.sql",
+  "0129_signed_offers_last_event.sql",
+  "0130_ledgers_last_event.sql",
+  "0131_service_errors.sql",
+  "0132_rate_curve_daily.sql",
+  "0133_terms_acceptance.sql",
+  "0134_statement_prices.sql"
 ]

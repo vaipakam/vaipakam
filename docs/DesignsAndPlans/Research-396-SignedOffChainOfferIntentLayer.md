@@ -47,7 +47,7 @@ Signed-offer P2P lending venues converge on a uniform triad:
    off-chain delete as UX sugar ("removes from the book now, but stays valid on-chain until
    expiry" — explicitly flagged "less secure"). A per-signer nonce / order-hash map gates
    validity; using or cancelling a nonce kills the order and prevents replay.
-3. **Pull-at-accept solvency, no pre-escrow.** Funds stay in the signer's own wallet/vault;
+3. **Pull-at-accept solvency, nothing set aside in advance.** Funds stay in the signer's own wallet/vault;
    origination does `transferFrom` against a standing allowance and **the whole tx reverts if
    the signer is under-funded** — a counterparty can never accept an insolvent offer. One venue
    adds "under-funded offer stays hidden, auto-promotes to active when the wallet is funded."

@@ -73,7 +73,7 @@ per-action postures.
 | 9 | Fusion intent fill `LibSwapToRepayIntentSettlement._runSettlement` | ZERO sanctions handling | same freeze pattern via `LibCloseoutFreeze` (lender leg + surplus) + residual move-out window; residual re-lien already present |
 | 10 | `backstopFill` | creator screened only at opt-in | re-screen `o.creator` at fill, before `executeFill` (Tier-1) |
 
-**Escrow hardening (#954 §2):** a frozen surplus is now encumbered for every
+**Set-aside hardening (#954 §2):** a frozen surplus is now encumbered for every
 ERC20 (not just VPFI) so the stored party can't spend a transferred position's
 proceeds via the signed-offer path; a dedicated per-owner
 `frozenVpfiOwedByVault` counter (with exact per-loan release records) keeps

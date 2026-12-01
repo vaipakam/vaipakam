@@ -62,6 +62,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
+  // The late fee a partial repayment after the due date pays on the
+  // principal it retires; a companion of PartialRepaid, so it never
+  // represents the transaction on its own.
+  PartialRepayLateFee: { label: 'Late fee on a partial repayment', category: 'loan-repay', priority: 20 },
   LoanSettled: { label: 'Loan settled', category: 'loan-close', priority: 85 },
   // Companion breakdown of a settle — low priority so it never
   // represents a tx that also emitted the real LoanSettled.
@@ -86,6 +90,14 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   FallbackShortfallAtInternalMatch: {
     label: 'Amount left unpaid at internal match recorded',
     category: 'loan-close',
+    priority: 8,
+  },
+  // A part match on a loan in the fallback settled the interest it paid on
+  // the loan's own clock, so a cure does not charge it again. Book-keeping
+  // beside the match, at the same LOW priority.
+  FallbackMatchInterestSettled: {
+    label: 'Interest paid by internal match settled',
+    category: 'loan-repay',
     priority: 8,
   },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
@@ -266,6 +278,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ExitInstructionCleared: { label: 'Exit instruction cleared', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeApplied: { label: 'Scheduled exit instruction change now in force', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeCancelled: { label: 'Scheduled exit instruction change cancelled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeQueued: { label: 'Automatic extension limit raise scheduled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeApplied: { label: 'Scheduled automatic extension limit raise now in force', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeCancelled: { label: 'Scheduled automatic extension limit raise cancelled', category: 'loan-modify', priority: 40 },
   ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
   ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },
   InterestPaymentBooked: { label: 'Interest payment booked', category: 'loan-repay', priority: 15 },

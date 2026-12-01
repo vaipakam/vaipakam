@@ -27,6 +27,7 @@
  */
 import { interestAtDue, listFee } from '../offers/model';
 import type { LifTerms } from '../offers/initiationFee';
+import type { CreateOfferParams } from '../abi/contractStructs';
 
 import type { Cadence } from '../offers/cadence';
 import type { TariffChoice } from '../offers/fullTariff';
@@ -378,7 +379,7 @@ export type LifecycleTerms = ReturnType<typeof lifecycleTerms>;
 /** `integrator` is the one a kit link named and the reader kept (#3773):
  *  paid a share only on a borrower's request, attribution only on a
  *  lender's offer. The app names none of its own. */
-export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side: PostSide, integrator: Hex = ZERO) {
+export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side: PostSide, integrator: Hex = ZERO): CreateOfferParams {
   const leg = pair.leg;
   const nft = leg.kind !== 'erc20';
   return {

@@ -28,6 +28,7 @@
 import { erc20Abi, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, MetricsDashboardFacetABI, OfferMutateFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
+import type { OfferModifyParams } from '../abi/contractStructs';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
@@ -41,6 +42,7 @@ import { chainValidUntil } from '../tx/deadline';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatBps, formatSpan } from '../ui/format';
+import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
 import { CONFIG, OFFER_CANCEL, tokenAcceptsApproval, type OfferState } from './reads';
@@ -54,8 +56,6 @@ const DASHBOARD = MetricsDashboardFacetABI as Abi;
 
 const OFFER_LENDER = 0;
 const ERC20 = 0;
-/** `LibVaipakam.FillMode.Aon`: an all-or-nothing offer has one amount. */
-const FILL_AON = 1;
 
 /** The fields of `getOffer` the edit rule reads, as stored (no ceiling of
  *  zero is read as its floor here: the protocol sizes a change from the
@@ -90,16 +90,7 @@ export interface EditOfferRecord {
 
 /** The figures `modifyOffer` takes, with the offer's rate link carried
  *  unchanged (#3635 A). */
-export interface EditTerms {
-  amount: bigint;
-  amountMax: bigint;
-  interestRateBps: bigint;
-  interestRateBpsMax: bigint;
-  collateralAmount: bigint;
-  collateralAmountMax: bigint;
-  linkKind: number;
-  linkMarginBps: number;
-}
+export type EditTerms = Omit<OfferModifyParams, 'rateFarFromAverageAcknowledged'>;
 
 export function currentTerms(o: EditOfferRecord): EditTerms {
   return {
@@ -339,7 +330,8 @@ export async function modifyArgs(c: PublicClient, offerId: bigint, t: EditTerms)
   // #3713 — this app does not ask for the far-from-average confirmation yet,
   // so an edit that moves the checked rate outside the band is refused by
   // name (`RateFarFromTermAverage`); an edit that leaves it needs none.
-  return [offerId, { ...t, rateFarFromAverageAcknowledged: false }, await chainValidUntil(c, 'editOffer')] as const;
+  const params: OfferModifyParams = { ...t, rateFarFromAverageAcknowledged: false };
+  return [offerId, params, await chainValidUntil(c, 'editOffer')] as const;
 }
 
 export async function readEditReview(own: OwnStateClient, diamond: Hex, offerId: bigint, terms: EditTerms, identity: string, copy: Copy): Promise<EditReview> {

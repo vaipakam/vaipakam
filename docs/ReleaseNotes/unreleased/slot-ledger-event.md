@@ -1,4 +1,4 @@
-## Thread — Auto-lend slot figures stated as an event (PR #<n>)
+## Thread — Auto-lend slot figures stated as an event (PR #4096)
 
 Every Auto-lend slot now states its outstanding principal and its reserved capital in one event, `SlotLedgerSet`, each time either figure may have moved. The event names the slot by its owner, lending asset, collateral asset and slot number, and names the loan whose move caused it, or zero when no loan moved (a slot's terms or capital changed).
 

@@ -1,4 +1,4 @@
-## Auto-lend — one lending balance per lender and lending asset (PR #<n>)
+## Auto-lend — one lending balance per lender and lending asset (PR #4096)
 
 A lender's Auto-lend slots no longer each hold their own capital. A lender now
 has one lending balance per lending asset: an amount in the lender's own vault,

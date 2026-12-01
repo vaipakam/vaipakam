@@ -16,7 +16,7 @@ and the live loan's lender relationship transfers. Phase 1 is **ERC-20 principal
 + ERC-20 collateral** only (NFT-collateral lender-sale is tracked as #974).
 
 The sale vehicle is a **Borrower-type offer** (`amount = loan.principal`,
-`collateralAmount = 0` — it escrows no fresh collateral; the real collateral
+`collateralAmount = 0` — it sets aside no fresh collateral; the real collateral
 stays on the live loan) linked to the live loan via
 `saleOfferToLoanId` / `loanToSaleOfferId`. A buyer accepts it; `acceptOffer`
 pays the sale principal to the seller (the offer creator) and auto-completes the

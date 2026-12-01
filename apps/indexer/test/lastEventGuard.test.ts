@@ -8,14 +8,13 @@
  *  1. Every table of the shared database is CLASSIFIED below: an event-derived
  *     row (it must carry the three last-event columns), or not, with the
  *     reason. A new table fails here until someone decides which it is.
- *  2. Every event-derived table carries the columns, except those still
- *     PENDING. The pending list only shrinks: a pending table that has gained
- *     the columns fails until it leaves the list, so the list cannot go stale.
- *     It reaches empty one handler group at a time.
- *  3. Every write to an event-derived table that is not pending, anywhere in
- *     the Workers and the shared library, sets the columns: an INSERT names
- *     all three, an UPDATE (or an upsert's DO UPDATE) ends with
- *     `${LAST_EVENT_SET}`, or the statement carries the SQL comment
+ *  2. Every event-derived table carries the columns (migrations 0127-0130
+ *     added them one handler group at a time; none is left out).
+ *  3. Every write to an event-derived table, anywhere in the Workers and the
+ *     shared library, sets the columns: an INSERT names all three, an UPDATE
+ *     ends with `${LAST_EVENT_SET}`, an upsert's DO UPDATE sets
+ *     `${LAST_EVENT_UPSERT_SET}` (or `${LAST_EVENT_SET}`), or the statement
+ *     carries the SQL comment
  *     `last-event: unchanged — <reason>` for a write that changes no figure
  *     an event produced.
  *
@@ -76,6 +75,8 @@ const CLASSIFICATION: Record<string, Classification> = {
   facet_history: OWN_EVENT,
   settings_history: OWN_EVENT,
   loan_lifecycle_violation: OWN_EVENT,
+  terms_change: OWN_EVENT,
+  terms_acceptance: not('one acceptance event, carrying its own block and log position; a repeat of the version keeps the first row, which never changes after'),
   position_side_moves: OWN_EVENT,
   recycle_series_events: OWN_EVENT,
   reward_loop_events: OWN_EVENT,
@@ -87,6 +88,7 @@ const CLASSIFICATION: Record<string, Classification> = {
 
   // Reads of chain state, and aggregates of other rows.
   oracle_snapshot_state: READ,
+  statement_prices: not('the price guard\'s answer read at a block holding a money event (#4103); it records what it read'),
   liquidity_confidence: READ,
   protocol_config: not('a snapshot of the settings read at a block; it records that block (source_block)'),
   recycle_backing_snapshot: not('a snapshot of contract state read at a block; it records that block'),
@@ -94,6 +96,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   asset_issuer_finding: not('a finding of an asset check; it points at its check'),
   asset_ranking: not('market rankings from an outside source, not from chain events'),
   asset_ranking_run: not('a run of the outside rankings fetch'),
+  rate_curve_daily: not('a daily aggregate of loan rows and their events under the published rule; a figure is traced through the loans and events it counts, which name their own'),
   market_summary: not('an aggregate of offer rows; a figure is traced through the offer rows it sums, which name their events'),
   rate_curve_daily: not('an aggregate of loan rows, recomputed by the rate-curve pass; a figure is traced through the loan rows it reads, which name their events'),
 
@@ -124,28 +127,12 @@ const CLASSIFICATION: Record<string, Classification> = {
   telegram_links: BORN_OFF_CHAIN,
   support_tickets: BORN_OFF_CHAIN,
   failed_tx: not('a failed transaction, keyed by its own hash and block'),
+  service_errors: not('a failed request to a service, not derived from any event (#3922)'),
+  service_error_hours: not('a per-hour count of failed requests, not derived from any event (#3922)'),
   failed_tx_cursor: PRODUCER_STATE,
   failed_tx_range: PRODUCER_STATE,
   service_build_history: BORN_OFF_CHAIN,
 };
-
-/**
- * Event-derived tables that do not carry the columns YET. Only shrinks: each
- * handler group's change adds its migration and removes its tables here.
- */
-const PENDING = new Set<string>([
-  // The signed offer book.
-  'signed_offers',
-  // The reward and recycling ledgers.
-  'keeper_commitment_reconciled',
-  'recycle_chain_reported',
-  'recycle_prelaunch',
-  'recycle_day_pool',
-  'reward_loop_totals',
-  'reward_loop_day',
-  'reward_day_user',
-  'reward_retention',
-]);
 
 function migratedSchema(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
@@ -267,7 +254,7 @@ describe('every derived row names the event that last changed it (#3921 B2)', ()
   const columnsOf = (t: string) =>
     (db.prepare(`SELECT name FROM pragma_table_info(?)`).all(t) as { name: string }[]).map((c) => c.name);
   const required = Object.entries(CLASSIFICATION)
-    .filter(([t, c]) => c.eventRow && !PENDING.has(t))
+    .filter(([, c]) => c.eventRow)
     .map(([t]) => t);
   const all = SOURCE_DIRS.flatMap((d) => sourceFiles(new URL(`${d}/`, REPO))).flatMap(literals);
   const found = writes(all);
@@ -278,14 +265,6 @@ describe('every derived row names the event that last changed it (#3921 B2)', ()
     expect(Object.keys(CLASSIFICATION).filter((t) => !tables.includes(t)), 'classified tables that do not exist').toEqual([]);
     for (const [t, c] of Object.entries(CLASSIFICATION)) {
       if (!c.eventRow) expect(c.reason.length, `${t} needs a reason`).toBeGreaterThan(10);
-    }
-  });
-
-  it('the pending list names only event-derived tables that lack the columns', () => {
-    for (const t of PENDING) {
-      expect(CLASSIFICATION[t]?.eventRow, `${t} is pending but not an event-derived table`).toBe(true);
-      const has = LAST_EVENT_COLUMNS.filter((c) => columnsOf(t).includes(c));
-      expect(has, `${t} has gained the columns: take it off the pending list`).toEqual([]);
     }
   });
 

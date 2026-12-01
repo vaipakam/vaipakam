@@ -255,8 +255,11 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     uint256 private constant WAD = 1e18;
     uint256 private constant BPS_TO_WAD = 1e14;
     /// @dev A reduction's bounds, as the sizing checks them: the tolerance,
-    ///      the accrued interest (paid first), the liquidation threshold `L`
-    ///      and health factor `h` (WAD), the opening limit (bps, 0 = none),
+    ///      the accrued interest (paid first), what the partial route takes
+    ///      per principal unit it retires (`gross`, bps: the unit plus the
+    ///      late fee on it, {LibVaipakam.lateFeeOnPrincipal}), the
+    ///      liquidation threshold `L` and health factor `h` (WAD), the
+    ///      opening limit (bps, 0 = none),
     ///      the checks the least-sale search may make, and each leg's price
     ///      as the risk read values it (`OracleFacet.getAssetPrice`, the
     ///      token's decimals), so a candidate is checked on the risk read's
@@ -264,6 +267,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     struct Reach {
         uint256 tolerance;
         uint256 interest;
+        uint256 gross;
         uint256 minPartial;
         uint256 L;
         uint256 h;
@@ -608,22 +612,28 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     /// @dev A reduction, sized in whole token units against the route's own
     ///      rounding, by a closed form that needs no search.
     ///
-    ///      The plan picks the repayment `R` (principal units, interest first)
-    ///      and sells the least collateral whose floor covers it, through the
-    ///      manual route's own rule (`LibSaleSizing`). Write `P` for the
-    ///      principal, `I` the accrued interest, `K` the tolerance's keep
-    ///      (`10000 - t`, in bps) and `V` the collateral's whole value in
-    ///      principal units, rounded down. Selling for `R` spends at most
-    ///      `R·10000/K + 1` of value, plus less than one collateral unit
-    ///      (`u`, rounded up), so what remains is worth at least
-    ///      `V' - R·10000/K` with `V' = V - u - 1`, and the debt left is at
-    ///      most `P + I - R`. That lower bound is LINEAR in `R`, so the least
-    ///      `R` meeting each bound has a closed form:
+    ///      The plan picks the principal to retire `r` and sells the least
+    ///      collateral whose floor covers the repayment `R` that retires it,
+    ///      through the manual route's own rule (`LibSaleSizing`). The
+    ///      partial route takes the interest first and, past the due date,
+    ///      the late fee on each principal unit it retires
+    ///      ({LibVaipakam.lateFeeOnPrincipal}), so `R = I + r·g/10000`, with
+    ///      `g` = 10000 plus the late-fee rate (bps; 10000 inside the term).
+    ///      Write `P` for the principal, `I` the accrued interest, `K` the
+    ///      tolerance's keep (`10000 - t`, in bps) and `V` the collateral's
+    ///      whole value in principal units, rounded down. Selling for `R`
+    ///      spends at most `R·10000/K + 1` of value, plus less than one
+    ///      collateral unit (`u`, rounded up), plus the value of the one unit
+    ///      `R` is rounded up by, so what remains is worth at least
+    ///      `V' - R·10000/K` with `V'` the value less that slack, and the
+    ///      debt left is at most `P - r`. That lower bound is LINEAR in `r`,
+    ///      so the least `r` meeting each bound has a closed form:
     ///      - the health factor `h` (the higher of the holder's target and the
-    ///        opening limit's own, `L / c`): `L·value >= h·debt`;
-    ///      - the opening loan-to-value limit `c`: `debt·10000 <= c·value`.
-    ///      `R` is also at least the interest plus the loan's smallest partial
-    ///      repayment. The bound is conservative by at most one collateral
+    ///        opening limit's own, `L / c`): `L·value >= h·debt`, i.e.
+    ///        `r·(h·K - L·g) >= h·K·P - L·K·V' + 10000·L·I`;
+    ///      - the opening loan-to-value limit `c`: `debt·10000 <= c·value`,
+    ///        i.e. `r·(10000·K - c·g) >= 10000·K·P - c·K·V' + 10000·c·I`.
+    ///      `r` is also at least the loan's smallest partial repayment. The bound is conservative by at most one collateral
     ///      unit and one principal unit of value, so the sale is the least to
     ///      within that rounding and never short of either bound; no search
     ///      over the rounded figures (which are not monotone in the sale) is
@@ -647,50 +657,61 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         (uint256 interest,) = LibEntitlement.splitSettledInterest(
             loan, LibEntitlement.accruedInterestToTime(loan, block.timestamp)
         );
-        uint256 owed = loan.principal + interest;
-        uint256 repay;
+        // What the partial route takes per principal unit retired, now.
+        uint256 g = LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp);
+        // The whole debt in the route's terms: the interest, the principal
+        // and the late fee on it.
+        uint256 owed = interest + _grossFor(loan.principal, g);
+        uint256 retire;
         {
-            // V' = V - u - 1: the collateral's value less the rounding slack.
+            // V' = V - u - 1, less the value of the unit `R` is rounded up by
+            // when the late fee runs: the collateral's value less the
+            // rounding slack.
             uint256 value = LibFallback.toPrincipal(rate, loan.collateralAmount);
             uint256 slack = Math.mulDiv(1, rate.den, rate.num, Math.Rounding.Ceil) + 1;
-            // Below `hk > L` (h·keep > 10000·L) selling more never reaches
-            // the health factor, and a value inside the rounding slack leaves
-            // no partial sale to size: only a close reaches the bounds.
-            if (value <= slack || h * keep <= LibVaipakam.BASIS_POINTS * L) {
+            if (g > LibVaipakam.BASIS_POINTS) slack += Math.ceilDiv(LibVaipakam.BASIS_POINTS, keep);
+            // Below `h·K > L·g` selling more never reaches the health factor,
+            // and a value inside the rounding slack leaves no partial sale to
+            // size: only a close reaches the bounds.
+            if (value <= slack || h * keep <= g * L) {
                 _closeInstead(loan, rate, p);
                 return;
             }
             value -= slack;
-            // Health factor: R·(h·K - 10000·L) >= h·K·owed - L·K·V'.
-            uint256 need = h * keep * owed;
+            // Health factor: r·(h·K - L·g) >= h·K·P - L·K·V' + 10000·L·I.
+            uint256 need = h * keep * loan.principal + LibVaipakam.BASIS_POINTS * L * interest;
             uint256 have = L * keep * value;
-            if (need > have) repay = Math.ceilDiv(need - have, h * keep - LibVaipakam.BASIS_POINTS * L);
-            // Opening limit: R·10000·(K - c) >= K·(10000·owed - c·V'). Where
-            // the limit is at or above the keep (`K <= c`, as with no
-            // per-asset ceiling) it gives no lower bound: a sale lowers the
-            // loan-to-value only while it is under the keep, and above the
-            // keep it can only cap the sale from above, which the route's own
-            // figures below hold.
-            if (capBps != 0 && keep > capBps && LibVaipakam.BASIS_POINTS * owed > capBps * value) {
-                uint256 rCap = Math.ceilDiv(
-                    keep * (LibVaipakam.BASIS_POINTS * owed - capBps * value),
-                    LibVaipakam.BASIS_POINTS * (keep - capBps)
-                );
-                if (rCap > repay) repay = rCap;
+            if (need > have) retire = Math.ceilDiv(need - have, h * keep - g * L);
+            // Opening limit: r·(10000·K - c·g) >= 10000·K·P - c·K·V' +
+            // 10000·c·I. Where the limit takes at least the keep per unit
+            // retired (`10000·K <= c·g`, as with no per-asset ceiling) it
+            // gives no lower bound: a sale lowers the loan-to-value only
+            // while it costs less than that, and otherwise it can only cap the
+            // sale from above, which the route's own figures below hold.
+            if (capBps != 0 && LibVaipakam.BASIS_POINTS * keep > capBps * g) {
+                uint256 needC = LibVaipakam.BASIS_POINTS * keep * loan.principal
+                    + LibVaipakam.BASIS_POINTS * capBps * interest;
+                uint256 haveC = capBps * keep * value;
+                if (needC > haveC) {
+                    uint256 rCap = Math.ceilDiv(needC - haveC, LibVaipakam.BASIS_POINTS * keep - capBps * g);
+                    if (rCap > retire) retire = rCap;
+                }
             }
         }
-        // At least the interest and the smallest partial repayment.
+        // At least the smallest partial repayment.
         uint256 minPartial = (loan.principal * s.assetRiskParams[loan.principalAsset].minPartialBps)
             / LibVaipakam.BASIS_POINTS;
         if (minPartial == 0) minPartial = 1;
-        if (repay < interest + minPartial) repay = interest + minPartial;
+        if (retire < minPartial) retire = minPartial;
 
         // The conservative bound may ask for the whole debt where a smaller
         // sale on the route's own figures would still reach both bounds, so
         // a close is chosen only when no partial candidate below it does.
         Reach memory b = _reach(loan, p, interest, minPartial, L, capBps);
+        b.gross = g;
         b.checks = LEAST_SALE_CHECKS_MAX;
-        bool closeBound = repay >= owed;
+        bool closeBound = retire >= loan.principal;
+        uint256 repay = closeBound ? owed : interest + _grossFor(retire, g);
         uint256 safe;
         if (closeBound) {
             (bool ok, uint256 atOwed,) = LibSaleSizing.sizeSaleAtRate(rate, owed, loan.collateralAmount, p.tolerance);
@@ -713,6 +734,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         }
         uint256 floor = LibSaleSizing.floorAtRate(rate, sell, p.tolerance);
         if (LibFallback.toPrincipal(rate, sell) >= owed) {
+            // (`owed` includes the late fee on the whole principal.)
             // The sale's oracle value would cover the whole debt; the partial
             // route refuses that, so close instead.
             _closeInstead(loan, rate, p);
@@ -772,6 +794,14 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         }
     }
 
+    /// @dev The repayment the partial route needs to retire `retired`
+    ///      principal at `g` (bps per unit, the late fee included), rounded
+    ///      up so the route's own split
+    ///      (`retired = (R - I)·10000/g`, rounded down) retires at least it.
+    function _grossFor(uint256 retired, uint256 g) private pure returns (uint256) {
+        return Math.mulDiv(retired, g, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+    }
+
     /// @dev The checks that always find a reduction's least sale. The gap
     ///      between the necessary and the safe sale is, in repayment levels,
     ///      `k·L·(u+2) / (h·k - L)` (`k` the keep as a fraction, `u` a
@@ -782,9 +812,11 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      the smaller gap fits `4L / (h·k - L) + 2` checks before the
     ///      endpoints are rounded, and `ENDPOINT_CHECKS` more after. Unbounded
     ///      (max) where `h·k <= L`, which no partial sale can reach.
-    function _leastSaleChecks(uint256 L, uint256 h, uint256 keep) private pure returns (uint256) {
+    ///      `g` is what the route takes per principal unit retired (bps), so
+    ///      the late fee's share of a repayment weighs like a higher `L`.
+    function _leastSaleChecks(uint256 L, uint256 h, uint256 keep, uint256 g) private pure returns (uint256) {
         uint256 hk = h * keep;
-        uint256 l = LibVaipakam.BASIS_POINTS * L;
+        uint256 l = g * L;
         if (hk <= l) return type(uint256).max;
         return Math.ceilDiv(4 * l, hk - l) + 2 + ENDPOINT_CHECKS;
     }
@@ -820,7 +852,8 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         // Per repayment level: the least sale reaching each.
         uint256 rLo = LibSaleSizing.floorAtRate(rate, sLo, b.tolerance);
         uint256 rHi = LibSaleSizing.floorAtRate(rate, safe, b.tolerance);
-        if (rLo < b.interest + b.minPartial) rLo = b.interest + b.minPartial;
+        uint256 rMin = b.interest + _grossFor(b.minPartial, b.gross);
+        if (rLo < rMin) rLo = rMin;
         if (rHi <= rLo || rHi - rLo > b.checks) return safe;
         for (uint256 r = rLo; r < rHi; ++r) {
             (bool ok, uint256 sale,) = LibSaleSizing.sizeSaleAtRate(rate, r, loan.collateralAmount, b.tolerance);
@@ -831,37 +864,47 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
 
     /// @dev A sale below which no reduction can reach the bounds even before
     ///      rounding: the collateral's value rounded UP, the floor unrounded.
-    ///      With `x` the value sold, both of
-    ///      `L·(V+1-x) >= h·(owed - x·K/10000)` and
-    ///      `10000·(owed - x·K/10000) <= c·(V+1-x)` are necessary.
+    ///      With `x` the value sold, the route retires
+    ///      `(x·K/10000 - I)·10000/g` of the principal `P` (the late fee
+    ///      taken on it), so both of
+    ///      `L·g·(V+1-x) >= h·(g·P - x·K + 10000·I)` and
+    ///      `10000·(g·P - x·K + 10000·I) <= c·g·(V+1-x)` are necessary.
     function _necessarySale(LibVaipakam.Loan storage loan, LibFallback.Rate memory rate, Reach memory b)
         private
         view
         returns (uint256 sLo)
     {
         uint256 keep = LibVaipakam.BASIS_POINTS - b.tolerance;
-        uint256 owed = loan.principal + b.interest;
+        uint256 g = b.gross;
         uint256 v1 = LibFallback.toPrincipal(rate, loan.collateralAmount) + 1;
         uint256 xLo;
         {
-            uint256 a = LibVaipakam.BASIS_POINTS * b.h * owed;
-            uint256 c = LibVaipakam.BASIS_POINTS * b.L * v1;
-            if (a > c && b.h * keep > LibVaipakam.BASIS_POINTS * b.L) {
-                xLo = (a - c) / (b.h * keep - LibVaipakam.BASIS_POINTS * b.L);
+            // x·(h·K - L·g) >= h·g·P + 10000·h·I - L·g·V1
+            uint256 a = b.h * g * loan.principal + LibVaipakam.BASIS_POINTS * b.h * b.interest;
+            uint256 c = b.L * g * v1;
+            if (a > c && b.h * keep > b.L * g) {
+                xLo = (a - c) / (b.h * keep - b.L * g);
             }
-            if (b.capBps != 0 && keep > b.capBps && LibVaipakam.BASIS_POINTS * owed > b.capBps * v1) {
-                uint256 xc = (LibVaipakam.BASIS_POINTS * owed - b.capBps * v1) / (keep - b.capBps);
-                if (xc > xLo) xLo = xc;
+            // x·(10000·K - c·g) >= 10000·g·P + 10000·10000·I - c·g·V1
+            if (b.capBps != 0 && LibVaipakam.BASIS_POINTS * keep > b.capBps * g) {
+                uint256 ac = LibVaipakam.BASIS_POINTS * (g * loan.principal + LibVaipakam.BASIS_POINTS * b.interest);
+                uint256 cc = b.capBps * g * v1;
+                if (ac > cc) {
+                    uint256 xc = (ac - cc) / (LibVaipakam.BASIS_POINTS * keep - b.capBps * g);
+                    if (xc > xLo) xLo = xc;
+                }
             }
         }
         sLo = Math.mulDiv(xLo, rate.num, rate.den);
-        (, uint256 sMin,) =
-            LibSaleSizing.sizeSaleAtRate(rate, b.interest + b.minPartial, loan.collateralAmount, b.tolerance);
+        (, uint256 sMin,) = LibSaleSizing.sizeSaleAtRate(
+            rate, b.interest + _grossFor(b.minPartial, g), loan.collateralAmount, b.tolerance
+        );
         if (sMin > sLo) sLo = sMin;
     }
 
     /// @dev True when selling `sell` and repaying exactly its floor (interest
-    ///      first, then principal) leaves the health factor at or above `h`
+    ///      first, then principal with the late fee on it, split as the
+    ///      partial route splits it) leaves the health factor at or above `h`
     ///      and, where the loan has an opening limit (`capBps != 0`), the
     ///      loan-to-value at or under it, on the figures the risk read and
     ///      the partial route compute after the sale (`RiskFacet`'s health
@@ -877,7 +920,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ) private view returns (bool) {
         uint256 floor = LibSaleSizing.floorAtRate(rate, sell, b.tolerance);
         if (floor <= b.interest) return false;
-        uint256 retired = floor - b.interest;
+        uint256 retired = ((floor - b.interest) * LibVaipakam.BASIS_POINTS) / b.gross;
         if (retired >= loan.principal) return true;
         // The risk read's own figures: each leg in the numeraire (debt up,
         // collateral down), its health factor and loan-to-value rules.
@@ -935,8 +978,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             // A reduction whose least sale needs more checks than a run may
             // make is refused; one no partial sale can reach (unbounded)
             // runs as a close and is accepted.
+            // Checked at the in-term rate. Past the due date the late fee's
+            // share weighs like a higher threshold and can widen the search
+            // past the checks a run makes; such a run takes the closed form's
+            // safe sale, which reaches both bounds and is the least to within
+            // one collateral and one principal unit (`_leastReach`).
             (uint256 L,, uint256 h,) = _reduceBounds(loan, n.targetHf);
-            uint256 checks = _leastSaleChecks(L, h + HF_READ_SLACK, LibVaipakam.BASIS_POINTS - n.toleranceBps);
+            uint256 checks = _leastSaleChecks(
+                L, h + HF_READ_SLACK, LibVaipakam.BASIS_POINTS - n.toleranceBps, LibVaipakam.BASIS_POINTS
+            );
             if (checks != type(uint256).max && checks > LEAST_SALE_CHECKS_MAX) {
                 revert ExitReductionTooFine(checks, LEAST_SALE_CHECKS_MAX);
             }

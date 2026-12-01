@@ -493,9 +493,9 @@ than a growing list of patches on generic-offer consumption.
    > act from expiry, so between an expiry and its teardown the position
    > stays locked while no buyer can fill. `teardownStaleSaleListing`
    > also excludes ACCEPTED offers, which is the gap filed as #1851.
-2. **The seller's completion cost is neither escrowed nor reserved.**
+2. **The seller's completion cost is neither set aside nor reserved.**
    Completion pulls the cost from the stored lender by transfer, while
-   listing escrows nothing and secures no non-revocable allowance — so
+   listing sets nothing aside and secures no non-revocable allowance — so
    a seller with no allowance (or who revokes it later) can publish an
    apparently-takeable offer whose every acceptance reverts after
    burning the buyer's gas, while the listing keeps holding the
@@ -1474,11 +1474,11 @@ Before the bid can be treated as implementation-safe, the spec must say:
   from for a discounted or premium bid. "Principal minus a cost" is a
   statement about the *generic-offer* path; it is not automatically true
   of a bid at an arbitrary price.
-- **Reservation lifecycle** — whether the bid amount is escrowed or
-  merely approved, and how it is cancelled. An unescrowed bid recreates
+- **Reservation lifecycle** — whether the bid amount is set aside or
+  merely approved, and how it is cancelled. A bid with nothing set aside recreates
   prerequisite 2's failure: an apparently-takeable instrument whose fill
   always reverts once the funding is moved or revoked. Independent
-  per-loan escrow creates the opposite portfolio problem: a buyer bidding
+  per-loan set-aside creates the opposite portfolio problem: a buyer bidding
   across many positions has to lock multiples of the capital they can
   actually deploy, making the replacement market sparse. The spec should
   choose that cost explicitly, or use a shared funded vault with atomic
@@ -1491,14 +1491,14 @@ Before the bid can be treated as implementation-safe, the spec must say:
   surface.
 
   **This is NOT the same requirement as prerequisite 3, and conflating
-  them is a trap.** Escrow settles whether the BUYER's side is reliably
+  them is a trap.** A set-aside settles whether the BUYER's side is reliably
   fundable; prerequisite 3 is about whether settlement can debit the
   SELLER beyond the trade's own proceeds, which follows from the
   gross-versus-net formula and the presence of a cost cap. The two are
-  independent in both directions: a fully escrowed bid can still sit
+  independent in both directions: a bid set aside in full can still sit
   alongside an uncapped seller shortfall, and a capped seller cost does
-  not make an unescrowed bid fillable. Stated as one bundled defect, an
-  implementer could reasonably add escrow and consider prerequisite 3
+  not make a bid with nothing set aside fillable. Stated as one bundled defect, an
+  implementer could reasonably add a set-aside and consider prerequisite 3
   discharged — shipping the uncapped wallet debit that item 3 says
   explicitly has no UI or adjacent-mechanism substitute. So the bid
   needs **fillability reservation** and **seller-side cost
@@ -1682,12 +1682,12 @@ chooser stays absent on rentals.
    surface is scheduled.
 0d. If the bid shape is chosen: is the named price gross or net, what
    asset is it denominated in, where is the settlement forfeiture funded
-   from at a discounted or premium price, and is the amount escrowed at
+   from at a discounted or premium price, and is the amount set aside at
    bid time? The generic-offer path answers all four implicitly (its
    principal funds settlement and its APR derives the top-up); a bid
    answers none of them, so they must be decided rather than assumed —
-   an unescrowed bid recreates the revocable-funding failure verbatim,
-   and the seller-side cost cap must be answered separately (escrow does not
+   a bid with nothing set aside recreates the revocable-funding failure verbatim,
+   and the seller-side cost cap must be answered separately (a set-aside does not
    supply it; see the reservation-lifecycle bullet).
 0c. For loans with an illiquid leg, does Phase 1 exclude both sale
    paths or admit them on the existing illiquid-risk consent (the

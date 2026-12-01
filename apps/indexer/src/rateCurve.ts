@@ -15,13 +15,21 @@
  *      a loan with one address on both sides, or whose opening parties are
  *      unknown, is left out and counted on its own line per point),
  *      started inside the point's look-back, at least the
- *      minimum age old, and CLOSED BY REPAYMENT by the as-of time. Open
+ *      minimum age old, and CLOSED BY REPAYMENT by the as-of time: the
+ *      loan's lifecycle history holds its status edge to Repaid
+ *      (`LoanStatusChanged`, see `repaidAtOf`) at or before then. The
+ *      loan row's current status is NOT read: once both sides claim, the
+ *      row moves on to `settled` and its terminal time to the claim, and
+ *      `settled` alone does not say how a loan ended. Open
  *      loans are out for now: an open loan would weigh only by interest it
  *      has already paid mid-loan, and the indexer does not yet keep that
  *      figure for every route. Defaults and liquidations are out: their
- *      interest may never have been paid. A loan whose rate came from a
- *      link is out too; no such loan exists on any deployment yet, so the
- *      rule has nothing to remove until the link kind is built.
+ *      interest may never have been paid. A loan whose opening rate came
+ *      from a rate link is out too, read from its opening event
+ *      (`LoanInitiatedDetails.rateFromLink`, see `init_rate_from_link`): a
+ *      linked rate was set by the link, not agreed between the parties. A
+ *      loan whose opening event the indexer does not hold is out with it,
+ *      since whether its rate was linked is not known.
  *   2. Weight: the interest PAID on the loan, so every unit of weight has
  *      paid the yield fee. Read from the settlement events the indexer
  *      already records (see `paidInterestOf`). A loan whose closing route
@@ -29,6 +37,11 @@
  *      and drops out, which the rule states.
  *   3. Cap: no one wallet carries more than `walletShareCapBps` of the
  *      weight, counted separately on the lender side and the borrower side.
+ *      The two sides share one set of weights, so lowering a wallet on one
+ *      side can raise a wallet on the other; five wallets per side does not
+ *      make both caps reachable. After capping, both sides are checked
+ *      against the final total, and a point where either is still over is
+ *      withheld ("wallet-cap-not-met"), never published as if it met them.
  *   4. Minimum: a point with fewer than `minLenders` distinct lenders or
  *      `minBorrowers` distinct borrowers is withheld ("not enough loans
  *      yet").
@@ -85,9 +98,7 @@ export interface CurveLoanRow {
   loan_id: number;
   lender: string;
   borrower: string;
-  status: string;
   start_at: number;
-  terminal_at: number | null;
   init_rate_bps: number | null;
   init_duration_days: number | null;
   init_terms_unbacked: number | null;
@@ -95,9 +106,14 @@ export interface CurveLoanRow {
    *  not established. */
   init_lender: string | null;
   init_borrower: string | null;
+  /** Whether the loan's opening event (`LoanInitiatedDetails`) says its rate
+   *  came from a rate link: 1 yes, 0 no, null = that event is not held, so
+   *  it is not known. Only 0 is counted. */
+  init_rate_from_link: number | null;
 }
 
-/** One interest payment the indexer recorded for a loan. */
+/** One event the indexer recorded for a loan: an interest payment, or a
+ *  status edge (`REPAID_EDGE_KIND`). */
 export interface PaidInterestEvent {
   loan_id: number;
   kind: string;
@@ -124,6 +140,40 @@ export const PAID_INTEREST_FIELDS: Readonly<Record<string, string>> = Object.fre
   }),
 );
 
+/**
+ * The lifecycle event that dates a loan's close by repayment: its status
+ * edge to Repaid. `LibLifecycle` emits `LoanStatusChanged` on every edge of
+ * every real loan (the sale vehicle's edges are silent, and the curve never
+ * reads a vehicle), and each repayment route reaches Repaid exactly once;
+ * defaults, liquidations and internal matches take other edges, and the
+ * later Repaid -> Settled edge does not move this date.
+ */
+export const REPAID_EDGE_KIND = 'LoanStatusChanged';
+/** `LoanStatus.Repaid` on chain. */
+export const LOAN_STATUS_REPAID = 1;
+
+/**
+ * When each loan was closed by repayment, from its status edge to Repaid.
+ * An edge whose block time the index does not hold dates nothing, so its
+ * loan is not counted (never placed by a guessed time).
+ */
+export function repaidAtOf(events: PaidInterestEvent[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const e of events) {
+    if (e.kind !== REPAID_EDGE_KIND || e.block_at == null) continue;
+    let to: number;
+    try {
+      to = Number((JSON.parse(e.args_json) as Record<string, unknown>).to);
+    } catch {
+      continue;
+    }
+    if (to !== LOAN_STATUS_REPAID) continue;
+    const prior = out.get(e.loan_id);
+    if (prior === undefined || e.block_at < prior) out.set(e.loan_id, e.block_at);
+  }
+  return out;
+}
+
 /** Interest paid per loan up to `asOf`, from the recorded events. */
 export function paidInterestOf(events: PaidInterestEvent[], asOf: number): Map<number, bigint> {
   const out = new Map<number, bigint>();
@@ -143,10 +193,18 @@ export function paidInterestOf(events: PaidInterestEvent[], asOf: number): Map<n
   return out;
 }
 
-/** Why a point is not shown: too few distinct lenders or borrowers, or the
+/** Why a point is not shown: too few distinct lenders or borrowers; the
  *  pass could not read the point's whole look-back (its loan scan hit the
- *  row cap), so a figure would describe only part of it. */
-export type WithheldReason = 'not-enough-loans' | 'history-incomplete';
+ *  row cap), so a figure would describe only part of it; or no weights
+ *  keep every wallet within the cap on both sides at once. */
+export type WithheldReason = 'not-enough-loans' | 'history-incomplete' | 'wallet-cap-not-met';
+
+/** Every reason a point may be withheld, as stated in the rule. */
+export const WITHHELD_REASONS: readonly WithheldReason[] = Object.freeze([
+  'not-enough-loans',
+  'history-incomplete',
+  'wallet-cap-not-met',
+]);
 
 export interface OwnTermFigure {
   days: CurveTerm;
@@ -197,7 +255,9 @@ export type LoanVerdict =
 
 /**
  * Rule steps 1 and 2 for one loan as of `asOf` (unix seconds). `paid` is
- * the interest paid on it up to `asOf`. The counting rule's party test runs
+ * the interest paid on it up to `asOf`; `repaidAt` is when its lifecycle
+ * history shows it closed by repayment (`repaidAtOf`), undefined when it
+ * shows no such close. The counting rule's party test runs
  * LAST, so a loan is counted as left out only when it met every other test
  * and would otherwise have been counted.
  */
@@ -205,15 +265,19 @@ export function classifyLoan(
   row: CurveLoanRow,
   term: CurveTerm,
   paid: bigint | undefined,
+  repaidAt: number | undefined,
   asOf: number,
 ): LoanVerdict {
   if (row.init_terms_unbacked !== 0) return null;
+  // A rate set by a rate link is not a rate the parties agreed; an unknown
+  // answer is out with it (rule step 1).
+  if (row.init_rate_from_link !== 0) return null;
   const rate = row.init_rate_bps;
   if (rate == null || rate < 0) return null;
   if (row.start_at > asOf - OWN_LOANS_RULE.minAgeDays * 86_400) return null;
   if (row.start_at < asOf - lookbackDays(term) * 86_400) return null;
-  // Closed by repayment by `asOf`.
-  if (row.status !== 'repaid' || row.terminal_at == null || row.terminal_at > asOf) return null;
+  // Closed by repayment by `asOf`, from the lifecycle history.
+  if (repaidAt === undefined || repaidAt > asOf) return null;
   if (paid === undefined || paid <= 0n) return null;
   // Only the RATIO between loans of one asset matters, so a float is
   // precise enough for the weight.
@@ -236,9 +300,10 @@ export function loanWeight(
   row: CurveLoanRow,
   term: CurveTerm,
   paid: bigint | undefined,
+  repaidAt: number | undefined,
   asOf: number,
 ): Weighted | null {
-  const v = classifyLoan(row, term, paid, asOf);
+  const v = classifyLoan(row, term, paid, repaidAt, asOf);
   return v?.kind === 'counted' ? v.weight : null;
 }
 
@@ -246,9 +311,13 @@ export function loanWeight(
  * Cap every wallet's share of the weight at `capBps`, on the lender side
  * and the borrower side separately (rule step 3). A wallet over the cap has
  * its loans scaled down; that lowers the total, so the pass repeats until
- * nothing is over (bounded). A side with fewer wallets than 1/cap cannot
- * satisfy the cap; the minimum-count gate withholds such a point before
- * this runs.
+ * nothing is over, for a bounded number of rounds. It does NOT promise the
+ * caps are met: a side with fewer wallets than 1/cap cannot meet its cap
+ * (the minimum-count gate withholds such a point before this runs), and
+ * when one wallet's loans on one side are another wallet's on the other,
+ * lowering one raises the other and no weights can meet both. The caller
+ * checks the result with {@link meetsWalletCap} and withholds the point
+ * when it fails.
  */
 export function capWalletShares<T extends { weight: number; lender: string; borrower: string }>(
   items: T[],
@@ -278,6 +347,31 @@ export function capWalletShares<T extends { weight: number; lender: string; borr
   return out;
 }
 
+/** The largest share of the total weight any one wallet carries, per side. */
+export function largestWalletShares(
+  items: { weight: number; lender: string; borrower: string }[],
+): { lender: number; borrower: number } {
+  const total = items.reduce((s, i) => s + i.weight, 0);
+  const largest = (side: 'lender' | 'borrower') => {
+    if (total <= 0) return 0;
+    const byWallet = new Map<string, number>();
+    for (const i of items) byWallet.set(i[side], (byWallet.get(i[side]) ?? 0) + i.weight);
+    return Math.max(0, ...byWallet.values()) / total;
+  };
+  return { lender: largest('lender'), borrower: largest('borrower') };
+}
+
+/** Whether both sides keep every wallet within `capBps` of the final total
+ *  (a relative tolerance for float rounding, nothing more). */
+export function meetsWalletCap(
+  items: { weight: number; lender: string; borrower: string }[],
+  capBps: number,
+): boolean {
+  const limit = (capBps / 10_000) * (1 + 1e-6);
+  const s = largestWalletShares(items);
+  return s.lender <= limit && s.borrower <= limit;
+}
+
 /** The weighted `q` quantile (0..1): the smallest rate at which the
  *  cumulative weight reaches q of the total. Always an observed rate. */
 export function weightedQuantile(items: { rate: number; weight: number }[], q: number): number | null {
@@ -297,6 +391,8 @@ export function weightedQuantile(items: { rate: number; weight: number }[], q: n
 export function ownLoansCurve(
   rows: CurveLoanRow[],
   paid: Map<number, bigint>,
+  /** When each loan was closed by repayment (`repaidAtOf`). */
+  repaidAt: Map<number, number>,
   asOf: number,
   /** The earliest loan start the caller's scan is complete from; a point
    *  whose look-back reaches before it is withheld. Omit = complete. */
@@ -308,7 +404,7 @@ export function ownLoansCurve(
   for (const row of rows) {
     const term = row.init_duration_days == null ? null : curveTermFor(row.init_duration_days);
     if (term === null) continue;
-    const v = classifyLoan(row, term, paid.get(row.loan_id), asOf);
+    const v = classifyLoan(row, term, paid.get(row.loan_id), repaidAt.get(row.loan_id), asOf);
     if (!v) continue;
     if (v.kind === 'left-out') {
       const c = leftOut.get(term) ?? { oneAddress: 0, openingPartiesUnknown: 0 };
@@ -347,6 +443,16 @@ export function ownLoansCurve(
       };
     }
     const capped = capWalletShares(list, rule.walletShareCapBps);
+    if (!meetsWalletCap(capped, rule.walletShareCapBps)) {
+      return {
+        ...base,
+        state: 'withheld',
+        reason: 'wallet-cap-not-met',
+        p25Bps: null,
+        medianBps: null,
+        p75Bps: null,
+      };
+    }
     return {
       ...base,
       state: 'shown',

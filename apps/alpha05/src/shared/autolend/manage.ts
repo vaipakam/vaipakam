@@ -38,29 +38,37 @@ const DAY = 86_400n;
 
 export type ManageKind = 'add' | 'takeBack' | 'stop';
 
-/** One management step as confirmed: the pair and its slot (#3626), and the
- *  amount added or taken back (for a stop, what it takes back with it: 0
- *  leaves the money set aside). */
-export interface ManageDraft {
-  kind: ManageKind;
-  lending: Hex;
+/** One Auto-lend setting: the pair and its slot (#3626). */
+export interface ManagePair {
   collateral: Hex;
   slot: number;
-  amount: bigint;
 }
+
+/** One management step as confirmed: the lending asset, the setting it acts
+ *  on, and the amount added or taken back (for a stop, what it takes back
+ *  with it: 0 leaves the money set aside). Adding and stopping act on a
+ *  setting. Taking back acts on the asset's one lending balance, so it also
+ *  runs with no setting: money left set aside after the last setting on the
+ *  asset was stopped is never out of reach (#4096). */
+export type ManageDraft =
+  | { kind: 'add' | 'stop'; lending: Hex; pair: ManagePair; amount: bigint }
+  | { kind: 'takeBack'; lending: Hex; pair: ManagePair | null; amount: bigint };
 
 /** Everything a management review stands on, read at one block. */
 export interface ManageFacts {
   blockNumber: bigint;
   chainNow: bigint;
-  intent: IntentRecord;
+  /** The setting acted on; null for a take-back with no setting. */
+  intent: IntentRecord | null;
   /** Set aside and not lent: the most a take-back can return. */
   unlent: bigint;
-  /** Lent out now, counted against the most at once until each loan ends. */
-  lent: bigint;
+  /** Lent out now from the setting, counted against its most at once until
+   *  each loan ends; null when the step names no setting. */
+  lent: bigint | null;
   /** The whole protocol paused; null when unread. */
   protocolPaused: boolean | null;
-  /** Each asset's own pause; null when unread. */
+  /** Each asset's own pause; null when unread, or (collateral) when the
+   *  step names no setting. */
   lendingPaused: boolean | null;
   collateralPaused: boolean | null;
   /** The wallet's balance and allowance to the protocol, for adding. */
@@ -75,17 +83,17 @@ export interface ManageFacts {
 
 const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-export async function readManageFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<ManageFacts> {
+export async function readManageFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, pair: ManagePair | null): Promise<ManageFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const blockNumber = block.number;
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
   const [intent, unlent, lent, gates, lendingPaused, collateralPaused, balance, allowance, protection, vaultSpendable] = await Promise.all([
-    readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
+    pair === null ? null : readIntent(c, diamond, account, lending, pair.collateral, pair.slot, blockNumber),
     read<bigint>(BALANCE, 'getLendingBalance', [account, lending]),
-    read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, collateral, slot]),
+    pair === null ? null : read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, pair.collateral, pair.slot]),
     readIntentGates(c, diamond, blockNumber),
     orNull(read<boolean>(ADMIN, 'isAssetPaused', [lending])),
-    orNull(read<boolean>(ADMIN, 'isAssetPaused', [collateral])),
+    pair === null ? null : orNull(read<boolean>(ADMIN, 'isAssetPaused', [pair.collateral])),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber }),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'allowance', args: [account, diamond], blockNumber }),
     orNull(readProtection(c, diamond, account, blockNumber)),
@@ -127,9 +135,9 @@ export type ManageBlock =
 
 export function manageBlocks(d: ManageDraft, f: ManageFacts): ManageBlock[] {
   const out: ManageBlock[] = [];
-  const running = f.intent.active;
+  const running = f.intent?.active === true;
   if (d.kind === 'add') {
-    if (!running) out.push({ kind: 'stopped' });
+    if (!running || f.intent === null) out.push({ kind: 'stopped' });
     else if (hasEnded(f.intent, f.chainNow)) out.push({ kind: 'ended' });
     if (d.amount === 0n) out.push({ kind: 'zero' });
     // Only the wallet's part must be in the wallet: the vault pays first.
@@ -161,32 +169,40 @@ export function manageCall(d: ManageDraft, account: Hex) {
       return { abi: BALANCE, functionName: 'addLendingBalance', args: [d.lending, d.amount] as const };
     case 'takeBack':
       return withdraw;
-    case 'stop':
-      if (d.amount === 0n) return { abi: INTENT, functionName: 'cancelLenderIntent', args: [d.lending, d.collateral, d.slot] as const };
-      return batchCall([{ abi: INTENT, functionName: 'cancelLenderIntent', args: [d.lending, d.collateral, d.slot] }, withdraw]);
+    case 'stop': {
+      const { collateral, slot } = d.pair;
+      if (d.amount === 0n) return { abi: INTENT, functionName: 'cancelLenderIntent', args: [d.lending, collateral, slot] as const };
+      return batchCall([{ abi: INTENT, functionName: 'cancelLenderIntent', args: [d.lending, collateral, slot] }, withdraw]);
+    }
   }
 }
 
 /** What a management step's own logs record for this wallet: the amount
  *  added to and taken from its lending balance in the asset (#3811), and
- *  whether this pair and slot was stopped. */
+ *  whether this pair and slot was stopped (never, when no setting is named). */
 export interface ManageLogs {
   funded: bigint | null;
+  /** The part of `funded` that came from the wallet (the rest was already
+   *  free in the vault). */
+  fromWallet: bigint | null;
   withdrawn: bigint | null;
   stopped: boolean;
 }
 
-export function manageLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): ManageLogs {
+export function manageLogs(logs: readonly Log[], diamond: Hex, account: Hex, lending: Hex, pair: ManagePair | null): ManageLogs {
   const same = (a: unknown, b: Hex) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
   const mine = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const events = parseEventLogs({ abi: [...INTENT, ...BALANCE], logs: mine as Log[], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
-  const out: ManageLogs = { funded: null, withdrawn: null, stopped: false };
+  const out: ManageLogs = { funded: null, fromWallet: null, withdrawn: null, stopped: false };
   for (const e of events) {
     const a = e.args;
     if (!same(a.owner, account) || !same(a.lendingAsset, lending)) continue;
-    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') out.funded = (out.funded ?? 0n) + a.amount;
+    if (e.eventName === 'LendingBalanceAdded' && typeof a.amount === 'bigint') {
+      out.funded = (out.funded ?? 0n) + a.amount;
+      if (typeof a.fromWallet === 'bigint') out.fromWallet = (out.fromWallet ?? 0n) + a.fromWallet;
+    }
     if (e.eventName === 'LendingBalanceWithdrawn' && typeof a.amount === 'bigint') out.withdrawn = (out.withdrawn ?? 0n) + a.amount;
-    if (e.eventName === 'LenderIntentCancelled' && same(a.collateralAsset, collateral) && Number(a.slot) === slot) out.stopped = true;
+    if (e.eventName === 'LenderIntentCancelled' && pair !== null && same(a.collateralAsset, pair.collateral) && Number(a.slot) === pair.slot) out.stopped = true;
   }
   return out;
 }

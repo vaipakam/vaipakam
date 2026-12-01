@@ -88,6 +88,10 @@ test('with lenders covering part, the review shows what this block gives, borrow
   const cover = flow.getByTestId('borrownow-cover');
   await expect(cover).toHaveAttribute('data-cover', 'part', { timeout: 90_000 });
   await expect(flow).toContainText('What this block gives');
+  // #4067: the fill bound is the network's own, read and stated.
+  const limit = flow.getByTestId('borrownow-fill-limit');
+  await expect(limit).toContainText('lenders per transaction');
+  await expect(limit).toHaveAttribute('data-max-fills', /^\d+$/);
   await expect(flow).toContainText(`from lender offer #${offerId}`);
   await expect(flow).toContainText('at 4% a year');
   await expect(flow).toContainText('It does not renew.');

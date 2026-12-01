@@ -29,7 +29,7 @@
  * maker's standing (section 3.2): the buyer is the one checked.
  *
  * Every answer is stated, never guessed: `unknown` when the record cannot be
- * read (a database before migration 0122, a failed read, or a build whose
+ * read (a database before migration 0133, a failed read, or a build whose
  * ingest does not decode the Terms events yet), which a reader must treat as
  * closed, not as current.
  */
@@ -272,7 +272,7 @@ interface TermsChangeRow {
 
 /**
  * The network's record now. `null` = unknown: the ingest does not decode the
- * Terms events yet, the database predates migration 0122, or the read failed.
+ * Terms events yet, the database predates migration 0133, or the read failed.
  */
 export async function readTermsRecord(
   env: Env,

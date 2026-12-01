@@ -29,7 +29,7 @@ framing in this document respects that constraint throughout.
 ## Context
 
 DeFi onboarding pain mostly comes from "the words / shapes I'm used to
-from Uniswap / 1inch / Binance suddenly don't mean what I think they
+from the major swap apps and exchanges suddenly don't mean what I think they
 mean." Vaipakam is order-book by nature (P2P matched offers + the
 canonical limit-order shape shipped via #163 / #164 / #187), not an
 AMM, so several DEX conventions map cleanly and should be borrowed. But
@@ -77,7 +77,7 @@ already does, and the user is well-served by the wording matching.
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Uniswap V3 limit-order panel, dYdX limit panel, Binance / Bybit limit-order ticket | Min / max on amount + price + (sometimes) collateral; side toggle → asset pair → amount → price → expiry | `CreateOffer`'s `amount / amountMax`, `interestRateBps / interestRateBpsMax`, `collateralAmount / collateralAmountMax` (#163 / #164 / #187) |
+| Limit-order panels of the leading swap app, perpetuals venues and major exchanges | Min / max on amount + price + (sometimes) collateral; side toggle → asset pair → amount → price → expiry | `CreateOffer`'s `amount / amountMax`, `interestRateBps / interestRateBpsMax`, `collateralAmount / collateralAmountMax` (#163 / #164 / #187) |
 
 **Current state:** `CreateOffer.tsx` exposes the ranged fields via the
 Advanced toggle (#165), but the layout mixes lending vocabulary into a
@@ -88,13 +88,13 @@ limit ticket is.
 pair] → [Amount range] → [Rate range] → [Collateral range] → [Expiry
 preset]` so it scans visually identical to a DEX limit-order panel.
 Tooltips on each field reference the matching DEX surface ("This is
-your minimum and maximum, like a Uniswap V3 limit order").
+your minimum and maximum, like a limit order on a swap app").
 
 ### A.2 — Fill modes (AON / IOC / FOK / POST)
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Binance / Bybit / CEX-style fill-mode toggle (AON = all-or-none, IOC = immediate-or-cancel, FOK = fill-or-kill, POST = post-only) | Modifier chip below the limit ticket | Contract surface tracked in [#125](https://github.com/vaipakam/vaipakam/issues/125); UI vocabulary lands alongside |
+| Exchange-style fill-mode toggle (AON = all-or-none, IOC = immediate-or-cancel, FOK = fill-or-kill, POST = post-only) | Modifier chip below the limit ticket | Contract surface tracked in [#125](https://github.com/vaipakam/vaipakam/issues/125); UI vocabulary lands alongside |
 
 **Current state:** Not yet exposed; today every offer is implicitly
 GTC + partial-fill-allowed (the matchOffers default).
@@ -120,7 +120,7 @@ on rows with non-zero expiry. `OfferDetails` shows the absolute date.
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| dYdX, Bybit, some Uniswap V3 LP managers (modify range without cancel + recreate) | Pencil icon on an own-side row → modal with editable fields → "Save" | Contract surface tracked in [#193](https://github.com/vaipakam/vaipakam/issues/193) |
+| Perpetuals venues, major exchanges, some liquidity-position managers (modify range without cancel + recreate) | Pencil icon on an own-side row → modal with editable fields → "Save" | Contract surface tracked in [#193](https://github.com/vaipakam/vaipakam/issues/193) |
 
 **Current state:** Modifying an open offer requires `cancelOffer` +
 `createOffer` (two transactions, two gas charges). The UI doesn't
@@ -157,7 +157,7 @@ protocol's stored value, the unit conversion is invisible.
 
 **Target state:** Every "%"-rendered figure carries a `title=` /
 tooltip with the BPS value ("5.05 % (505 bps)"). The chip on hover
-mirrors how Binance / Bybit surface "0.10% (10 bps)" on fee-tier
+mirrors how major exchanges surface "0.10% (10 bps)" on fee-tier
 hovers.
 
 ### A.7 — Base / quote pair selector
@@ -192,7 +192,7 @@ above the primary CTA) across every state-mutating path.
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Binance / Bybit / Coinbase orderbook | Bid (green) / ask (red) side colouring; sortable columns; fill-progress bars on partially-filled rows | `OfferBook` is order-book by nature — P2P matched offers |
+| A major exchange orderbook | Bid (green) / ask (red) side colouring; sortable columns; fill-progress bars on partially-filled rows | `OfferBook` is order-book by nature — P2P matched offers |
 
 **Current state:** The OfferBook is a generic data table without
 order-book-style idioms.
@@ -206,7 +206,7 @@ collateral / expiry; partial-fill progress as a thin bar on each row
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Bybit / Binance limit-order panels | Toggle: "I want to enter [Quantity] OR [Notional]"; the other field auto-computes | `CreateOffer` accepts `amount` (quantity); many users think in notional ("I want to lend $5k worth of ETH") |
+| Major exchange limit-order panels | Toggle: "I want to enter [Quantity] OR [Notional]"; the other field auto-computes | `CreateOffer` accepts `amount` (quantity); many users think in notional ("I want to lend $5k worth of ETH") |
 
 **Current state:** `CreateOffer` only accepts quantity. The user
 mentally converts notional → quantity using the oracle price.
@@ -220,7 +220,7 @@ at accept time).
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Uniswap / 1inch / Cowswap swap-confirm modals | Two bold lines: "You sell: X TOKEN_A", "You receive: Y TOKEN_B" | Every accept / create / repay / preclose / refinance / early-withdraw / partial-withdraw / add-collateral confirm modal |
+| The common swap apps' swap-confirm modals | Two bold lines: "You sell: X TOKEN_A", "You receive: Y TOKEN_B" | Every accept / create / repay / preclose / refinance / early-withdraw / partial-withdraw / add-collateral confirm modal |
 
 **Current state:** Confirm-modal copy varies per page.
 
@@ -233,7 +233,7 @@ but the visual shape doesn't.
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Uniswap V3 LP page's "I understand impermanent loss" checkbox; Uniswap warning banner on low-liquidity tokens | Inline checkbox + short risk callout above the primary CTA | Every state-mutating path where user funds move (accept, refinance, preclose, early-withdraw) needs the consistent risk-callout shape |
+| A leading swap app's "I understand impermanent loss" checkbox and its warning banner on low-liquidity tokens | Inline checkbox + short risk callout above the primary CTA | Every state-mutating path where user funds move (accept, refinance, preclose, early-withdraw) needs the consistent risk-callout shape |
 
 **Current state:** `riskAndTermsConsent` is captured at offer-create
 time; the visual shape varies per page.
@@ -246,7 +246,7 @@ state-mutating confirm; same colour band, same inline checkbox, same
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| Uniswap "Slippage too high, increase tolerance?" inline yellow callout (non-blocking modal) | Inline notification with one-click action | When the user crosses one of the tiered numeraire thresholds (`LibVaipakam.getKycTier0Threshold()` / `getKycTier1Threshold()`) mid-flow on the industrial-deploy fork |
+| A leading swap app's "Slippage too high, increase tolerance?" inline yellow callout (non-blocking modal) | Inline notification with one-click action | When the user crosses one of the tiered numeraire thresholds (`LibVaipakam.getKycTier0Threshold()` / `getKycTier1Threshold()`) mid-flow on the industrial-deploy fork |
 
 **Current state — industrial-deploy fork only:** KYC-tier crossing
 surfaces as a blocking error on the industrial-deploy fork (the only
@@ -275,7 +275,7 @@ DEXs don't have an HF concept (their nearest is "liquidation price",
 which is a different scalar). CEXs have "margin ratio", which is
 NUMERICALLY different from HF. Keep "Health Factor" as the name.
 
-**Borrow:** Aave / Compound / Morpho's HF rendering — colour bands
+**Borrow:** the pooled lenders' HF rendering — colour bands
 (green ≥ 2.0, yellow 1.5 – 2.0, orange 1.0 – 1.5, red < 1.0),
 sparkline of recent HF, "Advanced details" disclosure for the
 component readings (collateral value, debt value, liquidation
@@ -294,7 +294,7 @@ approaches.
 DEXs don't have a discrete "accept an offer" action (their orders
 match continuously). Keep "Accept" naming.
 
-**Borrow:** Uniswap / 1inch swap-confirm-modal layout — terms summary
+**Borrow:** the common swap apps' swap-confirm-modal layout — terms summary
 at the top → asset-movement two-line (Tier A.11) → risk callouts
 (Tier A.12) → gas chip (Tier A.8) → primary CTA pinned at the bottom.
 
@@ -303,10 +303,10 @@ at the top → asset-movement two-line (Tier A.11) → risk callouts
 DEXs don't have collateral (spot swap is unsecured by definition).
 Keep "Collateral" naming.
 
-**Borrow:** Aave / Morpho's "Your Position" panel layout — a single
+**Borrow:** the pooled lenders' "Your Position" panel layout — a single
 card showing current collateral, available headroom, locked vs.
 withdrawable. `AddCollateral` and `PartialWithdraw` plug into the same
-panel as "Top up" / "Withdraw" CTAs in the standard Aave-style spot.
+panel as "Top up" / "Withdraw" CTAs in the standard pooled-lender-style spot.
 
 ### B.5 — Loan settlement / preclose / refinance
 
@@ -370,13 +370,13 @@ follow-up issue that will track the work. ETA estimates are rough.
 | **`CreateOffer.tsx`** | Form mixes lending vocab; Advanced toggle exposes ranges | A.1, A.2, A.3, A.5, A.6, A.10, A.12 | — | Re-layout to DEX limit-ticket shape; expiry preset; fill-mode chip (post-#125); notional/quantity toggle; BPS tooltips; consistent RiskCallout component | Issue TBD |
 | **`OfferBook.tsx`** | Generic table; no pair pivot; no fill-progress bars | A.6, A.7, A.9, A.4 | — | Base/quote pair chip row; bid/ask colour; fill-progress bars; sortable columns; pencil-icon-modify on own-side rows (post-#193) | Issue TBD |
 | **`OfferDetails.tsx`** | Acceptance UI lives here (confirm modal embedded) | A.6, A.8, A.11, A.12 | B.3 | DEX-swap-confirm-shape modal: terms summary → two-line asset movement → RiskCallout → gas chip → primary CTA at bottom | Issue TBD |
-| **`Dashboard.tsx`** | Position list + KPIs | A.6 | B.1, B.4 | HF colour band + sparkline on every loan row; Aave-style "Your Position" panel; KPIs in DEX-portfolio-page layout | Issue TBD |
+| **`Dashboard.tsx`** | Position list + KPIs | A.6 | B.1, B.4 | HF colour band + sparkline on every loan row; pooled-lender-style "Your Position" panel; KPIs in DEX-portfolio-page layout | Issue TBD |
 | **`LoanDetails.tsx`** | Loan KPIs + actions (repay / preclose / refinance) | A.6, A.8, A.11 | B.1, B.2, B.5, B.6 | HF panel with colour band + sparkline; grace countdown chip when applicable; CEX-position-close-shape modal for repay / preclose / refinance; B.6 toast on liquidation | Issue TBD |
 | **`Refinance.tsx`** | Lender-pick + counter-offer flow | A.1, A.6, A.8, A.11, A.12 | B.5 | Pre-filled limit-ticket-shape form; HF preview with colour band; consistent RiskCallout | Issue TBD |
 | **`BorrowerPreclose.tsx`** | Mutual / direct / offset preclose paths | A.6, A.8, A.11, A.12 | B.5 | CEX-position-close-shape modal for each preclose path; clear delta of "What you receive" / "What you pay" | Issue TBD |
 | **`LenderEarlyWithdrawal.tsx`** | Lender early-exit-with-haircut | A.6, A.8, A.11, A.12 | B.7 | Haircut % rendered like DEX slippage impact (colour band + warning copy); confirm-modal shape from B.3 | Issue TBD |
-| **`AddCollateral.tsx` (currently inside Dashboard or LoanDetails — may split)** | Borrower HF-rescue | A.6, A.8, A.11 | B.4 | Aave-style "Top up" CTA on the Your Position panel; HF-after preview | Issue TBD |
-| **`PartialWithdraw.tsx` (currently inside LoanDetails — may split)** | Borrower partial collateral pull | A.6, A.8, A.11 | B.4 | Aave-style "Withdraw" CTA on the Your Position panel; HF-after preview as a colour band | Issue TBD |
+| **`AddCollateral.tsx` (currently inside Dashboard or LoanDetails — may split)** | Borrower HF-rescue | A.6, A.8, A.11 | B.4 | pooled-lender-style "Top up" CTA on the Your Position panel; HF-after preview | Issue TBD |
+| **`PartialWithdraw.tsx` (currently inside LoanDetails — may split)** | Borrower partial collateral pull | A.6, A.8, A.11 | B.4 | pooled-lender-style "Withdraw" CTA on the Your Position panel; HF-after preview as a colour band | Issue TBD |
 | **`Repay.tsx` (currently inside LoanDetails)** | Full / partial repay | A.6, A.8, A.11, A.12 | B.5 | CEX-position-close-shape modal; full vs. partial chosen by chip | Issue TBD |
 | **`ClaimCenter.tsx`** | Post-settle / -default / -liquidation withdraw | A.6, A.8, A.11 | B.10 | DEX-yield-aggregator-fee-claim-shape; clear list of "X claimable" items with bulk-claim option | Issue TBD |
 | **`MatchOffers UI` (post-#187 partial-fill; may live inside OfferBook or its own page)** | matchOffers + previewMatch | A.6, A.8, A.9 | B.8 | Order-book idioms on partial-fill rows; previewMatch surfaced as a CEX-matching-engine depth view | Issue TBD |
@@ -411,7 +411,7 @@ so review can prioritise:
   shape (Tier A.11, A.12 + B.3).
 
 **Active-loan journey:**
-- Sub-card 4: `Dashboard.tsx` Aave-style "Your Position" panel + HF
+- Sub-card 4: `Dashboard.tsx` pooled-lender-style "Your Position" panel + HF
   colour bands (Tier B.1, B.4).
 - Sub-card 5: `LoanDetails.tsx` rework — HF panel + grace countdown +
   CEX-position-close confirm shape on the LoanDetails surface itself
@@ -438,7 +438,7 @@ so review can prioritise:
   DEX slippage impact (colour band + warning copy); confirm-modal
   shape from B.3 (Tier A.11, A.12, B.7).
 - Sub-card 5e: in-page `AddCollateral` + `PartialWithdraw` flows —
-  Aave-style "Top up" / "Withdraw" CTAs on the Your Position panel;
+  pooled-lender-style "Top up" / "Withdraw" CTAs on the Your Position panel;
   HF-after preview (Tier B.4). Two flows in one card because they
   share the same panel slot and the same HF-preview component.
 
@@ -504,8 +504,8 @@ considered and rejected:
 ## Consequences
 
 **Positive:**
-- Onboarding speed for users coming from Uniswap / 1inch / dYdX /
-  Binance — the muscle memory transfers in Tier A.
+- Onboarding speed for users coming from the common swap apps, perpetuals venues
+  and exchanges — the muscle memory transfers in Tier A.
 - Lower error rate on Tier B because the visual idiom is familiar,
   even if the concept is new.
 - Per-page reworks have a single source of truth (this ADR) for
