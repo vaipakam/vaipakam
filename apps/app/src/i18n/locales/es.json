@@ -2828,6 +2828,7 @@
         "IntentLoanRolled": "Préstamo renovado",
         "CollateralAdded": "Garantía añadida",
         "InternalMatchExecuted": "Préstamo emparejado internamente",
+        "InternalMatchLegSettled": "Parte de un emparejamiento interno liquidada",
         "InternalMatchRefusedShortDelivery": "Emparejamiento interno omitido",
         "PrepayListingPosted": "Garantía listada para venta",
         "PrepayListingMatched": "Venta de garantía emparejada",

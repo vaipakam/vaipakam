@@ -2828,6 +2828,7 @@
         "IntentLoanRolled": "Kredit verlängert",
         "CollateralAdded": "Sicherheit hinzugefügt",
         "InternalMatchExecuted": "Kredit intern gematcht",
+        "InternalMatchLegSettled": "Teil eines internen Abgleichs abgewickelt",
         "InternalMatchRefusedShortDelivery": "Interner Match übersprungen",
         "PrepayListingPosted": "Sicherheit zum Verkauf gelistet",
         "PrepayListingMatched": "Sicherheitenverkauf gematcht",

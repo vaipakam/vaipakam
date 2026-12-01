@@ -117,6 +117,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentLoanRolled: { label: 'Loan rolled over', category: 'loan-modify', priority: 75 },
   CollateralAdded: { label: 'Collateral added', category: 'collateral', priority: 75 },
   InternalMatchExecuted: { label: 'Loan matched internally', category: 'loan-open', priority: 82 },
+  // #4131 — one leg of that match: the debt it cleared, the matcher fee paid
+  // on top and, where the fee is below the rate, why. A companion of the row
+  // above, so it ranks low.
+  InternalMatchLegSettled: { label: 'Internal match part settled', category: 'loan-close', priority: 9 },
   // #2625 item 3 — the match found for a loan in liquidation, default or a
   // fallback claim was skipped because a leg delivered short; the loan went
   // on to its own close-out in the same transaction.

@@ -1990,6 +1990,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
   ForcedSaleFallbackDeferred: 'A sale that did not happen; moves nothing.',
   OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
+  InternalMatchLegSettled:
+    'One leg of a match restated with its fee reason; the debt cleared and the matcher fee it names are stated by InternalMatchExecuted, which carries the same figures.',
   OwedAtInternalMatchRecorded: 'A closed loan’s running total of its match steps; each step is stated by InternalMatchExecuted.',
   FallbackShortfallAtInternalMatch: 'What a match left unpaid, not a payment; each step is stated by InternalMatchExecuted.',
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',

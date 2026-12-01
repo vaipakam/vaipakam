@@ -3485,6 +3485,7 @@
         "IntentLoanRolled": "Loan rolled over",
         "CollateralAdded": "Collateral added",
         "InternalMatchExecuted": "Loan matched internally",
+        "InternalMatchLegSettled": "Internal match part settled",
         "InternalMatchRefusedShortDelivery": "Internal match skipped",
         "PrepayListingPosted": "Collateral listed for sale",
         "PrepayListingMatched": "Collateral sale matched",

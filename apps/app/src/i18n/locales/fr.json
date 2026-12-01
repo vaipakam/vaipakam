@@ -2828,6 +2828,7 @@
         "IntentLoanRolled": "Prêt reconduit",
         "CollateralAdded": "Garantie ajoutée",
         "InternalMatchExecuted": "Prêt apparié en interne",
+        "InternalMatchLegSettled": "Partie d’un appariement interne réglée",
         "InternalMatchRefusedShortDelivery": "Appariement interne ignoré",
         "PrepayListingPosted": "Garantie mise en vente",
         "PrepayListingMatched": "Vente de garantie appariée",

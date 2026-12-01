@@ -2828,6 +2828,7 @@
         "IntentLoanRolled": "Loan roll over हुआ",
         "CollateralAdded": "Collateral जोड़ा गया",
         "InternalMatchExecuted": "Loan internally match हुआ",
+        "InternalMatchLegSettled": "आंतरिक मैच का एक हिस्सा निपटाया गया",
         "InternalMatchRefusedShortDelivery": "Internal match छोड़ा गया",
         "PrepayListingPosted": "Collateral sale के लिए listed",
         "PrepayListingMatched": "Collateral sale matched",

@@ -2828,6 +2828,7 @@
         "IntentLoanRolled": "تم تدوير loan",
         "CollateralAdded": "تمت إضافة collateral",
         "InternalMatchExecuted": "تمت مطابقة loan داخليا",
+        "InternalMatchLegSettled": "تمت تسوية جزء من المطابقة الداخلية",
         "InternalMatchRefusedShortDelivery": "تم تخطي المطابقة الداخلية",
         "PrepayListingPosted": "تم إدراج collateral للبيع",
         "PrepayListingMatched": "تمت مطابقة بيع collateral",
