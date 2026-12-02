@@ -4271,6 +4271,8 @@ export const copy = {
     againNotOffered: B('A private order takes token collateral only, so this loan cannot be repeated as one.'),
     againNotLifecycle: A('This loan carried settings the rate desk ticket does not set (interest by time used, part repayments, or interest paid in periods), so it cannot be repeated on the same terms from here.'),
     againNotOther: B('This loan cannot be repeated as a private order.'),
+    againReviewOpen: A('The rate desk already holds an open review for this market. Finish or close it there first, then come back here to fill in this loan’s terms.'),
+    againGoToReview: B('Go to the open review'),
   },
   signNew: {
     title: B('Review your signed order'),
