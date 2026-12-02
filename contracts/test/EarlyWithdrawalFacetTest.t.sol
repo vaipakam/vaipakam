@@ -3029,10 +3029,11 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      this branch adds the buyer-vs-borrower guard.
     function testSaleVehicleRejectsBorrowerSelfBuy() public {
         uint256 saleOfferId = _listSaleOffer();
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(saleOfferId);
         vm.prank(address(diamond));
         vm.expectRevert(LoanFacet.InvalidOffer.selector);
         // `borrower` is the linked loan's borrower (from setUp).
-        LoanFacet(address(diamond)).initiateLoan(saleOfferId, borrower, true, LibCarried.direct());
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, true, LibCarried.direct());
     }
 
     /// @dev #951 v2 (Codex #959 bind-to-live) — a collateral-only reduction after

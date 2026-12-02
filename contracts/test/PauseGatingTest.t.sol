@@ -100,8 +100,9 @@ contract PauseGatingTest is SetupTest {
 
     /// @custom:spec PLT-040 functional
     function test_pause_initiateLoan() public {
+        LibVaipakam.Offer memory ov;
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        LoanFacet(address(diamond)).initiateLoan(0, address(0), false, LibCarried.direct());
+        LoanFacet(address(diamond)).initiateLoan(ov, address(0), false, LibCarried.direct());
     }
 
     // ── RepayFacet ──────────────────────────────────────────────────────────

@@ -54,10 +54,31 @@ library LibOfferRefund {
     ///         so its token, once moved, carries nothing; the creator cancels
     ///         it, and its fresh pledge returns to the creator's own vault.
     function holder(LibVaipakam.Offer storage offer) internal view returns (address h) {
-        if (offer.refinanceTargetLoanId != 0) return offer.creator;
-        uint256 token = offer.positionTokenId;
-        if (token != 0) h = LibPositionNFT.core().holderOf(token);
-        if (h == address(0)) h = offer.creator;
+        return holderOf(offer.refinanceTargetLoanId, offer.positionTokenId, offer.creator);
+    }
+
+    /// @notice {holder} for an offer carried as a value (#3851): the same
+    ///         rule, from the three figures it reads.
+    function holderOfValue(LibVaipakam.Offer calldata offer) internal view returns (address) {
+        return holderOf(offer.refinanceTargetLoanId, offer.positionTokenId, offer.creator);
+    }
+
+    /// @notice {holder} for an offer held in memory (the accept's value, #3851).
+    function holderOfMemory(LibVaipakam.Offer memory offer) internal view returns (address) {
+        return holderOf(offer.refinanceTargetLoanId, offer.positionTokenId, offer.creator);
+    }
+
+    /// @notice The one holder rule, from its figures: a refinance request
+    ///         stays its creator's; otherwise the holder of the offer's
+    ///         position token, or the creator when there is none.
+    function holderOf(uint256 refinanceTargetLoanId, uint256 positionTokenId, address creator)
+        internal
+        view
+        returns (address h)
+    {
+        if (refinanceTargetLoanId != 0) return creator;
+        if (positionTokenId != 0) h = LibPositionNFT.core().holderOf(positionTokenId);
+        if (h == address(0)) h = creator;
     }
 
     /// @notice #3744 — the owner of the loan side an ACCEPTOR takes: in a

@@ -11670,8 +11670,13 @@ library LibVaipakam {
     ///      not exist yet) → fall back to the live config, matching the
     ///      pre-#1193 behaviour for offers created before this field.
     function effectiveRentalBufferBps(Offer storage offer) internal view returns (uint256) {
-        uint16 v = offer.rentalBufferBpsAtCreate;
-        return v == 0 ? cfgRentalBufferBps() : uint256(v);
+        return rentalBufferBpsFrom(offer.rentalBufferBpsAtCreate);
+    }
+
+    /// @dev {effectiveRentalBufferBps} from the offer's create-time figure,
+    ///      for an offer carried as a value (#3851).
+    function rentalBufferBpsFrom(uint16 atCreate) internal view returns (uint256) {
+        return atCreate == 0 ? cfgRentalBufferBps() : uint256(atCreate);
     }
 
     /// @dev Fallback-path split, with zero-is-default fall-through to the

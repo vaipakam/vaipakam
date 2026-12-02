@@ -94,7 +94,13 @@ library LibTiming {
 
     /// @notice Refuses a fill of offer `offerId` whose terms are too fresh.
     function requireOfferAged(uint256 offerId, LibVaipakam.Offer storage offer) internal view {
-        uint256 readyAt = termsReadyAt(offer.termsSetAt);
+        requireTermsAged(offerId, offer.termsSetAt);
+    }
+
+    /// @notice {requireOfferAged} from the offer's `termsSetAt`, for an offer
+    ///         carried as a value (#3851).
+    function requireTermsAged(uint256 offerId, uint64 termsSetAt) internal view {
+        uint256 readyAt = termsReadyAt(termsSetAt);
         if (block.timestamp < readyAt) revert OfferTermsTooFresh(offerId, readyAt);
     }
 

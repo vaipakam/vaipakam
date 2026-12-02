@@ -478,7 +478,7 @@ contract OfferAcceptFacet is
     ///      that path runs its own refund + dust-close accounting in
     ///      `OfferMatchFacet.matchOffers`.
     function _refundBorrowerCollateralResidualIfNeeded(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         bool isMatch
     ) private {
         if (isMatch) return;
@@ -516,7 +516,7 @@ contract OfferAcceptFacet is
     ///      stay out of `_acceptOffer`'s stack frame.
     function _releaseBorrowerOfferCollateralLockOnDirectAccept(
         uint256 offerId,
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         bool isMatch
     ) private {
         if (
@@ -568,7 +568,7 @@ contract OfferAcceptFacet is
     ///      full term's rental fee + buffer in `prepayAsset` (a
     ///      stablecoin) into their own vault.
     function _pullRentalPrepay(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         address borrower,
         address borrowerVault,
         bool usePermit,
@@ -579,7 +579,7 @@ contract OfferAcceptFacet is
         // #1193 (Pass-2 D3) — pull the buffer the offer FUNDED (its create-time
         // snapshot), not live config, so the accept pull matches what
         // loan-init records as `loan.bufferAmount` even across a governance retune.
-        uint256 buffer = (prepayAmount * LibVaipakam.effectiveRentalBufferBps(offer))
+        uint256 buffer = (prepayAmount * LibVaipakam.rentalBufferBpsFrom(offer.rentalBufferBpsAtCreate))
             / LibVaipakam.BASIS_POINTS;
         uint256 totalPrepay = prepayAmount + buffer;
         if (usePermit) {
@@ -625,7 +625,12 @@ contract OfferAcceptFacet is
         bytes memory signature
     ) internal returns (uint256 loanId) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage offer = s.offers[offerId];
+        // #3851 — the stored offer is read ONCE, here, and carried as a value
+        // from this point on: to the helpers below and whole to loan creation.
+        // Nothing in the accept writes the offer record before loan creation,
+        // so the value is the record as accepted (the one write, `accepted`,
+        // comes after and goes to storage).
+        LibVaipakam.Offer memory offer = s.offers[offerId];
         if (offer.creator == address(0)) revert InvalidOffer();
         if (offer.accepted) revert OfferAlreadyAccepted();
         // #951 v2 (Codex #959) — honor the canonical `offerCancelled` marker.
@@ -673,12 +678,12 @@ contract OfferAcceptFacet is
         // Routes through `LibVaipakam.isOfferExpired` so the GTC short-
         // circuit lives in one place. Surfaces `(offerId, expiresAt)` so
         // the frontend can render "this offer expired N minutes ago".
-        if (LibVaipakam.isOfferExpired(offer)) {
+        if (LibVaipakam.offerExpiryPassed(offer.expiresAt)) {
             revert OfferExpired(offerId, offer.expiresAt);
         }
         // #3443 — the offer's terms must have stood the minimum age, so an
         // offer cannot be created or re-priced and taken in the same block.
-        LibTiming.requireOfferAged(offerId, offer);
+        LibTiming.requireTermsAged(offerId, offer.termsSetAt);
         // #1503 PR-A (Codex #1505 r1 P1) — a sale VEHICLE's fill must also
         // respect the linked loan's LIVE maturity, enforced HERE, before any
         // value moves. Post-upgrade vehicles are covered by the expiry gate
@@ -803,7 +808,7 @@ contract OfferAcceptFacet is
         // (it takes the net principal, the fee discount and the screens) and
         // the holder of the creator-side position. A flagged holder makes the
         // offer unfillable.
-        address creatorParty = LibOfferRefund.holder(offer);
+        address creatorParty = LibOfferRefund.holderOfMemory(offer);
         if (creatorParty != offer.creator) LibVaipakam.assertMayOpenScreen(creatorParty);
 
         // T-092 Phase 2b (#506) — re-check the borrower's per-loan
@@ -915,7 +920,7 @@ contract OfferAcceptFacet is
             // #3744 — the one origination rule (creator, the offer token's
             // holder, the acceptor), plus in a match the holder of the lender
             // offer's token, which owns the acceptor's side.
-            !LibCompliance.offerPartiesMeetKYC(offer.creator, LibOfferRefund.holder(offer), acceptor, valueNumeraire) ||
+            !LibCompliance.offerPartiesMeetKYC(offer.creator, LibOfferRefund.holderOfMemory(offer), acceptor, valueNumeraire) ||
             !ProfileFacet(address(this)).meetsKYCRequirement(LibOfferRefund.acceptorSideOwner(acceptor, fill.lenderOfferId), valueNumeraire)
         ) {
             revert KYCRequired();
@@ -1187,7 +1192,7 @@ contract OfferAcceptFacet is
                     LibFacet.crossFacetCallReturn(
                         abi.encodeWithSelector(
                             OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector,
-                            offerId,
+                            _feeOfferTerms(offerId, offer),
                             offer.lendingAsset,
                             lender,
                             borrowerParty,
@@ -1304,7 +1309,7 @@ contract OfferAcceptFacet is
         // type), which is exactly the bug PR3-B's address-resolution
         // refactor was meant to close. Legacy acceptOffer path:
         // `acceptor == msg.sender`, byte-identical to pre-refactor.
-        loanId = _initiateLoan(offerId, acceptor, acceptorRiskAndTermsConsent, fill);
+        loanId = _initiateLoan(offer, acceptor, acceptorRiskAndTermsConsent, fill);
         _recordRenter(loanId);
 
         // Range Orders Phase 1 — record the matcher on the loan. On the legacy
@@ -1337,7 +1342,7 @@ contract OfferAcceptFacet is
         // is not a sale-vehicle accept, on every chain (#3360; see
         // {_fullTariffShouldRun}). The predicate is in a helper so its storage
         // reads stay OFF this at-viaIR-budget frame.
-        if (_fullTariffShouldRun(offerId)) {
+        if (_fullTariffShouldRun(offerId, offer.assetType)) {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
                     FeeEntitlementFacet.chargeFullTariff.selector,
@@ -1376,6 +1381,9 @@ contract OfferAcceptFacet is
             // budget — adding the inline block here pushed compilation
             // over by 3 slots.
             _refundBorrowerCollateralResidualIfNeeded(offer, fill.isMatch);
+            // The record and the carried value both, since the reads below
+            // see the value.
+            s.offers[offerId].accepted = true;
             offer.accepted = true;
             // Codex round-1 P1 — `LibMetricsHooks.onOfferAccepted`
             // mutates `activeOfferIdsList` + `assetPairActiveOfferIds`
@@ -1422,7 +1430,7 @@ contract OfferAcceptFacet is
             // (never gated by it).
             // #3042 — the same predicate the net-principal delivery parked
             // on, so a parked net principal is always consumed here.
-            if (LibRefinanceNetting.isRefinanceAccept(offer)) {
+            if (LibRefinanceNetting.isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType)) {
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
                         fill.isMatch
@@ -1529,11 +1537,28 @@ contract OfferAcceptFacet is
 
     // Internal helpers
 
-    /// @dev Open the loan through {LoanFacet.initiateLoan} with the carried
-    ///      fill (#3851). A helper so the fill's encoding stays out of
+    /// @dev The accepted offer's figures the initiation-fee charge reads
+    ///      (#3851), from the value the accept read.
+    function _feeOfferTerms(uint256 offerId, LibVaipakam.Offer memory offer)
+        private
+        pure
+        returns (LibCarried.FeeOfferTerms memory)
+    {
+        return LibCarried.FeeOfferTerms({
+            offerId: offerId,
+            isLenderOffer: offer.offerType == LibVaipakam.OfferType.Lender,
+            creatorMaxCStar: offer.creatorMaxCStar,
+            durationDays: offer.durationDays,
+            integrator: offer.integrator,
+            isRefinanceAccept: LibRefinanceNetting.isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType)
+        });
+    }
+
+    /// @dev Open the loan through {LoanFacet.initiateLoan} with the offer value
+    ///      and the carried fill (#3851). A helper so the fill's encoding stays out of
     ///      `_acceptOffer`'s at-budget frame.
     function _initiateLoan(
-        uint256 offerId,
+        LibVaipakam.Offer memory offer,
         address acceptor,
         bool acceptorRiskAndTermsConsent,
         LibCarried.Fill memory fill
@@ -1541,7 +1566,7 @@ contract OfferAcceptFacet is
         return abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
-                    LoanFacet.initiateLoan.selector, offerId, acceptor, acceptorRiskAndTermsConsent, fill
+                    LoanFacet.initiateLoan.selector, offer, acceptor, acceptorRiskAndTermsConsent, fill
                 ),
                 LoanInitiationFailed.selector
             ),
@@ -1587,14 +1612,13 @@ contract OfferAcceptFacet is
     ///      rule, rev-15 §4; #1369's matched-lender authorization is read
     ///      inside `chargeFullTariff`). Kept in its own frame so its reads
     ///      stay off the at-viaIR-budget `_acceptOffer` path.
-    function _fullTariffShouldRun(uint256 offerId)
+    function _fullTariffShouldRun(uint256 offerId, LibVaipakam.AssetType assetType)
         private
         view
         returns (bool)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.offers[offerId].assetType != LibVaipakam.AssetType.ERC20) return false;
-        return s.saleOfferToLoanId[offerId] == 0;
+        if (assetType != LibVaipakam.AssetType.ERC20) return false;
+        return LibVaipakam.storageSlot().saleOfferToLoanId[offerId] == 0;
     }
 
     /// @dev 1e18-scaled numeraire value of `amount` units of `asset`, or 0 when
@@ -1626,7 +1650,7 @@ contract OfferAcceptFacet is
     ///      `minPartialFillAmount` for lender offers, NOT the lent
     ///      amount). KYC must gate on real value at risk.
     function _calculateTransactionValueNumeraire(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         uint256 lendingAmount
     ) internal view returns (uint256 valueNumeraire) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

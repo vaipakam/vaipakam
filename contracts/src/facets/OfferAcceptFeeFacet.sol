@@ -194,7 +194,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         accept in the ORIGINAL call's context (a match fill's matcher,
     ///         an injected signed-offer filler, or the accept's caller) and
     ///         passed in, since this method's own `msg.sender` is the Diamond.
-    /// @param  offerId            The offer being accepted.
+    /// @param  t                  The accepted offer's figures the charge reads
+    ///                            (#3851: carried, the offer may not be stored).
     /// @param  lendingAsset       The ERC-20 principal asset.
     /// @param  lender             The offer's lender (funds the principal + fee).
     /// @param  borrower           The borrowing party (LIF discount + net recipient).
@@ -210,7 +211,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         settled for (zero when no fee was charged), which the accept
     ///         hands to the loan's creation (#3851).
     function chargeBorrowerLifAndDeliver(
-        uint256 offerId,
+        LibCarried.FeeOfferTerms calldata t,
         address lendingAsset,
         address lender,
         address borrower,
@@ -233,8 +234,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         // {FeeEntitlementFacet.chargeFullTariff} re-derives against the same
         // (same-tx, unchanged) storage, so the bump is never granted without the
         // tariff being taken.
-        LibVaipakam.Offer storage offer = s.offers[offerId];
-        bool isLenderOffer = offer.offerType == LibVaipakam.OfferType.Lender;
+        uint256 offerId = t.offerId;
+        bool isLenderOffer = t.isLenderOffer;
         bool borrowerFull = LibFeeEntitlement.fullOptInConfirmed(
             borrower,
             isLenderOffer
@@ -242,10 +243,10 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                 : LibFeeEntitlement.offerFullConsented(offerId, borrower),
             isLenderOffer
                 ? s.acceptAckAcceptorMaxCStar
-                : offer.creatorMaxCStar,
+                : t.creatorMaxCStar,
             lendingAsset,
             effectivePrincipal,
-            offer.durationDays,
+            t.durationDays,
             // Accept-time liquidity — the same value `holdOnlyBorrowerLif` gates
             // the +10% bump on, so the pre-mint confirm agrees with the post-mint
             // charge (Full requires a liquid principal, not just a priceable one).
@@ -263,7 +264,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibReferral.Quote memory q = LibReferral.quote(
             borrower,
             effectivePrincipal,
-            offer.durationDays, // #3649 — the accepted offer's term is the loan's
+            t.durationDays, // #3649 — the accepted offer's term is the loan's
             isLiquid,
             borrowerFull
         );
@@ -287,7 +288,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     // its own offer. A lender's action never names one.
                     integrator: isLenderOffer
                         ? (s.acceptAckActive ? s.acceptAckIntegrator : address(0))
-                        : offer.integrator,
+                        : t.integrator,
                     matcher: matcher
                 })
             );
@@ -298,7 +299,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         // in this same transaction (`RefinanceFacet` takes the record parked
         // here). Same predicate as the chain into `RefinanceFacet`, so a park
         // is always consumed or the accept reverts.
-        if (LibRefinanceNetting.isRefinanceAccept(offer)) {
+        if (t.isRefinanceAccept) {
             LibRefinanceNetting.park(
                 offerId,
                 lender,

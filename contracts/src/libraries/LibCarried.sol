@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaipakam} from "./LibVaipakam.sol";
+
 /**
  * @title  LibCarried
  * @notice Every value that crosses a self-call while a loan is being agreed
@@ -83,12 +85,64 @@ library LibCarried {
         address integrator;
     }
 
-    /// @notice The two figures of a fill the origination rate reads
-    ///         (`RateLinkFacet.originationRate`): whether the rate was
-    ///         agreed by a match, and whether that match took it from a link.
-    struct MatchRate {
+    /// @notice The figures the origination rate reads
+    ///         (`RateLinkFacet.originationRate`): the accepted offer's rate
+    ///         terms and the fill's two rate facts. Built only by loan
+    ///         creation, from the offer value and the fill it was handed.
+    struct RateTerms {
+        /// The fill is a match, so its rate was agreed by the match core.
         bool isMatch;
+        /// That match took its rate from a maker's link.
         bool rateFromLink;
+        /// The offer opens a lender-sale vehicle (no rate rule applies).
+        bool isSaleVehicle;
+        /// The offer's lending asset type (only ERC-20 lending has a rate rule).
+        LibVaipakam.AssetType assetType;
+        /// The offer is a lender offer.
+        bool isLender;
+        /// The offer's lending asset.
+        address lendingAsset;
+        /// The offer's term.
+        uint256 durationDays;
+        /// The offer's rate link kind (0 = none) and margin.
+        uint8 linkKind;
+        int16 linkMarginBps;
+        /// The offer's typed rate and its upper end (0 = a single rate).
+        uint256 interestRateBps;
+        uint256 interestRateBpsMax;
+    }
+
+    /// @notice The accepted offer's figures the initiation-fee charge reads
+    ///         (`OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver`). Built
+    ///         only by the accept, from the offer value it read.
+    struct FeeOfferTerms {
+        /// The accepted offer's id: the key of its stored Full-tariff consent
+        /// and the reference its settlement events and payouts name.
+        uint256 offerId;
+        /// The accepted offer is a lender offer (the borrower is the acceptor).
+        bool isLenderOffer;
+        /// The offer creator's most VPFI for the Full tariff.
+        uint256 creatorMaxCStar;
+        /// The offer's term, which is the loan's.
+        uint256 durationDays;
+        /// The integrator the offer names.
+        address integrator;
+        /// The accept completes a refinance: the net principal is parked for
+        /// the payoff instead of delivered.
+        bool isRefinanceAccept;
+    }
+
+    /// @notice The figures the cadence rule reads at origination
+    ///         (`OfferPreviewFacet.requireOriginationCadenceAdmitted`).
+    struct CadenceTerms {
+        address lendingAsset;
+        LibVaipakam.AssetType assetType;
+        address collateralAsset;
+        LibVaipakam.AssetType collateralAssetType;
+        uint256 durationDays;
+        LibVaipakam.PeriodicInterestCadence cadence;
+        /// The principal the loan opens with.
+        uint256 principal;
     }
 
     /// @notice The empty fill a direct accept carries.
