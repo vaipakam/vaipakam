@@ -567,6 +567,20 @@ library LibProtectedAccount {
         return since + LibPausable.escapeGraceOfCurrentPause();
     }
 
+    /// @notice The one gate an owner's own withdrawal reads during a pause
+    ///         (VLT-091): while the Diamond is live it passes and returns
+    ///         false; under a pause it passes only once {escapeOpen}, and then
+    ///         returns true. It reads the pause's start and the escape period
+    ///         in force when that pause began, and nothing about protected
+    ///         mode, so every vault owner gets the same escape.
+    /// @return escaping Whether the withdrawal runs through the escape (the
+    ///         caller then pays a recovery address in force, see {recoveryOf}).
+    function requireLiveOrEscape() internal view returns (bool escaping) {
+        if (!LibPausable.paused()) return false;
+        if (!escapeOpen()) revert LibPausable.EnforcedPause();
+        return true;
+    }
+
     // ─── Transient bindings ──────────────────────────────────────────────
 
     /// @dev Bind the next gate pass to exactly one release.

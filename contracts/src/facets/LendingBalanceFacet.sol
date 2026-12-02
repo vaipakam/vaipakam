@@ -106,21 +106,31 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `LendingBalanceInsufficient` past the balance. The lien is
     ///         released before the withdrawal, so the policy sees the amount
     ///         as free. Open during a manual pause once the escape route has
-    ///         opened, as the owner's ordinary Withdraw is: the balance is the
-    ///         owner's own money and must not be the one balance a long pause
+    ///         opened, by the same rule as the owner's ordinary Withdraw
+    ///         ({LibProtectedAccount.requireLiveOrEscape}), paying a recovery
+    ///         address in force: the balance is the owner's own money and must not be the one balance a long pause
     ///         keeps from them.
     function withdrawLendingBalance(address account, address lendingAsset, uint256 amount)
         external
         nonReentrant
     {
-        if (LibPausable.paused() && !LibProtectedAccount.escapeOpen()) revert LibPausable.EnforcedPause();
+        bool escaping = LibProtectedAccount.requireLiveOrEscape();
         if (!LibProtectedAccount.isRecovered(account)) {
             LibProtectedAccount.requireManager(account);
             LibVaipakam._assertNotSanctioned(msg.sender);
         }
         if (amount == 0) revert LendingBalanceInvalidAmount();
         LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
-        LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
+        address recovery;
+        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
+        if (recovery != address(0)) {
+            // VLT-091 — the escape pays a recovery address in force, as the
+            // ordinary Withdraw does.
+            LibVaipakam.assertRecipientNotBarred(recovery);
+            LibVaultOutflow.toRecovery(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.ESCAPE);
+        } else {
+            LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
+        }
         _syncLedger(account, lendingAsset);
         emit LendingBalanceWithdrawn(
             account, lendingAsset, msg.sender, amount, LibVaipakam.storageSlot().lendingBalance[account][lendingAsset]
