@@ -6,7 +6,7 @@ Until now, a match wrote its agreed figures (amount, rate, collateral, matcher, 
 
 The accept now reads the stored offer once, when it starts, and hands that value whole to loan creation. Loan creation no longer reads the offer record at all. The other steps it calls (the origination rate, the cadence rule, the initiation-fee charge) are handed only the figures they read, each as a named set declared in one file. This is what the next stage needs: a fill from an Auto-lend slot or an instant borrow will build its lender side in the call and never store it, so no step after the builder may depend on a stored record.
 
-Building an offer and storing it are now two steps. Every check that makes an offer valid runs when the offer is built; the one writer of a new offer record is on the offer book facet. The offer creation and materialize hosts both use it, which also brought the materialize host back under the contract size limit.
+Building an offer and storing it are now two steps. Every check that makes an offer valid runs when the offer is built; the one writer of a new offer record is on the offer book facet. The offer creation and materialize hosts both use it, which also brought the materialize host back under the contract size limit. The accept facet's room for reading the offer once came from a separate pure move, which put the accept-terms check on its own facet first.
 
 Every entry point that takes one of these carried values refuses any caller but the platform itself. A new pre-deploy check reads the compiler's syntax tree and refuses a build where such an entry point is open, and a test shows each refusal at run time. The retired storage fields keep their slots under retired names, so the storage layout only grows.
 
