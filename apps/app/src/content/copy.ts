@@ -7859,6 +7859,10 @@ const copySource = {
       '“At least” marks slots and offers that follow a market rate: they lend at the rate shown or the market rate plus their margin, whichever is higher. An offer whose link the index has not recorded is shown the same way.',
     ruleOffers:
       'An offer shows under its own loan term. A signed offer’s money is checked only when someone takes it.',
+    pausedOn:
+      'This network is paused, so no loan opens from the money shown here until it resumes, whatever the switches below say.',
+    pausedOff: 'This network is not paused.',
+    pausedUnknown: 'Whether this network is paused could not be read.',
     autoLendOn: 'Auto-lend is on for this network.',
     autoLendOff: 'Auto-lend is off for this network, so slots do not lend now.',
     autoLendUnknown: 'Whether Auto-lend is switched on could not be read.',
