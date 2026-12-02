@@ -239,7 +239,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///      failure is only ever recorded for a feed that refused its full
     ///      bound. A down answer is reported and recorded nowhere: the feed's
     ///      own round times carry that outage.
-    function recordSequencerState() external returns (uint8 finding) {
+    function recordSequencerState() external writesGuard returns (uint8 finding) {
         address feed = sequencerFeed();
         if (feed == address(0)) return uint8(SequencerFinding.NoFeed);
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
@@ -420,7 +420,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         It is checked now and again when it is executed.
     ///         A rate binding is set through {proposeRateBinding}; here it
     ///         may only be removed (value zero).
-    function proposeChange(Kind kind, bytes32 subject, bytes32 value) external onlyOwner {
+    function proposeChange(Kind kind, bytes32 subject, bytes32 value) external onlyOwner writesGuard {
         if (kind == Kind.RateBinding && value != bytes32(0)) revert InvalidChange(kind, subject, value);
         _propose(kind, subject, value);
     }
@@ -433,7 +433,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         daily bound like any other, so a rate pushed up when the change
     ///         executes gains nothing.
     /// @return hash The binding's hash.
-    function proposeRateBinding(address token, RateBinding calldata binding) external onlyOwner returns (bytes32 hash) {
+    function proposeRateBinding(address token, RateBinding calldata binding) external onlyOwner writesGuard returns (bytes32 hash) {
         hash = keccak256(abi.encode(binding));
         _rateBinding[hash] = binding;
         emit RateBindingRegistered(hash, token, binding);
@@ -453,7 +453,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         A change to a price setting raises the {epoch}. A floor change
     ///         that comes due after the current version moved on lapses: it
     ///         is dropped unapplied, and says so.
-    function executeChange(Kind kind, bytes32 subject) external {
+    function executeChange(Kind kind, bytes32 subject) external writesGuard {
         Pending storage p = _pending[_id(kind, subject)];
         uint64 at = p.executableAt;
         if (at == 0) revert NothingPending(kind, subject);
@@ -478,7 +478,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Cancel a pending change. The owner or the guardian; a cancel
     ///         only ever refuses a change.
-    function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian {
+    function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian writesGuard {
         bytes32 key = _id(kind, subject);
         if (_pending[key].executableAt == 0) revert NothingPending(kind, subject);
         delete _pending[key];
@@ -492,7 +492,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         source, even one already due, so a re-enable approved before
     ///         this stop cannot undo it; the way back is a new proposal that
     ///         waits the full delay. Muting a removed source changes nothing.
-    function muteSecondary(Source source) external onlyOwnerOrGuardian {
+    function muteSecondary(Source source) external onlyOwnerOrGuardian writesGuard {
         _cancelPending(Kind.SecondaryEnabled, bytes32(uint256(uint8(source))));
         if (secondaryState[source] != SecondaryState.Counted) return;
         secondaryState[source] = SecondaryState.Muted;
@@ -505,7 +505,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         This is the lever for a source that is broken rather than
     ///         wrong in the price's favour: while it waits, an asset that
     ///         source contradicts stays refused.
-    function proposeSecondaryRemoval(Source source) external onlyOwnerOrGuardian {
+    function proposeSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
         if (secondaryState[source] == SecondaryState.Removed) revert SecondaryAlreadyRemoved(source);
         uint64 pendingAt = secondaryRemovalAt[source];
         if (pendingAt != 0) revert SecondaryRemovalPending(source, pendingAt);
@@ -521,14 +521,14 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Cancel a proposed removal. The owner or the guardian; a cancel
     ///         keeps the source's refusals and leaves it muted.
-    function cancelSecondaryRemoval(Source source) external onlyOwnerOrGuardian {
+    function cancelSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
         if (secondaryRemovalAt[source] == 0) revert NoSecondaryRemovalPending(source);
         delete secondaryRemovalAt[source];
         emit SecondaryRemovalCancelled(source, msg.sender);
     }
 
     /// @notice Execute a proposed removal once it has waited. Anyone may call.
-    function executeSecondaryRemoval(Source source) external {
+    function executeSecondaryRemoval(Source source) external writesGuard {
         uint64 at = secondaryRemovalAt[source];
         if (at == 0) revert NoSecondaryRemovalPending(source);
         if (block.timestamp < at) revert SecondaryRemovalNotReady(source, at);
@@ -542,7 +542,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         than moving them to the missing-price route. Stop-only. It
     ///         cancels a pending unmute, even one already due; unmuting is a
     ///         new proposal that waits the delay.
-    function muteRateSource(address token) external onlyOwnerOrGuardian {
+    function muteRateSource(address token) external onlyOwnerOrGuardian writesGuard {
         _cancelPending(Kind.RateSourceEnabled, _w(token));
         if (rateMuted[token]) return;
         rateMuted[token] = true;
@@ -558,7 +558,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         marks the price distrusted and starts its observation; while
     ///         distrusted, each record keeps the lowest rate reported and
     ///         restarts the observation when a reading breaks the rule.
-    function recordRate(address token, bytes32 hash) external {
+    function recordRate(address token, bytes32 hash) external writesGuard {
         RateState storage st = _rate[token][hash];
         if (st.at == 0) revert UnknownRateBinding(token, hash);
         RateBinding memory b = _rateBinding[hash];
@@ -599,7 +599,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         rate it accepts is the lower of the lowest reported since the
     ///         fall and the rate reported now. From there the rate rises only
     ///         under the daily bound.
-    function confirmRate(address token, bytes32 hash) external onlyOwnerOrGuardian {
+    function confirmRate(address token, bytes32 hash) external onlyOwnerOrGuardian writesGuard {
         RateState storage st = _rate[token][hash];
         uint64 since = st.observedSince;
         if (since == 0) revert RateNotDistrusted(token, hash);
@@ -622,7 +622,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Raise the delay at once: a longer wait only tightens. Changes
     ///         already pending keep their waiting time.
-    function raiseDelay(uint64 newDelay) external onlyOwner {
+    function raiseDelay(uint64 newDelay) external onlyOwner writesGuard {
         if (newDelay <= delay) revert DelayOutOfRange(newDelay, uint256(delay) + 1, MAX_DELAY);
         _checkDelay(newDelay);
         emit DelaySet(delay, newDelay);
@@ -631,7 +631,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Set the guardian. Owner only: the owner is the Timelock, whose
     ///         own delay and canceller stand in front of this call.
-    function setGuardian(address next) external onlyOwner {
+    function setGuardian(address next) external onlyOwner writesGuard {
         if (next == address(0)) revert ZeroAddress();
         emit GuardianSet(guardian, next);
         guardian = next;
@@ -640,6 +640,15 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @notice Disabled: a guard with no owner could never replace a feed.
     function renounceOwnership() public pure override {
         revert RenounceDisabled();
+    }
+
+    /// @dev #3987 — every external writer but the ownership steps raises
+    ///      {answerWrites}, so a reader's kept answer ends with any write.
+    modifier writesGuard() {
+        unchecked {
+            ++answerWrites;
+        }
+        _;
     }
 
     modifier onlyOwnerOrGuardian() {

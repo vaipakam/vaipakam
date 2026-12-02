@@ -950,7 +950,7 @@ contract HelperTest {
     {
         // Mirrors `_getOracleSelectors` in DeployDiamond. #3272 part 2: the
         // price selectors forward to the price guard.
-        selectors = new bytes4[](21);
+        selectors = new bytes4[](22);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -974,6 +974,8 @@ contract HelperTest {
         // #4003 — the sequencer check a mutating step makes: it also records
         // the recovery of an unreadable-sequencer episode.
         selectors[20] = OracleFacet.sequencerHealthyRecording.selector;
+        // #3987 — keeps the guard's answer for the rest of the transaction.
+        selectors[21] = OracleFacet.warmPrices.selector;
         return selectors;
     }
 

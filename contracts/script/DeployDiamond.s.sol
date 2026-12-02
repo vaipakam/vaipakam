@@ -2204,7 +2204,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](22);
         s[0] = OracleFacet.checkLiquidity.selector;
         // #3272 part 2 — the price selectors forward to the price guard.
         s[1] = OracleFacet.getAssetPrice.selector;
@@ -2248,6 +2248,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4003 — the sequencer check a mutating step makes: it also records
         // the recovery of an unreadable-sequencer episode.
         s[20] = OracleFacet.sequencerHealthyRecording.selector;
+        // #3987 — keeps the guard's answer for the rest of the transaction.
+        s[21] = OracleFacet.warmPrices.selector;
     }
 
     function _getOracleAdminSelectors() internal pure returns (bytes4[] memory s) {

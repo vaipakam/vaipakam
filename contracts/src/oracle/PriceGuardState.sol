@@ -409,6 +409,10 @@ abstract contract PriceGuardState is IPriceGuard {
     /// @notice How far one such episode may move an end of grace; see
     ///         {SEQUENCER_UNKNOWN_CAP_DEFAULT}.
     uint64 public sequencerUnknownCap;
+    /// @notice #3987 — how many writes the guard has made. Every external
+    ///         writer but the ownership steps raises it, so any write that
+    ///         could change an answer does. It is part of {answerStamp}.
+    uint64 public answerWrites;
 
     // ─── Events ──────────────────────────────────────────────────────────
 
@@ -496,6 +500,14 @@ abstract contract PriceGuardState is IPriceGuard {
         PAD_DENOMINATOR = id.padDenominator == address(0) ? id.numeraireDenominator : id.padDenominator;
         ETH_DENOMINATOR = id.ethDenominator;
         TESTNET = TestnetChains.isTestnet(block.chainid);
+    }
+
+    /// @inheritdoc IPriceGuard
+    /// @dev Reverts, like {priceVersion}, when the registry's epoch cannot be
+    ///      read; a reader then keeps nothing and uses nothing kept.
+    function answerStamp() external view returns (uint256 stamp) {
+        (uint64 g, uint64 r) = priceVersion();
+        stamp = (uint256(g) << 128) | (uint256(r) << 64) | uint256(answerWrites);
     }
 
     /// @inheritdoc IPriceGuard
