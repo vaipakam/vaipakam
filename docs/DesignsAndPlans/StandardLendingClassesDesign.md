@@ -15,7 +15,7 @@ For slots in general it cannot. Whether a slot serves a request depends on that 
 2. **Each class keeps a line** of its members, in the order they joined.
 3. **A fill names the class and an amount, never a lender.** The contract lends from the member at the head, until that member's money or room is used, then from the next.
 4. **A member that cannot lend is taken out of the line where it stands**; one that only cannot lend this request, or not yet, is passed over and keeps its place. At most three such looks in one fill.
-5. **A member joins at the back** when its slot is set, when its owner adds money, and when money returns to a balance that was out of the line.
+5. **A member joins at the back** when its slot is set, when its owner adds money, and when money returns to a balance that was out of the line. A member that was taken out and can lend again for any other reason is put at the back by a step anyone may run.
 6. **No route that chooses a lender may name a standard slot.** An instant borrow, the keeper's match of a waiting request, a takeover, the make-room handover and a loan's continuation with another lender all take the head.
 7. **Price is not ordered by the contract.** The borrower pays it, so the borrower takes the cheapest class that has money.
 8. **Outside the classes nothing changes.** Slots with their own terms and all offers stay chosen by the router, under the order and the report of #4160. The earlier decision against an on-chain order is set aside for standard classes only (owner, 2026-12-02).
@@ -77,13 +77,17 @@ A member joins the back of every class it belongs to in the lending asset when:
 2. its owner adds to the lending balance, **whether or not it is in the line**: an owner's own addition always sends the entry to the back, so a small old entry cannot be topped up into an old place;
 3. money returns to the balance by any route other than the owner's own addition, **and the member is out of the line**. A member still in the line keeps its place. The routes are the roll of a repaid loan, the re-commit of held payments, the proceeds of a make-room handover (`LendingBalanceDesign.md` 3.5 and 4.1) and a released bid of a rate auction. The rule is written against the balance's increase writer, so a route added later is covered without a change here. A make-room handover runs inside a fill that then draws from the same balance, so its rejoin is tested once, on the balance that fill leaves after its draw: a handover never puts an entry in a line for money the same fill is about to take, and the part a whole loan freed beyond the fill's need (4.1 point 3 there) does rejoin.
 
+4. anyone runs `rejoinClassLine(member, class)` for a member that is out of the line and can lend again. The step makes the test a join makes (the slot is active and standard, its owner may open a commitment, the balance and the room are each at or above the class minimum, the lend-until date fits the base term) and appends the member at the tail. It does nothing for a member already in the line, so it can move nobody, and it is refused by name for one that still meets a removal ground. This is the one route back for a member whose ability to lend returned without money arriving: its room was used up and a loan of the slot was then repaid, taken over or closed, which releases the room and writes nothing to a line; or its owner was flagged or locked and no longer is. It is constant work, has its row in the permissionless-steps ledger, and is run by the same keeper pass that clears lines, which reads the members taken out from the line's events. The owner may run it too.
+
 None of these is a close-out path: a repayment, a default, a liquidation or a claim writes nothing to a line. A make-room handover is a step of a fill, not a close-out, and its borrower's loan is unchanged. A lender belongs to at most **8 standard classes per lending asset**, so every join is bounded.
+
+**Stated residual.** A member whose room came back without money arriving is out of the line until the step of point 4 runs, so it rejoins later than the moment it could lend again, by the keeper's cadence at most where the pass is armed. The cost falls on that member only, and the classes are not switched on for a network while the pass is unarmed there (4.2).
 
 **Stated residual.** Money that returns to a balance still in a line shares that balance's place. It did not wait as long as the money beside it. The alternative, moving the entry back on every return, would let a borrower who owes a lender send that lender to the back by repaying a little, and would put a write per class on each return.
 
 ### 4.4 One balance behind several lines
 
-One lending balance backs every slot of its owner on the asset. A fill through one class can leave the member short in another class, where it still stands in line. Nothing is written to the other lines at that moment. When another line reaches the member, the head check finds it cannot lend and removes it (4.2). When money returns, it rejoins at the back (4.3 point 3). So the work is always on the fill or the join that needs it, and always bounded.
+One lending balance backs every slot of its owner on the asset. A fill through one class can leave the member short in another class, where it still stands in line. Nothing is written to the other lines at that moment. When another line reaches the member, the head check finds it cannot lend and removes it (4.2). When money returns, it rejoins at the back (4.3 point 3); when only its room returns, the step of 4.3 point 4 puts it there. So the work is always on the fill or the join that needs it, and always bounded.
 
 ### 4.5 The routes
 
@@ -132,7 +136,7 @@ Removing a margin step from the list closes its classes to new members and new f
 ### 4.9 Screens
 
 - **The holder setup (#4162)** sets a standard slot: the holder picks a margin from the steps, the collateral and the base term, with nothing pre-selected, and sees the tier's loan-to-value limit, that joining includes receiving a loan in a handover, the place in line and the time waited.
-- **A lender's page** shows, per class, the place in line and the money ahead of it, as facts with their read time. Before the lender adds money or changes the slot's settings, the page says that either sends the entry to the back of the line.
+- **A lender's page** shows, per class, the place in line and the money ahead of it, as facts with their read time. Before the lender adds money or changes the slot's settings, the page says that either sends the entry to the back of the line. A member that is out of the line is shown as out, with the reason it was taken out, and the page offers the step that puts it back once it can lend again.
 - **The depth view (#4147)** shows the money waiting per class.
 
 ## 5. Tests the build owes
@@ -146,6 +150,7 @@ Removing a margin step from the list closes its classes to new members and new f
 4. Four members in a row that cannot lend or are passed over: the fill is refused by name. Twenty members that meet a removal ground: one `clearClassLine` call removes 16, a second the rest, and the fill then succeeds.
 5. A member in two classes is used up through the first; the second line removes it only when it reaches it.
 6. Money returning by the roll, by the re-commit and by a released auction bid rejoins a member that was out of the line at the back, and does not move one still in it. A make-room handover whose loan frees more than the fill needs: where what the fill leaves is at or above the class minimum the member rejoins at the back, and where it is below the member stays out.
+6a. A member taken out for want of room while its balance stays above the class minimum: a takeover of one of its loans, and separately a repayment with "lend again what comes back" off, release the room and write nothing to a line; `rejoinClassLine` then puts the member at the back. The step does nothing for a member in the line, is refused for a member that still meets a removal ground and for a slot that is not standard, and anyone may call it.
 7. An owner's own addition sends an entry in the line to the back, and so does setting the slot again.
 8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover and the continuation with another lender.
 9. A slot whose terms differ from the class in any row of 4.1 is refused as standard; changing a standard slot's terms removes it from its line.
@@ -168,6 +173,7 @@ Removing a margin step from the list closes its classes to new members and new f
 7. **The loan-to-value limit as a fifth part of the class.** More choice for a lender, several times the classes, and thinner lines. The tier's limit is used.
 8. **Let a borrower pass a small head to open fewer loans.** The small lender would never get a turn. Refused inside a class; a borrower who wants one large lender can take a custom slot or an offer.
 9. **Let a member change its own settings in place.** A lender who only extends its lend-until date would keep its turn. But every set restarts the minimum age, which guards a borrower against terms changed just ahead of a fill, so members at the head could stay young for as long as they liked and use up a fill's three looks. Exempting some settings from the age would need a second rule for which set counts, and raising the largest exposure in place is topping up an old place by another name. Refused: a set goes to the back.
+10. **Rejoin by itself when a slot's room is released.** No step to run and no delay. But room is released inside repayments, defaults, liquidations and claims, so the line would be written on every close-out path of a standard loan, and a fault in the line could then stand in the way of a close-out. Refused: close-outs write nothing to a line, and a bounded step anyone may run puts the member back.
 
 ## 7. Recommendation
 
@@ -176,10 +182,10 @@ Build it as designed, in two steps: the waiting-since time first, then the class
 ## 8. Build notes
 
 - **Builder:** the Auto-lend thread. **Order:** (1) the waiting-since time, its events and the fill event field; (2) the class registry and settings; (3) the line host with join, leave and the head walk, tests 1 to 7; (4) the class source kind in the fill executor and the refusals of test 8; (5) the keeper's match, the takeover target and the class as the incoming source of a continuation with another lender (test 10a); (6) the handover target when #3812 lands; (7) indexer events and the screens.
-- **New facet** for the line, with `address(this)`-gated entries for the head walk, join and leave, and the public `clearClassLine`: every registration in the "When you add a facet" list of `CLAUDE.md`, and a row in `contracts/permissionless-steps.json` with its keeper pass.
+- **New facet** for the line, with `address(this)`-gated entries for the head walk, join and leave, and the public `clearClassLine` and `rejoinClassLine`: every registration in the "When you add a facet" list of `CLAUDE.md`, and a row for each in `contracts/permissionless-steps.json`, both backed by the one class-line keeper pass.
 - **Hosts that gain a self-call and no logic:** the instant fill executor, the intent match, the takeover, the renewal entry (for the continuation), the slot setter and the lending balance facet. The builder measures the room of all six on the current tree before starting and reports it in the pull request. A host without room takes the call at the library seam it already uses.
 - **Storage:** new fields at the tail of `Storage` (the lines, the registry, the waiting-since mapping); the storage-layout golden file is rewritten.
-- **Events:** member joined, member left (with the reason: owner, used up, could not lend), class fill (class, member, amount, waiting-since), settings. The indexer handles or allowlists each.
+- **Events:** member joined (with how: slot set, owner's addition, money returned, rejoined by the step), member left (with the reason: owner, used up, could not lend), class fill (class, member, amount, waiting-since), settings. The indexer handles or allowlists each.
 - **Depends on:** #3811 (on main); floating instant loans of #3635 part B for steps 2 onward; #3812 for step 6.
 - **Wording:** "line" and "place in line" in the app. Never "pool", "deposit" or "yield".
 
