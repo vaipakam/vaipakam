@@ -1,4 +1,4 @@
-## Rate Desk: money waiting to lend on a pair, by loan term (PR #TBD)
+## Rate Desk: money waiting to lend on a pair, by loan term (PR #4158)
 
 The Rate Desk now opens with a market view of one pair: the money lenders could lend now, by rate and loan term range (up to 7 days, 8–30, 31–90, 91–180, 181–365, over 365). It shows three sources in their own columns, never folded into one unexplained figure: Auto-lend slots, offers on the book and signed offers. Each row also gives the running total up to that rate, and a depth chart is drawn from the same rows. Every figure carries its source and time: the indexed record through a stated block and that block's time. A network whose index is behind says so. No lender is named; the view counts lenders, slots and offers only.
 
