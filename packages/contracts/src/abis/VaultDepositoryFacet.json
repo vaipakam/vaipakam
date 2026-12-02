@@ -904,6 +904,11 @@
   },
   {
     "type": "error",
+    "name": "NoPayoutQueuedInPause",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NoVaultToPin",
     "inputs": [
       {
@@ -940,6 +945,17 @@
       },
       {
         "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PausedUntilEscape",
+    "inputs": [
+      {
+        "name": "escapeOpensAt",
         "type": "uint256",
         "internalType": "uint256"
       }

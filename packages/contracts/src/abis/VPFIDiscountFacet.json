@@ -2517,6 +2517,11 @@
   },
   {
     "type": "error",
+    "name": "NoPayoutQueuedInPause",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NonLiquidAsset",
     "inputs": []
   },
@@ -2651,6 +2656,17 @@
         "name": "live",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PausedUntilEscape",
+    "inputs": [
+      {
+        "name": "escapeOpensAt",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },

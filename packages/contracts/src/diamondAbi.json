@@ -1247,11 +1247,13 @@
 {"type":"error","name":"CannotCosignOwnPayout","inputs":[{"name":"id","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"CosignRequired","inputs":[{"name":"id","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"DepositoryHoldingExceeded","inputs":[{"name":"requested","type":"uint256","internalType":"uint256"},{"name":"holding","type":"uint256","internalType":"uint256"}]},
-{"type":"error","name":"EscapeClosed","inputs":[]},
+{"type":"error","name":"EscapeClosed","inputs":[{"name":"escapeOpensAt","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"EscapeNotForProtected","inputs":[{"name":"account","type":"address","internalType":"address"}]},
+{"type":"error","name":"NoPayoutQueuedInPause","inputs":[]},
 {"type":"error","name":"NoVaultForProtectedAccount","inputs":[{"name":"owner","type":"address","internalType":"address"}]},
 {"type":"error","name":"NotSigner","inputs":[{"name":"account","type":"address","internalType":"address"},{"name":"caller","type":"address","internalType":"address"}]},
 {"type":"error","name":"OnlySelf","inputs":[]},
+{"type":"error","name":"PausedUntilEscape","inputs":[{"name":"escapeOpensAt","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"PayoutNotDue","inputs":[{"name":"id","type":"uint256","internalType":"uint256"},{"name":"releaseAt","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"TooManyPendingRows","inputs":[]},
 {"type":"function","name":"adoptUntracked","inputs":[{"name":"kind","type":"uint8","internalType":"uint8"},{"name":"asset","type":"address","internalType":"address"},{"name":"tokenId","type":"uint256","internalType":"uint256"},{"name":"amount","type":"uint256","internalType":"uint256"},{"name":"declaredSource","type":"address","internalType":"address"},{"name":"deadline","type":"uint256","internalType":"uint256"},{"name":"signature","type":"bytes","internalType":"bytes"}],"outputs":[],"stateMutability":"nonpayable"},
@@ -3497,5 +3499,6 @@
 {"type":"event","name":"BackstopAbsorbWithdrawn","inputs":[{"name":"principal","type":"address","indexed":true,"internalType":"address"},{"name":"collateral","type":"address","indexed":true,"internalType":"address"},{"name":"amount","type":"uint256","indexed":false,"internalType":"uint256"}],"anonymous":false},
 {"type":"error","name":"BackstopAbsorbCollateralInsufficient","inputs":[]},
 {"type":"function","name":"previewIntent","inputs":[{"name":"solver","type":"address","internalType":"address"},{"name":"initiator","type":"address","internalType":"address"},{"name":"lender","type":"address","internalType":"address"},{"name":"lendingAsset","type":"address","internalType":"address"},{"name":"collateralAsset","type":"address","internalType":"address"},{"name":"slot","type":"uint8","internalType":"uint8"},{"name":"counterpartyOfferId","type":"uint256","internalType":"uint256"},{"name":"fillAmount","type":"uint256","internalType":"uint256"}],"outputs":[{"name":"res","type":"tuple","internalType":"struct LibOfferMatch.IntentPreviewResult","components":[{"name":"ok","type":"bool","internalType":"bool"},{"name":"intentError","type":"uint8","internalType":"enum LibOfferMatch.IntentError"},{"name":"matchError","type":"uint8","internalType":"enum LibOfferMatch.MatchError"},{"name":"riskBlock","type":"uint8","internalType":"uint8"},{"name":"matchAmount","type":"uint256","internalType":"uint256"},{"name":"matchRateBps","type":"uint256","internalType":"uint256"},{"name":"reqCollateral","type":"uint256","internalType":"uint256"},{"name":"lendingBalance","type":"uint256","internalType":"uint256"},{"name":"spendsPriorityCredit","type":"bool","internalType":"bool"}]}],"stateMutability":"view"},
-{"type":"error","name":"FunctionDoesNotExist","inputs":[]}
+{"type":"error","name":"FunctionDoesNotExist","inputs":[]},
+{"type":"error","name":"NativeCoinRefused","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"amount","type":"uint256","internalType":"uint256"}]}
 ]

@@ -702,13 +702,14 @@
   },
   {
     "type": "error",
-    "name": "EnforcedPause",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "EscapeClosed",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "escapeOpensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -742,6 +743,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "NoPayoutQueuedInPause",
+    "inputs": []
   },
   {
     "type": "error",
@@ -790,6 +796,17 @@
     "type": "error",
     "name": "OnlySelf",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PausedUntilEscape",
+    "inputs": [
+      {
+        "name": "escapeOpensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
