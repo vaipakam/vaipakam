@@ -1241,14 +1241,19 @@ describe('POST /signed-offers — the offer-book value floor (#3242)', () => {
   });
 });
 
-describe('POST /signed-offers — a signature from an account not deployed yet (EIP-6492, #4203)', () => {
+describe('POST /signed-offers — an EIP-6492 signature is normalised at intake (#4203)', () => {
   const FACTORY = '0x00000000000000000000000000000000000000fa' as Hex;
+  const SMART = '0x00000000000000000000000000000000000000aa';
 
-  /** The EOA fixture's signature wrapped as an account that is not deployed
-   *  yet would send it: the local check cannot recover it, so only the
-   *  simulated call decides. */
-  async function wrappedPost(env: Env, checker: Parameters<typeof handleSignedOfferPost>[2]) {
-    const order = makeOrder();
+  /** The EOA fixture's signature wrapped as an account would send it, on an
+   *  order signed by the contract account SMART. The inner bytes never
+   *  recover to SMART, so only the simulated call can pass them. */
+  async function wrappedPost(
+    env: Env,
+    checker: Parameters<typeof handleSignedOfferPost>[2],
+    codeReader: Parameters<typeof handleSignedOfferPost>[3],
+  ) {
+    const order = makeOrder({ signer: SMART });
     const inner = await SIGNER.signTypedData({
       domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
       types: SIGNED_OFFER_TYPES,
@@ -1261,34 +1266,84 @@ describe('POST /signed-offers — a signature from an account not deployed yet (
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
     });
-    return { res: await handleSignedOfferPost(req, env, checker), order, signature };
+    return { res: await handleSignedOfferPost(req, env, checker, codeReader), order, inner };
   }
 
-  it('accepts it when the simulated call approves, and says it was signed before the account existed', async () => {
+  it('unwraps it once the account has code, checks the inner signature, and stores that', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
     const seen: unknown[][] = [];
-    const { res, order, signature } = await wrappedPost(makeEnv(null), async (...args) => {
-      seen.push(args);
-      return true;
-    });
+    const reads: unknown[][] = [];
+    const { res, order, inner } = await wrappedPost(
+      env,
+      async (...args) => {
+        seen.push(args);
+        return true;
+      },
+      async (...args) => {
+        reads.push(args);
+        return true;
+      },
+    );
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order), signedBeforeAccountDeployed: true });
-    // One simulated call on the order's own chain, with the wrapped bytes.
+    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
+    expect(reads).toHaveLength(1);
+    expect(reads[0][1]).toBe(CHAIN_ID);
+    expect(reads[0][2]).toBe(SMART);
+    // The simulated call saw the inner signature, never the wrapper.
     expect(seen).toHaveLength(1);
-    expect(seen[0][1]).toBe(CHAIN_ID);
-    expect(String(seen[0][2]).toLowerCase()).toBe(order.signer);
-    expect(seen[0][4]).toBe(signature);
+    expect(seen[0][4]).toBe(inner);
+    const row = db.prepare(`SELECT signature FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order));
+    expect(row).toEqual({ signature: inner });
   });
 
-  it('refuses it as a bad signature when the simulated call says no', async () => {
-    const { res } = await wrappedPost(makeEnv(null), async () => false);
+  it('refuses it while the account has no code, and lists nothing', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    let checked = 0;
+    const { res, order } = await wrappedPost(
+      env,
+      async () => {
+        checked += 1;
+        return true;
+      },
+      async () => false,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'account-not-deployed',
+      message: 'This account is not set up on this network yet. Set it up, then post again.',
+    });
+    expect(checked).toBe(0);
+    expect(db.prepare(`SELECT 1 FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toBeUndefined();
+  });
+
+  it('answers 503 when the code read could not run', async () => {
+    const { res } = await wrappedPost(
+      makeEnv(null),
+      async () => true,
+      async () => {
+        throw new Error('rpc timeout');
+      },
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
+  });
+
+  it('refuses the inner signature as bad when the simulated call says no', async () => {
+    const { res } = await wrappedPost(makeEnv(null), async () => false, async () => true);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'bad-signature' });
   });
 
-  it('answers 503, never bad-signature, when the check could not run', async () => {
-    const { res } = await wrappedPost(makeEnv(null), async () => {
-      throw new Error('rpc timeout');
-    });
+  it('answers 503, never bad-signature, when the simulated call could not run', async () => {
+    const { res } = await wrappedPost(
+      makeEnv(null),
+      async () => {
+        throw new Error('rpc timeout');
+      },
+      async () => true,
+    );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
   });
@@ -1308,10 +1363,11 @@ describe('POST /signed-offers — a signature from an account not deployed yet (
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
     });
-    const res = await handleSignedOfferPost(req, env, async () => {
+    const count = async () => {
       calls += 1;
       return true;
-    });
+    };
+    const res = await handleSignedOfferPost(req, env, count, count);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
     expect(calls).toBe(0);

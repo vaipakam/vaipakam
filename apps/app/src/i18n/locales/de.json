@@ -2326,6 +2326,7 @@
         "expiryGtcSignedHint": "Ein kostenlos signiertes Angebot bleibt bis zu 7 Tage offen und läuft dann von selbst ab. Sie können es vorher stornieren (das Stornieren kostet eine Netzwerkgebühr).",
         "gaslessBelowFloor": "Dieser Auftrag ist kleiner als das kleinste Angebot, das das Protokoll in diesem Token annimmt, daher könnte ihn niemand annehmen. Es wurde nichts eingestellt. Erhöhe den Betrag und signiere erneut.",
         "gaslessBelowCancelFloor": "Diese Order fiele unter ein früheres Alles-Stornieren aus deiner Wallet und wäre sofort nach dem Einstellen storniert. Es wurde nichts eingestellt. Bitte signiere erneut.",
+        "gaslessAccountNotDeployed": "Dieses Konto ist in diesem Netzwerk noch nicht eingerichtet. Richte es ein und stelle dann erneut ein. Es wurde nichts eingestellt.",
         "feesChanged": "Die Protokollgebühren haben sich geändert, nachdem du diese Order geprüft hast. Es wurde nichts eingestellt. Prüfe die neuen Gebühren und signiere erneut.",
         "feeCapNote": "Deine signierte Order wird nur ausgeführt, solange die Protokollgebühren höchstens so hoch bleiben: {{interestPct}} % der Zinsen und {{startPct}} % beim Start eines Kredits. Steigt eine davon, kann sie niemand annehmen, solange sie höher bleibt; sinkt die Gebühr wieder, ist sie erneut annehmbar. Um die Order endgültig zu stoppen, storniere sie."
       },

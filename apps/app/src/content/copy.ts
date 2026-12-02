@@ -6116,6 +6116,11 @@ const copySource = {
       // cancel floor (a cancel-all made earlier).
       gaslessBelowCancelFloor:
         'This order would fall under a cancel-all made from your wallet earlier, so it would be cancelled as soon as it was posted. Nothing was posted. Please sign again.',
+      // #4233 — an account signature carrying the set-up call (EIP-6492)
+      // from an account with no code on this network yet: the contracts
+      // never read that wrapper, so the book refuses it.
+      gaslessAccountNotDeployed:
+        'This account is not set up on this network yet. Set it up, then post again. Nothing was posted.',
       // #3327 — the fees the review showed are the caps the order signs,
       // so a change between review and signing stops the post.
       feesChanged:

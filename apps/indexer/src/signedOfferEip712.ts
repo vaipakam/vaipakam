@@ -145,10 +145,9 @@ export async function verifySignedOfferSignature(
  * The intake check (#4203 condition): an ordinary wallet's signature passes
  * locally; anything else is decided by one read-only simulated call on the
  * order's chain (`@vaipakam/lib/hashSignature`), which answers for a deployed
- * contract account (EIP-1271) and for an account not deployed yet
- * (EIP-6492). The contracts accept EIP-1271 but not EIP-6492, so a wrapped
- * signature passes here and does not fill on chain as posted; the route says
- * so in its answer.
+ * contract account (EIP-1271). The contracts accept EIP-1271 but not
+ * EIP-6492, so the route unwraps an EIP-6492 signature (or refuses it while
+ * the account has no code) before it reaches this check.
  */
 export async function checkSignedOfferSignature(
   order: SignedOrderWire,

@@ -1045,7 +1045,9 @@ export function OrderTicket({
               ? copy.desk.ticket.gaslessBelowFloor
               : res.error === 'below-cancel-floor'
                 ? copy.desk.ticket.gaslessBelowCancelFloor
-                : copy.desk.ticket.gaslessRejected(res.error),
+                : res.error === 'account-not-deployed'
+                  ? copy.desk.ticket.gaslessAccountNotDeployed
+                  : copy.desk.ticket.gaslessRejected(res.error),
           ),
           res.reference,
         );

@@ -2963,6 +2963,7 @@
         "gaslessRejected": "The book rejected this order ({{reason}}). Nothing was posted.",
         "gaslessBelowFloor": "This order is smaller than the smallest offer the protocol accepts in this token, so no one could take it. Nothing was posted. Raise the amount and sign again.",
         "gaslessBelowCancelFloor": "This order would fall under a cancel-all made from your wallet earlier, so it would be cancelled as soon as it was posted. Nothing was posted. Please sign again.",
+        "gaslessAccountNotDeployed": "This account is not set up on this network yet. Set it up, then post again. Nothing was posted.",
         "feesChanged": "The protocol fees changed after you reviewed this order. Nothing was posted. Check the new fees and sign again.",
         "gaslessUnavailable": "We couldn’t reach the order book right now — the order was NOT posted. Please try again in a moment.",
         "legLoanAsset": "loan asset",

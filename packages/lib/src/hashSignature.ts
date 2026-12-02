@@ -20,9 +20,10 @@
  *
  * The contracts themselves accept EIP-1271 but not EIP-6492: they never read
  * the wrapper, so a wrapped signature that passes this check does not pass
- * on chain as it stands, before or after the account is deployed. Callers
- * that store such a signature for a later fill say so (see
- * {@link isErc6492Wrapped}).
+ * on chain as it stands. A caller that stores a signature for a later fill
+ * keeps only one the contracts accept as stored: once the account has code
+ * it unwraps the signature ({@link unwrapErc6492}) and checks the inner one;
+ * before that it refuses (see {@link hasDeployedCode}).
  *
  * The agent (sign-in, the Telegram link, the diagnostics erasure) and the
  * indexer (signed-offer intake) share this module, and so does the #4201
@@ -34,6 +35,7 @@ import {
   createPublicClient,
   encodeDeployData,
   http,
+  parseErc6492Signature,
   recoverAddress,
   universalSignatureValidatorAbi,
   universalSignatureValidatorByteCode,
@@ -148,3 +150,37 @@ export const ERC6492_SUFFIX = '6492649264926492649264926492649264926492649264926
 export function isErc6492Wrapped(signature: Hex): boolean {
   return signature.length >= 2 + 64 && signature.toLowerCase().endsWith(ERC6492_SUFFIX);
 }
+
+/** The inner signature of an EIP-6492 wrapper, or null when the wrapper is
+ *  malformed. Pure: no network. An unwrapped signature comes back as is. */
+export function unwrapErc6492(signature: Hex): Hex | null {
+  if (!isErc6492Wrapped(signature)) return signature;
+  try {
+    return parseErc6492Signature(signature).signature;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Does `account` have code on the chain `rpcUrl` serves? A read
+ * (`eth_getCode`), nothing sent. Throws for anything that is not a definite
+ * answer (HTTP errors, timeouts, an endpoint on a chain other than
+ * `expectedChainId`), which the caller reads as "could not check".
+ */
+export async function hasDeployedCode(
+  rpcUrl: string,
+  expectedChainId: number,
+  account: Address,
+  timeoutMs: number = ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS,
+): Promise<boolean> {
+  const client = createPublicClient({ transport: http(rpcUrl, { timeout: timeoutMs, retryCount: 0 }) });
+  if ((await client.getChainId()) !== expectedChainId) {
+    throw new Error('rpc endpoint serves a different chain than configured');
+  }
+  const code = await client.getCode({ address: account });
+  return code !== undefined && code !== '0x';
+}
+
+/** The code read, injectable for tests. Same contract as {@link hasDeployedCode}. */
+export type AccountCodeReader = typeof hasDeployedCode;

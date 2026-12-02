@@ -4,9 +4,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   MAX_ACCOUNT_SIGNATURE_BYTES,
   approvesOnChain,
+  hasDeployedCode,
   isAccountSignatureShape,
   isErc6492Wrapped,
   recoversTo,
+  unwrapErc6492,
   verifyHashSignature,
 } from './hashSignature';
 
@@ -114,5 +116,26 @@ describe('one verdict, three outcomes', () => {
         throw new Error('timeout');
       }),
     ).toEqual({ ok: false, reason: 'unavailable' });
+  });
+});
+
+describe('unwrapping before a signature is stored for the contracts (#4203)', () => {
+  it('returns the inner signature of a wrapper and leaves a plain one as is', async () => {
+    const inner = await ACCOUNT.sign({ hash: HASH });
+    expect(unwrapErc6492(inner)).toBe(inner);
+    expect(unwrapErc6492(serializeErc6492Signature({ address: FACTORY, data: '0x1234', signature: inner }))).toBe(inner);
+  });
+
+  it('reads a malformed wrapper as null, never a throw', () => {
+    expect(unwrapErc6492(`0x${'00'.repeat(4)}6492649264926492649264926492649264926492649264926492649264926492`)).toBeNull();
+  });
+
+  it('reads code at the account as deployed, empty code as not, and throws for another chain', async () => {
+    stubRpc(BASE_SEPOLIA_HEX, (id) => ({ jsonrpc: '2.0', id, result: '0x6080' }));
+    expect(await hasDeployedCode(RPC, CHAIN_ID, SMART)).toBe(true);
+    stubRpc(BASE_SEPOLIA_HEX, (id) => ({ jsonrpc: '2.0', id, result: '0x' }));
+    expect(await hasDeployedCode(RPC, CHAIN_ID, SMART)).toBe(false);
+    stubRpc('0x1', (id) => ({ jsonrpc: '2.0', id, result: '0x6080' }));
+    await expect(hasDeployedCode(RPC, CHAIN_ID, SMART)).rejects.toThrow(/different chain/);
   });
 });

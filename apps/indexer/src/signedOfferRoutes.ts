@@ -44,7 +44,15 @@ import {
   type SignedOrderWire,
 } from './signedOfferEip712';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
-import { approvesOnChain, isAccountSignatureShape, isErc6492Wrapped, type HashSignatureChecker } from '@vaipakam/lib/hashSignature';
+import {
+  approvesOnChain,
+  hasDeployedCode,
+  isAccountSignatureShape,
+  isErc6492Wrapped,
+  unwrapErc6492,
+  type AccountCodeReader,
+  type HashSignatureChecker,
+} from '@vaipakam/lib/hashSignature';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam/lib/signedOfferWire';
@@ -584,15 +592,18 @@ function validateOrder(
  *   2. strict field validation (local, free),
  *   3. EIP-712 struct hash + signature check: an ordinary wallet's recovery
  *      is local and free; a contract account's signature takes one
- *      read-only simulated call (#4203), metered by step 1's slot,
+ *      read-only simulated call (#4203), metered by step 1's slot. An
+ *      EIP-6492 wrapper is unwrapped once the account has code, and refused
+ *      before that, so the book stores only a signature the contracts accept
+ *      as stored,
  *   4. best-effort chain-state check (2 eth_calls — see below),
  *   5. insert.
  *
- * Responses: 201 `{ chainId, orderHash }` on first accept (plus
- * `signedBeforeAccountDeployed: true` for an EIP-6492 signature, #4203); 200
- * on an idempotent re-post of an already-stored ACTIVE order; per-field
- * 400s; 503 `signature-check-unavailable` when a contract account's
- * signature could not be checked on chain; 409
+ * Responses: 201 `{ chainId, orderHash }` on first accept; 200 on an
+ * idempotent re-post of an already-stored ACTIVE order; per-field 400s; 503
+ * `signature-check-unavailable` when a contract account's signature could not
+ * be checked on chain; 409 `account-not-deployed` for an EIP-6492 signature
+ * from an account with no code on this chain yet (#4203); 409
  * when the stored row is already terminal (filled / cancelled /
  * nonce_burned) or chain state says the order is consumed (ledger AT the
  * ceiling — a BELOW-ceiling partial fill on a ranged non-AON order is live
@@ -602,8 +613,10 @@ function validateOrder(
 export async function handleSignedOfferPost(
   req: Request,
   env: Env,
-  // The contract-account chain path, injectable for tests (#4203).
+  // The contract-account chain path and the account code read, injectable
+  // for tests (#4203).
   signatureChecker: HashSignatureChecker = approvesOnChain,
+  accountCodeReader: AccountCodeReader = hasDeployedCode,
 ): Promise<Response> {
   // Rate-limit BEFORE the validation gates so a scripted caller spamming
   // malformed payloads can't burn the D1/CPU budget on invalid-input
@@ -646,7 +659,7 @@ export async function handleSignedOfferPost(
   if (!isAccountSignatureShape(b.signature) || b.signature.length <= 2) {
     return jsonResponse({ error: 'invalid-signature-shape' }, 400);
   }
-  const signature = b.signature;
+  const posted = b.signature;
 
   if (b.order === null || typeof b.order !== 'object') {
     return jsonResponse({ error: 'invalid-order' }, 400);
@@ -675,15 +688,46 @@ export async function handleSignedOfferPost(
   // verifyingContract: diamond} the contracts pin (LibSignedOffer.sol). An
   // ordinary wallet's signature passes locally with no RPC. Anything else
   // takes one read-only simulated call on this chain (#4203), which answers
-  // for a deployed contract account (EIP-1271) and for one not deployed yet
-  // (EIP-6492); this post's per-IP slot above meters it. A failed call is
-  // "could not check" (503), never "bad signature".
+  // for a deployed contract account (EIP-1271); this post's per-IP slot above
+  // meters it. A failed call is "could not check" (503), never "bad
+  // signature".
   //
   // Sanctions screening is deliberately NOT done at ingest — the indexer has
   // no sanctions-oracle client, and the on-chain fill path Tier-1-gates both
   // parties (`_assertNotSanctioned` in createOffer/acceptOffer), so a
   // sanctioned signer's order can sit here but can never bind on-chain.
   const orderHash = orderHashOf(order);
+
+  // EIP-6492 (#4203, design ruling 2026-12-02): the contracts never read the
+  // wrapper, so the book never stores one. Once the signer's account has code
+  // on this chain the wrapper is unwrapped and the INNER signature is checked
+  // and stored, which the contracts accept as stored (EIP-1271). Before that
+  // the post is refused: the account has to be set up on this network first.
+  // A wrapper inside a wrapper is not a shape any account produces.
+  let signature: Hex = posted;
+  if (isErc6492Wrapped(posted)) {
+    const inner = unwrapErc6492(posted);
+    if (inner === null || isErc6492Wrapped(inner)) {
+      return jsonResponse({ error: 'invalid-signature-shape' }, 400);
+    }
+    let deployed: boolean;
+    try {
+      deployed = await accountCodeReader(chain.rpc, chainId, order.signer as Address);
+    } catch {
+      return jsonResponse({ error: 'signature-check-unavailable' }, 503);
+    }
+    if (!deployed) {
+      return jsonResponse(
+        {
+          error: 'account-not-deployed',
+          message: 'This account is not set up on this network yet. Set it up, then post again.',
+        },
+        409,
+      );
+    }
+    signature = inner;
+  }
+
   const verdict = await checkSignedOfferSignature(
     order,
     signature,
@@ -698,16 +742,7 @@ export async function handleSignedOfferPost(
       ? jsonResponse({ error: 'bad-signature' }, 400)
       : jsonResponse({ error: 'signature-check-unavailable' }, 503);
   }
-  // The contracts check EIP-1271 but not EIP-6492: they do not read the
-  // wrapper, so the signature as posted does not fill on chain, before or
-  // after the account is deployed. The answer says so
-  // (`signedBeforeAccountDeployed`), so the poster is not told the order is
-  // fillable now. The signature is stored as posted, so anyone can re-check
-  // it the same way; how such an order reaches a fill is an open design
-  // question (#4203 follow-up), not something this route decides.
-  const signedUndeployed = isErc6492Wrapped(signature);
-  const accepted = (status: 200 | 201) =>
-    jsonResponse({ chainId, orderHash, ...(signedUndeployed ? { signedBeforeAccountDeployed: true } : {}) }, status);
+  const accepted = (status: 200 | 201) => jsonResponse({ chainId, orderHash }, status);
 
   // Idempotent re-post: the order hash binds every field, so an existing row
   // IS this order. An ACTIVE row returns 200 without being touched, a
