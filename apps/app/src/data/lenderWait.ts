@@ -15,6 +15,11 @@ import {
   parseLenderWaitAnswer,
   type LenderWaitAnswer,
 } from '@vaipakam/lib/lenderWaitAnswer';
+import {
+  AutoLendShareAnswerError,
+  parseAutoLendShareAnswer,
+  type AutoLendShareAnswer,
+} from '@vaipakam/lib/autoLendShareAnswer';
 import { getJson } from './indexer';
 
 /** What the page can say: the checked answer, or why there is none. */
@@ -80,4 +85,28 @@ export function splitWaitSeconds(sec: number): WaitDuration {
   const h = Math.floor(m / 60);
   if (h < 24) return { unit: 'hours', h, m: m % 60 };
   return { unit: 'days', d: Math.floor(h / 24), h: h % 24 };
+}
+
+/** What the page can say about the Auto-lend share (#4145 part 2a). */
+export type AutoLendShareRead =
+  | { kind: 'answer'; answer: AutoLendShareAnswer }
+  | { kind: 'unavailable' }
+  | { kind: 'malformed'; part: string };
+
+/** Read one lending asset's Auto-lend share and check it against the request. */
+export async function fetchAutoLendShare(chainId: number, lendingAsset: string): Promise<AutoLendShareRead> {
+  const q = new URLSearchParams({ chainId: String(chainId), lendingAsset: lendingAsset.toLowerCase() });
+  const body = await getJson<unknown>(`/lenders/auto-lend-share?${q.toString()}`);
+  if (body === null) return { kind: 'unavailable' };
+  return checkAutoLendShare(body, chainId, lendingAsset);
+}
+
+/** The pure half of the read. */
+export function checkAutoLendShare(body: unknown, chainId: number, lendingAsset: string): AutoLendShareRead {
+  try {
+    return { kind: 'answer', answer: parseAutoLendShareAnswer(body, { chainId, lendingAsset }) };
+  } catch (err) {
+    if (err instanceof AutoLendShareAnswerError) return { kind: 'malformed', part: err.part };
+    throw err;
+  }
 }

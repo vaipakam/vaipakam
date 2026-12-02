@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLenderWait, lenderWaitAskable, splitWaitSeconds } from './lenderWait';
+import { checkAutoLendShare, checkLenderWait, lenderWaitAskable, splitWaitSeconds } from './lenderWait';
 
 const A = `0x${'a'.repeat(40)}`;
 const B = `0x${'b'.repeat(40)}`;
@@ -49,5 +49,29 @@ describe('lender wait read (#4145)', () => {
     expect(splitWaitSeconds(3599)).toEqual({ unit: 'minutes', m: 59 });
     expect(splitWaitSeconds(3 * 3600 + 25 * 60 + 59)).toEqual({ unit: 'hours', h: 3, m: 25 });
     expect(splitWaitSeconds(2 * 86400 + 5 * 3600)).toEqual({ unit: 'days', d: 2, h: 5 });
+  });
+});
+
+describe('auto-lend share read (#4145 part 2a)', () => {
+  const day = (d: number) => ({ day: d, blockNumber: d, blockAt: d * 86400, blockSettled: true, lentFromSlots: '1', available: '1' });
+  const share = (n: number) => ({
+    chainId: 84532,
+    lendingAsset: A,
+    notice: 'past-facts-not-a-forecast',
+    scope: 'auto-lend-money-all-pairs',
+    windowDays: 30,
+    minDays: 20,
+    state: n >= 20 ? 'shown' : 'withheld',
+    reason: n >= 20 ? null : 'not-enough-activity',
+    daysCounted: n,
+    daysWithoutMoney: 0,
+    shareBps: n >= 20 ? 5000 : null,
+    days: Array.from({ length: n }, (_, i) => day(20_000 + i)),
+  });
+
+  it('passes a checked answer and refuses one whose share its days do not give', () => {
+    expect(checkAutoLendShare(share(20), 84532, A).kind).toBe('answer');
+    expect(checkAutoLendShare({ ...share(20), shareBps: 7000 }, 84532, A)).toEqual({ kind: 'malformed', part: 'shareBps' });
+    expect(checkAutoLendShare(share(5), 84532, B)).toEqual({ kind: 'malformed', part: 'lendingAsset' });
   });
 });
