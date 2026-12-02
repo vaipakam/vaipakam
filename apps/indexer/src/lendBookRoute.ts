@@ -56,7 +56,7 @@ export const OFFER_READ_CAP = 5_000;
 
 const ASSET_RE = /^0x[0-9a-fA-F]{40}$/;
 
-function json(body: unknown, status = 200, cache = 'public, max-age=30'): Response {
+export function json(body: unknown, status = 200, cache = 'public, max-age=30'): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
