@@ -123,7 +123,10 @@ export function MarketView({
         ['offers', t.sourceOffers],
         ['signed', t.sourceSigned],
       ] as const
-    ).filter(([k]) => ladder.left[k]);
+    ).flatMap(([k, name]) => {
+      const why = ladder.left[k];
+      return why === null ? [] : [[k, why === 'replay-pending' ? t.replayPending(name) : t.tooMany(name)] as const];
+    });
     body = (
       <>
         <p className="muted" data-testid="market-as-of">
@@ -136,9 +139,9 @@ export function MarketView({
             {t.behind}
           </p>
         ) : null}
-        {leftOut.map(([k, name]) => (
-          <p key={k} className="muted" role="status">
-            {t.tooMany(name)}
+        {leftOut.map(([k, line]) => (
+          <p key={k} className="muted" role="status" data-testid={`market-left-${k}`}>
+            {line}
           </p>
         ))}
         {capNote ? (

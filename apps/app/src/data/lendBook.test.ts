@@ -86,7 +86,11 @@ describe('ladderRows', () => {
       [800, true, 100n, 0n, 0n, 0n, 100n, 675n],
     ]);
     expect(l.linked).toBe(110n);
-    expect(l.left).toEqual({ autoLend: false, offers: false, signed: true });
+    expect(l.left).toEqual({ autoLend: null, offers: null, signed: 'too-many' });
+    // A signed source held back for a reorg re-read is left out, and says why.
+    const pending = checkLendBook(JSON.parse(JSON.stringify({ ...body(), signed: { state: 'replay-pending', count: 2 } })), 84532, PAIR);
+    if (pending.kind !== 'answer') throw new Error('no answer');
+    expect(ladderRows(pending.answer, 'd8-30').left.signed).toBe('replay-pending');
     expect(l.lenders).toBe(2);
     // Over 30 days: no slot lends that long and no offer sits there.
     expect(ladderRows(read.answer, 'd31-90').rows).toEqual([]);

@@ -4605,6 +4605,7 @@
       "asOfBlockOnly": "Aus dem indexierten Bestand bis Block {{block}}.",
       "behind": "Der Index dieses Netzwerks hinkt hinterher, daher können diese Zahlen jüngste Änderungen verpassen.",
       "tooMany": "{{source}}: nicht gezeigt, weil dieses Paar mehr hat, als die Ansicht auf einmal liest.",
+      "replayPending": "{{source}}: nicht angezeigt, solange der Index neu liest, welche davon angenommen oder storniert wurden, nachdem das Netzwerk einige neuere Blöcke ersetzt hat.",
       "empty": "Auf diesem Paar steht für diese Kreditlaufzeit nichts zum Verleihen bereit.",
       "emptyPartial": "Für diese Laufzeit lässt sich aus den gelesenen Quellen kein Zinssatz zeigen. Die nicht gelesenen Quellen können Geld dafür enthalten.",
       "capAbove": "Die längste Kreditlaufzeit dieses Netzwerks beträgt {{days}} Tage, daher kann in diesem Bereich jetzt kein Kredit eröffnet werden, was auch immer aufgeführt ist.",

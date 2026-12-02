@@ -4605,6 +4605,7 @@
       "asOfBlockOnly": "D’après l’historique indexé jusqu’au bloc {{block}}.",
       "behind": "L’index de ce réseau est en retard, ces chiffres peuvent donc manquer des changements récents.",
       "tooMany": "{{source}} : non affiché, car cette paire en compte plus que la vue n’en lit à la fois.",
+      "replayPending": "{{source}} : non affichées pendant que l’index relit lesquelles ont été prises ou annulées, après que le réseau a remplacé des blocs récents.",
       "empty": "Rien n’attend d’être prêté sur cette paire pour cette durée.",
       "emptyPartial": "Aucun taux ne peut être affiché pour cette durée à partir des sources lues. Les sources non lues peuvent contenir de l’argent pour elle.",
       "capAbove": "La durée de prêt la plus longue de ce réseau est de {{days}} jours : aucun prêt de cette tranche ne peut s’ouvrir maintenant, quoi qu’il soit affiché.",

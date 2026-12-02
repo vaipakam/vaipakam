@@ -211,10 +211,16 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                 (SELECT COUNT(*) FROM offers u
                   WHERE u.chain_id = c.chain_id AND u.lending_asset = ?5 AND u.collateral_asset = ?6
                     AND u.offer_type = 0 AND u.status = 'active' AND u.is_stub = 0
-                    AND u.last_event_block IS NULL) AS unread_offers
+                    AND u.last_event_block IS NULL) AS unread_offers,
+                (SELECT COUNT(*) FROM signed_offers r
+                  WHERE r.chain_id = c.chain_id AND r.lending_asset = ?5 AND r.collateral_asset = ?6
+                    AND r.offer_type = 0 AND r.status = 'active' AND r.replay_pending_through IS NOT NULL
+                    AND r.asset_type = 0 AND r.collateral_asset_type = 0
+                    AND (r.expires_at = 0 OR r.expires_at > ?7)
+                    AND (r.deadline = 0 OR r.deadline > ?7)) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?3 AND c.kind = ?4`,
-      ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, collateralAsset),
+      ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, collateralAsset, judgedFloor),
       env.DB.prepare(
         `SELECT owner, slot, min_rate_bps, link_kind, max_exposure, live, min_fill, max_duration_days,
                 lend_until, instant_fills, instant_block, instant_log, terms_block, terms_log
@@ -259,6 +265,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
           ingested_before: number | null;
           written_through: number;
           unread_offers: number;
+          signed_replay_pending: number;
         }
       | undefined;
     if (!state || state.seeded !== 1) {
@@ -319,18 +326,25 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
             linked: offerLinked(r.link_kind),
           })),
       ),
-      signed: offerPart(
-        signedRows.length,
-        signedRows
-          .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
-          .map((r) => ({
-            rateBps: r.interest_rate_bps,
-            termDays: r.duration_days,
-            // A zero range ceiling is a single-value order: its amount.
-            remaining: BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount),
-            linked: offerLinked(r.link_kind),
-          })),
-      ),
+      // Orders a reorg rebuild kept, whose fills and cancellations the
+      // replay has not re-read: the signed book leaves them out, so the
+      // source is stated as not shown rather than summed without them (the
+      // signed-offer book counts them the same way, #3411).
+      signed:
+        state.signed_replay_pending > 0
+          ? { state: 'replay-pending', count: state.signed_replay_pending }
+          : offerPart(
+              signedRows.length,
+              signedRows
+                .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
+                .map((r) => ({
+                  rateBps: r.interest_rate_bps,
+                  termDays: r.duration_days,
+                  // A zero range ceiling is a single-value order: its amount.
+                  remaining: BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount),
+                  linked: offerLinked(r.link_kind),
+                })),
+            ),
     };
     return json(answer);
   } catch (err) {

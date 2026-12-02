@@ -7773,6 +7773,10 @@ const copySource = {
     asOfBlockOnly: tmpl('From the indexed record through block {{block}}.', ['block']),
     behind: 'This network’s index is behind, so these figures may miss recent changes.',
     tooMany: tmpl('{{source}}: not shown, because this pair has more than the view reads at once.', ['source']),
+    replayPending: tmpl(
+      '{{source}}: not shown while the index re-reads which of them were taken or cancelled, after the network replaced some recent blocks.',
+      ['source'],
+    ),
     empty: 'Nothing is waiting to lend on this pair for this loan term.',
     emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
     capAbove: tmpl(

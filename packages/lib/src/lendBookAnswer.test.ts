@@ -196,6 +196,8 @@ describe('parseLendBookAnswer', () => {
     expect(parsed.autoLend.state === 'shown' && parsed.autoLend.ranges[0]!.total).toBe('2000');
     expect(parsed.offers.state === 'shown' && parsed.offers.ranges[0]!.total).toBe('110');
     expect(parsed.signed).toEqual({ state: 'too-many', cap: 2000 });
+    const pending = parseLendBookAnswer(JSON.parse(JSON.stringify({ ...body(), signed: { state: 'replay-pending', count: 3 } })));
+    expect(pending.signed).toEqual({ state: 'replay-pending', count: 3 });
   });
 
   it.each([
@@ -211,6 +213,8 @@ describe('parseLendBookAnswer', () => {
     ['an offer level that does not say whether its rate is a floor', (b: Body) => { delete (b.offers.ranges[0]!.levels[0] as { atLeast?: boolean }).atLeast; }, 'offers.ranges[0].levels[0].atLeast'],
     ['the same offer level twice', (b: Body) => { b.offers.ranges[0]!.levels[1]!.rateBps = 700; }, 'offers.ranges[0].levels[1].rateBps'],
     ['an unknown source state', (b: Body) => { (b.signed as { state: string }).state = 'partial'; }, 'signed.state'],
+    ['on-book offers held for a re-read only signed orders can need', (b: Body) => { (b as { offers: unknown }).offers = { state: 'replay-pending', count: 1 }; }, 'offers.state'],
+    ['a signed re-read hold with no order in it', (b: Body) => { (b as { signed: unknown }).signed = { state: 'replay-pending', count: 0 }; }, 'signed.count'],
   ])('refuses %s', (_name, mutate, part) => {
     const b = body();
     mutate(b);
