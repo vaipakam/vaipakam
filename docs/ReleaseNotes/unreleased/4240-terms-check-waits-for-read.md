@@ -1,4 +1,4 @@
-## Thread — Terms check waits for its first read (PR #<n>)
+## Thread — Terms check waits for its first read (PR #4241)
 
 The connected app checks that a wallet has accepted the Terms before every write that opens or adds to a position. It checked only the answer already held in the page. The Terms read goes out a few seconds after the page loads, so a click that came first was refused with "we couldn't confirm the Terms". Users who acted quickly hit that refusal, and the vault-protection end-to-end scenario failed on it now and then.
 
