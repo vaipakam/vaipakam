@@ -452,8 +452,10 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
             VaultFactoryFacet(address(diamond)).getOrCreateUserVault(incoming), type(uint256).max
         );
         vm.prank(incoming);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
-            _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
+        // #3844: a handover consumes only a takeover offer naming this loan,
+        // so the refusal checked below is the closing network's, not that one.
+        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+            loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
         ERC20Mock(mockERC20).mint(borrower, PRINCIPAL);
