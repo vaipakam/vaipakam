@@ -305,6 +305,7 @@
   "_notDeployedHereWhy": "#3893, design ruling 2026-11-22: the readback refuses a zero answer from a Diamond getter that names a deployment contract, and refuses a revert outright, unless the getter is listed here. byDesign: a zero the canonical/mirror split explains (design checks each). venue: an outside contract absent from the chain, with the venue's published deployment list and the date read; where the venue exists, its address is set instead. On mainnet every entry needs the owner's recorded acceptance. awaitingRuling rows are shown, neither met nor failed, and are refused on mainnet.",
   "manual": [],
   "keeper": {
+    "_why": "BACKSTOP_FILL_ENABLED is not armed anywhere: owner decision (#4137) retires the backstop, so its switches stay off and its vault is neither funded nor seeded.",
     "armed": {
       "base-sepolia": [
         "KEEPER_ENABLED",
@@ -317,7 +318,6 @@
         "STANDIN_REFRESH_ENABLED",
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
-        "BACKSTOP_FILL_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED"
       ],
@@ -332,7 +332,6 @@
         "STANDIN_REFRESH_ENABLED",
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
-        "BACKSTOP_FILL_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED"
       ],
@@ -347,7 +346,6 @@
         "STANDIN_REFRESH_ENABLED",
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
-        "BACKSTOP_FILL_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED"
       ]
