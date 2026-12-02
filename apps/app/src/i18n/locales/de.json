@@ -4580,7 +4580,7 @@
       "rule": "Gezählt aus den im Zeitraum eingestellten Angeboten, mindestens {{min}}; Zeiten nach dem nächsten Rang gelesen.",
       "asOf": "Berechnet {{when}}.",
       "durUnderMinute": "unter einer Minute",
-      "durMinutes": "{{m}} Min.",
+      "durMinutes": "{{m}} Minuten",
       "durHours": "{{h}} Std. {{m}} Min.",
       "durDays": "{{d}} T. {{h}} Std.",
       "lenders_zero": "Eingestellt von {{count}} verschiedenen Wallets.",
