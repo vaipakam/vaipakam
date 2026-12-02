@@ -2983,6 +2983,7 @@ export const copy = {
     kinds: {
       AccountClawedBack: B('A locked account’s funds were moved to its recovery address.'),
       AdvanceClosed: B('An advance on a lender position closed.'),
+      AdvanceShortfallRaised: B('What a closed advance was left unpaid grew, because the loan’s final claim came in lower.'),
       AdvanceInKindSplit: B('Collateral from a loan was split between an advance and the lender position.'),
       AdvancePaidFromPosition: B('Money that arrived for a lender position repaid part of its advance.'),
       AdvancePaidOut: B('Money set aside for an advance was paid to the Auto-lend owner who gave it.'),

@@ -2922,6 +2922,7 @@
         "AdvancePaidOut": "Avance versée",
         "AdvancePayoutDeferred": "Versement de l’avance reporté",
         "AdvanceClosed": "Avance clôturée",
+        "AdvanceShortfallRaised": "Manque de l’avance accru",
         "AdvanceInKindSplit": "Garantie partagée avec une avance",
         "AdvanceSlotSet": "Consentement aux avances mis à jour",
         "BuyingSlotSet": "Consentement à l’achat de prêts mis à jour",

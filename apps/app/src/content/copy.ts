@@ -7232,6 +7232,7 @@ const copySource = {
       AdvancePaidOut: 'Advance paid out',
       AdvancePayoutDeferred: 'Advance payout deferred',
       AdvanceClosed: 'Advance closed',
+      AdvanceShortfallRaised: 'Advance shortfall grew',
       AdvanceInKindSplit: 'Collateral split with an advance',
       AdvanceSlotSet: 'Advance consent updated',
       BuyingSlotSet: 'Loan-buying consent updated',

@@ -14,6 +14,7 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -93,6 +94,13 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     ///         end left unpaid (0 when paid in full): the slot owner's loss,
     ///         owed by no one.
     event AdvanceClosed(uint256 indexed loanId, address indexed slotOwner, uint256 shortfall);
+    /// @notice A closed advance's stated shortfall grew by `added`: the
+    ///         loan's final claim came in below what had been booked to it,
+    ///         and the part the advance bears came off its set-aside.
+    ///         `shortfall` is the new total. Not a payment.
+    event AdvanceShortfallRaised(
+        uint256 indexed loanId, address indexed slotOwner, uint256 added, uint256 shortfall
+    );
 
     /// @notice A fallback's in-kind lender slice of `slice` collateral was
     ///         split after its one retry: `toAdvance` (`toAdvanceInterest` of
@@ -136,9 +144,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
 
     /// @notice Nothing is set aside for `loanId`'s advance.
     error NothingSetAside(uint256 loanId);
-    /// @notice The advance's slot owner is flagged: its money stays set aside
-    ///         for it until the flag clears.
-    error AdvancePayeeFlagged(uint256 loanId, address slotOwner);
 
     uint256 private constant YEAR = 365 days;
 
@@ -148,7 +153,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     function bookArrival(uint256 loanId, address asset, uint256 amount) external returns (uint256 part) {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return _book(s, loanId, s.loans[loanId], s.loans[loanId].lender, asset, amount);
+        return _book(s, loanId, s.loans[loanId], s.loans[loanId].lender, asset, amount, true);
     }
 
     /// @inheritdoc ILenderSideHost
@@ -187,7 +192,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         }
         uint256 booked = a.finalBooked;
         if (amount >= booked) {
-            a.finalToAdvance += _book(s, loanId, loan, loan.lender, loan.principalAsset, amount - booked);
+            a.finalToAdvance += _book(s, loanId, loan, loan.lender, loan.principalAsset, amount - booked, true);
         } else {
             _unbook(loanId, a, booked - amount);
         }
@@ -248,7 +253,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
                 fromOwner, LibVaultOutflow.ERC20, asset, 0, move, loanId, loan.lenderTokenId, OutflowReason.BACKSTOP
             );
             LibDelivery.requireFull(asset, move, arrived);
-            part = _book(s, loanId, loan, loan.lender, asset, move);
+            part = _book(s, loanId, loan, loan.lender, asset, move, true);
         }
         if (a.open) _close(s, loanId, a, true);
     }
@@ -274,7 +279,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         if (!LibAdvance.hasSetAside(s, loanId)) revert NothingSetAside(loanId);
         // Fail-closed on a confirmed flag: a slot owner once seen flagged
         // stays unpaid through an oracle outage until it reads clean.
-        if (LibSanctionedLock.mustFreezeParty(s, a.slotOwner)) revert AdvancePayeeFlagged(loanId, a.slotOwner);
+        if (LibSanctionedLock.mustFreezeParty(s, a.slotOwner)) revert LibAdvance.AdvancePayeeFlagged(loanId, a.slotOwner);
         _payOut(loanId, a);
     }
 
@@ -319,7 +324,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             // Held for the flagged slot owner, as any flagged lender's are:
             // set aside in the paying holder's own vault, where it is, and
             // interest stops on it now.
-            paid = _book(s, loanId, loan, msg.sender, asset, amount);
+            paid = _book(s, loanId, loan, msg.sender, asset, amount, false);
         } else {
             uint256 ip = amount < a.interestOwed ? amount : a.interestOwed;
             uint256 pp = amount - ip;
@@ -355,8 +360,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      * @notice The rate a direct in-kind default of a loan with an open
      *         advance is split at: collateral units per `den` principal units
      *         at the current oracle, as a fallback would store it.
-     * @dev    External so the booking can read it without reverting
-     *         (`try`); `priced` false where either leg has no price.
+     * @dev    A read for the app and keepers; the booking reads the same
+     *         rule ({LibFallback.tryOracleRate}) inline. `priced` false
+     *         where either leg has no price; reverts on a distrusted price.
      */
     function inKindRateNow(address collateralAsset, address principalAsset)
         external
@@ -391,13 +397,20 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     /// @dev The order of payment, for `amount` of `asset` that has arrived in
     ///      the stored lender's vault: the advance's interest, then the
     ///      advance; returns what it took. Never reverts for a figure.
+    ///      `arrival`: the money is the position's own (an arrival for the
+    ///      lender side), so the part taken leaves any reservation held for
+    ///      the holder's claim. False for the holder's own repayment from
+    ///      free balance, which no claim reservation ever covered: lowering
+    ///      the reservation there would release claim money the holder has
+    ///      not yet been paid.
     function _book(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address vault,
         address asset,
-        uint256 amount
+        uint256 amount,
+        bool arrival
     ) private returns (uint256 part) {
         LibVaipakam.Advance storage a = s.advances[loanId];
         if (!a.open || amount == 0 || asset != loan.principalAsset) return 0;
@@ -422,7 +435,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         } else {
             _holdElsewhere(s, loanId, a, vault, part, ip);
         }
-        _leaveHolderReservation(loanId, loan, vault, asset, part);
+        if (arrival) _leaveHolderReservation(loanId, loan, vault, asset, part);
         LibEncumbrance.lienAdvanceSetAside(vault, asset, part);
         // Record a flag seen now, so the set-aside stays held for a flagged
         // slot owner through a later oracle outage (never reverts).
@@ -458,18 +471,31 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     ///      expected did not all arrive). The holder's part bears it first,
     ///      since the advance is paid first; only what is left of the drop
     ///      comes off the set-aside, and the advance's shortfall grows by it.
+    ///      Reached only for a closed advance: a final claim is first booked
+    ///      from zero and closes the advance in the same step, so a drop can
+    ///      only come on a later rewrite. The slot's live principal is left
+    ///      as it is on purpose: the principal part was taken off it when it
+    ///      was booked, and principal written off as shortfall is off it too
+    ///      ({_close}), so the drop moves the amount from repaid to written
+    ///      off without changing what the slot has out. The interest part
+    ///      that did not arrive is taken back off `interestPaid`.
     function _unbook(uint256 loanId, LibVaipakam.Advance storage a, uint256 drop) private {
         uint256 holderPart = a.finalBooked - a.finalToAdvance;
         if (drop <= holderPart) return;
         uint256 fromAdvance = drop - holderPart;
         if (fromAdvance > a.finalToAdvance) fromAdvance = a.finalToAdvance;
         if (fromAdvance > a.setAside) fromAdvance = a.setAside;
+        if (fromAdvance == 0) return;
         a.finalToAdvance -= fromAdvance;
         a.setAside -= fromAdvance;
-        if (a.setAsideInterest > a.setAside) a.setAsideInterest = a.setAside;
+        if (a.setAsideInterest > a.setAside) {
+            uint256 interestBack = a.setAsideInterest - a.setAside;
+            a.setAsideInterest = a.setAside;
+            a.interestPaid = interestBack > a.interestPaid ? 0 : a.interestPaid - interestBack;
+        }
         LibEncumbrance.unlienAdvanceSetAside(a.custody, a.setAsideAsset, fromAdvance);
         a.shortfall += fromAdvance;
-        emit AdvanceClosed(loanId, a.slotOwner, a.shortfall);
+        emit AdvanceShortfallRaised(loanId, a.slotOwner, fromAdvance, a.shortfall);
     }
 
     /// @dev Close the advance. `short`: whatever is still owed becomes the
@@ -584,8 +610,16 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     ///      retry splits at the rate it was entered at, never one read
     ///      later); otherwise, for a default that delivers the collateral
     ///      directly, the rate read the first time its claim is written,
-    ///      which a parked leg's later release reuses. Never reverts: a
-    ///      read that fails counts as no price.
+    ///      which a parked leg's later release reuses. Only a genuine "no
+    ///      price" answer ({LibFallback.tryOracleRate}: a leg's feed is
+    ///      unavailable or its decimals unreadable) is recorded as final.
+    ///      Everything else reverts the step that wrote the claim: a
+    ///      distrusted price refuses the close-out (#666), and a caller
+    ///      that leaves too little gas for the read is refused by name
+    ///      ({LibPriceGuard.PriceReadOutOfGas}), so the gas limit of a
+    ///      permissionless default can never choose "no price" and hand the
+    ///      advance the whole lender slice. The flag is set only after the
+    ///      read returned.
     function _fixInKindRate(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Advance storage a)
         private
     {
@@ -595,14 +629,14 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             return;
         }
         if (a.inKindRateRead) return;
-        a.inKindRateRead = true;
-        (a.inKindRateNum, a.inKindRateDen) = (0, 0);
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        try this.inKindRateNow(loan.collateralAsset, loan.principalAsset) returns (
-            bool priced, uint256 num, uint256 den
-        ) {
-            if (priced) (a.inKindRateNum, a.inKindRateDen) = (num, den);
-        } catch {}
+        // Both legs are read through Diamond self-calls to the guard: refuse
+        // by name, before the first one, unless it is sure of its budget.
+        LibPriceGuard.requireSelfReadGas();
+        (bool priced, LibFallback.Rate memory r) =
+            LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+        (a.inKindRateNum, a.inKindRateDen) = priced ? (r.num, r.den) : (0, 0);
+        a.inKindRateRead = true;
     }
 
     /// @dev Pay both set-asides (cash, then in kind) to the slot owner, the
