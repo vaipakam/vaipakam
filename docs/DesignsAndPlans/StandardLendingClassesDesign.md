@@ -16,7 +16,7 @@ For slots in general it cannot. Whether a slot serves a request depends on that 
 3. **A fill names the class and an amount, never a lender.** The contract lends from the member at the head, until that member's money or room is used, then from the next.
 4. **A member that cannot lend is taken out of the line where it stands**; one that only cannot lend this request, or not yet, is passed over and keeps its place. At most three such looks in one fill.
 5. **A member joins at the back** when its slot is set, when its owner adds money, and when money returns to a balance that was out of the line.
-6. **No route that chooses a lender may name a standard slot.** An instant borrow, the keeper's match of a waiting request, a takeover and the make-room handover all take the head.
+6. **No route that chooses a lender may name a standard slot.** An instant borrow, the keeper's match of a waiting request, a takeover, the make-room handover and a loan's continuation with another lender all take the head.
 7. **Price is not ordered by the contract.** The borrower pays it, so the borrower takes the cheapest class that has money.
 8. **Outside the classes nothing changes.** Slots with their own terms and all offers stay chosen by the router, under the order and the report of #4160. The earlier decision against an on-chain order is set aside for standard classes only (owner, 2026-12-02).
 
@@ -91,7 +91,10 @@ One lending balance backs every slot of its owner on the asset. A fill through o
 - **The borrower's own entry.** A borrower who also stands in the class it borrows from is passed over, without being removed, in an instant borrow and in the keeper's match alike (4.2).
 - **Sources per request.** Each member lent from is one loan and counts against the request's source bound, as a slot does today. With a bound of 2, a request meets at most two heads, takes what they have and requests the rest again. Small heads clear quickly, because being lent from removes them.
 - **The keeper's match of a waiting borrower request** (`matchIntent`) names the class when the lender side is standard, and the contract takes the head.
-- **Takeover and the make-room handover (#3812).** A floating loan opened from a standard class is handed to the head of that same class. The head is checked as a takeover checks a slot today (it must admit the loan as if opened now). A head that cannot take it is passed over without being removed, up to three, because a member that cannot take one loan may still lend to the next borrower. Where no head can take it, nothing is forced, as today.
+- **Takeover and the make-room handover (#3812).** A floating loan opened from a standard class is handed to the head of that same class. The head is checked as a takeover checks a slot today (it must admit the loan as if opened now). A head that meets a removal ground of 4.2 is removed, as in a fill. A head that only cannot take this loan is passed over without being removed, because a member that cannot take one loan may still lend to the next borrower. At most three looks. Where no head can take it, nothing is forced, as today.
+- **Continuation with another lender (`InstantMarketDesign.md` 6.1).** The renewal entry takes an optional incoming slot today, chosen by the caller. It may take a class in its place. The class's lending asset, collateral asset and base term are the loan's. Its margin step is the caller's choice under the ceiling of that moment and the borrower's limit, exactly as the choice of a slot is today, and the loan continues at that margin. The contract takes the head: it must pass the as-new test at the class's margin and may not be the borrower. The walk is the handover's, with the same removals, the same passing over and the same three looks. Where no head can take the loan the step is refused by name and the loan keeps its due date, so the caller may name another class or a slot with its own terms. A standard slot named through the slot argument is refused. A loan opened outside the classes may continue into a class where it fits the class's table as a new loan would, because the alternative is that the borrower's loan ends.
+  - **The loan's own lender** keeps the first place it has today: the renewal at the unchanged rate is tried first in the same call. Beyond that it has no place in a class but its place in the line. Where it is the head of the class named, the loan stays with it at the class's margin and no principal moves.
+  - **Stated limit, unchanged from 6.1.** Among the classes under the ceiling the caller chooses, and the keeper's policy is the cheapest class with money. The line removes the choice of lender inside a class; it does not choose the class.
 - **Renewal with the same lender** chooses nobody and is unchanged.
 - **Flash loans** do not use the line. Which consenting lenders a flash loan draws from stays the borrower's choice, and the fairness report of #4160 covers it (owner, 2026-12-02).
 
@@ -144,9 +147,10 @@ Removing a margin step from the list closes its classes to new members and new f
 5. A member in two classes is used up through the first; the second line removes it only when it reaches it.
 6. Money returning by the roll, by the re-commit and by a released auction bid rejoins a member that was out of the line at the back, and does not move one still in it. A make-room handover whose loan frees more than the fill needs: where what the fill leaves is at or above the class minimum the member rejoins at the back, and where it is below the member stays out.
 7. An owner's own addition sends an entry in the line to the back, and so does setting the slot again.
-8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover.
+8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover and the continuation with another lender.
 9. A slot whose terms differ from the class in any row of 4.1 is refused as standard; changing a standard slot's terms removes it from its line.
-10. A handover goes to the head; a head that cannot take the loan is passed over and keeps its place.
+10. A handover goes to the head; a head that cannot take the loan is passed over and keeps its place, and one that meets a removal ground is removed.
+10a. Continuation with another lender into a class, tested apart from the same-lender renewal and from the takeover: the head takes the loan at the class's margin; a class whose margin is above the ceiling of that moment or the borrower's limit is refused; a head that fails the as-new test is passed over and keeps its place; a head that is the borrower is passed over; four heads that cannot take it refuse the step by name and the due date is unchanged; the loan's own lender at the head keeps the loan with no principal moved; a loan opened from a slot with its own terms continues into a class it fits and is refused for one it does not; the same-lender renewal at the unchanged rate still runs first.
 11. A ninth standard class for one lender and asset is refused.
 12. The waiting-since time: an arrival into an empty balance, a proportional arrival, a draw, a withdrawal; and its value in the fill event.
 13. No repayment, default, liquidation or claim writes to a line (asserted by storage diff on each close-out route).
@@ -171,9 +175,9 @@ Build it as designed, in two steps: the waiting-since time first, then the class
 
 ## 8. Build notes
 
-- **Builder:** the Auto-lend thread. **Order:** (1) the waiting-since time, its events and the fill event field; (2) the class registry and settings; (3) the line host with join, leave and the head walk, tests 1 to 7; (4) the class source kind in the fill executor and the refusals of test 8; (5) the keeper's match and the takeover target; (6) the handover target when #3812 lands; (7) indexer events and the screens.
+- **Builder:** the Auto-lend thread. **Order:** (1) the waiting-since time, its events and the fill event field; (2) the class registry and settings; (3) the line host with join, leave and the head walk, tests 1 to 7; (4) the class source kind in the fill executor and the refusals of test 8; (5) the keeper's match, the takeover target and the class as the incoming source of a continuation with another lender (test 10a); (6) the handover target when #3812 lands; (7) indexer events and the screens.
 - **New facet** for the line, with `address(this)`-gated entries for the head walk, join and leave, and the public `clearClassLine`: every registration in the "When you add a facet" list of `CLAUDE.md`, and a row in `contracts/permissionless-steps.json` with its keeper pass.
-- **Hosts that gain a self-call and no logic:** the instant fill executor, the intent match, the takeover, the slot setter and the lending balance facet. The builder measures the room of all five on the current tree before starting and reports it in the pull request. A host without room takes the call at the library seam it already uses.
+- **Hosts that gain a self-call and no logic:** the instant fill executor, the intent match, the takeover, the renewal entry (for the continuation), the slot setter and the lending balance facet. The builder measures the room of all six on the current tree before starting and reports it in the pull request. A host without room takes the call at the library seam it already uses.
 - **Storage:** new fields at the tail of `Storage` (the lines, the registry, the waiting-since mapping); the storage-layout golden file is rewritten.
 - **Events:** member joined, member left (with the reason: owner, used up, could not lend), class fill (class, member, amount, waiting-since), settings. The indexer handles or allowlists each.
 - **Depends on:** #3811 (on main); floating instant loans of #3635 part B for steps 2 onward; #3812 for step 6.
@@ -185,6 +189,7 @@ Build it as designed, in two steps: the waiting-since time first, then the class
 - It does not order slots with their own terms, or offers.
 - It does not order flash loans.
 - It does not move a lender's money between classes or choose a class for anyone.
+- A takeover or a make-room handover does not hand a loan opened outside the classes into a class. Such a loan may still go to a slot with its own terms, and it may continue into a class at its due date (4.5).
 
 ## 10. Open items for the builder to raise, not decide silently
 
