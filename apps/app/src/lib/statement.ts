@@ -226,6 +226,16 @@ export function checkPeriod(p: StatementPeriod): 'period-required' | 'period-emp
   return null;
 }
 
+/**
+ * The period in unix seconds as the indexer reads the two days: the start
+ * day's 00:00 UTC, and the end of the end day. Null when the period fails
+ * {@link checkPeriod}.
+ */
+export function periodSeconds(p: StatementPeriod): { from: number; to: number } | null {
+  if (checkPeriod(p) !== null) return null;
+  return { from: dayStart(p.from)!, to: dayStart(p.to)! + 86_400 };
+}
+
 export type PeriodPreset = 'last30' | 'thisYear' | 'lastYear' | 'lastQuarter';
 export const PERIOD_PRESETS: readonly PeriodPreset[] = ['last30', 'lastQuarter', 'thisYear', 'lastYear'];
 
