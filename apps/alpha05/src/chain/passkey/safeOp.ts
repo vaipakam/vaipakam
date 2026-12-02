@@ -96,9 +96,9 @@ export class RefusedOperation extends Error {
   }
 }
 
-/** The calls an operation makes, after checking it is one this app may sign
- *  (C4). Throws `RefusedOperation` otherwise. */
-export function assertOperationCall(callData: Hex): AccountCall[] {
+/** The calls an operation of `account` makes, after checking it is one this
+ *  app may sign (C4). Throws `RefusedOperation` otherwise. */
+export function assertOperationCall(callData: Hex, account: Address): AccountCall[] {
   let decoded;
   try {
     decoded = decodeFunctionData({ abi: MODULE_4337_ABI, data: callData });
@@ -108,34 +108,37 @@ export function assertOperationCall(callData: Hex): AccountCall[] {
   if (decoded.functionName !== 'executeUserOp' && decoded.functionName !== 'executeUserOpWithErrorString')
     throw new RefusedOperation(`calls ${decoded.functionName}`);
   const [to, value, data, operation] = decoded.args as readonly [Address, bigint, Hex, number];
-  if (operation === 0) return [assertPlainCall({ to, value, data })];
+  const plain = (c: AccountCall) => assertPlainCall(c, account);
+  if (operation === 0) return [plain({ to, value, data })];
   if (operation !== 1 || to.toLowerCase() !== PINNED.multiSendCallOnly.address.toLowerCase() || value !== 0n)
     throw new RefusedOperation('a delegatecall to anything but MultiSendCallOnly');
-  return unpackMultiSend(data).map(assertPlainCall);
+  return unpackMultiSend(data).map(plain);
 }
 
-/** The account's own controls: who signs, what runs beside it, and what may
- *  stop it. The app never changes them in an ordinary step; a change there is
- *  a key change, made only by its own reviewed flow (C4). */
-const ACCOUNT_CONTROL_SELECTORS: ReadonlySet<string> = new Set(
-  [
-    'function enableModule(address)',
-    'function disableModule(address,address)',
-    'function setGuard(address)',
-    'function setModuleGuard(address)',
-    'function setFallbackHandler(address)',
-    'function addOwnerWithThreshold(address,uint256)',
-    'function removeOwner(address,address,uint256)',
-    'function swapOwner(address,address,address)',
-    'function changeThreshold(uint256)',
-  ].map((sig) => toFunctionSelector(sig)),
-);
+/** `depositTo(address)` on the EntryPoint: the one EntryPoint call an
+ *  ordinary step may make, topping up the account's own fee deposit. */
+const ENTRY_POINT_DEPOSIT_TO = toFunctionSelector('function depositTo(address)');
 
-/** Refuses a call to the passkey signer contract (its configuration is set
- *  once, at setup) and a call that would change the account's controls. */
-function assertPlainCall(call: AccountCall): AccountCall {
-  if (call.to.toLowerCase() === PINNED.sharedSigner.address.toLowerCase()) throw new RefusedOperation('a call to the passkey signer');
-  if (call.data.length >= 10 && ACCOUNT_CONTROL_SELECTORS.has(call.data.slice(0, 10).toLowerCase())) throw new RefusedOperation('a change to the account’s controls');
+/**
+ * The target rule (C4): an ordinary step never calls the account's own
+ * machinery. Refused: any call to the account itself (every control it has:
+ * owners, threshold, modules, guard, handler), to the 4337 module, to the
+ * passkey signer contract (its configuration is set once, at setup), and to
+ * the EntryPoint except a plain deposit to this account (an empty call, or
+ * `depositTo(account)`). A change to the account's controls is made only by
+ * its own reviewed flow.
+ */
+function assertPlainCall(call: AccountCall, account: Address): AccountCall {
+  const to = call.to.toLowerCase();
+  if (to === account.toLowerCase()) throw new RefusedOperation('a call to the account itself');
+  if (to === PINNED.module4337.address.toLowerCase()) throw new RefusedOperation('a call to the account’s module');
+  if (to === PINNED.sharedSigner.address.toLowerCase()) throw new RefusedOperation('a call to the passkey signer');
+  if (to === PINNED.entryPoint.address.toLowerCase()) {
+    const deposit =
+      call.data === '0x' ||
+      (call.data.length === 10 + 64 && call.data.slice(0, 10).toLowerCase() === ENTRY_POINT_DEPOSIT_TO && call.data.slice(-40).toLowerCase() === account.slice(2).toLowerCase());
+    if (!deposit) throw new RefusedOperation('an EntryPoint call that is not a deposit to this account');
+  }
   return call;
 }
 

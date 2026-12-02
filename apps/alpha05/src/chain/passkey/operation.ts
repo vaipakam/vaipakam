@@ -96,7 +96,7 @@ export async function prepareOperation(
   const validity = validityFrom(Number(block.timestamp));
   const { factory, factoryData } = args.deploy ? deployCall(args.plan) : { factory: null, factoryData: null };
   const callData = operationCallData(args.calls);
-  const decoded = assertOperationCall(callData);
+  const decoded = assertOperationCall(callData, args.account);
   const op: UserOperation = {
     sender: args.account,
     nonce,
@@ -137,7 +137,7 @@ export interface OperationSigners {
 /** Signs the draft; returns the operation with its signature. The calls are
  *  checked again here, so nothing reaches a signer unchecked. */
 export async function signOperation(draft: OperationDraft, signers: OperationSigners): Promise<UserOperation> {
-  assertOperationCall(draft.op.callData);
+  assertOperationCall(draft.op.callData, draft.op.sender);
   const hash = safeOpHash(draft.chainId, draft.op, draft.validity);
   const sigs: OwnerSignature[] = [{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(await signers.passkey(hash)) }];
   if (signers.second !== null) {

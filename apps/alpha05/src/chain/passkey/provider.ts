@@ -14,7 +14,7 @@
  *   network's chain (C3); a network where it fails is refused.
  * - Reads are forwarded to the network's own client.
  */
-import { hashMessage, hashTypedData, hexToString, isAddress, isHex, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
+import { hashMessage, hashTypedData, hexToBytes, isAddress, isHex, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
 import { safeMessageHash } from '@vaipakam/lib/accountSignature';
 import { checkAccount, type AccountRefusal } from './accountCheck';
 import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from './bundler';
@@ -71,16 +71,25 @@ export interface PasskeyProvider {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** A message's bytes as text when they are printable UTF-8, else as hex, so
+ *  the confirmation never shows garbled bytes as if they were words. */
+export function readableText(message: Hex): string {
+  try {
+    const t = new TextDecoder('utf-8', { fatal: true }).decode(hexToBytes(message));
+    return /^[\P{Cc}\n\r\t]*$/u.test(t) ? t : message;
+  } catch {
+    return message;
+  }
+}
+
 export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
   const account = d.record.account;
   const plan = planOf(d.record);
-  const verified = new Set<number>();
-
+  // Read from the chain before every step, never remembered (C3): a state
+  // that changed since the last step is caught before the next signature.
   async function verify(chainId: number): Promise<void> {
-    if (verified.has(chainId)) return;
     const res = await checkAccount(d.client(chainId), account, plan);
     if (!res.ok) throw new AccountNotVerified(chainId, res.refusal);
-    verified.add(chainId);
   }
 
   async function signers(): Promise<OperationSigners> {
@@ -173,7 +182,7 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
         case 'personal_sign': {
           const [message, from] = p as [string, string];
           if (!same(from, account)) throw new PasskeyRefusal('That message is for another account.');
-          const text = isHex(message) ? hexToString(message) : message;
+          const text = isHex(message) ? readableText(message) : message;
           await confirmMessage(text);
           return signHash(isHex(message) ? hashMessage({ raw: message }) : hashMessage(message));
         }

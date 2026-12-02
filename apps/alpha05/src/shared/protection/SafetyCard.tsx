@@ -14,6 +14,7 @@ import { OwnStamp } from '../ui/OwnStamp';
 import { formatSpan, formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { PayoutQueue } from './PayoutQueue';
+import { usePasskeyControlled } from '../passkey/usePasskeyControlled';
 import { answerFits, hasRecovery, parseRecoveryProof, recoveryAddressProblem, recoveryRequestLink } from './recovery';
 import { changeText, dueChanges, pendingChanges, readSafetyFacts, safetyClock, type SafetyAction, type SafetyDraft, type SafetyFacts, type SafetyMode } from './safety';
 import { SafetyActionFlow, useSafetyHeld } from './SafetyAction';
@@ -333,10 +334,21 @@ function RecoverySection({
   const r = f.recovery;
   const valid = isAddress(typed.trim(), { strict: false });
   const problem = valid && f.vault !== null ? recoveryAddressProblem(getAddress(typed.trim()), f.account, f.vault, diamond, r) : null;
-  const error = typed.trim() === '' ? null : !valid ? text('recovery.badAddress') : problem === null ? null : text(PROBLEM[problem]);
+  // #4203 (C11): a passkey account may not name an address its passkey controls.
+  const controlled = usePasskeyControlled(valid ? getAddress(typed.trim()) : null);
+  const error =
+    typed.trim() === ''
+      ? null
+      : !valid
+        ? text('recovery.badAddress')
+        : problem !== null
+          ? text(PROBLEM[problem])
+          : controlled.refusal !== null
+            ? text('passkey.recoveryRefused')
+            : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || problem !== null) return;
+    if (!valid || problem !== null || controlled.checking || controlled.refusal !== null) return;
     setLink(recoveryRequestLink({ chainId, account: f.account, recovery: getAddress(typed.trim()) }));
     setCopied(false);
   };

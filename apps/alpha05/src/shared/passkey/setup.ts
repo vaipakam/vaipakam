@@ -4,7 +4,7 @@
  *
  * Creation: the passkey is made first (its key is part of the account's
  * address), the account's address is derived, the person funds it, and its
- * first operation deploys it and makes one empty call to itself. The account
+ * first operation deploys it and makes one call that moves nothing. The account
  * pays for that from the coin it was sent. The account is used only after the
  * chain's own state passes `checkAccount` (C3).
  *
@@ -27,10 +27,12 @@ type Address = `0x${string}`;
 /** The three ways to control the account (nothing is pre-selected). */
 export type Choice = 'alone' | 'protected' | 'second';
 
-/** The account's first operation: the deploy, with one empty call to itself. */
+/** The account's first operation: the deploy, carrying one call that moves
+ *  nothing (an empty deposit of zero to the EntryPoint, the one call to it
+ *  an ordinary step may make). */
 export function deployDraft(c: Parameters<typeof prepareOperation>[0], chainId: number, plan: AccountPlan, routes: readonly BundlerRoute[]): Promise<OperationDraft> {
   const account = accountAddress(plan);
-  return prepareOperation(c, { chainId, account, plan, calls: [{ to: account, value: 0n, data: '0x' }], deploy: true, routes });
+  return prepareOperation(c, { chainId, account, plan, calls: [{ to: PINNED.entryPoint.address, value: 0n, data: '0x' }], deploy: true, routes });
 }
 
 /** Whether the account already holds enough coin for `draft`. */
@@ -105,7 +107,7 @@ export async function findAccount(
 }
 
 /** Why a second signer or recovery address is refused (C11). */
-export type ControlRefusal = 'is-account' | 'is-signer-contract' | 'same-passkey';
+export type ControlRefusal = 'is-account' | 'is-signer-contract' | 'same-passkey' | 'unreadable';
 
 /**
  * C11 — refuses an address this passkey already controls as the account's

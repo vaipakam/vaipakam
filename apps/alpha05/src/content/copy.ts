@@ -1191,6 +1191,7 @@ export const copy = {
     secondIs: B('Second signer: {{address}}'),
     secondNone: A('No browser wallet is open in this browser to act as the second signer.'),
     secondRefused: A('That address is already controlled by this passkey, so it cannot be the second signer.'),
+    recoveryRefused: A('That address is controlled by this account’s passkey, or could not be checked, so it cannot be the recovery address.'),
     weakTitle: B('Weak points, read before you create it'),
     weakSync: A('If your passkey syncs through your phone’s or your browser’s account, anyone who takes over that account holds your key.'),
     weakNoSync: A('If your passkey does not sync, losing this device loses the account, unless you added a second signer or protected mode’s recovery address.'),

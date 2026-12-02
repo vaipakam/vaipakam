@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem';
 import { bundlerRoutes } from './bundler';
 import { NoConfirmation } from './confirm';
-import { createPasskeyProvider, PasskeyRefusal } from './provider';
+import { createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SHARED_SIGNER_ABI } from './published';
 import { assertOperationCall, clientDataFields, operationCallData, RefusedOperation } from './safeOp';
 import { decodeUserHandle, encodeUserHandle, packMultiSend } from './safeSetup';
@@ -12,43 +12,55 @@ import { describeCall } from '../../shared/passkey/describeCall';
 
 const A: `0x${string}` = '0x1111111111111111111111111111111111111111';
 const B: `0x${string}` = '0x2222222222222222222222222222222222222222';
+const ME: `0x${string}` = '0x3333333333333333333333333333333333333333';
 
 const exec = (to: `0x${string}`, data: Hex, operation: number, value = 0n) =>
   encodeFunctionData({ abi: MODULE_4337_ABI, functionName: 'executeUserOpWithErrorString', args: [to, value, data, operation] });
 
 describe('the calls an operation may make (C4)', () => {
   it('accepts a plain call and a batch of plain calls, decoded back to the calls', () => {
-    expect(assertOperationCall(operationCallData([{ to: A, value: 5n, data: '0xabcdef' }]))).toEqual([{ to: A, value: 5n, data: '0xabcdef' }]);
+    expect(assertOperationCall(operationCallData([{ to: A, value: 5n, data: '0xabcdef' }]), ME)).toEqual([{ to: A, value: 5n, data: '0xabcdef' }]);
     const two = [
       { to: A, value: 0n, data: '0x01' as Hex },
       { to: B, value: 1n, data: '0x' as Hex },
     ];
-    expect(assertOperationCall(operationCallData(two))).toEqual(two);
+    expect(assertOperationCall(operationCallData(two), ME)).toEqual(two);
   });
 
   it('refuses a delegatecall to anything but the pinned call-only batcher', () => {
-    expect(() => assertOperationCall(exec(A, '0x', 1))).toThrow(RefusedOperation);
-    expect(() => assertOperationCall(exec(PINNED.multiSend.address, '0x', 1))).toThrow(RefusedOperation);
+    expect(() => assertOperationCall(exec(A, '0x', 1), ME)).toThrow(RefusedOperation);
+    expect(() => assertOperationCall(exec(PINNED.multiSend.address, '0x', 1), ME)).toThrow(RefusedOperation);
   });
 
   it('refuses a batch step that is itself a delegatecall', () => {
     const inner = encodeFunctionData({ abi: MULTI_SEND_ABI, functionName: 'multiSend', args: [packMultiSend([{ operation: 1, to: A, value: 0n, data: '0x' }])] });
-    expect(() => assertOperationCall(exec(PINNED.multiSendCallOnly.address, inner, 1))).toThrow(/not a call/);
+    expect(() => assertOperationCall(exec(PINNED.multiSendCallOnly.address, inner, 1), ME)).toThrow(/not a call/);
   });
 
   it('refuses a call to the passkey signer, so its configuration is never set again', () => {
     const configure = encodeFunctionData({ abi: SHARED_SIGNER_ABI, functionName: 'configure', args: [{ x: 1n, y: 2n, verifiers: 0n }] });
-    expect(() => assertOperationCall(exec(PINNED.sharedSigner.address, configure, 0))).toThrow(/passkey signer/);
+    expect(() => assertOperationCall(exec(PINNED.sharedSigner.address, configure, 0), ME)).toThrow(/passkey signer/);
   });
 
-  it('refuses a change to the account’s controls, alone or inside a batch', () => {
+  it('refuses any call to the account itself or its module, alone or inside a batch', () => {
     const guard = `${toFunctionSelector('function setGuard(address)')}${'0'.repeat(64)}` as Hex;
-    expect(() => assertOperationCall(exec(A, guard, 0))).toThrow(/controls/);
-    expect(() => assertOperationCall(operationCallData([{ to: B, value: 0n, data: '0x' }, { to: A, value: 0n, data: guard }]))).toThrow(/controls/);
+    expect(() => assertOperationCall(exec(ME, guard, 0), ME)).toThrow(/account itself/);
+    expect(() => assertOperationCall(exec(ME, '0x', 0), ME)).toThrow(/account itself/);
+    expect(() => assertOperationCall(operationCallData([{ to: B, value: 0n, data: '0x' }, { to: ME, value: 0n, data: '0x' }]), ME)).toThrow(/account itself/);
+    expect(() => assertOperationCall(exec(PINNED.module4337.address, '0x', 0), ME)).toThrow(/module/);
+  });
+
+  it('allows only a plain deposit to this account on the EntryPoint', () => {
+    const depositTo = (who: `0x${string}`) => `${toFunctionSelector('function depositTo(address)')}${who.slice(2).padStart(64, '0')}` as Hex;
+    expect(assertOperationCall(exec(PINNED.entryPoint.address, '0x', 0, 5n), ME)).toHaveLength(1);
+    expect(assertOperationCall(exec(PINNED.entryPoint.address, depositTo(ME), 0, 5n), ME)).toHaveLength(1);
+    expect(() => assertOperationCall(exec(PINNED.entryPoint.address, depositTo(B), 0, 5n), ME)).toThrow(/EntryPoint/);
+    const withdraw = `${toFunctionSelector('function withdrawTo(address,uint256)')}${'0'.repeat(128)}` as Hex;
+    expect(() => assertOperationCall(exec(PINNED.entryPoint.address, withdraw, 0), ME)).toThrow(/EntryPoint/);
   });
 
   it('refuses anything that is not the module’s entry point', () => {
-    expect(() => assertOperationCall('0xdeadbeef')).toThrow(RefusedOperation);
+    expect(() => assertOperationCall('0xdeadbeef', ME)).toThrow(RefusedOperation);
   });
 });
 
@@ -106,6 +118,14 @@ describe('the EntryPoint’s log of an operation', () => {
   it('ignores another account’s operation and another contract’s log', () => {
     expect(operationExecution([log(1, B)], A, id)).toBeNull();
     expect(operationExecution([{ ...log(1), address: B }], A, id)).toBeNull();
+  });
+});
+
+describe('a message shown for signing (C5)', () => {
+  it('is shown as text when it is printable, and as hex when it is not', () => {
+    expect(readableText('0x6869')).toBe('hi');
+    expect(readableText('0x00ff10')).toBe('0x00ff10');
+    expect(readableText('0x0001')).toBe('0x0001');
   });
 });
 
