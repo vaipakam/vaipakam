@@ -92,6 +92,19 @@ describe('GET /market/asset-depth', () => {
     expect(a.offers).toEqual({ state: 'shown', count: 0, amount: '0' });
   });
 
+  it('holds the answer back while an open offer was recorded from a read with no known block', async () => {
+    const t = setup();
+    // Written from the unpinned creation read: no event or pinned read has placed it yet.
+    t.offer.run(CHAIN, 1, OWNER, 0, USDC, WBTC, '1000', '0', t.now, t.now, t.now, 'active', 0, 0, null);
+    const held = await handleAssetDepth(new Request(url()), t.env);
+    expect(held.status).toBe(503);
+    expect(((await held.json()) as { error: string }).error).toBe('asset-depth-offer-unplaced');
+    t.h.db.prepare('UPDATE offers SET last_event_block = 900 WHERE offer_id = 1').run();
+    const res = await handleAssetDepth(new Request(url()), t.env);
+    expect(res.status).toBe(200);
+    expect(parseAssetDepthAnswer(await res.json()).offers).toEqual({ state: 'shown', count: 1, amount: '1000' });
+  });
+
   it('refuses a malformed asset and a spent caller budget', async () => {
     const t = setup();
     expect((await handleAssetDepth(new Request(url('0x12')), t.env)).status).toBe(400);

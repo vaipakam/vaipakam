@@ -13,7 +13,10 @@
  *
  * The figures are stated as of the scan cursor, so while any offer row of
  * the asset holds an event past it (a pass in progress, or one stopped
- * part-way) the answer is `asset-depth-catching-up` (503). A source with more
+ * part-way) the answer is `asset-depth-catching-up` (503), and while an open
+ * lender offer of the asset has no known block (written from the unpinned
+ * creation read, not yet placed by an event or the pinned heal) it is
+ * `asset-depth-offer-unplaced` (503). A source with more
  * open offers than the read takes is answered `too-many`, never summed from
  * part of it. Expiries are judged at the later of the server clock and the
  * chain time the index holds.
@@ -27,7 +30,7 @@ import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { INDEX_STALE_AFTER_SEC } from './lenderWaitRoutes';
-import { OFFER_READ_CAP, json } from './lendBookRoute';
+import { OFFER_READ_CAP, json, offerReadUnplaced } from './lendBookRoute';
 
 const ASSET_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -57,7 +60,11 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?4), -1),
                   COALESCE((SELECT MAX(x.last_event_block) FROM signed_offers x
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?4), -1)
-                ) AS written_through
+                ) AS written_through,
+                (SELECT COUNT(*) FROM offers u
+                  WHERE u.chain_id = c.chain_id AND u.lending_asset = ?4
+                    AND u.offer_type = 0 AND u.status = 'active' AND u.is_stub = 0
+                    AND u.last_event_block IS NULL) AS unread_offers
            FROM indexer_cursor c
           WHERE c.chain_id = ?2 AND c.kind = ?3`,
       ).bind(INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset),
@@ -83,7 +90,13 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
       ).bind(chainId, lendingAsset, judgedFloor, OFFER_READ_CAP + 1),
     ]);
     const state = stateRes.results?.[0] as
-      | { last_block: number; chain_time: number | null; ingested_before: number | null; written_through: number }
+      | {
+          last_block: number;
+          chain_time: number | null;
+          ingested_before: number | null;
+          written_through: number;
+          unread_offers: number;
+        }
       | undefined;
     if (!state) return json({ error: 'asset-depth-not-indexed' }, 503, 'no-store');
     if (state.written_through > state.last_block) {
@@ -96,6 +109,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
         'no-store',
       );
     }
+    if (state.unread_offers > 0) return offerReadUnplaced('asset-depth');
     const now = Math.floor(Date.now() / 1000);
     const judgedAt = Math.max(now, judgedFloor, state.chain_time ?? 0);
     const offerRows = (offerRes.results ?? []) as { amount_max: string; amount_filled: string; expires_at: number }[];
