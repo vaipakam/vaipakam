@@ -352,6 +352,10 @@ beyond the bounds its owner signed. The same statement has to carry what those b
    than the debt after a part repayment made late in the term, by at most one term's interest on what is still owed,
    and that slack is part of the difference between the debt and the ceiling that §3.7.8 states.
 
+   Amended 2026-12-02 (owner decision): floating-rate loans are not adopted for now, so every loan's highest
+   possible rate is its fixed rate, read from the loan that opens, and the build reads no floating-rate library.
+   The rule below is unchanged for a fixed loan.
+
    **The highest rate is one signed field for every kind of loan:** a fixed loan's rate, or a floating
    loan's highest possible rate (its cap level plus the margin, or with no cap its series' own ceiling plus the
    margin, [FloatingRateLoansDesign.md](FloatingRateLoansDesign.md) section 6). **The signed field is an upper

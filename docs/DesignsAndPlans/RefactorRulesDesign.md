@@ -177,6 +177,14 @@ the name can never come to mean another commit. Setting that rule is the
 owner's step, and so is the go-ahead for each tag in the series. The two
 older tags in the repository are outside the series and stay as they are.
 
+**Amended 2026-12-02 (owner decision): no feature is built in the pass.**
+Everything that changes what a call does, refuses, pays or stores is built
+and merged before the tag, so every rule the pass carries has a reference in
+the differential run. The pass carries structure only: the shape of events
+and errors, names, the layout of facets and the gas shape of loan creation.
+The list of what moved, and the dates that follow, are in
+`AuditReadinessDesign.md` section 7.
+
 **No long-lived branch of the old code.** The tag keeps it. If the old code
 ever needs a fix after the switch, a branch is cut from the tag at that
 moment, for that fix.

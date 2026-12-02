@@ -24,7 +24,7 @@ Four things stay as they are everywhere on the platform:
 - **The platform sets no rate.** The rate that fills is always one of the lenders' own bid rates and is never above the borrower's stated limit. The contract applies a stated rule to stated bids and takes no input from whoever calls the close.
 - **Every loan opens through the one shared loan-opening step**, so every existing check runs for it.
 
-First version: ERC-20 pairs whose two assets are both priced and liquid, fixed-rate loans with interest by time, behind a master switch that is off by default.
+First version: ERC-20 pairs whose two assets are both priced and liquid, fixed-rate loans with interest by time, behind a master switch that is off by default. Amended 2026-12-02 (owner decision): the switch is on at mainnet launch. The contract's own default stays off, so a deployment that misses its configuration fails closed.
 
 ## 3. The rule
 
@@ -48,7 +48,7 @@ The borrower's call states:
 - the **term** in days, and whether partial repayment is allowed, as a borrower's request states them;
 - the **highest rate** accepted;
 - the **least amount** they will take, from the smallest auction size up to the amount wanted (the amount wanted itself means all or nothing);
-- the **smallest bid**, at least 1% of the amount wanted (a setting, bounded 0.5% to 10%). It bounds the number of loans the borrower can end with: at most twice the amount wanted divided by the smallest bid (4.4), so 40 loans at 5% and 200 at 1%. The review states that number;
+- the **smallest bid**, at least 1% of the amount wanted (a setting, bounded 0.5% to 10%). It bounds the number of loans the borrower can end with. **Amended 2026-12-02 (owner decision):** the open also refuses a smallest bid below **twice the amount wanted divided by the borrowing's cap on open loans** in force at the open (`BorrowingDesign.md`, 8 to start, at most 16). The figure is fixed for the auction at the open, and a later change of the cap does not move it. The auction records the cap it was opened under, and its loans join their borrowing under that recorded figure (4.5), so a cap lowered while the auction runs turns none of them away. So the loans of one auction always fit one borrowing: at a cap of 8 the smallest bid is 25% of the amount wanted, at a cap of 16 it is 12.5%. The cap's starting value goes to 16 only once the walk of a 16-loan borrowing, by every action that walks a borrowing's loans, measures inside the suite's gas budgets on the network with the smallest block. Stated to the borrower: an auction is for a few large lenders, and the review shows the smallest bid as an amount. The sentence this replaces counted 40 loans at 5% and 200 at 1%, which no borrowing could hold;
 - the **closing time**, between 1 hour and 72 hours away (the ceiling is a setting, bounded 1 hour to 7 days);
 - the transaction deadline, the risk and terms consent, an optional registered integrator, and `rateFarFromAverageAcknowledged` where the highest rate is outside the warning band.
 
@@ -83,6 +83,7 @@ A lender's call states the auction, an **amount** (at least the smallest bid), a
 - **No price-move guard on a bid.** An offer's maker may arm that guard; a bidder may not. On a firm bid it would be a way out: bid low, and when the price moves the guard fails and the loan never opens. The lender is protected by the loan-opening rule, tested when the loan opens, and by the cushion.
 - **Refused:** the borrower's own address (the self-trade rule), a sanctioned or locked account, a wallet that has not accepted the Terms, a paused asset, and any bid at or after the closing time.
 - A bid carries no position token and cannot be transferred.
+- **A bid has a place on its step** (amended 2026-12-02, see 4.4). Each step keeps its bids in the order they joined it. A new bid joins at the back. A bid that is improved, by a lower step or a larger amount, leaves its place and joins the back of the step it is then on, so a small early bid cannot be grown into an early place.
 
 **The closing time moves for a late bid.** A bid or an improvement in the last 10 minutes moves the closing time to 10 minutes after it, and never later than one hour after the closing time first stated. A hard close invites bids in the last seconds, which other lenders have no time to answer. The borrower only gains from the answer.
 
@@ -90,14 +91,24 @@ A lender's call states the auction, an **amount** (at least the smallest bid), a
 
 After the closing time anyone may call the close. It takes no input but the auction, and moves no funds.
 
+**Amended 2026-12-02 (owner decision): the clearing step is filled earliest first.** The bullets marked below are replaced. It follows the owner's decisions of that day: lenders take turns by who waited longest, and the smallest bid is tied to the borrowing's cap, which bounds the walk.
+
+- **Earliest first.** The bids on the clearing step are filled in the order of the step (4.3) from what is left after the bids below it: each in full until the next bid is larger than what remains; that bid fills for what remains; every bid after it fills nothing. At most one bid of an auction is filled in part.
+- **A remainder too small to lend.** Where what remains for that one bid is below the smallest loan the platform opens, the bid fills nothing and the amount to fill is lower by that remainder.
+- **What the close reads and writes.** It finds the clearing step from the step totals, then reads bids on the clearing step only, in order, and only until what is left is used: at most half the borrowing's cap plus one entries. It writes each fill on the clearing step against its bid. It still gives the same result whoever calls it and whenever.
+- **The number of loans** is at most half the borrowing's cap plus one: the bids below the clearing step are fewer than half the cap, since each is at least the smallest bid and together they are below the amount wanted, and the clearing step adds what the walk fills.
+- **Cost.** Two more stored words and about 40,000 gas on a bid; about 200,000 gas for the walk at a cap of 16. The builder measures both.
+
+The text as first designed, kept as the record:
+
 - If the total of all bids is below the borrower's least amount, the auction **lapses**. Nothing is borrowed, and every bid and the collateral can be released.
 - Otherwise the amount to fill is the lesser of the amount wanted and the total bid. The **clearing step** is the lowest step at which the bids at or below it reach that amount. Its rate is the one rate of every loan.
 - Bids below the clearing step fill in full. Bids above it fill nothing.
-- Bids on the clearing step share what is left after the bids below it, **in proportion to their amounts**, rounded down. A share worth less than the smallest loan the platform opens is not filled.
-- **The number of loans is bounded.** The bids below the clearing step total less than the amount wanted, and the clearing step holds at most the amount wanted, so each group has at most the amount wanted divided by the smallest bid. The borrower ends with at most twice that many loans. A share at the clearing step can be smaller than the smallest bid; the smallest bid bounds the count, not the size of the last loans.
+- (Replaced 2026-12-02.) Bids on the clearing step share what is left after the bids below it, **in proportion to their amounts**, rounded down. A share worth less than the smallest loan the platform opens is not filled.
+- (Replaced 2026-12-02.) **The number of loans is bounded.** The bids below the clearing step total less than the amount wanted, and the clearing step holds at most the amount wanted, so each group has at most the amount wanted divided by the smallest bid. The borrower ends with at most twice that many loans. A share at the clearing step can be smaller than the smallest bid; the smallest bid bounds the count, not the size of the last loans.
 - When the bids do not cover the amount wanted but reach the least amount, every bid fills in full at the highest bid's rate.
 
-The close records the rate, the amount to fill and the share at the clearing step, and states them in one event with the total bid. Bids above the clearing step can be released from that moment.
+The close records the rate and the amount to fill, and states them in one event with the total bid and, for the clearing step, each bid filled with its amount, the one filled in part, and any remainder left unfilled (amended 2026-12-02; first designed as one share figure). Bids above the clearing step can be released from that moment.
 
 ### 4.5 Settling
 
@@ -111,6 +122,7 @@ After the close anyone may settle bids, a few at a time, until the auction's **e
 - **Collateral** for the loan is its amount times the collateral for each unit borrowed, rounded down, moved from the auction's lien to the loan's own lien in the borrower's vault.
 - **The term** runs from the moment each loan opens. The loans of one auction can therefore fall due minutes apart.
 - **The borrowing.** Amended 2026-11-19 (#3808): the loans share a borrowing, the record instant-market loans use, so the one reserve, the one set of settings, the actions on a borrowing (repay, add collateral, withdraw surplus) and the borrowing's one-line view work for them. The first loan settled opens the borrowing and the rest join it. A borrowing has a cap on open loans (`BorrowingDesign.md` section 4), and the auction's bound on its number of loans must fit it; that is an open item for the builder (section 16 there, item 5).
+- **The auction's places in its borrowing are kept** (amended 2026-12-02; this settles that open item). The close fixes how many loans the auction opens: at most half the cap recorded at the open, plus one. The first loan settled opens the borrowing and records the places the others need. A loan of the auction joins under the cap recorded at the open, whatever the cap has been lowered to since: the bids were firm before the change, and a lender's held funds must not lose their loan to a setting. While places are kept, an add or a gather by the holder is refused where it would take one, so the borrower cannot fill the borrowing with other loans and leave a filled bid without a place. A place is given up when its bid is released unfilled, and all of them at the end time. A walk of the borrowing stays bounded by the cap's upper bound of 16, which `BorrowingDesign.md` section 4 already requires every walk to fit.
 - **One bid that cannot open is skipped and reported** with its reason, and the rest go on. It may be tried again until the end time.
 - The remainder of a bid filled in part is released in the same step.
 
@@ -126,7 +138,7 @@ The auction has a fixed **end time**: the final closing time plus the settle win
 - A lapsed auction, and a bid above the clearing step, can be released as soon as the close has run. The keeper releases bids above the clearing step at the close, and releases a lapsed auction's slot bids first, so Auto-lend funds return to their slots soonest.
 - Released funds are free balance in their owner's vault. Nothing is sent to a wallet.
 
-**What the borrower may end with.** Less than the amount wanted, in three stated cases: the bids did not cover it (but reached the least amount), a share at the clearing step was too small to open, or a filled bid's loan could not open before the end time. The least amount is tested at the close, on the bids standing then. A loan that fails to open afterwards is not made up from the bids above the clearing step, because that would bring in a second rate.
+**What the borrower may end with.** Less than the amount wanted, in three stated cases: the bids did not cover it (but reached the least amount), what remained for the one bid filled in part was too small to open, or a filled bid's loan could not open before the end time. The least amount is tested at the close, on the bids standing then. A loan that fails to open afterwards is not made up from the bids above the clearing step, because that would bring in a second rate.
 
 ### 4.7 Auto-lend slots may bid (second step)
 
@@ -155,7 +167,9 @@ Idle Auto-lend funds are the deepest source of lenders. A slot gains one consent
 - **The borrower bidding in their own auction:** their own address is refused. From a second wallet it gains nothing: the bid takes part of the amount at the same one rate, which is the same as asking for less, and both sides pay the usual fees on it.
 - **A lender holding funds back to lift the rate:** possible in any auction with one rate. It is bounded by the borrower's highest rate and by every other bidder, and a held-back bid may simply not fill.
 - **Lenders agreeing among themselves to bid high:** the platform cannot see it or stop it. The borrower's highest rate is the limit of what it can cost, and any lender outside the agreement undercuts it. Stated to the borrower.
+- **The borrower filling the borrowing with other loans, or a cap lowered mid-auction, so a filled bid has no place:** the auction's places are kept, under the cap recorded at the open (4.5).
 - **Dust and too many loans:** the smallest bid, the limit on what one step holds, and the smallest loan at the clearing step.
+- **Taking an early place and growing it later** (earliest first, 2026-12-02): an improvement sends the bid to the back of its step. An early bid still holds its funds until the end time, and a wallet has at most 8 standing bids, each at least the smallest bid, so holding places on many steps costs held money in proportion.
 - **Steering the close or the settle:** the close takes no input, and the shares are fixed by it, so the order of settling changes nothing.
 - **Making your own loan fail after the close.** The funds and the collateral are held, so they cannot be moved away. The cheap ways out are closed: a bid carries no price-move guard, and a new Terms version does not stop a loan (4.3, 4.5). What remains is costly or outside the party's control, and is stated, not prevented: locking a protected account (a lock that only a clawback ends), replacing or retiring a protected account, and being flagged by the sanctions list. Each stops that party's loans only; the funds are released at the end time. Two more belong here: the pair becoming riskier than the party's recorded risk-access standing admits, and the concentration cap on the collateral falling because much more of the same asset was pledged across the platform before the loans opened. Tripping the second on purpose needs real collateral on real loans. The borrower's review states that fewer loans may open for that reason.
 - **A caller timing the settle to a dip in the price:** the most it does is make a loan fail the health test at that moment. The bid is tried again until the end time, and the cushion absorbs ordinary movement.
@@ -186,20 +200,21 @@ Append storage at the tail and run the storage-layout guard's `write`. Check fac
 
 ## 8. Tests
 
-1. Open: collateral locked from vault then wallet; refused below the smallest size, without the cushion, with a least amount above the amount wanted, a smallest bid below its floor, a closing time outside the bounds, a third open auction, and for each ordinary refusal.
+1. Open: collateral locked from vault then wallet; refused below the smallest size, without the cushion, with a least amount above the amount wanted, a smallest bid below its floor or below twice the amount wanted divided by the borrowing's cap, a closing time outside the bounds, a third open auction, and for each ordinary refusal.
 2. The ladder for several highest rates: step size, at most 256 steps, the top step equal to the highest rate.
 3. Bid: funds held; refused below the smallest bid, above the top step, on a step it would take past the amount wanted, at or after the closing time, from the borrower's address, past 8 standing bids, and for each ordinary refusal.
 4. Improve: a lower step and a larger amount accepted and the step totals follow; a higher step, a smaller amount and a withdrawal refused.
 5. The closing time moves for a bid or an improvement in the last 10 minutes, and never past one hour after the first closing time.
 6. Cancel: accepted with no bid, refused after the first.
-7. Close, fully covered: the clearing step is the lowest that covers; bids below fill in full; bids on it share in proportion, rounded down; bids above fill nothing; the totals add up to at most the amount to fill; the number of loans never exceeds twice the amount wanted divided by the smallest bid.
+7. Close, fully covered: the clearing step is the lowest that covers; bids below fill in full; bids on it fill earliest first, each in full and at most one in part; bids above fill nothing; the totals add up to the amount to fill; the number of loans never exceeds half the borrowing's cap plus one; an improved bid has gone to the back of its step; the same bids in another joining order fill other lenders and, where no remainder is dropped, the same total (amended 2026-12-02).
 8. Close, part covered at or above the least amount: every bid fills at the highest bid's rate.
 9. Close below the least amount: lapsed, and everything can be released.
 10. The close takes no input, cannot run before the closing time, and gives the same result whoever calls it.
 11. Settle: each loan carries the one rate, its share of collateral and the borrowing; principal arrives in the borrower's vault less the fee; the term runs from the loan's own opening; any order of settling gives the same loans.
 12. Every loan-opening refusal applies to each loan; a refused bid is skipped and reported, the rest open, and it can be tried again.
 13. A fall in the collateral's price inside the cushion does not stop the loans; a fall beyond it stops them until collateral is added; an addition raises the collateral of loans not yet opened only.
-14. A share at the clearing step below the smallest loan is not filled and is released.
+14. A remainder for the one bid filled in part that is below the smallest loan is not filled, is released, and lowers the amount to fill. The order of joining can decide whether there is such a remainder, so the total may differ by less than the smallest loan between two orders of the same bids: with 10,000 wanted, 7,450 bid below the clearing step and a smallest loan of 100, clearing-step bids of 2,500 then 2,550 fill 9,950 in all, and 2,550 then 2,500 fill 10,000 (amended 2026-12-02).
+14a. A cap lowered after the open: every loan of the auction still joins its borrowing under the cap recorded at the open. While the auction's places are kept, an add and a gather that would take one are refused; a bid released unfilled gives its place up, and after the end time none is kept.
 15. From the end time every bid and all unused collateral can be released by anyone, while paused, and when the close was never called; nothing can be released earlier except a bid above the clearing step and a lapsed auction. A release refuses an amount already moved to a loan, and settle is refused from the end time on. A change of the settle-window setting does not move the end time of an open auction, and a close called late does not move it either.
 16. After any sequence of open, bid, improve, close, settle and release, each vault's held amounts equal the sum of its standing liens, and nothing rests in the Diamond.
 17. The warning band: the acknowledgement is asked for the borrower's highest rate and for a bid's rate outside the band, and never inside it.
@@ -214,7 +229,8 @@ Append storage at the tail and run the storage-layout guard's `write`. Check fac
 1. **Each lender is paid their own bid rate.** The borrower pays several rates, and a lender is pushed to guess the highest rate that still fills. Rejected: one rate is the point, and it lets a lender bid the lowest rate they truly accept.
 2. **Hidden bids, shown after the close.** Needs two steps from every bidder, and a bidder who never shows their bid stalls the auction or must be penalised. The amount held shows most of the bid anyway. Rejected.
 3. **Bids that can be withdrawn.** Rejected: see section 5.
-4. **Earliest bid first at the clearing step.** It rewards bidding early and leaves at most one bid filled in part. The owner refused price-and-time priority on chain for matching (#3615), and a share in proportion is how such auctions are commonly settled. Rejected unless the owner reopens that ruling.
+4. **Earliest bid first at the clearing step.** It rewards bidding early and leaves at most one bid filled in part. The owner refused price-and-time priority on chain for matching (#3615), and a share in proportion is how such auctions are commonly settled. Rejected unless the owner reopens that ruling. **Adopted 2026-12-02 by the owner's decision:** the owner set that ruling aside the same day for lenders who are alike, and decided that lenders take turns by who waited longest. With the smallest bid tied to the borrowing's cap the walk at the close is bounded, which it was not when this alternative was first weighed.
+4a. **Shares in proportion at the clearing step,** as first designed (4.4). Nothing more stored per bid and the close writes one figure. But it leaves up to half the cap in small shares, loses a share below the smallest loan, and gives an early bid nothing for the time its funds were held. Rejected 2026-12-02.
 5. **Run the auction off chain with signed bids and settle the result on chain.** Bids would not be backed by held funds, and whoever runs it could leave a bid out. Rejected.
 6. **Open every loan inside the close, in one transaction.** It would cap the number of lenders at what one transaction can open, as the instant market's fill limit does. Rejected for a feature meant for large amounts.
 7. **One loan shared by all the filled lenders.** Rejected in the instant market design: those lenders would share one loan's loss.

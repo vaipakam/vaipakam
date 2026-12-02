@@ -142,6 +142,7 @@ Added 2026-11-19 (#3763). It applies once renewal is built (`InstantMarketDesign
 The switches keep their coded default, off, so a deploy that sets nothing lends nothing by these routes. The launch configuration then sets them:
 
 - **Instant market: on** for top-tier pairs from the first deploy, so it is available from the first loan. On a mainnet this holds only where the instant market is inside the audit phase that precedes that deploy.
+- **Amended 2026-12-02:** single-transaction lending is switched on at launch at a fee of 5 basis points, all of it to the lenders. The Lend form asks for its consent once, at setup, as a plain choice with the fee stated, and does not pre-select it (`FlashLendingDesign.md`, amendment at the top). The lines of this design that pre-select it are set aside.
 - **Single-transaction lending: on** beside it, on the same condition for its own build. `FlashLendingDesign.md` kept it off until the instant market is live on a chain. With the instant market live from the start, that condition is met at launch.
 - The rate auction, the advance and the purchase of existing loans keep their own switches and their own decisions.
 

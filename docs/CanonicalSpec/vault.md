@@ -2683,15 +2683,16 @@ can adopt it (VLT-162, VLT-163).
 
 A deposit is refused while the platform is paused (PLT-040). A pause of the asset does not
 refuse it, for a deposit opens no position (PLT-050). It never asks for the Terms (PLT-071).
-A flagged wallet's deposit is refused (PLT-060). While the screen cannot be read, a wallet
-never confirmed flagged may deposit, for a deposit takes no commitment (PLT-065). If the screen
-later flags it, the deposit stays in its vault and is not withdrawn while flagged (VLT-050).
+A flagged wallet's deposit is refused (PLT-060). While the screen cannot be read a deposit is
+refused, for it brings new money into a vault (PLT-065). Money that cures an open loan is not
+a deposit and follows its own step. If the screen flags a wallet after it deposited, the
+deposit stays in its vault and is not withdrawn while flagged (VLT-050).
 A lock of the account does not refuse a deposit (VLT-422), and no rule asks an owner to
 protect the account before one (VLT-460).
 
 - **Tests owed:** the defaults for a rule, with one deposit under each condition, a wallet
-  confirmed flagged before the screen stopped answering, and a wallet flagged after it deposited
-  while the screen could not be read.
+  confirmed flagged before the screen stopped answering, a deposit asked while the screen
+  could not be read, and a wallet flagged after it deposited.
 
 ## 4.2 The Ready balance
 
@@ -3156,7 +3157,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 
 | Step | Paused | Asset paused | Caller flagged | Screen cannot be read | Terms not current |
 | --- | --- | --- | --- | --- | --- |
-| A deposit, into the free balance or the Ready balance | PLT-040 (VLT-306) | Open (VLT-306) | PLT-060 (VLT-306) | Open for a wallet never confirmed flagged (VLT-306) | Open (PLT-071) |
+| A deposit, into the free balance or the Ready balance | PLT-040 (VLT-306) | Open (VLT-306) | PLT-060 (VLT-306) | Refused (PLT-065, VLT-306) | Open (PLT-071) |
 | Asking for a move into the Ready balance | PLT-040 | Open | Stated in section 5 | Stated in section 5 | Open (PLT-071) |
 | Cancelling a move, or moving the Ready balance back | Open (VLT-326) | Open | Stated in section 5 | Stated in section 5 | Open (PLT-071) |
 | A step that draws on the Ready balance | As the step itself (VLT-333) | As the step itself | As the step itself | As the step itself | As the step itself |
