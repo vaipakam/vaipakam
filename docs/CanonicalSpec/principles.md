@@ -26,6 +26,10 @@ P3 is true as written only with its exceptions stated:
   taken and returned in one step (VLT-043).
 - The platform's own money rests in the treasury's vault and the backstop's vault (VLT-212).
   Those are not users' funds.
+- Where an owner chose it, part of an amount set aside to lend is held in an outside venue
+  (PLT-010). Inside the venue the money is held as the venue's own terms say, with other people's.
+  On the platform the shares rest in the owner's own vault, and no user's shares rest with
+  another's.
 
 ## What P5 needs of a new denominator
 
