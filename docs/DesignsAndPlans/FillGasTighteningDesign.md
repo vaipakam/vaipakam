@@ -4,7 +4,7 @@
 **Related:** `SameCallLoanCreationDesign.md` (#3851, the temporary offers), `InstantMarketDesign.md`, `AuditReadinessDesign.md` (the phases).
 **Base:** read on main at `70f84578bc`. The figures are from one trace on a fork at `a5fe40056b`.
 
-**In one paragraph.** An instant borrow from two sources uses 14.67 million gas today, and the line the platform holds to on the tightest networks is 13.42 million. The temporary offers are 4.2 million of it and are removed by #3851. The largest step that #3851 does not touch is the fee-discount tier record, 2.28 million. Reading the code shows that almost all of that is written for nothing: the refresh at loan start changes no balance, and it fills up to 29 daily rows for each party all the same, including for a party who holds none of the token and on networks where the rows are never read. A short rule removes it with every tier read unchanged. After both changes two sources are estimated at about 8.6 million. The two next largest steps need a finer measurement before any design.
+**In one paragraph.** An instant borrow from two sources uses 14.67 million gas today, and the line the platform holds to on the tightest networks is 13.42 million. The temporary offers are 4.2 million of it and are removed by #3851. The largest step that #3851 does not touch is the fee-discount tier record, 2.28 million. Reading the code shows that almost all of that is written for nothing: the refresh at loan start changes no balance, and it fills up to 29 daily rows for each party all the same, including for a party who holds none of the token and on networks where the rows are never read. A short rule removes it. Every tier read stays what it is today, except in one sequence where today's result depends on an accident and the rule takes the stricter of today's two results (section 2.3, point 5). After both changes two sources are estimated at about 8.6 million. The two next largest steps need a finer measurement before any design.
 
 ## 1. The measurement
 
@@ -55,6 +55,7 @@ Step 2 is the cost. Each row is a first-time storage write of about 22 thousand 
 - **A party with no stake reads as zero whatever the rows hold.** Every read returns zero first when the party has no current stake. For such a party the refresh writes 29 rows of zero that nothing will ever read.
 - **A network that is not the token's canonical network never reads the rows.** The tier applied there is the one the canonical network last pushed. The local rows, the stake marker and the registry of holders are written and never read. On such a network the queue step also ends in an event that says the push was skipped.
 - **The projected expiry is a constant,** written again on every refresh.
+- **A day's lowest balance depends today on an accident.** The lowest-balance rule reads each day's lowest balance. When the first write of a day is a rise in balance, today's code records the new, higher balance as that day's lowest, although the party held the lower one from the start of the day. When any refresh happened earlier that day (a loan start is one), the row already holds the lower balance and the rise keeps it. So the same holding gets a different lowest balance for that day, by whether something happened to refresh it first. The functional specification asks for the day's lowest balance, which is the lower one.
 
 Five of the six launch networks are not the canonical one.
 
@@ -63,9 +64,12 @@ Five of the six launch networks are not the canonical one.
 1. **A network that is not the canonical one keeps no tier history.** The refresh returns at once: no rows, no markers, nothing queued, no event.
 2. **On the canonical network, a refresh with no change writes nothing.** Where the balance now equals the last balance recorded, no row and no marker is written.
 3. **A refresh that changed nothing, for a party with no stake and no tier ever pushed, queues no push.** All three must hold. Any refresh in which the balance changed queues the party exactly as today, and that includes the change that ends a holding: the refresh that takes a balance to zero is the one call that both writes the change and queues the push that lowers the tier on the other networks, so it is never skipped. A party who has had a tier pushed before is still queued when nothing changed, so that a lowering not yet delivered on some lane is tried again as today; for a party with no stake that step is cheap, since the tier read returns at once. A party with a stake is still queued, because time alone can raise a tier, and the push step already sends only when the tier it would send differs from the one last sent.
-4. **Where the balance did change, nothing changes.** The days since the last refresh are filled exactly as today.
+4. **Where the balance did change, the days since the last refresh are filled exactly as today.**
+5. **The first write of a day counts the balance carried into the day.** For a holding that continues, the day's lowest balance is the lower of the balance carried into the day and the new balance. For a holding that starts with this write, it is the new balance, as today. This is what today's code records whenever a refresh came first that day; the rule makes it hold always. Without this point, skipping an unchanged refresh (point 2) would lose the lower balance in exactly the case where today's code keeps it, and the party would reach the higher tier a day sooner.
 
-**Every tier read is unchanged.** That is the acceptance: for every history of balance changes and refreshes in a fuzz run, the effective tier and its discount, the explanation view and the lender's entry reading are identical with and without the change. It is a change of what is written, never of what is read, so no statement of the specification changes.
+**What stays equal, exactly.** For every history of balance changes and refreshes, the rows this rule leaves behind give the same result, for every tier read, as today's code gives when a refresh is run just before each change of balance. That is the reference the fuzz run compares against: the effective tier and its discount, the explanation view and the lender's entry reading. Against today's code driven without those refreshes, the result is equal or stricter, never more generous, and it differs only in the one sequence of point 5 (a rise that is the first write of its day), by at most one day of the look-back.
+
+Point 5 is a change of behaviour toward what the functional specification already says, so no line of the specification changes. It is recorded as a divergence found and closed.
 
 **Does time alone ever lower a tier?** Not after this rule any more than before it. A fall in balance is a change, so it is written and pushed when it happens, and the lowest-balance rule caps the tier at once at what the new balance earns. A stale tier on another network can therefore be too low until the next push, never too high for longer than the push already allows.
 
@@ -106,7 +110,7 @@ Neither is designed here. A trace by storage write, event, transfer and vault ca
 
 ## 5. Alternatives considered
 
-1. **Leave the tier record until the refactor or the token's phase.** Refused: the root cause is removed by a short rule with unchanged reads, and the tag and the gas suite are measured against the code as it stands.
+1. **Leave the tier record until the refactor or the token's phase.** Refused: the root cause is removed by a short rule, and the tag and the gas suite are measured against the code as it stands.
 2. **Defer every refresh to the end of the transaction.** Refused: the same rows are written, once for each party.
 3. **One refresh for each transaction.** Already the case for a party refreshed twice on a day. The cost is the first refresh of each party.
 4. **Remove the refresh at loan start.** Not taken now. With the rule of section 2.3 it writes nothing, and what is left is the queue for a push when time has raised a tier. Removing that too would make a time-only rise reach other networks only when the party or a keeper refreshes it. It can be weighed again in the token's phase.
@@ -116,12 +120,12 @@ Neither is designed here. A trace by storage write, event, transfer and vault ca
 
 ## 6. Recommendation
 
-Build #4184 before the baseline tag: it is small, it changes no read, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. Take the finer trace (#4186) now, and design the loan record, the lists and the fee and delivery legs from its figures. Build the bridging row (#4185) with the token's phase.
+Build #4184 before the baseline tag: it is small, it changes a read only in the one sequence of point 5 and only toward the stricter result, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. Take the finer trace (#4186) now, and design the loan record, the lists and the fee and delivery legs from its figures. Build the bridging row (#4185) with the token's phase.
 
 **Order and owner.** #4184 is in the token's tier facet and does not touch the fill path's own code, so it does not wait for #3851 and does not block it; the proposed owner is the builder of the price read work on the same path. #4186 is a measurement for the local testing work. #4185 waits for the token's phase.
 
 ## 7. Security notes
 
-- The tier record decides a fee discount. The rule of section 2.3 must be shown to leave every read unchanged, by the fuzz comparison of the acceptance, and it gets the usual adversarial review as a change on a fee path.
+- The tier record decides a fee discount. The rule of section 2.3 must be shown equal to the reference of that section by the fuzz comparison, and never more generous than today's code in any history, and it gets the usual adversarial review as a change on a fee path. The fuzz histories include a refresh with no change followed by a rise on the same day, a rise as the first write of a day, a fall as the first write of a day, and a first stake.
 - Point 1 of the rule must key on the same setting the tier read keys on, so that no network both skips the history and reads it.
 - Point 3 must not stop a push that lowers a tier. A lowering follows a change of balance or of consent. A change of balance is written and queued by the same refresh call, which point 3 never skips, because point 3 applies only where nothing changed. A change of consent is pushed on its own path. The acceptance has a test across networks for each: a holder with a tier on another network withdraws the whole balance, and the other network receives the zero tier; the same with the first delivery failing and a later refresh trying again.
