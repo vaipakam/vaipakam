@@ -192,6 +192,15 @@ the pending reservation each exist **per currency tag**:
   The new-tag meter keeps every entry it gathered during the hold, so a
   release made just before the hold ended still counts.
 
+**The value buckets start empty under the new tag.** A bucket's room is a
+value, so it cannot be carried across a rotation either. At rotation every
+value bucket, the vault's, the Diamond's per-vault ones and the platform line's,
+is reset to zero room under the new tag and refills at its rate from that
+moment: the conservative choice, which can only hold more, never pass more.
+Capacities and rates are settings, so the rotation's own delayed change states
+them in the new currency. The optional unit entries and the NFT count are not
+values and are untouched.
+
 Both lines apply the same rule, each against its own tags, so a withdrawal
 made just before the rotation cannot be paired with an undercounted one just
 after it.
@@ -382,7 +391,9 @@ and every §12 residual.
   that outflow pays; a $1,000 row still pending from before the rotation keeps
   the delay on past 25 hours until it is released or cancelled; a row released
   24 hours after the rotation still counts in the new meter after the hold
-  ends, so a threshold-sized outflow an hour later queues.
+  ends, so a threshold-sized outflow an hour later queues; every value bucket
+  reads zero room at the rotation and refills at its rate under the new tag,
+  while a unit entry and the NFT count keep their room.
 - **Second line,** with a test facet calling `transferOut` directly: an
   unqueued over-threshold owner outflow reverts; an outflow beyond the vault
   bucket reverts; a facet writing arbitrary Diamond storage cannot change the
