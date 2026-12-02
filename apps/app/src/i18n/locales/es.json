@@ -4878,6 +4878,16 @@
     "SaleInstructionEndedByLock": "La instrucción de venta de este préstamo terminó cuando se bloquearon las posiciones o el vault del titular. Configura una nueva instrucción si aún la quieres.",
     "AdvanceLocksPosition": "Esta posición tiene un anticipo abierto, o dinero reservado para uno que aún no ha llegado al propietario del espacio. No puede moverse, venderse, publicarse, traspasarse ni volver a prestarse hasta que el anticipo se reembolse y se pague.",
     "AdvanceShareOutOfRange": "La parte de una posición que anticipará el espacio debe estar entre el 0.01% y el 85%.",
-    "AdvanceNeedsInterestByTime": "Un anticipo necesita un préstamo cuyo interés corra con el tiempo. El interés de este préstamo no lo hace, así que no se puede tomar un anticipo sobre él."
+    "AdvanceNeedsInterestByTime": "Un anticipo necesita un préstamo cuyo interés corra con el tiempo. El interés de este préstamo no lo hace, así que no se puede tomar un anticipo sobre él.",
+    "SequencerUnreadable": "No se puede leer el estado del secuenciador de la red, así que ahora mismo no se confía en ningún precio. Pagar y añadir garantía siguen abiertos; los demás pasos esperan a que el estado vuelva a leerse.",
+    "TakeoverOfferNotForLoan": "El traspaso indicó una solicitud que no se publicó para asumir este préstamo. El nuevo prestatario acepta un traspaso solo publicando una solicitud que nombre el préstamo. No se envió nada.",
+    "SourceShapeRefused": "La fuente de precio propuesta para este ajuste responde en un formato que la plataforma no acepta, así que el cambio se rechazó. Revisa la dirección y el tipo de fuente.",
+    "PriceRouteIncomplete": "El precio de este activo se cotiza frente a ETH, pero en esta red no hay un precio de ETH configurado, así que no se puede confiar en su precio y el paso se rechaza. Los operadores deben completar los ajustes de precio.",
+    "PriceReadOutOfGas": "La transacción no llevaba gas suficiente para leer por completo las fuentes de precio, así que no se leyó nada. Envíala de nuevo con un límite de gas mayor.",
+    "TakeoverOfferNotFillable": "Esta solicitud está reservada para asumir un préstamo concreto, así que no se puede aceptar ni emparejar para un préstamo nuevo. No se envió nada.",
+    "CollectionCallGasShort": "La transacción no llevaba gas suficiente para el paso que actualiza la colección del artículo. No se cambió nada. Envíala de nuevo con un límite de gas mayor.",
+    "InvalidTakeoverOffer": "Una solicitud para asumir un préstamo debe nombrar un préstamo que siga abierto y ser una solicitud de préstamo simple (no de refinanciación ni de venta). No se publicó nada. Revisa el préstamo y publica la solicitud de nuevo.",
+    "RenterForwardRefused": "El alquiler no pudo empezar porque la colección del artículo se negó a registrar al arrendatario. No se movió nada. Prueba con otro artículo o pregunta al operador de la colección por qué lo rechaza.",
+    "PrimaryReadFailed": "Una fuente de precio de la que depende este activo no respondió, o respondió en un formato que la plataforma no acepta. No se confía en el precio, así que el paso se rechaza en lugar de tratarse como si no hubiera precio. Inténtalo más tarde; los operadores reciben un aviso cuando una fuente deja de responder."
   }
 }

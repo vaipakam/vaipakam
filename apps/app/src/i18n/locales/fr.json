@@ -4878,6 +4878,16 @@
     "SaleInstructionEndedByLock": "L'instruction de vente de ce prêt a pris fin lorsque les positions ou le vault du détenteur ont été verrouillés. Définissez une nouvelle instruction si vous la voulez toujours.",
     "AdvanceLocksPosition": "Cette position a une avance ouverte, ou de l'argent mis de côté pour une avance qui n'a pas encore atteint le propriétaire de l'emplacement. Elle ne peut être ni déplacée, ni vendue, ni mise en vente, ni reprise, ni prêtée à nouveau tant que l'avance n'est pas remboursée et versée.",
     "AdvanceShareOutOfRange": "La part d'une position que l'emplacement avancera doit être comprise entre 0.01% et 85%.",
-    "AdvanceNeedsInterestByTime": "Une avance exige un prêt dont les intérêts courent avec le temps. Ce n'est pas le cas de ce prêt, aucune avance ne peut donc être prise dessus."
+    "AdvanceNeedsInterestByTime": "Une avance exige un prêt dont les intérêts courent avec le temps. Ce n'est pas le cas de ce prêt, aucune avance ne peut donc être prise dessus.",
+    "SequencerUnreadable": "L'état du séquenceur du réseau ne peut pas être lu, donc aucun prix n'est fiable pour le moment. Le remboursement et l'ajout de garantie restent ouverts ; les autres étapes attendent que l'état soit de nouveau lisible.",
+    "TakeoverOfferNotForLoan": "La reprise a désigné une demande qui n'a pas été publiée pour reprendre ce prêt. Le nouvel emprunteur n'accepte une reprise qu'en publiant une demande qui nomme le prêt. Rien n'a été envoyé.",
+    "SourceShapeRefused": "La source de prix proposée pour ce réglage répond sous une forme que la plateforme n'accepte pas, donc la modification a été refusée. Vérifiez l'adresse et le type de source.",
+    "PriceRouteIncomplete": "Le prix de cet actif est coté par rapport à l'ETH, mais aucun prix de l'ETH n'est défini sur ce réseau, donc son prix n'est pas fiable et l'étape est refusée. Les opérateurs doivent compléter les réglages de prix.",
+    "PriceReadOutOfGas": "La transaction n'avait pas assez de gas pour lire entièrement les sources de prix, donc rien n'a été lu. Renvoyez-la avec une limite de gas plus élevée.",
+    "TakeoverOfferNotFillable": "Cette demande est réservée à la reprise d'un prêt désigné, elle ne peut donc pas être acceptée ni appariée pour un nouveau prêt. Rien n'a été envoyé.",
+    "CollectionCallGasShort": "La transaction n'avait pas assez de gas pour l'étape qui met à jour la collection de l'objet. Rien n'a été modifié. Renvoyez-la avec une limite de gas plus élevée.",
+    "InvalidTakeoverOffer": "Une demande de reprise d'un prêt doit nommer un prêt toujours ouvert et être une simple demande d'emprunt (ni refinancement ni vente). Rien n'a été publié. Vérifiez le prêt et publiez de nouveau la demande.",
+    "RenterForwardRefused": "La location n'a pas pu commencer car la collection de l'objet a refusé d'enregistrer le locataire. Rien n'a été déplacé. Essayez un autre objet, ou demandez à l'opérateur de la collection pourquoi il refuse.",
+    "PrimaryReadFailed": "Une source de prix dont dépend cet actif n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. Le prix n'est pas fiable, donc l'étape est refusée au lieu d'être traitée comme sans prix. Réessayez plus tard ; les opérateurs sont alertés lorsqu'une source cesse de répondre."
   }
 }

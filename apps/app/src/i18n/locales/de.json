@@ -4878,6 +4878,16 @@
     "SaleInstructionEndedByLock": "Die Verkaufsanweisung für diesen Kredit endete, als die Positionen oder der Vault des Inhabers gesperrt wurden. Legen Sie eine neue Anweisung fest, wenn Sie sie weiterhin wollen.",
     "AdvanceLocksPosition": "Diese Position hat einen offenen Vorschuss oder zurückgelegtes Geld für einen, das den Slot-Inhaber noch nicht erreicht hat. Sie kann nicht bewegt, verkauft, gelistet, übernommen oder neu verliehen werden, bis der Vorschuss zurückgezahlt und ausgezahlt ist.",
     "AdvanceShareOutOfRange": "Der Anteil einer Position, den der Slot vorschießt, muss zwischen 0.01% und 85% liegen.",
-    "AdvanceNeedsInterestByTime": "Ein Vorschuss braucht einen Kredit, dessen Zinsen mit der Zeit laufen. Bei diesem Kredit ist das nicht so, daher ist kein Vorschuss darauf möglich."
+    "AdvanceNeedsInterestByTime": "Ein Vorschuss braucht einen Kredit, dessen Zinsen mit der Zeit laufen. Bei diesem Kredit ist das nicht so, daher ist kein Vorschuss darauf möglich.",
+    "SequencerUnreadable": "Der Sequencer-Status des Netzwerks kann nicht gelesen werden, daher wird derzeit keinem Preis vertraut. Rückzahlen und Sicherheiten hinzufügen bleiben möglich; andere Schritte warten, bis der Status wieder lesbar ist.",
+    "TakeoverOfferNotForLoan": "Die Übergabe nannte eine Anfrage, die nicht zur Übernahme dieses Kredits veröffentlicht wurde. Der neue Kreditnehmer stimmt einer Übergabe nur zu, indem er eine Anfrage veröffentlicht, die den Kredit nennt. Es wurde nichts gesendet.",
+    "SourceShapeRefused": "Die für diese Einstellung vorgeschlagene Preisquelle antwortet in einer Form, die die Plattform nicht akzeptiert, daher wurde die Änderung abgelehnt. Prüfe die Adresse und den Quelltyp.",
+    "PriceRouteIncomplete": "Der Preis dieses Assets wird gegen ETH notiert, aber in diesem Netzwerk ist kein ETH-Preis gesetzt, daher ist sein Preis nicht vertrauenswürdig und der Schritt wird abgelehnt. Die Betreiber müssen die Preiseinstellungen vervollständigen.",
+    "PriceReadOutOfGas": "Die Transaktion hatte nicht genug Gas, um die Preisquellen vollständig zu lesen, daher wurde nichts gelesen. Sende sie erneut mit einem höheren Gaslimit.",
+    "TakeoverOfferNotFillable": "Diese Anfrage ist für die Übernahme eines bestimmten Kredits reserviert und kann daher nicht für einen neuen Kredit angenommen oder zusammengeführt werden. Es wurde nichts gesendet.",
+    "CollectionCallGasShort": "Die Transaktion hatte nicht genug Gas für den Schritt, der die Kollektion des Objekts aktualisiert. Es wurde nichts geändert. Sende sie erneut mit einem höheren Gaslimit.",
+    "InvalidTakeoverOffer": "Eine Anfrage zur Übernahme eines Kredits muss einen noch offenen Kredit nennen und eine einfache Kreditanfrage sein (keine Refinanzierungs- oder Verkaufsanfrage). Es wurde nichts veröffentlicht. Prüfe den Kredit und veröffentliche die Anfrage erneut.",
+    "RenterForwardRefused": "Die Vermietung konnte nicht beginnen, weil die Kollektion des Objekts die Eintragung des Mieters verweigert hat. Es wurde nichts bewegt. Versuche ein anderes Objekt oder frage den Betreiber der Kollektion, warum er ablehnt.",
+    "PrimaryReadFailed": "Eine Preisquelle, auf die sich dieses Asset stützt, hat nicht geantwortet oder in einer Form geantwortet, die die Plattform nicht akzeptiert. Dem Preis wird nicht vertraut, daher wird der Schritt abgelehnt, statt so behandelt zu werden, als gäbe es keinen Preis. Versuche es später erneut; die Betreiber werden benachrichtigt, wenn eine Quelle nicht mehr antwortet."
   }
 }
