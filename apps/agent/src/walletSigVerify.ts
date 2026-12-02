@@ -47,18 +47,8 @@
  * rule (same as the existing malformed-request 4xxs).
  */
 
-import {
-  BaseError,
-  ExecutionRevertedError,
-  createPublicClient,
-  encodeDeployData,
-  hashMessage,
-  http,
-  recoverMessageAddress,
-  universalSignatureValidatorAbi,
-  universalSignatureValidatorByteCode,
-  type Hex,
-} from 'viem';
+import { hashMessage, recoverMessageAddress, type Hex } from 'viem';
+import { approvesOnChain, isAccountSignatureShape, MAX_ACCOUNT_SIGNATURE_BYTES } from '@vaipakam/lib/hashSignature';
 import { getRpcChains, type Env } from './env';
 import { slotRefusalStatus, takeCallerSlot, type SlotOutcome } from './rateLimit';
 
@@ -74,15 +64,11 @@ import { slotRefusalStatus, takeCallerSlot, type SlotOutcome } from './rateLimit
  * passes the ECDSA fast path; the chain path decides it, and the
  * validator refuses it for an account with no code.
  */
-export const MAX_SIGNATURE_BYTES = 4096;
+export const MAX_SIGNATURE_BYTES = MAX_ACCOUNT_SIGNATURE_BYTES;
 export const SIGNATURE_RE = /^0x(?:[0-9a-fA-F]{2})*$/;
 
 export function isValidSignatureShape(s: unknown): s is string {
-  return (
-    typeof s === 'string' &&
-    SIGNATURE_RE.test(s) &&
-    (s.length - 2) / 2 <= MAX_SIGNATURE_BYTES
-  );
+  return isAccountSignatureShape(s);
 }
 
 export type WalletSigVerdict =
@@ -216,41 +202,10 @@ const RPC_CALL_TIMEOUT_MS = 2500;
  * same-address contract on the wrong chain confirm — or deny — for
  * the chain the request named.
  */
-export const verifyOnChain: ChainSigChecker = async (
-  rpcUrl,
-  expectedChainId,
-  wallet,
-  message,
-  signature,
-) => {
-  const client = createPublicClient({
-    transport: http(rpcUrl, { timeout: RPC_CALL_TIMEOUT_MS, retryCount: 0 }),
-  });
-  if ((await client.getChainId()) !== expectedChainId) {
-    throw new Error('rpc endpoint serves a different chain than configured');
-  }
-  const data = encodeDeployData({
-    abi: universalSignatureValidatorAbi,
-    bytecode: universalSignatureValidatorByteCode,
-    args: [wallet, hashMessage(message), signature],
-  });
-  try {
-    const { data: result } = await client.call({ data });
-    return result !== undefined && BigInt(result) === 1n;
-  } catch (err) {
-    // A genuine execution revert is the validator's (or a quirky
-    // 1271 wallet's) way of saying no — a definitive answer. Any
-    // other failure is the transport failing US, not the signature
-    // failing verification.
-    if (
-      err instanceof BaseError &&
-      err.walk((e) => e instanceof ExecutionRevertedError)
-    ) {
-      return false;
-    }
-    throw err;
-  }
-};
+export const verifyOnChain: ChainSigChecker = (rpcUrl, expectedChainId, wallet, message, signature) =>
+  // The one read-only simulated call, shared with the indexer's
+  // signed-offer intake (#4203): `@vaipakam/lib/hashSignature`.
+  approvesOnChain(rpcUrl, expectedChainId, wallet, hashMessage(message), signature, RPC_CALL_TIMEOUT_MS);
 
 /**
  * Verify that `wallet` authorised `message` with `signature`.
