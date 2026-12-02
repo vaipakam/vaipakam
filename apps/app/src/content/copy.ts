@@ -2361,6 +2361,16 @@ const copySource = {
       'automatic extension at a rate from {{min}} to {{max}}, to a new due date no later than {{date}}',
       ['min', 'max', 'date'],
     ),
+    extendOff: 'automatic extension switched off',
+    extendOffNow: 'automatic extension, which is off now and switches on when the change below applies',
+    extendChange: tmpl(
+      'A change to the automatic extension is also waiting, from {{when}}, and acts on this loan too once it applies: {{next}}.',
+      ['when', 'next'],
+    ),
+    extendChangeUnread: tmpl(
+      'A change to the automatic extension fell due on {{when}}: {{next}}. We couldn’t read whether your protected vault is locked, which would cancel it, so it may already apply.',
+      ['when', 'next'],
+    ),
     reserves: 'The borrowing’s reserves pay for these runs. Adding the loan moves no funds.',
     gap: 'Until it is added, this loan has no standing settings: no collateral top-up, no exit instruction and no due-date plan.',
     leaves: tmpl(
