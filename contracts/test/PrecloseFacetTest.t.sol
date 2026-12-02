@@ -1217,7 +1217,7 @@ contract PrecloseFacetTest is Test {
         assertEq(uint8(after_.status), uint8(before.status), "loan still active");
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(oid_);
         assertFalse(o.accepted, "offer still open");
-        assertEq(IERC721(address(diamond)).ownerOf(token), holder, "holder keeps the token");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(token), holder, "holder keeps the token");
 
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY + 1);
         uint256 heldBefore =
