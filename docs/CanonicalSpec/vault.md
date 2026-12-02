@@ -468,6 +468,8 @@ A withdrawal the withdrawal limit holds ends as queued (VLT-054, VLT-055).
 assets to a wallet within the limit's window [PRM-109] pass the withdrawal threshold [PRM-107].
 
 The withdrawal waits the withdrawal delay [PRM-108].
+Where the owner has set the vault's own threshold or delay (VLT-094), those are the ones used.
+A withdrawal to a trusted address of the vault does not wait for the threshold (VLT-095).
 It is queued whole: it is not split, and it is not refused for the limit.
 Queued withdrawals not yet released count toward the threshold too.
 
@@ -536,6 +538,70 @@ The platform's room for an asset is never below its least multiple of a vault's 
 - **Parameter:** PRM-107, PRM-108, PRM-109, PRM-110, PRM-111, PRM-112.
 - **Tests owed:** the defaults for a setting, with each bound, a loosening cancelled, and a
   platform's room asked below its floor.
+
+### VLT-094 · rule
+
+**Who:** a vault's owner.
+**When:** the owner sets the vault's own withdrawal threshold, delay or room.
+
+Each is kept inside the bounds of the platform's own setting (VLT-059).
+The vault's own room is never above the platform's room for a vault [PRM-110].
+A stricter value applies when it is set.
+A looser value applies only after the delay in force when it was asked has passed.
+The owner may cancel a looser value while it waits.
+No owner changes the platform's room [PRM-112].
+
+- **Tests owed:** the defaults for a rule, with each of the three made stricter and looser, a
+  looser value cancelled, a value outside a bound, and a room asked above the platform's.
+
+### VLT-095 · rule
+
+**Who:** a vault's owner.
+**When:** the owner names a trusted withdrawal address for the vault, or removes one.
+
+A vault holds no more trusted addresses than the set number [PRM-113].
+A new address becomes trusted only after the delay in force when it was named has passed.
+A withdrawal to a trusted address does not wait for the threshold.
+It is still counted against the limit's window, and the vault's room and the platform's room
+still bind it.
+Removing an address applies when it is made.
+
+- **Tests owed:** the defaults for a rule, with a withdrawal to an address before and after it
+  is trusted, a withdrawal to a trusted address past each room, a removal, and the set number
+  reached.
+
+### VLT-096 · never
+
+**Who:** any caller.
+**When:** a vault's own withdrawal settings or its trusted addresses are changed.
+
+No step loosens a vault's own withdrawal settings, or makes an address trusted, sooner than
+the delay in force when the change was asked.
+
+- **Against:** VLT-T47.
+- **Watch:** no looser setting and no trusted address takes effect before its recorded time.
+- **Tests owed:** the defaults for a never, with a change asked and then the delay shortened.
+
+### VLT-097 · rule
+
+**Who:** a vault's owner.
+**When:** the vault is locked while a looser setting or a new trusted address waits.
+
+Neither takes effect while the vault is locked.
+The time spent locked does not count toward its wait.
+
+- **Tests owed:** the defaults for a rule, with a lock set before and after the wait would end.
+
+### VLT-098 · setting
+
+**Who:** whoever changes the number of trusted addresses a vault may hold.
+**When:** the number is changed.
+
+The number has a floor and a ceiling.
+Lowering it removes no address a vault already trusts; it only stops new ones.
+
+- **Parameter:** PRM-113.
+- **Tests owed:** the defaults for a setting, with each bound, and a vault above a lowered number.
 
 ## 1.5 Allowances
 
