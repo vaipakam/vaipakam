@@ -315,8 +315,16 @@ const count = (v: unknown, part: string): number => {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new LendBookAnswerError(part);
   return v;
 };
+/**
+ * The most digits an amount in a book answer may carry. Every figure here is
+ * a SUM of on-chain amounts (a level, a range total), and one signed order
+ * alone may state any uint256 (78 digits), funded or not; a read takes at
+ * most a few thousand rows, so a sum of up to 9,999 uint256 values (82
+ * digits) is a real answer and must not be refused as malformed.
+ */
+export const SUM_MAX_DIGITS = 82;
 const amount = (v: unknown, part: string): string => {
-  if (typeof v !== 'string' || !UINT.test(v) || v.length > 78) throw new LendBookAnswerError(part);
+  if (typeof v !== 'string' || !UINT.test(v) || v.length > SUM_MAX_DIGITS) throw new LendBookAnswerError(part);
   return v;
 };
 const flag = (v: unknown, part: string): boolean => {
