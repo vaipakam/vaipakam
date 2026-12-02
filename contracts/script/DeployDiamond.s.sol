@@ -3592,10 +3592,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev #4132 - the rate auction's steps anyone may call.
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](5);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
+        s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
+        s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off

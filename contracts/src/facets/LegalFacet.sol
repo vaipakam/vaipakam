@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibRateAuction} from "../libraries/LibRateAuction.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 
@@ -324,6 +325,11 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     function requireMayOpen(address wallet) external view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibTerms.requireNetworkOpen(s);
+        // #4132 AUC-064 — a rate auction's loan asks each party the Terms in
+        // force when it committed (the open, the bid), which that step
+        // already asked; a version published since stops no loan of it.
+        (bool committed,) = LibRateAuction.committedParty(s, wallet);
+        if (committed) return;
         _requireTerms(s, wallet);
     }
 

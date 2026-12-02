@@ -9252,6 +9252,9 @@ library LibVaipakam {
     struct RateAuctionStepQueue {
         uint64 head;
         uint64 tail;
+        /// @dev How many bids stand on the step, so the close counts the
+        ///      loans it fills without walking the steps below it.
+        uint32 count;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9342,6 +9345,11 @@ library LibVaipakam {
         ///      to fill is already lower by it.
         uint256 partialBidId;
         uint256 remainderUnfilled;
+        /// @dev Set by the close: how many loans the auction fills, each a
+        ///      place it keeps in its borrowing until the end time
+        ///      (AUC-056b). The loans not yet opened are `loansToFill -
+        ///      loansOpened`.
+        uint16 loansToFill;
     }
 
     /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
@@ -9512,6 +9520,10 @@ library LibVaipakam {
         uint256[] loans;
         BorrowerExtendLimits extendCapsPending;
         uint64 extendCapsPendingAt;
+        /// @dev #4132 — the rate auction whose loans this borrowing was
+        ///      opened for (0 = none). Until its end time the borrowing keeps
+        ///      a place for each of its loans not yet opened (AUC-056b).
+        uint256 rateAuctionId;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`

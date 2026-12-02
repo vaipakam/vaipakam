@@ -3248,10 +3248,12 @@ contract HelperTest {
     /// #4132 — the rate auction's steps anyone may call. Mirrors
     /// `DeployDiamond._getRateAuctionSettleSelectors`.
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](5);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
+        s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
+        s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

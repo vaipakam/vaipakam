@@ -5,6 +5,7 @@ import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -252,9 +253,11 @@ contract RiskPreviewFacet {
             address actorB,
             LibRiskAccess.PairId memory pair
         ) = LibRiskAccess.resolveMatchActors(s, LibOfferRefund.holder(s.offers[lenderOfferId]), borrowerOfferId);
-        LibRiskAccess.assertActorMayTransact(s, actorA, pair);
+        // The one runtime host, which also holds a rate auction's committed
+        // party to the standing it recorded (#4132 AUC-065).
+        RiskAccessFacet(address(this)).requireActorMayTransact(actorA, pair);
         if (actorB != address(0)) {
-            LibRiskAccess.assertActorMayTransact(s, actorB, pair);
+            RiskAccessFacet(address(this)).requireActorMayTransact(actorB, pair);
         }
     }
 

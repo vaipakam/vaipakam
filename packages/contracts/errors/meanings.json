@@ -78,6 +78,10 @@
       "message": "The platform tried to release more of an auction hold than it holds. The auction steps check this before they release, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
     },
+    "AuctionBidNotToSettle": {
+      "actor": "user",
+      "message": "This bid has no loan to open: the close did not fill it, it belongs to another auction, or its loan has already opened."
+    },
     "AuctionImproveInvalid": {
       "actor": "user",
       "message": "An improvement must lower the rate, add money, or both, and the new rate must be on the ladder. Change the rate or the amount."
@@ -620,9 +624,17 @@
       "actor": "user",
       "message": "The end time of this rate auction has passed. Nothing more can be opened from it, and any money or collateral still held can be released back to its owner's vault."
     },
+    "RateAuctionLoanCapTooLow": {
+      "actor": "nobody",
+      "message": "No rate auction can open while a borrowing may hold only one loan: the smallest bid would have to be twice the amount wanted. The platform's limit on loans in one borrowing must be at least two."
+    },
     "RateAuctionNotBorrower": {
       "actor": "user",
       "message": "Only the borrower who opened this rate auction can do this."
+    },
+    "RateAuctionNotSettleable": {
+      "actor": "user",
+      "message": "Loans open from a rate auction only after it has closed and before its end time. Close the auction first, or, after the end time, release the held money and collateral instead."
     },
     "RateAuctionNotFound": {
       "actor": "user",
@@ -639,6 +651,15 @@
     "RateAuctionPairNotEligible": {
       "actor": "user",
       "message": "A rate auction needs two different tokens that both have a trusted price and a deep enough market. This pair does not qualify, so post an offer instead."
+    },
+    "RateAuctionSequencerOutage": {
+      "actor": "nobody",
+      "message": "The network's sequencer is down or has only just recovered, so no loan opens from a rate auction until its recovery period ends. Try again after the time shown."
+    },
+    "RateAuctionSettleOnlyDiamond": {
+      "actor": "nobody",
+      "message": "This step opens one auction loan and only the platform itself calls it, from the settle. Call the settle instead.",
+      "internal": true
     },
     "RateAuctionTooManyOpen": {
       "actor": "user",

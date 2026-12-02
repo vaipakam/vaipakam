@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibRiskAccess} from "./LibRiskAccess.sol";
 
 /**
  * @title  LibRateAuction
@@ -192,6 +193,7 @@ library LibRateAuction {
         if (tail == 0) q.head = id;
         else s.auctionBids[tail].nextInStep = id;
         q.tail = id;
+        ++q.count;
     }
 
     /// @notice Take `bidId` out of its step's list, wherever it stands.
@@ -206,6 +208,7 @@ library LibRateAuction {
         else s.auctionBids[next].prevInStep = prev;
         b.prevInStep = 0;
         b.nextInStep = 0;
+        --q.count;
     }
 
     // ─── Open count ───────────────────────────────────────────────────────
@@ -228,5 +231,72 @@ library LibRateAuction {
 
     function packStanding(uint8 tier, bool pairClear) internal pure returns (uint8) {
         return pairClear ? tier | STANDING_PAIR_CLEAR : tier;
+    }
+
+    // ─── The settle's binding (AUC-064, AUC-065) ──────────────────────────
+
+    /// @dev Transient: the auction and bid whose loan is opening in this
+    ///      call. Set only by the settle around its one match and cleared
+    ///      after it, so the opening rule's host and the match's risk gate
+    ///      can read each party's commitment instead of its live standing.
+    bytes32 private constant SETTLE_AUCTION = keccak256("vaipakam.rateAuction.settle.auction");
+    bytes32 private constant SETTLE_BID = keccak256("vaipakam.rateAuction.settle.bid");
+
+    function bindSettle(uint256 auctionId, uint256 bidId) internal {
+        bytes32 ka = SETTLE_AUCTION;
+        bytes32 kb = SETTLE_BID;
+        assembly ("memory-safe") {
+            tstore(ka, auctionId)
+            tstore(kb, bidId)
+        }
+    }
+
+    function clearSettle() internal {
+        bindSettle(0, 0);
+    }
+
+    /// @notice Whether `wallet` is a party of the auction loan opening now,
+    ///         and if so its risk-access standing recorded when it committed:
+    ///         the borrower's at the open, the bidder's at the bid.
+    function committedParty(LibVaipakam.Storage storage s, address wallet)
+        internal
+        view
+        returns (bool committed, uint8 standing)
+    {
+        bytes32 ka = SETTLE_AUCTION;
+        bytes32 kb = SETTLE_BID;
+        uint256 auctionId;
+        uint256 bidId;
+        assembly ("memory-safe") {
+            auctionId := tload(ka)
+            bidId := tload(kb)
+        }
+        if (auctionId == 0 || wallet == address(0)) return (false, 0);
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        if (wallet == a.borrower) return (true, a.riskStanding);
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        if (wallet == b.bidder) return (true, b.riskStanding);
+        return (false, 0);
+    }
+
+    /// @notice The pair's risk requirement as it stands now, tested against a
+    ///         standing recorded at commitment (AUC-065). A lower tier, strict
+    ///         mode or a withdrawn consent afterwards changes nothing; a pair
+    ///         that itself became riskier refuses as the live gate would.
+    function requireCommittedStanding(address actor, uint8 standing, LibRiskAccess.PairId memory p)
+        internal
+        view
+    {
+        LibVaipakam.RiskAccessLevel required = LibRiskAccess._pairRequiredLevel(p);
+        uint8 tier = standing & ~STANDING_PAIR_CLEAR;
+        if (tier < uint8(required)) revert LibRiskAccess.RiskTierTooLow(actor, uint8(required), tier);
+        // No auction pair carried an illiquid consent: version one is liquid
+        // and priced on both legs (AUC-007).
+        if (required == LibVaipakam.RiskAccessLevel.IlliquidCustom) {
+            revert LibRiskAccess.IlliquidPairNotConsented(actor, LibRiskAccess.pairKey(p));
+        }
+        if (required == LibVaipakam.RiskAccessLevel.BroadLiquid && standing & STANDING_PAIR_CLEAR == 0) {
+            revert LibRiskAccess.MidTierPairNotAcknowledged(actor, LibRiskAccess.pairKey(p));
+        }
     }
 }

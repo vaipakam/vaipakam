@@ -1,4 +1,4 @@
-## Rate auction — open, bid, improve, close and release (step 1, part 1)
+## Rate auction — open, bid, improve, close and release (step 1)
 
 A borrower can now open a rate auction: they name the amount they want, the
 least amount they will take, the highest rate they will pay, the term and a
@@ -25,7 +25,9 @@ The smallest bid must be at least twice the amount wanted divided by the
 borrowing's cap on open loans in force at the open (25% at the default cap
 of 8, 12.5% at 16), so the loans of one auction always fit one borrowing.
 That figure and the smallest loan the platform opens are fixed for the
-auction when it opens.
+auction when it opens, and the open reports the smallest loan so the review
+can show any possible shortfall as an amount. Where the cap is 1 no auction
+can fit, so the open refuses with its own named refusal stating the cap.
 
 Anyone may close an auction from its closing time. The close moves no funds
 and gives the same result whoever calls it: it records a lapse when the bids
@@ -36,7 +38,9 @@ clearing step bids fill earliest first, in the order they joined the step (an
 improved bid joins the back again): each in full while it fits, then one in
 part, and the rest nothing, so at most one bid is filled in part. A share
 for that one below the smallest loan is not filled and lowers the amount to
-fill. The close writes each fill against its bid and names them in its
+fill. That can leave the fill below the least amount by less than one
+smallest loan; the auction still fills, and the close event states the
+remainder. The close writes each fill against its bid and names them in its
 event; a bid it filled nothing can be released at once. Releases need no pause check, so a held amount can always
 come back to its owner's free balance, including while the platform is
 paused or the network is closing. From the end time (the closing time plus
@@ -47,10 +51,26 @@ smallest bid share, the longest closing time, the settle window, the
 collateral margin and how many auctions one wallet may have open) are
 bounded, and the settle window is fixed for each auction when it opens.
 
-Not yet in this part: the settle that opens the loans. The keeper passes for close and release are recorded as gaps on the
+Anyone may settle a closed auction until its end time, naming the filled
+bids to settle; it refuses while the network's sequencer is down or
+recovering. Each filled bid becomes its own loan at the one clearing rate,
+whatever rate the bid named: its principal is lent from the bidder's vault
+to the borrower's through the ordinary match, with no matcher share, its
+collateral is that loan's share of the posted collateral, and the part of a
+bid that was not filled is released in the same step. A bid that cannot open
+is skipped and its reason reported, and the rest go on. The first loan opens
+a borrowing for the borrower and the rest join it; until the end time the
+borrowing keeps a place for every loan still to open, and the auction's
+loans join under the cap recorded at its open. A party is held to what it
+committed to: a Terms version that comes into force after it committed, or a
+change to its risk level, stops no loan of the auction, while its next step
+outside the auction asks both afresh. Each loan states the auction, the bid,
+the bidder, the amount, the collateral, the rate and the borrowing.
+
+The keeper passes for close, settle and release are recorded as gaps on the
 same card and will ship disarmed.
 
 Advances #4132.
 
 > Caveat: a release returns money to the owner's free vault balance, not to a protected Ready balance it may have been drawn from.
-> Caveat: bids that the close filled stay held until the settle lands, or until the end time.
+> Caveat: a filled bid the settle does not reach by the end time is released, not lent.

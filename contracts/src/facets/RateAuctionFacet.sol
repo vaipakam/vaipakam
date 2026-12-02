@@ -267,6 +267,10 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     /// @notice An improvement lowers the rate, raises the amount, or both;
     ///         anything else is refused (AUC-038).
     error AuctionImproveInvalid(uint256 bidId, uint256 rateBps, uint256 added);
+    /// @notice The borrowing's cap on open loans in force is below 2, so no
+    ///         smallest bid can be both twice the amount wanted over the cap
+    ///         and at most the amount wanted (AUC-056): no auction can open.
+    error RateAuctionLoanCapTooLow(uint256 loanCap);
 
     // ─── Settings ─────────────────────────────────────────────────────────
 
@@ -354,9 +358,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         a.smallestBid = r.smallestBid;
         a.collateralPosted = r.collateralPosted;
         a.loanCap = uint8(LibBorrowing.cap(s));
-        a.minLoanAmount = NumeraireValueFacet(address(this)).getAmountForNumeraireValue(
-            r.lendingAsset, LibVaipakam.cfgMinOfferValueNumeraire(), true
-        );
+        a.minLoanAmount = _smallestLoan(r.lendingAsset);
         ++s.openRateAuctionsOf[msg.sender];
 
         emit RateAuctionOpened(
@@ -388,14 +390,19 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
 
     /// @notice Reverts with the first refusal {openRateAuction} would raise
     ///         for `borrower` now, apart from the deadline, the pause and the
-    ///         funding (AUC-092). Returns the collateral the open requires.
+    ///         funding (AUC-092). Returns the collateral the open requires and
+    ///         the smallest loan the open would record: a share of the
+    ///         clearing step below it is left unfilled (AUC-054), so the
+    ///         amount filled can fall short of the amount wanted, and of the
+    ///         least amount, by less than this.
     function checkOpenRateAuction(OpenRequest calldata r, address borrower)
         external
         view
-        returns (uint256 collateralRequired)
+        returns (uint256 collateralRequired, uint256 smallestLoan)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return _checkOpen(s, LibRateAuction.settings(), r, borrower);
+        collateralRequired = _checkOpen(s, LibRateAuction.settings(), r, borrower);
+        smallestLoan = _smallestLoan(r.lendingAsset);
     }
 
     /// @notice Cancel before any bid stands (AUC-019). The collateral is
@@ -712,6 +719,14 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///      least twice the amount wanted divided by the borrowing's cap on
     ///      open loans in force now (AUC-056), and never above the amount
     ///      wanted.
+    /// @dev The smallest loan the platform opens, in `asset`: the offer value
+    ///      floor converted at this moment, rounded up (AUC-054).
+    function _smallestLoan(address asset) private view returns (uint256) {
+        return NumeraireValueFacet(address(this)).getAmountForNumeraireValue(
+            asset, LibVaipakam.cfgMinOfferValueNumeraire(), true
+        );
+    }
+
     function _checkSizes(LibRateAuction.Settings memory c, OpenRequest calldata r) private view {
         uint256 minValue = uint256(c.minSizeWhole) * 1e18;
         uint256 wantedValue = NumeraireValueFacet(address(this)).getNumeraireValue(r.lendingAsset, r.amountWanted, false);
@@ -728,6 +743,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         // fit one borrowing (earliest first opens at most half the cap plus
         // one), rounded up.
         uint256 loanCap = LibBorrowing.cap(LibVaipakam.storageSlot());
+        // A cap of 1 leaves no smallest bid at or under the amount wanted.
+        if (loanCap < 2) revert RateAuctionLoanCapTooLow(loanCap);
         uint256 capBid = (2 * r.amountWanted + loanCap - 1) / loanCap;
         if (capBid > minBid) minBid = capBid;
         if (r.smallestBid < minBid || r.smallestBid > r.amountWanted) {

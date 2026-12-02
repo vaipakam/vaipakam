@@ -275,6 +275,11 @@
       "issue": "#4132",
       "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work"
     },
+    "RateAuctionSettleFacet.settleRateAuction(uint256,uint256[])": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work"
+    },
     "ReferralFacet.bindInviter(address)": {
       "class": "user",
       "why": "the caller binds its own inviter, once, before its first loan as borrower; no step waits on it"

@@ -8,6 +8,10 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {LibIntentFill} from "../libraries/LibIntentFill.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 
 /**
  * @title  RateAuctionSettleFacet
@@ -70,6 +74,39 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         uint8 reason
     );
 
+    /// @notice A filled bid became loan `loanId` (AUC-060, AUC-061): `amount`
+    ///         lent from `bidder`'s vault at the auction's one rate, and
+    ///         `collateral` moved from the auction's lien to the loan's own.
+    ///         The loan's own events state the principal delivered and the
+    ///         fee. `borrowingId` is the borrowing it joined (AUC-062).
+    event RateAuctionLoanOpened(
+        uint256 indexed auctionId,
+        uint256 indexed bidId,
+        uint256 indexed loanId,
+        address bidder,
+        uint256 amount,
+        uint256 collateral,
+        uint256 rateBps,
+        uint256 borrowingId
+    );
+
+    /// @notice A filled bid's loan did not open (AUC-063): `reason` is the
+    ///         refusal as raised. Nothing moved; the bid stays held and may
+    ///         be tried again until the end time.
+    event RateAuctionBidSkipped(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
+
+    /// @notice The settle opens loans only after the close and before the end
+    ///         time (AUC-060, AUC-066).
+    error RateAuctionNotSettleable(uint256 auctionId);
+    /// @notice The network's sequencer is down or in its recovery period
+    ///         (AUC-066): no loan opens until it ends, at `windowEnd`.
+    error RateAuctionSequencerOutage(uint256 windowEnd);
+    /// @notice This bid is not one the close filled in this auction, or its
+    ///         loan has already opened.
+    error AuctionBidNotToSettle(uint256 bidId);
+    /// @notice The per-bid settle is the Diamond's own step.
+    error RateAuctionSettleOnlyDiamond(address caller);
+
     /// @notice No auction has this id.
     error RateAuctionNotFound(uint256 auctionId);
     /// @notice No bid has this id.
@@ -114,6 +151,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         // Where the bids do not cover the amount wanted, that is the highest
         // bid's step, so every bid fills in full at its rate (AUC-055).
         uint256 below;
+        uint256 belowBids;
         uint256 step = a.stepCount;
         uint256 stepTotal;
         while (step != 0) {
@@ -121,9 +159,13 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
             stepTotal = s.rateAuctionStepTotal[auctionId][step];
             if (below + stepTotal >= fill) break;
             below += stepTotal;
+            belowBids += s.rateAuctionStepQueue[auctionId][uint16(step)].count;
         }
         (uint256[] memory ids, uint256[] memory fills, uint256 partialBidId, uint256 remainder) =
             _allocateClearingStep(s, auctionId, uint16(step), a.minLoanAmount, fill - below);
+        // Each filled bid is one loan, and one place the borrowing keeps
+        // until the end time (AUC-056b): at most half the cap plus one.
+        a.loansToFill = uint16(belowBids + ids.length);
         fill -= remainder;
         a.status = LibRateAuction.STATUS_CLOSED;
         a.fillAmount = fill;
@@ -194,6 +236,138 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
             fills[i] = amount;
             ++i;
         }
+    }
+
+    // ─── Settle ───────────────────────────────────────────────────────────
+
+    /// @notice Open the loans of filled bids (AUC-060 to AUC-067). Anyone may
+    ///         call it after the close and before the end time, for a few
+    ///         bids at a time in any order; the order changes no loan. A bid
+    ///         whose loan cannot open is skipped and reported with its
+    ///         refusal, and may be tried again (AUC-063).
+    /// @return opened How many loans opened.
+    function settleRateAuction(uint256 auctionId, uint256[] calldata bidIds)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 opened)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = _auction(s, auctionId);
+        if (a.status != LibRateAuction.STATUS_CLOSED || LibRateAuction.ended(a)) {
+            revert RateAuctionNotSettleable(auctionId);
+        }
+        if (LibLoanClock.inOutageWindow()) {
+            (, uint256 windowEnd) = LibLoanClock.outageWindow();
+            revert RateAuctionSequencerOutage(windowEnd);
+        }
+        for (uint256 i; i < bidIds.length; ++i) {
+            // Each loan in its own call, so one that cannot open undoes only
+            // its own steps.
+            // slither-disable-next-line low-level-calls
+            (bool ok, bytes memory reason) =
+                address(this).call(abi.encodeCall(this.settleAuctionBid, (auctionId, bidIds[i])));
+            if (ok) ++opened;
+            else emit RateAuctionBidSkipped(auctionId, bidIds[i], reason);
+        }
+    }
+
+    /// @notice One filled bid's loan. The Diamond's own step, called by
+    ///         {settleRateAuction} under its guard.
+    /// @dev    The bid's whole hold leaves its lien: the fill is lent through
+    ///         a single-fill lender part made from it, and the rest of a bid
+    ///         filled in part is free balance again (AUC-063). The fill's
+    ///         share of the collateral leaves the auction's lien for the
+    ///         borrower part (AUC-061). Both parts are matched through the
+    ///         one loan-opening step with no matcher, so every check of an
+    ///         ordinary loan runs, the Terms and the risk access read at each
+    ///         party's commitment (AUC-064, AUC-065) through the binding
+    ///         held around the match alone.
+    function settleAuctionBid(uint256 auctionId, uint256 bidId) external returns (uint256 loanId) {
+        if (msg.sender != address(this)) revert RateAuctionSettleOnlyDiamond(msg.sender);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        uint256 amount = _fillOf(a, b);
+        if (b.auctionId != auctionId || b.state != LibRateAuction.BID_STANDING || amount == 0) {
+            revert AuctionBidNotToSettle(bidId);
+        }
+        uint256 held = b.held;
+        LibEncumbrance.unlienAuctionBid(bidId, held);
+        if (held > amount) {
+            LibDepositoryLedger.credit(b.bidder, a.lendingAsset, 0, held - amount);
+            emit AuctionFundsReleased(
+                auctionId, bidId, b.bidder, a.lendingAsset, held - amount, LibRateAuction.RELEASE_REMAINDER
+            );
+        }
+        // The collateral for each unit borrowed, rounded down (AUC-013).
+        uint256 collateral = amount * a.collateralPosted / a.amountWanted;
+        LibEncumbrance.unlienAuctionCollateral(auctionId, collateral);
+        uint256 rateBps = LibRateAuction.rateOf(a, a.clearingStep);
+        LibVaipakam.CreateOfferParams memory p = _part(a, amount, rateBps, collateral);
+        // Bound before the parts are made: the book's opening check on each
+        // part and the match's checks read the committed standing (AUC-064).
+        LibRateAuction.bindSettle(auctionId, bidId);
+        uint256 lenderPart = LibIntentFill.materialize(p, b.bidder);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.integrator = a.integrator; // the borrower's, carried on every loan (AUC-062)
+        uint256 borrowerPart = LibIntentFill.materialize(p, a.borrower);
+        loanId = OfferMatchFacet(address(this)).matchCoreInternal(lenderPart, borrowerPart, collateral, address(0));
+        LibRateAuction.clearSettle();
+        LibIntentFill.retireLenderSlice(s, lenderPart);
+        b.state = LibRateAuction.BID_LOAN_OPENED;
+        b.loanId = loanId;
+        uint256 borrowingId = a.borrowingId;
+        if (borrowingId == 0) {
+            borrowingId = LibBorrowing.openForAuction(s, loanId, auctionId, a.loanCap);
+            a.borrowingId = borrowingId;
+        } else {
+            LibBorrowing.addAuctionLoan(s, borrowingId, loanId, a.loanCap);
+        }
+        ++a.loansOpened;
+        emit RateAuctionLoanOpened(auctionId, bidId, loanId, b.bidder, amount, collateral, rateBps, borrowingId);
+    }
+
+    /// @dev What the close filled of a bid: all of it below the clearing step
+    ///      (a higher step index is a lower rate), its written fill on it,
+    ///      nothing above it.
+    function _fillOf(LibVaipakam.RateAuction storage a, LibVaipakam.AuctionBid storage b)
+        private
+        view
+        returns (uint256)
+    {
+        if (b.step > a.clearingStep) return b.amount;
+        if (b.step == a.clearingStep) return b.fill;
+        return 0;
+    }
+
+    /// @dev The lender part of one loan, at exactly the auction's rate, term
+    ///      and repayment shape, with interest by time; the borrower part is
+    ///      the same terms with its type and integrator changed. Both are
+    ///      single-fill and matched in the same call.
+    function _part(LibVaipakam.RateAuction storage a, uint256 amount, uint256 rateBps, uint256 collateral)
+        private
+        view
+        returns (LibVaipakam.CreateOfferParams memory p)
+    {
+        p.offerType = LibVaipakam.OfferType.Lender;
+        p.lendingAsset = a.lendingAsset;
+        p.amount = amount;
+        p.amountMax = amount;
+        p.interestRateBps = rateBps;
+        p.interestRateBpsMax = rateBps;
+        p.collateralAsset = a.collateralAsset;
+        p.collateralAmount = collateral;
+        p.collateralAmountMax = collateral;
+        p.durationDays = a.termDays;
+        p.assetType = LibVaipakam.AssetType.ERC20;
+        p.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        p.prepayAsset = a.lendingAsset; // unused for an ERC-20 loan; non-zero placeholder
+        p.creatorRiskAndTermsConsent = true; // given at the open and at the bid
+        p.rateFarFromAverageAcknowledged = true; // the rate was checked at the open and the bid
+        p.fillMode = LibVaipakam.FillMode.Partial;
+        p.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
+        p.allowsPartialRepay = a.allowsPartialRepay;
     }
 
     // ─── Release ──────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibRateAuction} from "./LibRateAuction.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
@@ -209,6 +210,50 @@ library LibBorrowing {
     ///         may add and whether the loan may carry the borrowing's
     ///         settings; this checks the loan and the pair.
     function add(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal {
+        _add(s, b, loanId, cap(s), keptPlaces(s, b));
+    }
+
+    /// @notice #4132 AUC-056b — add a rate auction's loan to the borrowing
+    ///         its first loan opened: under the cap recorded at the auction's
+    ///         open even if the cap was lowered since, into one of the places
+    ///         the borrowing keeps for the auction.
+    function addAuctionLoan(LibVaipakam.Storage storage s, uint256 b, uint256 loanId, uint256 capAtOpen) internal {
+        uint256 c = cap(s);
+        if (capAtOpen > c) c = capAtOpen;
+        _add(s, b, loanId, c, 0);
+    }
+
+    /// @notice #4132 AUC-062 — open the borrowing for a rate auction's first
+    ///         loan, owned by its borrower-position holder; it keeps a place
+    ///         for each of the auction's loans still to open until the end
+    ///         time ({keptPlaces}).
+    function openForAuction(LibVaipakam.Storage storage s, uint256 loanId, uint256 auctionId, uint256 capAtOpen)
+        internal
+        returns (uint256 b)
+    {
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
+        if (holder == address(0)) revert BorrowingLoanNotEligible(loanId);
+        b = open(s, holder, loan.principalAsset, loan.collateralAsset);
+        s.borrowings[b].rateAuctionId = auctionId;
+        addAuctionLoan(s, b, loanId, capAtOpen);
+    }
+
+    /// @notice #4132 AUC-056b — the places borrowing `b` keeps for the rate
+    ///         auction it was opened for: one for each of its loans not yet
+    ///         opened, until the auction's end time. An add of any other loan
+    ///         must leave them free.
+    function keptPlaces(LibVaipakam.Storage storage s, uint256 b) internal view returns (uint256) {
+        uint256 auctionId = s.borrowings[b].rateAuctionId;
+        if (auctionId == 0) return 0;
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        if (LibRateAuction.ended(a)) return 0;
+        return a.loansToFill - a.loansOpened;
+    }
+
+    /// @dev The add itself: `c` the cap that applies, `kept` the places the
+    ///      list must leave free for others.
+    function _add(LibVaipakam.Storage storage s, uint256 b, uint256 loanId, uint256 c, uint256 kept) private {
         requireEligible(s, b, loanId);
         prune(s, b);
         LibVaipakam.Borrowing storage br = s.borrowings[b];
@@ -217,8 +262,7 @@ library LibBorrowing {
             // Already listed (pruning kept it, so it still counts here).
             if (br.loans[i] == loanId) return;
         }
-        uint256 c = cap(s);
-        if (n >= c) revert BorrowingFull(b, c);
+        if (n + kept >= c) revert BorrowingFull(b, c);
         br.loans.push(loanId);
         s.borrowingOf[loanId] = b;
         LibVaipakam.BorrowingEntry storage e = s.borrowingEntry[loanId];

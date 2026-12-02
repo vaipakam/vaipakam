@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibRateAuction} from "../libraries/LibRateAuction.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {LibAccessControl, DiamondAccessControl} from
     "../libraries/LibAccessControl.sol";
@@ -507,10 +508,17 @@ contract RiskAccessFacet is DiamondAccessControl {
     /// @dev    The one runtime copy of {LibRiskAccess.assertActorMayTransact}
     ///         loan creation reaches: `LoanFacet` self-calls it for the offer's
     ///         creator, the accepting party and a sale's buyer, so it carries
-    ///         no copy of the rule (EIP-170). A view, so anyone may ask it; it
-    ///         reverts or returns nothing.
+    ///         no copy of the rule (EIP-170). Offer creation
+    ///         (`LibOfferCreate`) and the match gate (`RiskPreviewFacet`) ask it
+    ///         too. A view, so anyone may ask it; it reverts or returns nothing.
+    ///         While a rate auction's loan is opening, a party of that loan is
+    ///         held to the standing it recorded when it committed, not its
+    ///         live one (#4132 AUC-065): the one place that exception lives.
     function requireActorMayTransact(address actor, LibRiskAccess.PairId calldata p) external view {
-        LibRiskAccess.assertActorMayTransact(LibVaipakam.storageSlot(), actor, p);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        (bool committed, uint8 standing) = LibRateAuction.committedParty(s, actor);
+        if (committed) LibRateAuction.requireCommittedStanding(actor, standing, p);
+        else LibRiskAccess.assertActorMayTransact(s, actor, p);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────────
