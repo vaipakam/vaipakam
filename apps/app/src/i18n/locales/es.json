@@ -4574,6 +4574,7 @@
       "withheld": "No hay actividad suficiente para mostrarlo: se publicaron menos de {{min}} ofertas.",
       "notComputed": "Aún no hay cifra para este par: aquí no se ha contado ninguna oferta de prestamista.",
       "behind": "El índice de esta red va con retraso, así que no se muestra ninguna cifra.",
+      "historyIncomplete": "No se muestra: el registro de ofertas de prestamistas de esta red no llega al inicio de este periodo, así que sus recuentos estarían incompletos.",
       "unavailable": "No se pudo leer la cifra en este momento.",
       "malformed": "La cifra llegó en una forma que la app no puede comprobar, así que no se muestra.",
       "leftOut": "No contadas: {{oneAddress}} ofertas cuya primera cobertura la tomó la misma billetera que las publicó, ofertas creadas en el momento de cubrirse, y ofertas de venta, compensación y refinanciación.",

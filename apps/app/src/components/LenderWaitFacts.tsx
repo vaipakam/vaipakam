@@ -6,8 +6,9 @@
  * the offers that filled. Never a forecast, an expected time or a ranking.
  *
  * Every state the answer can carry is stated as itself: below the minimum,
- * not yet computed, the index behind, the read unavailable, or an answer the
- * shared parser refused. None of them shows a number.
+ * not yet computed, the index behind, a window reaching before the index's
+ * complete record, the read unavailable, or an answer the shared parser
+ * refused. None of them shows a number.
  */
 import { useQuery } from '@tanstack/react-query';
 import type { LenderWaitWindow } from '@vaipakam/lib/lenderWaitAnswer';
@@ -35,6 +36,7 @@ function WindowFacts({ w, minPosted }: { w: LenderWaitWindow; minPosted: number 
   let body: React.ReactNode;
   if (w.state === 'indexer-behind') body = <p className="muted">{t.behind}</p>;
   else if (w.state === 'not-computed') body = <p className="muted">{t.notComputed}</p>;
+  else if (w.state === 'history-incomplete') body = <p className="muted">{t.historyIncomplete}</p>;
   else {
     body = (
       <>

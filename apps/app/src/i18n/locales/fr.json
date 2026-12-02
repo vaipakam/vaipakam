@@ -4574,6 +4574,7 @@
       "withheld": "Pas assez d’activité pour l’afficher : moins de {{min}} offres ont été publiées.",
       "notComputed": "Pas encore de chiffre pour cette paire : aucune offre de prêteur n’y a été comptée.",
       "behind": "L’index de ce réseau est en retard, aucun chiffre n’est donc affiché.",
+      "historyIncomplete": "Non affiché : l’historique des offres de prêteurs sur ce réseau ne remonte pas au début de cette période, ses décomptes seraient donc incomplets.",
       "unavailable": "Le chiffre n’a pas pu être lu pour le moment.",
       "malformed": "Le chiffre est revenu sous une forme que l’app ne peut pas vérifier ; il n’est donc pas affiché.",
       "leftOut": "Non comptées : {{oneAddress}} offres dont la première exécution a été prise par le portefeuille qui les avait publiées, les offres créées au moment de leur exécution, et les offres de vente, de compensation et de refinancement.",

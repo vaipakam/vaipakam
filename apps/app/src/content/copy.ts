@@ -7768,6 +7768,8 @@ const copySource = {
     withheld: tmpl('Not enough activity to show: fewer than {{min}} offers were posted.', ['min']),
     notComputed: 'No figure for this pair yet: no lender offer has been counted here.',
     behind: 'This network’s index is behind, so no figure is shown.',
+    historyIncomplete:
+      'Not shown: this network’s record of lender offers does not reach back to the start of this window, so its counts would be incomplete.',
     unavailable: 'The figure could not be read right now.',
     malformed: 'The figure came back in a form the app cannot check, so it is not shown.',
     leftOut: tmpl(

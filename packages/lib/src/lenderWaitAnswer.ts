@@ -30,8 +30,10 @@ export const LENDER_WAIT_WINDOWS = [30, 90] as const;
  *  - `not-computed`: the pass has not written this pair (no offer posted in
  *    either window, or the pass has not run since one was).
  *  - `indexer-behind`: the network's index or the pass is behind; no figure.
+ *  - `history-incomplete`: the index does not hold every offer posted in this
+ *    window (it holds them from `historyFrom`); no counts and no figure.
  */
-export type LenderWaitState = 'shown' | 'withheld' | 'not-computed' | 'indexer-behind';
+export type LenderWaitState = 'shown' | 'withheld' | 'not-computed' | 'indexer-behind' | 'history-incomplete';
 
 /** Why a window shows no number. */
 export type LenderWaitReason = 'not-enough-activity';
@@ -79,6 +81,8 @@ export interface LenderWaitAnswer {
   day: number | null;
   /** When the pass computed it, unix seconds, or null. */
   asOf: number | null;
+  /** From when the index holds every lender offer on this network, unix seconds, or null when not yet known. */
+  historyFrom: number | null;
   rule: LenderWaitRule;
   windows: LenderWaitWindow[];
 }
@@ -100,7 +104,7 @@ export class LenderWaitAnswerError extends Error {
   }
 }
 
-const STATES: readonly LenderWaitState[] = ['shown', 'withheld', 'not-computed', 'indexer-behind'];
+const STATES: readonly LenderWaitState[] = ['shown', 'withheld', 'not-computed', 'indexer-behind', 'history-incomplete'];
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -151,6 +155,11 @@ function parseWindow(v: unknown, i: number): LenderWaitWindow {
     p75Sec: secOrNull(v.p75Sec, `${p}.p75Sec`),
   };
   if (w.filled + w.cancelled + w.expired + w.open !== w.posted) throw new LenderWaitAnswerError(`${p}.counts`);
+  // A window with no figure states no counts either: they would be counts of
+  // a history the index does not hold, or has not caught up with.
+  if (state === 'not-computed' || state === 'indexer-behind' || state === 'history-incomplete') {
+    if (w.posted + w.oneAddress + w.lenders !== 0) throw new LenderWaitAnswerError(`${p}.counts`);
+  }
   // A time is stated only on a shown window with a fill; never on any other.
   const timed = state === 'shown' && w.filled > 0;
   for (const k of ['p25Sec', 'medianSec', 'p75Sec'] as const) {
@@ -188,6 +197,7 @@ export function parseLenderWaitAnswer(body: unknown, want?: LenderWaitScope): Le
     notice: LENDER_WAIT_NOTICE,
     day: body.day === null ? null : count(body.day, 'day'),
     asOf: body.asOf === null ? null : count(body.asOf, 'asOf'),
+    historyFrom: body.historyFrom === null ? null : count(body.historyFrom, 'historyFrom'),
     rule: parseRule(body.rule),
     windows,
   };
