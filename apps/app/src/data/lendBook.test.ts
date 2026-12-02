@@ -79,8 +79,10 @@ describe('ladderRows', () => {
     expect(l.rows.map((r) => [r.rateBps, r.atLeast, r.autoLend, r.instant, r.offers, r.signed, r.total, r.cumulative])).toEqual([
       [700, false, 0n, 0n, 25n, 0n, 25n, 25n],
       [800, false, 600n, 600n, 50n, 0n, 650n, 675n],
-      [800, true, 100n, 0n, 0n, 0n, 100n, 775n],
+      // A linked level is never in a running total: its rate may be above later rows'.
+      [800, true, 100n, 0n, 0n, 0n, 100n, 675n],
     ]);
+    expect(l.linked).toBe(100n);
     expect(l.left).toEqual({ autoLend: false, offers: false, signed: true });
     expect(l.lenders).toBe(2);
     // Over 30 days: no slot lends that long and no offer sits there.

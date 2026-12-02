@@ -4656,7 +4656,11 @@
       "autoLendUnknown": "无法读取 Auto-lend 是否开启。",
       "instantOn": "此网络已开启即时市场。它只服务两种资产都在网络蓝筹列表上的交易对，此视图不核对这一点。",
       "instantOff": "此网络已关闭即时市场，因此现在没有槽位满足即时借款。",
-      "instantUnknown": "无法读取即时市场是否开启。"
+      "instantUnknown": "无法读取即时市场是否开启。",
+      "matchingOn": "此网络的撮合已开启。",
+      "matchingOff": "此网络的撮合已关闭，因此 Auto-lend 槽位和即时市场目前都不会放贷。",
+      "matchingUnknown": "无法读取撮合是否开启。",
+      "linkedOutOfDepth": "“至少”行中的 {{amount}} 不计入累计总额和图表：其利率可能高于其后列出的利率。"
     },
     "lenderWait": {
       "title": "此交易对上出借方报价的结果",

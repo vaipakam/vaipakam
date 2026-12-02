@@ -16,7 +16,10 @@
  *     unfilled amount.
  *
  * Until the chain's Auto-lend book is seeded from history the answer is
- * `lend-book-building` (503), never a thin book. A source with more rows
+ * `lend-book-building` (503), never a thin book. While any row it reads
+ * holds an event past the scan cursor (a pass in progress, or one stopped
+ * part-way), the answer is `lend-book-catching-up` (503): every figure is
+ * stated as of the cursor, so none may come from a later block. A source with more rows
  * than its cap is answered `too-many` rather than from part of it.
  *
  * Windows, expiries and terms are judged at the later of the server clock and
@@ -159,10 +162,20 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                   WHERE a.chain_id = c.chain_id AND a.block_number <= c.last_block AND a.block_at IS NOT NULL
                   ORDER BY a.block_number DESC LIMIT 1) AS chain_time,
                 (SELECT 1 FROM indexer_cursor s WHERE s.chain_id = c.chain_id AND s.kind = ?1) AS seeded,
-                (SELECT w.last_block FROM indexer_cursor w WHERE w.chain_id = c.chain_id AND w.kind = ?2) AS ingested_before
+                (SELECT w.last_block FROM indexer_cursor w WHERE w.chain_id = c.chain_id AND w.kind = ?2) AS ingested_before,
+                MAX(
+                  COALESCE((SELECT MAX(x.last_event_block) FROM auto_lend_slot x
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1),
+                  COALESCE((SELECT MAX(x.last_event_block) FROM lending_balance x
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5), -1),
+                  COALESCE((SELECT MAX(x.last_event_block) FROM offers x
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1),
+                  COALESCE((SELECT MAX(x.last_event_block) FROM signed_offers x
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1)
+                ) AS written_through
            FROM indexer_cursor c
           WHERE c.chain_id = ?3 AND c.kind = ?4`,
-      ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND),
+      ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, collateralAsset),
       env.DB.prepare(
         `SELECT owner, slot, min_rate_bps, link_kind, max_exposure, live, min_fill, max_duration_days,
                 lend_until, instant_fills, instant_block, instant_log, terms_block, terms_log
@@ -199,13 +212,34 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
     ]);
     const state = stateRes.results?.[0] as
-      | { last_block: number; chain_time: number | null; seeded: number | null; ingested_before: number | null }
+      | {
+          last_block: number;
+          chain_time: number | null;
+          seeded: number | null;
+          ingested_before: number | null;
+          written_through: number;
+        }
       | undefined;
     if (!state || state.seeded !== 1) {
       return json(
         {
           error: 'lend-book-building',
           reason: 'The Auto-lend book for this network is still being filled from the events already indexed, so a ladder now could leave slots out.',
+        },
+        503,
+        'no-store',
+      );
+    }
+    // The scan writes these rows block by block and moves its cursor only
+    // when its window is done, so mid-pass (or after a pass that stopped
+    // part-way) a row can hold an event later than the cursor. The answer is
+    // stated as of the cursor, so it is withheld until the cursor reaches
+    // every event the rows hold, never shown as facts at a block they are not.
+    if (state.written_through > state.last_block) {
+      return json(
+        {
+          error: 'lend-book-catching-up',
+          reason: 'The index has recorded events past the block it has finished scanning, so the figures are held back until the scan reaches them.',
         },
         503,
         'no-store',

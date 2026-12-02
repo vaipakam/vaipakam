@@ -4656,7 +4656,11 @@
       "autoLendUnknown": "Ob Auto-lend eingeschaltet ist, konnte nicht gelesen werden.",
       "instantOn": "Der Sofortmarkt ist in diesem Netzwerk eingeschaltet. Er bedient nur Paare, deren beide Assets auf der Blue-Chip-Liste des Netzwerks stehen; diese Ansicht prüft das nicht.",
       "instantOff": "Der Sofortmarkt ist in diesem Netzwerk ausgeschaltet, daher bedient gerade kein Slot Sofort-Kredite.",
-      "instantUnknown": "Ob der Sofortmarkt eingeschaltet ist, konnte nicht gelesen werden."
+      "instantUnknown": "Ob der Sofortmarkt eingeschaltet ist, konnte nicht gelesen werden.",
+      "matchingOn": "Das Matching ist in diesem Netzwerk eingeschaltet.",
+      "matchingOff": "Das Matching ist in diesem Netzwerk ausgeschaltet, daher werden gerade weder Auto-lend-Slots noch der Sofortmarkt bedient.",
+      "matchingUnknown": "Ob das Matching eingeschaltet ist, konnte nicht gelesen werden.",
+      "linkedOutOfDepth": "{{amount}} in „mindestens“-Zeilen ist in den laufenden Summen und im Diagramm nicht enthalten: Der Zins kann über den danach aufgeführten Zinsen liegen."
     },
     "lenderWait": {
       "title": "Wie es Kreditgeber-Angeboten auf diesem Paar erging",

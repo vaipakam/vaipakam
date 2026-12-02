@@ -4656,7 +4656,11 @@
       "autoLendUnknown": "No se pudo leer si Auto-lend está activado.",
       "instantOn": "El mercado instantáneo está activado en esta red. Solo atiende pares cuyos dos activos están en la lista blue-chip de la red, algo que esta vista no comprueba.",
       "instantOff": "El mercado instantáneo está desactivado en esta red, así que ningún slot atiende préstamos instantáneos ahora.",
-      "instantUnknown": "No se pudo leer si el mercado instantáneo está activado."
+      "instantUnknown": "No se pudo leer si el mercado instantáneo está activado.",
+      "matchingOn": "El emparejamiento está activado en esta red.",
+      "matchingOff": "El emparejamiento está desactivado en esta red, así que ni los espacios Auto-lend ni el mercado instantáneo prestan ahora.",
+      "matchingUnknown": "No se pudo leer si el emparejamiento está activado.",
+      "linkedOutOfDepth": "{{amount}} en filas «como mínimo» queda fuera de los totales acumulados y del gráfico: su tasa puede ser mayor que las tasas que siguen."
     },
     "lenderWait": {
       "title": "Cómo les fue a las ofertas de prestamistas en este par",

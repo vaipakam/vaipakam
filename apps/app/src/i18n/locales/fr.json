@@ -4656,7 +4656,11 @@
       "autoLendUnknown": "Impossible de lire si Auto-lend est activé.",
       "instantOn": "Le marché instantané est activé sur ce réseau. Il ne sert que les paires dont les deux actifs figurent sur la liste blue-chip du réseau, ce que cette vue ne vérifie pas.",
       "instantOff": "Le marché instantané est désactivé sur ce réseau, aucun créneau ne sert donc d’emprunt instantané maintenant.",
-      "instantUnknown": "Impossible de lire si le marché instantané est activé."
+      "instantUnknown": "Impossible de lire si le marché instantané est activé.",
+      "matchingOn": "Le rapprochement est activé sur ce réseau.",
+      "matchingOff": "Le rapprochement est désactivé sur ce réseau : ni les créneaux Auto-lend ni le marché instantané ne servent de prêt pour le moment.",
+      "matchingUnknown": "Impossible de lire si le rapprochement est activé.",
+      "linkedOutOfDepth": "{{amount}} dans les lignes « au moins » est exclu des totaux cumulés et du graphique : son taux peut dépasser les taux listés ensuite."
     },
     "lenderWait": {
       "title": "Ce qu’il est advenu des offres de prêteurs sur cette paire",

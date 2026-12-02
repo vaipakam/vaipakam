@@ -280,6 +280,39 @@ describe('seedAutoLendBook', () => {
     expect(t.slots()[0]).toMatchObject({ live: '501', live_log: 1 });
   });
 
+  it('stays inside its stated cost when a page carries every kind of book event', async () => {
+    const t = db();
+    // Block 5 alone fills more than a page with all five groups (the whole-block read path);
+    // block 6 carries all five again and ends the seed (the mark and the progress delete).
+    const mixed = (b: number, from: number) =>
+      [terms(b), link(b, 1, 50), live(b, 7n), instant(b, true), balance(b, 9n, 9n)].map(
+        (l, i) => [b, from + i, l.eventName, asJson(l.args)] as [number, number, string, object],
+      );
+    const rows: Array<[number, number, string, object]> = [];
+    for (let k = 0; k < 101; k++) rows.push(...mixed(5, k * 5));
+    rows.push(...mixed(6, 0));
+    record(t, rows);
+    let prepared = 0;
+    const d1 = new Proxy(t.h.d1, {
+      get(target, prop, recv) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            prepared++;
+            return (target as unknown as { prepare: (q: string) => unknown }).prepare(sql);
+          };
+        }
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    }) as unknown as Parameters<typeof seedAutoLendBook>[0];
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 505, through: 5 });
+    expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
+    prepared = 0;
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 5 });
+    expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
+    expect(mark(t, BOOK_SEED_CURSOR_KIND)).toBe(1_000);
+  });
+
   it('reads a page lying wholly inside one block in full', async () => {
     const t = db();
     const rows: Array<[number, number, string, object]> = [];
@@ -331,6 +364,20 @@ describe('GET /market/lend-book', () => {
     const res = await handleLendBook(new Request(url()), t.env);
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: string }).error).toBe('lend-book-building');
+  });
+
+  it('holds the answer back while a row holds an event past the scan cursor', async () => {
+    const t = setup();
+    // A pass wrote block 1_500's events but has not moved its cursor (1_000) yet.
+    await recordAutoLendBook(t.d1, CHAIN, [slotTerms(1_500, { minRateBps: 700 })], NOW);
+    const held = await handleLendBook(new Request(url()), t.env);
+    expect(held.status).toBe(503);
+    expect(((await held.json()) as { error: string }).error).toBe('lend-book-catching-up');
+    t.h.db.prepare('UPDATE indexer_cursor SET last_block = ? WHERE chain_id = ? AND kind = ?').run(1_500, CHAIN, CURSOR_KIND);
+    const res = await handleLendBook(new Request(url()), t.env);
+    expect(res.status).toBe(200);
+    const a = parseLendBookAnswer(await res.json(), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
+    expect(a.asOf.block).toBe(1_500);
   });
 
   it('states each range, counts an owner balance once, and names no lender', async () => {

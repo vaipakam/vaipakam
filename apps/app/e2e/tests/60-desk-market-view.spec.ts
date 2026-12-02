@@ -10,7 +10,8 @@
  *
  *   1. Advanced: per-source columns, the "at least" row of a linked slot,
  *      the slots' longest term and instant part, the as-of block, the depth
- *      chart, both switch lines, and a range no slot reaches reading empty.
+ *      chart, the three switch lines, the linked slot kept out of the running
+ *      total, and a range no slot reaches reading empty.
  *   2. Basic: the simple view (rate, amount, running total), no per-source
  *      columns.
  *   3. An answer the shared parser refuses is stated, never rendered.
@@ -106,6 +107,10 @@ test('the market view states each source by term range, with its source and time
   await expect(view.getByTestId('market-depth')).toBeVisible();
   await expect(view.getByTestId('market-switch-auto-lend')).toContainText(/Auto-lend is (on|off) for this network|could not be read/);
   await expect(view.getByTestId('market-switch-instant')).toContainText(/instant market is (on|off) for this network|could not be read/);
+  await expect(view.getByTestId('market-switch-matching')).toContainText(/Matching is (on|off) for this network|could not be read/);
+  // The linked slot's money is stated beside the running totals, never in them.
+  await expect(rows.nth(2).locator('td').last()).toHaveText('—');
+  await expect(view.getByTestId('market-linked-note')).toContainText('left out of the running totals');
 
   // No slot lends past 60 days and no offer sits there.
   await view.getByRole('button', { name: '91–180 days', exact: true }).click();

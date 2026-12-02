@@ -271,9 +271,11 @@ export const BOOK_SEED_CURSOR_KIND = 'auto_lend_book_seed';
 export const BOOK_SEED_PROGRESS_KIND = 'auto_lend_book_seed_progress';
 /** Book events replayed in one pass at most. */
 export const BOOK_SEED_PAGE = 500;
-/** What one seed pass costs at most: the state read, the page read, one more
- *  read when a whole page falls in one block, and the write batch. */
-export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 5 };
+/** What one seed pass costs at most, counted per statement as D1 meters a
+ *  batch: the state read and the page read (2); then either the whole-block
+ *  read, the five group upserts and the progress write (7), or the five
+ *  upserts, the seeded mark and the progress delete (7). Nine either way. */
+export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 9 };
 
 export type BookSeedStep =
   | { state: 'seeded' }

@@ -3987,7 +3987,11 @@
       "autoLendUnknown": "Whether Auto-lend is switched on could not be read.",
       "instantOn": "The instant market is on for this network. It serves only pairs whose two assets are both on the network’s blue-chip list, which this view does not check.",
       "instantOff": "The instant market is off for this network, so no slot fills instant borrowing now.",
-      "instantUnknown": "Whether the instant market is switched on could not be read."
+      "instantUnknown": "Whether the instant market is switched on could not be read.",
+      "matchingOn": "Matching is on for this network.",
+      "matchingOff": "Matching is off for this network, so neither Auto-lend slots nor the instant market fill now.",
+      "matchingUnknown": "Whether matching is switched on could not be read.",
+      "linkedOutOfDepth": "{{amount}} in “at least” rows is left out of the running totals and the chart: its rate may be above the rates listed after it."
     },
     "lenderWait": {
       "title": "How lender offers on this pair fared",

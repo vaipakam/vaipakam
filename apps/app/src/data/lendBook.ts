@@ -28,6 +28,7 @@ import {
 import { useActiveChain } from '../chain/useActiveChain';
 import { idleAware } from '../lib/idle';
 import { getJson } from './indexer';
+import { usePartialFillEnabled } from './protocol';
 import type { DeskPair } from './desk';
 
 /** What the view can say: the checked answer, or why there is none. */
@@ -78,8 +79,12 @@ export function useLendBook(pair: DeskPair | null) {
 /** A switch as the chain reports it: on, off, or not known (read failed or pending). */
 export type SwitchState = 'on' | 'off' | 'unknown';
 
-/** The Auto-lend and instant-market switches, read from the Diamond. */
-export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState } {
+/** The three switches that decide whether the shown money can fill, read
+ *  from the Diamond: Auto-lend, the instant market, and matching (the
+ *  partial-fill switch). With matching off, neither a slot nor the instant
+ *  market fills, whatever the other two say. */
+export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState; matching: SwitchState } {
+  const matching = usePartialFillEnabled();
   const { readChain } = useActiveChain();
   const intent = useReadContract({
     chainId: readChain.chainId,
@@ -97,7 +102,7 @@ export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState
   });
   const flag = (v: unknown): SwitchState => (v === true ? 'on' : v === false ? 'off' : 'unknown');
   const instantOn = Array.isArray(instant.data) ? (instant.data as readonly unknown[])[0] : undefined;
-  return { autoLend: flag(intent.data), instant: flag(instantOn) };
+  return { autoLend: flag(intent.data), instant: flag(instantOn), matching: flag(matching.data) };
 }
 
 /** One rate on the market view's ladder: each source's amount, their sum
@@ -117,6 +122,10 @@ export interface MarketLadderRow {
   signed: bigint;
   signedCount: number;
   total: bigint;
+  /** The running total of FIRM money at this rate or lower: rows at a fixed
+   *  rate only. A linked ("at least") row's money is never added, because
+   *  its rate may be above any later row's; on that row this is the firm
+   *  total of the rows before it. */
   cumulative: bigint;
 }
 
@@ -127,6 +136,8 @@ export interface MarketLadder {
   left: { autoLend: boolean; offers: boolean; signed: boolean };
   idleSlots: number;
   lenders: number;
+  /** Money in linked ("at least") rows: kept out of every running total. */
+  linked: bigint;
 }
 
 /**
@@ -183,9 +194,11 @@ export function ladderRows(answer: LendBookAnswer, range: TermRangeKey): MarketL
   }
   const out = [...rows.values()].sort((a, b) => a.rateBps - b.rateBps || Number(a.atLeast) - Number(b.atLeast));
   let run = 0n;
+  let linked = 0n;
   for (const r of out) {
     r.total = r.autoLend + r.offers + r.signed;
-    run += r.total;
+    if (r.atLeast) linked += r.total;
+    else run += r.total;
     r.cumulative = run;
   }
   return {
@@ -197,5 +210,6 @@ export function ladderRows(answer: LendBookAnswer, range: TermRangeKey): MarketL
     },
     idleSlots,
     lenders,
+    linked,
   };
 }

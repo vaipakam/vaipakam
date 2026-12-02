@@ -11,7 +11,9 @@
  *
  * Every state is stated as itself: loading, unavailable, a malformed answer,
  * a source too large to read, the index behind, and both switches off or
- * unknown. None of them shows a number it cannot back.
+ * unknown. None of them shows a number it cannot back. The running total
+ * and the chart count fixed-rate money only: a linked slot's rate may be
+ * above any later row's, so its money is stated beside them, never in them.
  */
 import { useState } from 'react';
 import { TERM_RANGES, type TermRangeKey } from '@vaipakam/lib/lendBookAnswer';
@@ -27,7 +29,9 @@ function amountText(v: bigint, decimals: number | undefined, symbol: string | un
   return `${formatTokenAmount(v, decimals)}${symbol ? ` ${symbol}` : ''}`;
 }
 
-/** The depth chart: one bar per ladder row, its length the running total. */
+/** The depth chart: one bar per fixed-rate ladder row, its length the
+ *  running total of fixed-rate money at that rate or lower. Linked ("at
+ *  least") rows are left out, and the view says how much they hold. */
 export function DepthChart({
   rows,
   decimals,
@@ -38,7 +42,9 @@ export function DepthChart({
   symbol: string | undefined;
 }) {
   const t = copy.deskMarket;
-  const last = rows[rows.length - 1];
+  // Firm rows only: a linked ("at least") row's money is in no running total.
+  const firm = rows.filter((r) => !r.atLeast);
+  const last = firm[firm.length - 1];
   if (!last || last.cumulative === 0n) return null;
   const max = last.cumulative;
   // Widths in tenths of a percent, so a small level still shows as a sliver.
@@ -48,11 +54,9 @@ export function DepthChart({
       <figcaption className="muted" style={{ marginBottom: 6 }}>
         {t.depthCaption}
       </figcaption>
-      {rows.map((r) => (
-        <div key={`${r.rateBps}:${r.atLeast}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-          <span style={{ minWidth: 92 }}>
-            {r.atLeast ? t.atLeast(formatBpsAsPercent(r.rateBps)) : formatBpsAsPercent(r.rateBps)}
-          </span>
+      {firm.map((r) => (
+        <div key={r.rateBps} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <span style={{ minWidth: 92 }}>{formatBpsAsPercent(r.rateBps)}</span>
           <span
             aria-hidden="true"
             style={{
@@ -172,7 +176,7 @@ export function MarketView({
                         <td>{r.signedCount > 0 ? `${amountText(r.signed, decimals, symbol)} · ${t.offerCount(r.signedCount)}` : '—'}</td>
                       </>
                     )}
-                    <td>{amountText(r.cumulative, decimals, symbol)}</td>
+                    <td>{r.atLeast ? '—' : amountText(r.cumulative, decimals, symbol)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -180,6 +184,11 @@ export function MarketView({
           </div>
         )}
         {ladder.rows.length > ROWS_SHOWN ? <p className="muted">{t.moreRows(ladder.rows.length - ROWS_SHOWN)}</p> : null}
+        {ladder.linked > 0n ? (
+          <p className="muted" data-testid="market-linked-note">
+            {t.linkedOutOfDepth(amountText(ladder.linked, decimals, symbol))}
+          </p>
+        ) : null}
         {ladder.lenders > 0 ? <p className="muted">{t.lenders(ladder.lenders)}</p> : null}
         {ladder.idleSlots > 0 ? <p className="muted">{t.idleSlots(ladder.idleSlots)}</p> : null}
         {!simple ? <DepthChart rows={shown} decimals={decimals} symbol={symbol} /> : null}
@@ -217,6 +226,9 @@ export function MarketView({
         <li>{t.ruleOffers}</li>
         <li data-testid="market-switch-auto-lend">
           {switches.autoLend === 'on' ? t.autoLendOn : switches.autoLend === 'off' ? t.autoLendOff : t.autoLendUnknown}
+        </li>
+        <li data-testid="market-switch-matching">
+          {switches.matching === 'on' ? t.matchingOn : switches.matching === 'off' ? t.matchingOff : t.matchingUnknown}
         </li>
         <li data-testid="market-switch-instant">
           {switches.instant === 'on' ? t.instantOn : switches.instant === 'off' ? t.instantOff : t.instantUnknown}
