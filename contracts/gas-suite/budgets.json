@@ -62,9 +62,9 @@
       "gas": 12621000,
       "reason": "instant borrow taking 2 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
     },
-    "instant_borrow_4": {
-      "gas": 23649000,
-      "reason": "instant borrow taking 4 Auto-lend slots, each its own loan, on a 32M-gas network (the only kind that admits four fills); measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
+    "instant_borrow_3": {
+      "gas": 18135000,
+      "reason": "instant borrow taking 3 Auto-lend slots, each its own loan, on a 32M-gas network (the most fills any network admits since #3851 stage 0 set the fill cost to 7.5M); set 2026-12-02 midway between the 2-source and the old 4-source budgets, both taken on the same meter, so no row is raised"
     },
     "instruction_reserve_fund": {
       "gas": 210000,
@@ -164,12 +164,12 @@
     "sources": [
       1,
       2,
-      4,
+      3,
       8
     ],
     "headroom": 0.8,
     "maxSources": 0,
-    "deployBound": 2,
+    "deployBound": 1,
     "guardReadBudget": 500000,
     "_guardReadBudgetWhy": "Design re-ruling 2026-11-22 (instant borrow source cap): the gas the Diamond hands each guard read (LibPriceGuard GUARD_READ_GAS). Handed, not spent: unused gas comes back. The transaction must still hold it once for its last read, so the rule adds it once per transaction.",
     "guardSourceCosts": {

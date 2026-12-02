@@ -51,18 +51,21 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         _instantBorrow(1);
     }
 
+    /// @dev Two fills need a 32M-gas network since #3851 stage 0 set the
+    ///      fill bound to one under EIP-7825, so this runs on Arbitrum's id.
     function test_gas_instant_borrow_2() public {
+        vm.chainId(42161);
         _instantBorrow(2);
     }
 
     /// @dev The protocol bounds the fills of one instant borrow by the
-    ///      network's per-transaction gas limit (#3811): two fills on an
-    ///      EIP-7825 network, five on a 32M one. Four fills are measured where
-    ///      they can happen, on Arbitrum's chain id; more than five never can,
-    ///      so no larger case is measured.
-    function test_gas_instant_borrow_4() public {
+    ///      network's per-transaction gas limit (#3811): since #3851 stage 0,
+    ///      one fill on an EIP-7825 network and three on a 32M one. Three
+    ///      fills are measured where they can happen, on Arbitrum's chain id;
+    ///      more never can, so no larger case is measured.
+    function test_gas_instant_borrow_3() public {
         vm.chainId(42161);
-        _instantBorrow(4);
+        _instantBorrow(3);
     }
 
     /// @dev `n` Auto-lend slots of {SLOT_SIZE}, each one rate step dearer,

@@ -155,6 +155,8 @@ contract InstantMarketTest is InstantMarketBase {
     ///      loans share a group, and the ledger counts them as instant and
     ///      slot-lent.
     function test_fillsSlotsInOrderAtEachSlotsRate() public {
+        // Two fills need a 32M-gas network since #3851 stage 0 (one fill under EIP-7825).
+        vm.chainId(42161);
         _slot(lender, 500, 1000 ether, true);
         _slot(lender2, 600, 1000 ether, true);
         _age();
@@ -197,6 +199,8 @@ contract InstantMarketTest is InstantMarketBase {
     ///      lending balance. The second fill is sized from what the first left,
     ///      never from the balance as it stood before the call.
     function test_twoSlotsOfOneLender_secondSizedFromWhatTheFirstLeft() public {
+        // Two fills need a 32M-gas network since #3851 stage 0 (one fill under EIP-7825).
+        vm.chainId(42161);
         for (uint8 i; i < 2; ++i) {
             vm.prank(lender);
             LenderIntentFacet(address(diamond)).setLenderIntent(
@@ -261,6 +265,8 @@ contract InstantMarketTest is InstantMarketBase {
     ///      exactly what the treasury received, for a slot fill and an offer
     ///      fill alike.
     function test3360_keptFee_noMatcher_wholeFeeKept() public {
+        // Two fills need a 32M-gas network since #3851 stage 0 (one fill under EIP-7825).
+        vm.chainId(42161);
         _slot(lender, 500, 1000 ether, true);
         uint256 offerId = _lenderOffer(lender2, 550, false);
         _age();
@@ -655,16 +661,12 @@ contract InstantMarketTest is InstantMarketBase {
             vm.startPrank(owner);
             vm.expectRevert(
                 abi.encodeWithSelector(
-                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), limit + 1, 2, limit
+                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), limit + 1, 1, limit
                 )
             );
             // forge-lint: disable-next-line(unsafe-typecast)
             InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit + 1));
-            vm.expectRevert(
-                abi.encodeWithSelector(
-                    IVaipakamErrors.ParameterOutOfRange.selector, bytes32("instantMaxFills"), 1, 2, limit
-                )
-            );
+            // #3851 stage 0: one is the least bound, so it is always settable.
             InstantMarketFacet(address(diamond)).setInstantMaxFills(1);
             // forge-lint: disable-next-line(unsafe-typecast)
             InstantMarketFacet(address(diamond)).setInstantMaxFills(uint8(limit));

@@ -48,8 +48,11 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
     /// @notice The kind of loan a request asks for.
     uint8 internal constant KIND_FIXED = 0;
-    /// @notice The least fill bound governance may set.
-    uint8 internal constant MIN_MAX_FILLS = 2;
+    /// @notice The least fill bound governance may set. One since #3851
+    ///         stage 0: where two fills no longer fit a transaction, the
+    ///         bound is one and a larger borrow is two transactions, until
+    ///         same-call loan creation (stage 2) brings two fills back.
+    uint8 internal constant MIN_MAX_FILLS = 1;
     /// @notice The most sources one request may name. A source that refuses
     ///         is skipped, so a request may name more sources than it fills;
     ///         this bounds the walk, not the fills.
@@ -76,12 +79,17 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         if a change makes a borrow at the bound dearer than these
     ///         constants allow.
     uint256 internal constant BORROW_BASE_GAS = 1_700_000;
-    /// @notice Measured cost of one fill from an Auto-lend slot at the top of
-    ///         the lender's closing-day range (two offers materialised, the
-    ///         loan, four position tokens, the liens, the ledger), about 5.02M
-    ///         measured 2026-11-29 (4.73M on 2026-11-20). A fill from a lender offer costs less. Held by the
-    ///         same gas tests.
-    uint256 internal constant FILL_GAS = 5_100_000;
+    /// @notice Cost of one fill from an Auto-lend slot (two offers
+    ///         materialised, the loan, four position tokens, the liens, the
+    ///         ledger) with every price read at its mainnet-shaped cost:
+    ///         restated 2026-12-02 (#3851 stage 0) from the design's
+    ///         measurement after #3987, two sources 16.2M and one 8.72M on a
+    ///         fork, about 7.48M apart. The suite's own guard measures about
+    ///         5.0M; the difference is the price reads the suite's feeds make
+    ///         cheap. At this figure one fill fits under EIP-7825 and three at
+    ///         32M. A fill from a lender offer costs less. Restate it from the
+    ///         measured figure when stage 2 of #3851 lands.
+    uint256 internal constant FILL_GAS = 7_500_000;
 
     /// @notice A borrower's instant-borrow request.
     /// @param lendingAsset      The asset borrowed.
@@ -699,8 +707,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     }
 
     /// @dev The most fills whose borrow fits within {TX_GAS_SHARE_BPS} of the
-    ///      network's per-transaction limit. At the measured costs this is 2
-    ///      under EIP-7825 and 4 at 32M.
+    ///      network's per-transaction limit. At the measured costs this is 1
+    ///      under EIP-7825 and 3 at 32M.
     function _fillLimit() private view returns (uint256) {
         uint256 budget = _networkTxGasLimit() * TX_GAS_SHARE_BPS / 10_000;
         return (budget - BORROW_BASE_GAS) / FILL_GAS;
