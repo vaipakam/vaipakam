@@ -2,6 +2,7 @@
   "active",
   "activity",
   "assets",
+  "auto-lend-share",
   "by-borrower",
   "by-collection",
   "by-creator",
@@ -25,6 +26,7 @@
   "intents",
   "internal",
   "issuer-powers",
+  "lenders",
   "listing",
   "loans",
   "loop-closure",
@@ -54,5 +56,6 @@
   "thresholds",
   "timeseries",
   "v1",
+  "wait",
   "ws"
 ]

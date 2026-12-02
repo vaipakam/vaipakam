@@ -21,6 +21,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { useTokenMeta } from '../contracts/erc20';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
 import { fetchStatementPage, fetchWholeStatement, statementCsvUrl } from '../data/statement';
+import { fetchLenderShare, type LenderShareQuery } from '../data/lenderShare';
+import type { LeftOutCount, LenderOwnShareLeftOutReason } from '@vaipakam/lib/lenderOwnShareAnswer';
+import { formatBpsAsPercent } from '../lib/format';
 import {
   KIND_KEYS,
   MARK_KEYS,
@@ -185,6 +188,100 @@ function TotalsView({ totals }: { totals: StatementTotal[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const LEFT_OUT_KEYS: Readonly<Record<LenderOwnShareLeftOutReason, keyof typeof copy.statement.ownShare.leftOut>> = {
+  'index-not-past': 'indexNotPast',
+  'loan-asset-unknown': 'loanAssetUnknown',
+  'principal-after-match-not-read': 'principalAfterMatchNotRead',
+  'holder-not-placed': 'holderNotPlaced',
+  'loan-principal-unknown': 'loanPrincipalUnknown',
+  'offer-amount-unknown': 'offerAmountUnknown',
+};
+
+function LeftOutList({ items }: { items: readonly LeftOutCount[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="muted">
+      {items.map((x) => (
+        <li key={x.reason}>{copy.statement.ownShare.leftOut[LEFT_OUT_KEYS[x.reason]](x.days)}</li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * #4145 part 2b — of the money the wallet had out to lend in each asset over
+ * the period, the share that was lent, with the days counted, both sums and
+ * every day left out by its reason. The figure is the indexer's, checked by
+ * the shared parser; this panel words it and computes nothing.
+ */
+function OwnShareView({ query, readNo }: { query: LenderShareQuery; readNo: number }) {
+  const t = copy.statement.ownShare;
+  const read = useQuery({
+    queryKey: ['lenderOwnShare', query, readNo],
+    queryFn: () => fetchLenderShare(query),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const r = read.data;
+  let body: React.ReactNode;
+  if (read.isLoading || r === undefined) body = <p className="muted">{copy.statement.loading}</p>;
+  else if (r.kind === 'unavailable') body = <p className="muted">{t.unavailable}</p>;
+  else if (r.kind === 'malformed') body = <p className="muted">{t.malformed}</p>;
+  else if (r.kind === 'refused') body = <p className="muted">{r.refusal === 'index-incomplete' ? t.incomplete : t.tooBusy}</p>;
+  else {
+    const a = r.answer;
+    body = (
+      <>
+        {a.assets.length === 0 && a.daysLeftOut.length === 0 ? <p className="muted">{t.empty}</p> : null}
+        <ul>
+          {a.assets.map((x) => (
+            <li key={x.lendingAsset} data-testid="own-share-asset">
+              <strong>
+                <TokenSymbol asset={x.lendingAsset} />
+              </strong>
+              {x.shareBps !== null ? (
+                <p>
+                  <strong>{t.share(formatBpsAsPercent(x.shareBps))}</strong>
+                </p>
+              ) : (
+                <p className="muted">{t.noneCounted}</p>
+              )}
+              <p className="muted">{t.daysCounted(x.daysCounted)}</p>
+              {x.daysCounted > 0 ? (
+                <p className="muted">
+                  {t.lentSum} <TokenAmount asset={x.lendingAsset} units={x.lentSum} /> · {t.waitingSum}{' '}
+                  <TokenAmount asset={x.lendingAsset} units={x.waitingSum} />
+                </p>
+              ) : null}
+              <LeftOutList items={x.daysLeftOut} />
+            </li>
+          ))}
+        </ul>
+        {a.daysLeftOut.length > 0 ? (
+          <>
+            <h3 style={{ margin: '8px 0 4px' }}>{t.wholeDaysTitle}</h3>
+            <LeftOutList items={a.daysLeftOut} />
+          </>
+        ) : null}
+        {a.daysLeftOut.length > 0 || a.assets.some((x) => x.daysLeftOut.length > 0) ? (
+          <p className="muted">{t.leftOutNote}</p>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <section className="card" style={{ marginTop: 16 }} data-testid="own-share" data-state={r?.kind ?? 'loading'}>
+      <h2 className="card-title">{t.title}</h2>
+      <p className="muted">{t.lede}</p>
+      <p className="muted" style={{ fontSize: '0.85rem' }}>
+        {t.scope}
+      </p>
+      {body}
     </section>
   );
 }
@@ -529,6 +626,7 @@ export function Statement() {
           {moreFailed ? <p role="alert">{copy.statement.unavailable}</p> : null}
 
           <TotalsView totals={statement.totals} />
+          <OwnShareView query={{ chainId: query.chainId, address: query.address, period: query.period }} readNo={readNo} />
         </>
       )}
     </div>

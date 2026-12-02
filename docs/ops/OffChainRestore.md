@@ -1446,6 +1446,13 @@ For each table:
    > rather than publishing zeros. It is deliberately NOT imported from the
    > archive either: a restored copy would republish an old backing verdict
    > as a current one.
+   >
+   > **`auto_lend_share_daily` is the same kind of table** (#4145 part 2a):
+   > daily readings of the market ledger, written only by the scheduled
+   > capture, cleared on restore and not rebuilt by the replay. Its history
+   > starts again from the next capture, so the Auto-lend share reads "not
+   > enough activity" until it has 20 days again. That is the expected state
+   > after a restore, not a fault.
 
    ```bash
    wrangler d1 execute vaipakam-warm --file=restore/d1/<table>.sql --remote
@@ -1587,6 +1594,10 @@ DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
+DELETE FROM lender_pair_wait_daily; \
+DELETE FROM auto_lend_share_daily; \
+DELETE FROM loan_principal_at_match; \
+DELETE FROM offer_position_token; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
