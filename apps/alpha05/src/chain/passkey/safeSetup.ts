@@ -58,6 +58,34 @@ export function packMultiSend(steps: readonly MultiSendStep[]): Hex {
   );
 }
 
+/**
+ * #4217 — an ordinary wallet added as an owner after creation, on one
+ * network (owners are per network). Only an account created without a second
+ * signer can take one, and only one. At threshold 1 the wallet alone can
+ * move the account's funds; at threshold 2 every step needs both the passkey
+ * and the wallet, as with choice 3.
+ */
+export interface AddedOwner {
+  owner: Address;
+  threshold: 1n | 2n;
+}
+
+/** The owners the chain should show: the plan's, plus an added owner. */
+export function expectedOwners(plan: AccountPlan, added: AddedOwner | null): Address[] {
+  return added === null ? planOwners(plan) : [...planOwners(plan), added.owner];
+}
+
+export function expectedThreshold(plan: AccountPlan, added: AddedOwner | null): bigint {
+  return added === null ? planThreshold(plan) : added.threshold;
+}
+
+/** Who signs each step with the passkey: choice 3's second signer, or an
+ *  added owner at threshold 2; null when the passkey signs alone. */
+export function cosigner(plan: AccountPlan, added: AddedOwner | null): Address | null {
+  if (plan.second !== null) return plan.second;
+  return added !== null && added.threshold === 2n ? added.owner : null;
+}
+
 /** The account's owners, in the order the setup lists them. */
 export function planOwners(plan: AccountPlan): Address[] {
   return plan.second === null ? [PINNED.sharedSigner.address] : [PINNED.sharedSigner.address, plan.second];

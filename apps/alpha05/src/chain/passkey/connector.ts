@@ -69,7 +69,7 @@ export function passkeyConnector() {
         client,
         routes: (id) => bundlerRoutes(id, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(id)),
         passkey: async (challenge) => (await assertPasskey(challenge, record.credentialId)).signature,
-        second: () => injectedSecond(record.second ?? '0x'),
+        second: (address) => injectedSecond(address),
       });
     }
 

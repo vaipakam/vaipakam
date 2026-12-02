@@ -299,6 +299,8 @@ export function refusalSentence(code: string, copy: Copy): string {
   switch (code) {
     case 'bad-signature':
       return copy.text('signNew.refusedSignature');
+    case 'account-not-deployed':
+      return copy.text('signNew.refusedNotSetUp');
     case 'nonce-used':
     case 'order-consumed':
     case 'order-terminal':
