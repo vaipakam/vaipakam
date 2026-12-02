@@ -115,6 +115,9 @@ contract VaultBeaconTest is Test {
         v3 = address(new VaultImplV3Marker());
         beacon.registerVersion(v2); // id 2
         beacon.registerVersion(v3); // id 3
+        // Both have been visible a full code delay, so they may be pinned
+        // (#3983); tests of a too-new version register their own.
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
 
         vaultA = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(alice);
         vaultB = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(bob);
@@ -291,6 +294,23 @@ contract VaultBeaconTest is Test {
         assertEq(beacon.pinnedVersion(vaultA), 3, "the pin record stays; it no longer resolves");
     }
 
+    /// #3969 (VLT-232) — a pin change is a safety setting: pinning and
+    /// unpinning stay open while the platform is paused, and a pin for a
+    /// wallet with no vault is refused rather than creating one.
+    function test_3969_pinAndUnpinStayOpenInAPause_noVaultRefused() public {
+        AdminFacet(address(diamond)).pause();
+        _pinAlice(3);
+        assertEq(beacon.pinnedVersion(vaultA), 3, "pinned in a pause");
+        _unpinAlice();
+        assertEq(beacon.pinnedVersion(vaultA), 0, "unpinned in a pause");
+        AdminFacet(address(diamond)).unpause();
+
+        address nobody = makeAddr("noVaultYet");
+        vm.prank(nobody);
+        vm.expectRevert(abi.encodeWithSelector(VaultDepositoryFacet.NoVaultToPin.selector, nobody));
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, "");
+    }
+
     /// Revoking the current version needs a live successor, which becomes current.
     function test_revokingCurrentNeedsALiveSuccessor() public {
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(0)));
@@ -317,27 +337,53 @@ contract VaultBeaconTest is Test {
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(9)));
         beacon.guardianRevokeVersion(1, 9);
 
-        // Version 2 was registered in setUp, at this same moment: too new.
-        uint256 usableAt = beacon.versionUsableAt(2);
+        // A version registered now is too new for the guardian's revoke.
+        uint256 id4 = beacon.registerVersion(address(new VaultImplV3Marker()));
+        uint256 usableAt = beacon.versionUsableAt(id4);
         assertEq(usableAt, block.timestamp + beacon.MIN_CODE_DELAY(), "usable a code delay after registration");
         vm.prank(guardian);
-        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, uint256(2), usableAt));
-        beacon.guardianRevokeVersion(1, 2);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
+        beacon.guardianRevokeVersion(1, id4);
         vm.warp(usableAt);
 
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotGuardian.selector, stranger));
-        beacon.guardianRevokeVersion(1, 2);
+        beacon.guardianRevokeVersion(1, id4);
 
         vm.prank(guardian);
-        beacon.guardianRevokeVersion(1, 2);
-        assertEq(beacon.currentVersionId(), 2);
-        assertEq(_marker(vaultA), 2);
+        beacon.guardianRevokeVersion(1, id4);
+        assertEq(beacon.currentVersionId(), id4);
+        assertEq(_marker(vaultA), 3);
     }
 
     /// #3436 invariant 1: no version becomes current until a full code delay
     /// after its registration, on every path. A Timelock that registers code
     /// cannot have the guardian (or a short proposal) run it sooner.
+    /// #3983 (VLT-231): an owner's pin to a version registered less than
+    /// the code delay ago is refused with the time from which it can be
+    /// pinned, and nothing changes; from that time the pin is accepted.
+    function test_pinToATooNewVersion_refusedWithItsUsableTime() public {
+        address v4 = address(new VaultImplV3Marker());
+        uint256 id4 = beacon.registerVersion(v4);
+        uint256 usableAt = beacon.versionUsableAt(id4);
+        uint256 nonceBefore = beacon.nonces(vaultA);
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id4));
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, sig);
+        assertEq(beacon.nonces(vaultA), nonceBefore, "nothing changes: the signature is not spent");
+        assertEq(beacon.pinnedVersion(vaultA), 0, "no pin");
+
+        vm.warp(usableAt - 1);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, sig);
+
+        vm.warp(usableAt);
+        _pinAlice(id4);
+        assertEq(beacon.pinnedVersion(vaultA), id4, "pinned once the version has waited");
+    }
+
     function test_noVersionBecomesCurrentBeforeItHasBeenVisibleACodeDelay() public {
         vm.warp(block.timestamp + 30 days);
         address v4 = address(new VaultImplV3Marker());

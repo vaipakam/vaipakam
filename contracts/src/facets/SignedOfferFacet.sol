@@ -157,10 +157,11 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Cancel a signed offer on-chain (the secure cancellation — a
     ///         free off-chain delete only hides it). Marks the order hash
-    ///         consumed so no fill can bind it. Signer-only.
+    ///         consumed so no fill can bind it. Signer-only. Voiding a
+    ///         signature stays open while the platform is paused (#3969,
+    ///         VLT-183).
     function cancelSignedOffer(LibSignedOffer.SignedOffer calldata o)
         external
-        whenNotPaused
     {
         if (msg.sender != o.signer) revert NotSignedOfferSigner();
         bytes32 orderHash = LibSignedOffer.hashStruct(o);
@@ -170,7 +171,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Batch-invalidate a signed-offer nonce — cancels EVERY live
     ///         signed offer the caller signed carrying this nonce at once.
-    function invalidateSignedOfferNonce(uint256 nonce) external whenNotPaused {
+    ///         Stays open while the platform is paused (#3969, VLT-183).
+    function invalidateSignedOfferNonce(uint256 nonce) external {
         LibVaipakam.storageSlot().signedOfferNonceUsed[msg.sender][nonce] = true;
         emit SignedOfferNonceBurned(msg.sender, nonce);
     }
@@ -178,8 +180,9 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice #3327 — cancel EVERY signed offer the caller signed with a
     ///         nonce below `floor`, in one transaction (the response to a key
     ///         scare or a sharp market move). The floor only rises, so a
-    ///         cancelled offer never comes back.
-    function cancelSignedOffersBelow(uint256 floor) external whenNotPaused {
+    ///         cancelled offer never comes back. Stays open while the
+    ///         platform is paused (#3969, VLT-183).
+    function cancelSignedOffersBelow(uint256 floor) external {
         uint256 current = LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender];
         if (floor <= current) revert SignedOfferCancelFloorNotRaised(floor, current);
         LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender] = floor;

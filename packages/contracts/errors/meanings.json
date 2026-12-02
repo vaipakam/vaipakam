@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1354,
+  "maxErrorsWithoutEntry": 1353,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -1084,6 +1084,18 @@
     "TakeoverOfferNotForLoan": {
       "actor": "user",
       "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
+    },
+    "PausedUntilEscape": {
+      "actor": "user",
+      "message": "The platform is paused, so nothing can leave a vault right now. The time shown is when the escape route opens: from then on you can withdraw your own free balance to your own wallet (or to your recovery address, if one is set). A time of zero means this pause opens no escape route. Nothing was sent."
+    },
+    "NoPayoutQueuedInPause": {
+      "actor": "user",
+      "message": "The platform is paused, so no new payout can be queued. A payout queued before the pause waits until the pause ends or the escape route opens. Nothing was queued and nothing was sent."
+    },
+    "EscapeClosed": {
+      "actor": "user",
+      "message": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent."
     },
     "HandoverOfferTokenMoved": {
       "actor": "user",

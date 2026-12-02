@@ -11,7 +11,7 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 
 /// @dev The one vault-resolution route, reached by self-call so enabling
 ///      the mode always leaves the owner with a vault.
@@ -207,7 +207,9 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         holder lock now (#3205), with the lock delay raised toward the
     ///         account's delay. Turning it off is the holder's own unlock at
     ///         the core, which waits the lock's delay; the Diamond cannot.
-    function lockPositionNfts(address account) external nonReentrant whenNotPaused {
+    ///         Stays open while the platform is paused (#3969, VLT-413): it
+    ///         only stops value leaving.
+    function lockPositionNfts(address account) external nonReentrant {
         LibProtectedAccount.Core memory c = _requireManager(account);
         _raiseCoreLockDelay(account, c.delay);
         _lockPositionNfts(account);
@@ -218,7 +220,11 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         immediate and needs at least one signer; off waits the vault's
     ///         delay). #3415 — a payout to an unverified destination needs a
     ///         co-sign whenever the account has signers, whatever this says.
-    function setRequireCosign(address account, bool on) external nonReentrant whenNotPaused {
+    ///         Turning it on only tightens, so it stays open while the
+    ///         platform is paused; asking to turn it off is a loosening change
+    ///         and is refused in a pause (#3969, VLT-413).
+    function setRequireCosign(address account, bool on) external nonReentrant {
+        if (!on) LibPausable.requireNotPaused();
         LibProtectedAccount.Core memory c = _requireManager(account);
         LibVaipakam.ProtectedAccount storage a = LibVaipakam.storageSlot().protectedAccount[account];
         if (on) {
@@ -238,7 +244,7 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /**
      * @notice Cancel a pending co-sign switch-off or a pending pin change at
-     *         the beacon. Works during a pause.
+     *         the beacon. Stays open while the platform is paused (VLT-413).
      * @dev    Caller: the manager or any secondary signer.
      */
     function cancelSettingChange(address account, uint8 kind) external nonReentrant {

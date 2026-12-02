@@ -1023,13 +1023,43 @@ contract ProtectedVaultTest is Test {
         assertFalse(_enabled());
     }
 
+    // ─── Safety steps in a pause (#3969, VLT-413) ────────────────────────
+
+    /// @dev A pause leaves open every step that only tightens: the NFT lock
+    ///      and turning the co-sign requirement on. Asking to turn it off is
+    ///      a loosening change and is refused.
+    function test3969_tighteningStepsStayOpenInAPause_looseningRefused() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        AdminFacet(address(diamond)).pause();
+
+        vm.prank(user);
+        _prot().lockPositionNfts(user);
+        (bool locked,,,,) = _core().lockOf(user);
+        assertTrue(locked, "NFT lock taken in a pause");
+
+        vm.prank(user);
+        _prot().setRequireCosign(user, true);
+        (, bool cosign,) = _prot().getProtection(user);
+        assertTrue(cosign, "co-sign turned on in a pause");
+
+        vm.prank(user);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        _prot().setRequireCosign(user, false);
+    }
+
     // ─── The escape route ────────────────────────────────────────────────
 
     function testEscapeOpensOnlyAfterTheGraceOfAManualPause() public {
         _deposit20(10 ether);
         AdminFacet(address(diamond)).pause();
         vm.prank(user);
-        vm.expectRevert(LibProtectedAccount.EscapeClosed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibProtectedAccount.EscapeClosed.selector, block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT
+            )
+        );
         _pay().escapeWithdraw(K20, address(token), 0, 10 ether);
 
         vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
@@ -1063,11 +1093,43 @@ contract ProtectedVaultTest is Test {
         uint256 id = _queue(3 ether, user);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        uint256 opensAt = _pay().escapeOpensAt();
+        assertGt(opensAt, block.timestamp, "the escape is not open yet");
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PausedUntilEscape.selector, opensAt));
         _pay().releasePayout(id);
         vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
         _pay().releasePayout(id);
         assertEq(token.balanceOf(user), 993 ether);
+    }
+
+    /// @dev #3968 (PLT-040, VLT-090) — a pause queues no new payout: before
+    ///      the escape opens a withdrawal is refused with the opening time,
+    ///      in the escape it pays the recovery address in force at once and
+    ///      adds no row, and a payout queued before the pause is released
+    ///      once the pause ends.
+    function test3968_noPayoutQueuedInAPause_queuedOneReleasesAfterTheResume() public {
+        _deposit20(10 ether);
+        _enable();
+        uint256 id = _queue(3 ether, user);
+        AdminFacet(address(diamond)).pause();
+
+        vm.prank(user);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibProtectedAccount.PausedUntilEscape.selector, _pay().escapeOpensAt())
+        );
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        assertTrue(_pay().isEscapeOpen());
+        uint256 rowsBefore = _pay().getPendingPayoutIds(user).length;
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        assertEq(_pay().getPendingPayoutIds(user).length, rowsBefore, "no row queued in the escape");
+        assertEq(token.balanceOf(P.recoveryOf(user)), 1 ether, "the escape paid the recovery address");
+
+        AdminFacet(address(diamond)).unpause();
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user), 993 ether, "the queued payout released after the resume");
     }
 
     // ─── The escape period knob (#3173) ──────────────────────────────────
@@ -1136,7 +1198,7 @@ contract ProtectedVaultTest is Test {
         vm.warp(start + 7 days);
         assertFalse(_pay().isEscapeOpen());
         vm.prank(user);
-        vm.expectRevert(LibProtectedAccount.EscapeClosed.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.EscapeClosed.selector, start + 10 days));
         _pay().escapeWithdraw(K20, address(token), 0, 10 ether);
 
         // A repeat pause inside the same manual pause keeps the period too.

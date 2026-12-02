@@ -358,10 +358,14 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         or after the vault's pin delay (raised by protected mode).
      *         Refused here while the account is locked or in a new
      *         controller's cool-down; the beacon's own delay holds regardless.
+     *         A pin change is a safety setting, so it stays open while the
+     *         platform is paused (#3969, VLT-232). It needs the vault to
+     *         exist already: asking for a pin never creates one.
      */
-    function pinVaultVersion(uint256 id, bytes calldata signature) external nonReentrant whenNotPaused {
+    function pinVaultVersion(uint256 id, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(msg.sender);
-        address vault = IVaultRoutes(address(this)).getOrCreateUserVault(msg.sender);
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[msg.sender];
+        if (vault == address(0)) revert NoVaultToPin(msg.sender);
         _requirePinnable(msg.sender);
         VaultBeacon(LibVaipakam.storageSlot().vaultBeacon).requestPin(vault, id, signature);
     }
@@ -369,9 +373,10 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
     /**
      * @notice Request removing `account`'s vault pin, so the vault runs the
      *         current version again. Caller: the account's manager. Same
-     *         beacon rules as {pinVaultVersion}.
+     *         beacon rules as {pinVaultVersion}, and likewise open while
+     *         the platform is paused (#3969, VLT-232).
      */
-    function unpinVaultVersion(address account, bytes calldata signature) external nonReentrant whenNotPaused {
+    function unpinVaultVersion(address account, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(account);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.userVaipakamVaults[account];

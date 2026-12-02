@@ -1194,6 +1194,20 @@ contract SignedOfferBookTest is SetupTest {
         }
     }
 
+    /// @dev #3969 (VLT-183) — voiding a signature stays open while the
+    ///      platform is paused: an on-chain cancel, a nonce and a floor.
+    function test_3969_voidingStaysOpenInAPause() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1706, 0);
+        AdminFacet(address(diamond)).pause();
+        vm.startPrank(signer);
+        SignedOfferFacet(address(diamond)).cancelSignedOffer(o);
+        SignedOfferFacet(address(diamond)).invalidateSignedOfferNonce(1707);
+        SignedOfferFacet(address(diamond)).cancelSignedOffersBelow(1708);
+        vm.stopPrank();
+        assertTrue(SignedOfferFacet(address(diamond)).isSignedOfferNonceUsed(signer, 1707), "nonce voided");
+        assertEq(SignedOfferFacet(address(diamond)).signedOfferCancelFloor(signer), 1708, "floor raised");
+    }
+
     /// @dev The digest view refuses a set of one or past the cap.
     function test_3327_setDigestRefusesBadSizes() public {
         LibSignedOffer.SignedOffer[] memory one = new LibSignedOffer.SignedOffer[](1);

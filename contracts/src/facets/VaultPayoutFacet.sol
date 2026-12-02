@@ -194,7 +194,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      * @param amount  Units (one for an ERC-721).
      */
     function escapeWithdraw(uint8 kind, address asset, uint256 tokenId, uint256 amount) external nonReentrant {
-        if (!_escapeOpen()) revert LibProtectedAccount.EscapeClosed();
+        if (!_escapeOpen()) revert LibProtectedAccount.EscapeClosed(LibProtectedAccount.escapeOpensAt());
         if (LibProtectedAccount.isProtected(msg.sender)) revert EscapeNotForProtected(msg.sender);
         // Funds out: a barred wallet does not escape with them either.
         LibVaipakam.assertRecipientNotBarred(msg.sender);

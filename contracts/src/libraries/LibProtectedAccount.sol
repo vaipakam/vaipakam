@@ -154,7 +154,19 @@ library LibProtectedAccount {
     error OwnerCannotCancelWhileSignerLock();
     error AlreadyApproved();
     error AmountExceedsFree(uint256 requested, uint256 free);
-    error EscapeClosed();
+    /// @notice The escape route is not open: `escapeOpensAt` is when it opens
+    ///         under the current pause (0 when no administrative pause is in
+    ///         force, so there is no escape to wait for).
+    error EscapeClosed(uint256 escapeOpensAt);
+    /// @notice #3976 (VLT-090) — a movement out of a vault refused because the
+    ///         platform is paused, with the time the escape route opens
+    ///         (0 when the pause is not an administrative one, which opens no
+    ///         escape).
+    error PausedUntilEscape(uint256 escapeOpensAt);
+    /// @notice #3968 (PLT-040, VLT-090) — no new payout is queued while the
+    ///         platform is paused; one queued before waits for the pause to
+    ///         end or the escape route to open.
+    error NoPayoutQueuedInPause();
     /// @dev #3205 — the holder keeps its position NFTs under the PositionNFT
     ///      core's holder lock, so a protocol route does not take a position
     ///      out of it either (a lender sale).
@@ -573,11 +585,14 @@ library LibProtectedAccount {
     ///         returns true. It reads the pause's start and the escape period
     ///         in force when that pause began, and nothing about protected
     ///         mode, so every vault owner gets the same escape.
+    ///         A refusal under a pause is {PausedUntilEscape}, carrying the
+    ///         time the escape opens (#3976, VLT-090).
     /// @return escaping Whether the withdrawal runs through the escape (the
     ///         caller then pays a recovery address in force, see {recoveryOf}).
     function requireLiveOrEscape() internal view returns (bool escaping) {
         if (!LibPausable.paused()) return false;
-        if (!escapeOpen()) revert LibPausable.EnforcedPause();
+        uint256 opensAt = escapeOpensAt();
+        if (opensAt == 0 || block.timestamp < opensAt) revert PausedUntilEscape(opensAt);
         return true;
     }
 
@@ -660,10 +675,11 @@ library LibProtectedAccount {
         if (consumeRelease(account, asset, tokenId, amount, recipient)) return false;
         if (!allowlisted && recipient != account && recipient != c.manager) return false;
         // Held, never refused: a protocol settlement must not revert because
-        // the payee's account is locked or its queue is full. The asset stays
-        // in the vault, tracked and credited to the depository ledger, for the
+        // the payee's account is locked, its queue is full or the platform is
+        // paused (#3968: no payout is queued in a pause). The asset stays in
+        // the vault, tracked and credited to the depository ledger, for the
         // owner to withdraw later.
-        if (c.locked || openRows(account) >= MAX_OPEN_ROWS) {
+        if (c.locked || LibPausable.paused() || openRows(account) >= MAX_OPEN_ROWS) {
             LibDepositoryLedger.credit(account, asset, tokenId, amount);
             emit PayoutHeldInVault(account, asset, tokenId, amount);
             return true;
@@ -686,6 +702,9 @@ library LibProtectedAccount {
         uint256 amount,
         address recipient
     ) internal returns (uint256 id) {
+        // #3968 — a pause queues nothing, the escape included: an escape
+        // withdrawal pays the recovery address in force at once instead.
+        if (LibPausable.paused()) revert NoPayoutQueuedInPause();
         LibVaipakam.Storage storage s = _s();
         Core memory c = core(account);
         if (c.locked) revert ProtectedVaultLocked(account);

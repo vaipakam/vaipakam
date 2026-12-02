@@ -363,9 +363,16 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     // ─── Pins (the owner's choice, held here) ────────────────────────────
 
     /// @notice Request pinning `vault` to version `id`, with its owner's
-    ///         signature over (vault, id, nonce). The Diamond only.
+    ///         signature over (vault, id, nonce). The Diamond only. A version
+    ///         registered less than {MIN_CODE_DELAY} ago is refused with
+    ///         `VersionTooNew(id, usableAt)`, the time from which it can be
+    ///         pinned (#3983), so a pin can never run code that was not
+    ///         visible in the registry for the full wait.
     function requestPin(address vault, uint256 id, bytes calldata signature) external onlyDiamond {
         _requireLive(id);
+        // Version 1 is the code a fresh deployment starts with, current from
+        // the deploy before any vault exists: the one exception to the wait.
+        if (id != 1) _requireSeasoned(id);
         _requestPinChange(vault, id, signature);
     }
 

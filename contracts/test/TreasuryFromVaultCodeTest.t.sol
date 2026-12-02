@@ -61,6 +61,9 @@ contract TreasuryFromVaultCodeTest is SetupTest {
     }
 
     function _pinBorrowerTo(uint256 id) internal {
+        // A pin waits until the version has been visible a code delay (#3983).
+        uint256 usableAt = beacon.versionUsableAt(id);
+        if (id != 1 && block.timestamp < usableAt) vm.warp(usableAt);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, beacon.pinChangeDigest(bVault, id));
         vm.prank(borrower);
         VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, abi.encodePacked(r, s, v));
