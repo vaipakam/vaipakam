@@ -328,6 +328,11 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     function requireAdvanceParty(address who) external view {
         LibTerms.requireMayOpen(LibProtectedAccount.manager(who));
         LibProtectedAccount.requireCanOpen(who);
+        // A party whose positions are held (their own holder lock, a locked or
+        // retired protected account, a recovered one) is refused, with the
+        // verdict the sale exit reads: requireCanOpen alone passes a holder
+        // lock taken without protection on.
+        LibProtectedAccount.requirePositionNotHeld(who);
     }
 
     /// @notice The slot is live (the fill switch, active, aged, its owner

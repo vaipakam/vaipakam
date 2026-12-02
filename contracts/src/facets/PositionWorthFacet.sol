@@ -264,7 +264,9 @@ contract PositionWorthFacet {
                 );
             }
         }
-        if (LibVaipakam.isSanctionedAddress(w.holder)) {
+        // The transfer check's own predicate: a confirmed flag still blocks
+        // while the list cannot be read.
+        if (LibVaipakam.positionMovePartyBlocked(w.holder)) {
             out[n++] = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, w.holder);
         }
         assembly ("memory-safe") {

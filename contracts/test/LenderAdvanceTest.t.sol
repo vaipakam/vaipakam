@@ -48,6 +48,8 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -928,6 +930,47 @@ contract LenderAdvanceTest is InstantMarketBase {
             before.setAsideInterest - a.setAsideInterest,
             "interest that did not arrive is not counted paid"
         );
+    }
+
+    /// @dev A holder who locked their position tokens, with protection off,
+    ///      is refused the advance, and the refusal read names it (§6.2:
+    ///      neither party may be locked).
+    function test_holderLockRefusesTheAdvance() public {
+        _open();
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        bytes memory locked = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, lender);
+        vm.prank(lender);
+        vm.expectRevert(locked);
+        LenderAdvanceFacet(address(diamond)).takeAdvance(
+            tokenId, lender2, 0, 300 ether, ADVANCE_RATE, 0, uint64(vm.getBlockTimestamp() + 1 hours)
+        );
+        SaleExitVerdictFacet.SaleRefusal[] memory r =
+            LenderAdvanceFacet(address(diamond)).advanceRefusals(loanId, lender, 300 ether);
+        bool named;
+        for (uint256 i; i < r.length; ++i) {
+            if (keccak256(r[i].reason) == keccak256(locked)) named = true;
+        }
+        assertTrue(named, "the refusal read names the lock");
+    }
+
+    /// @dev A confirmed flag on the holder still blocks the token while the
+    ///      list cannot be read, and the position read says so, as the
+    ///      transfer check refuses.
+    function test_worthStatesAConfirmedFlagDuringAnOutage() public {
+        _open();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(lender, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(lender);
+        m.setRevertOnRead(true);
+        bytes memory flagged = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender);
+        PositionWorthFacet.PositionWorth memory w = PositionWorthFacet(address(diamond)).positionWorth(tokenId);
+        bool stated;
+        for (uint256 i; i < w.blocks.length; ++i) {
+            if (keccak256(w.blocks[i]) == keccak256(flagged)) stated = true;
+        }
+        assertTrue(stated, "the read matches the transfer check");
     }
 
     /// @dev Money waiting for a flagged slot owner: every surface that names
