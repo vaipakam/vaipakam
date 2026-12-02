@@ -467,6 +467,25 @@ else
   FAIL=1
 fi
 
+# ── 1g2. Oracle outside-read guard ─────────────────────────────────────
+# Every outside read in src/oracle goes through the one safe read
+# (LibSafeRead): no try on an outside call (a reply in another shape
+# reverts the caller, so one source could stop every price), no high-level
+# call on a converted address and no raw call outside the library, unless
+# allowed with its reason. Parser AST only, like 1g.
+echo
+echo "[predeploy 1g2/4] oracle outside-read guard"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-oracle-outside-reads.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ oracle outside-read guard failed — read through src/oracle/LibSafeRead.sol" >&2
+  echo "    (see above), or allow the call with its reason" >&2
+  FAIL=1
+fi
+
 # ── 2. Forge test suite ───────────────────────────────────────────────
 echo
 if [ "$MODE_FULL" -eq 1 ]; then

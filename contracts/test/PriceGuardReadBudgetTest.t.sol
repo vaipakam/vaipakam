@@ -99,7 +99,7 @@ contract PriceGuardReadBudgetTest is Test {
         GasHogPriceSource tellor = _hog();
         tellor.answerSelector(
             bytes4(keccak256("getDataBefore(bytes32,uint256)")),
-            abi.encode(abi.encode(uint256(20e18)), block.timestamp - 30 minutes)
+            abi.encode(true, abi.encode(uint256(20e18)), block.timestamp - 30 minutes)
         );
         GasHogPriceSource api3 = _hog();
         api3.answerSelector(

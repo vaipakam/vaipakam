@@ -151,11 +151,12 @@ contract PriceGuardSafeReadTest is Test {
         LibTestPriceGuard.etchShapeStub(tellor);
         _setSource(PriceGuardState.Source.Tellor, tellor);
 
-        // Three words where two are expected: the read fails, the price stands.
+        // The two-value consumer form where the oracle's three are expected:
+        // the read fails, the price stands.
         vm.mockCall(
             tellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(true, abi.encode(uint256(20e18)), block.timestamp - 1 hours)
+            abi.encode(abi.encode(uint256(20e18)), block.timestamp - 1 hours)
         );
         assertEq(_priceOf(), 20e8, "a secondary that fails is no information");
         PriceGuardState.SecondaryReading[3] memory r = g.secondaryReadings(asset);
@@ -163,11 +164,11 @@ contract PriceGuardSafeReadTest is Test {
         assertEq(uint8(r[1]), uint8(PriceGuardState.SecondaryReading.Unset), "api3 unset");
         assertEq(uint8(r[2]), uint8(PriceGuardState.SecondaryReading.Unset), "dia unset");
 
-        // The shape it should answer in: it agrees.
+        // The deployed oracle's shape (TellorFlex): it agrees.
         vm.mockCall(
             tellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(abi.encode(uint256(20e18)), block.timestamp - 1 hours)
+            abi.encode(true, abi.encode(uint256(20e18)), block.timestamp - 1 hours)
         );
         r = g.secondaryReadings(asset);
         assertEq(uint8(r[0]), uint8(PriceGuardState.SecondaryReading.Agree), "tellor agrees");

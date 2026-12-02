@@ -126,6 +126,15 @@ abstract contract PriceGuardState is IPriceGuard {
     uint256 public constant PYTH_READ_GAS = 30_000;
     /// @notice Tellor's `getDataBefore`, a search over the value's reports.
     uint256 public constant TELLOR_READ_GAS = 100_000;
+
+    /// @notice The length of a TellorFlex reply that holds a reading: three
+    ///         head words (found flag, value offset, time), the value's
+    ///         length and its one word.
+    uint256 internal constant TELLOR_READING_LEN = 5 * 32;
+
+    /// @notice The length of a TellorFlex reply with nothing found: the
+    ///         three head words and a zero length.
+    uint256 internal constant TELLOR_EMPTY_LEN = 4 * 32;
     /// @notice API3's `readDataFeedWithDapiNameHash`.
     uint256 public constant API3_READ_GAS = 30_000;
     /// @notice DIA's `getValue`.
@@ -714,9 +723,10 @@ abstract contract PriceGuardState is IPriceGuard {
             bytes32 queryId = keccak256(
                 abi.encode("SpotPrice", abi.encode(_toLower(_wordToString(symbol)), _wordToString(NUMERAIRE_SYMBOL)))
             );
-            // `(bytes value, uint256 timestamp)` holding one word: the offset
-            // 0x40, the time, the length 32 and the value.
-            return (true, abi.encodeCall(ITellor.getDataBefore, (queryId, block.timestamp - TELLOR_DISPUTE_BUFFER)), TELLOR_READ_GAS, 128);
+            // TellorFlex's `(bool found, bytes value, uint256 timestamp)`
+            // holding one word: the flag, the offset 0x60, the time, the
+            // length 32 and the value.
+            return (true, abi.encodeCall(ITellor.getDataBefore, (queryId, block.timestamp - TELLOR_DISPUTE_BUFFER)), TELLOR_READ_GAS, TELLOR_READING_LEN);
         }
         bytes memory name = abi.encodePacked(_toUpper(_wordToString(symbol)), "/", num);
         if (source == Source.Api3) {
@@ -737,8 +747,11 @@ abstract contract PriceGuardState is IPriceGuard {
         returns (bool well, uint256 value, uint8 valueDecimals, uint256 reportedAt)
     {
         if (source == Source.Tellor) {
-            well = uint256(LibSafeRead.word(ret, 0)) == 0x40 && uint256(LibSafeRead.word(ret, 2)) == 32;
-            return (well, uint256(LibSafeRead.word(ret, 3)), 18, uint256(LibSafeRead.word(ret, 1)));
+            // The flag must say found, the offset must point past the three
+            // head words, and the value must be exactly one word.
+            well = uint256(LibSafeRead.word(ret, 0)) == 1 && uint256(LibSafeRead.word(ret, 1)) == 0x60
+                && uint256(LibSafeRead.word(ret, 3)) == 32;
+            return (well, uint256(LibSafeRead.word(ret, 4)), 18, uint256(LibSafeRead.word(ret, 2)));
         }
         bool a;
         bool b;

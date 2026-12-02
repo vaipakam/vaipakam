@@ -1254,6 +1254,14 @@
     "SourceNeedsHolder": {
       "actor": "user",
       "message": "Only the position holder can sell through this buyer."
+    },
+    "PriceNotKept": {
+      "actor": "user",
+      "message": "The price of one of this loan's assets could not be read in full before the step began, so nothing was priced and nothing moved. Send it again with a higher gas limit; if it keeps failing, the price source is not answering."
+    },
+    "VaultReadFailed": {
+      "actor": "nobody",
+      "message": "A vault share's exchange rate could not be read: the vault did not answer, or answered in a form the platform does not accept. The share is treated as having no price until it does."
     }
   }
 }

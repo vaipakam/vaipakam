@@ -809,10 +809,10 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             } else if (size == len) {
                 (well,,,) = _secondaryReading(source, ret);
             } else {
-                // Tellor with no reading: `(bytes value, uint256 timestamp)`
-                // holding an empty value, 96 bytes.
-                well = source == Source.Tellor && size == 96 && uint256(LibSafeRead.word(ret, 0)) == 0x40
-                    && uint256(LibSafeRead.word(ret, 2)) == 0;
+                // TellorFlex with nothing found: `(false, "", 0)`, the three
+                // head words and a zero length.
+                well = source == Source.Tellor && size == TELLOR_EMPTY_LEN && uint256(LibSafeRead.word(ret, 0)) == 0
+                    && uint256(LibSafeRead.word(ret, 1)) == 0x60 && uint256(LibSafeRead.word(ret, 3)) == 0;
             }
         } else {
             // A price feed: EthNumeraireFeed, EthPadFeed, PadNumeraireRateFeed,
