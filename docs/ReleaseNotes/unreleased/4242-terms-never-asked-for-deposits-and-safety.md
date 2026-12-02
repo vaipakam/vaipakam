@@ -1,4 +1,4 @@
-## Thread — Deposits and account safety settings never ask for the Terms (PR #<n>)
+## Thread — Deposits and account safety settings never ask for the Terms (PR #4243)
 
 The platform's rule is that a wallet that is not current on the Terms is never asked for them when it creates a vault, deposits into it, or changes its account's safety settings. Only steps that open a position, take one over, start a new term or post a standing commitment ask. The contracts already followed this. The connected app did not: it refused vault and VPFI deposits from such a wallet, and it refused the loosening half of the safety settings.
 
