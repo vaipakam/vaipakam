@@ -98,6 +98,7 @@ contract LendingWaitingSinceTest is InstantMarketBase {
         uint64 w1 = _since(lender);
         assertEq(w1, w0 + 30 minutes, "moved forward by half the gap");
         _age();
+        uint64 viewed = _slotSince(lender);
 
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
         srcs[0] = _src(lender);
@@ -106,6 +107,7 @@ contract LendingWaitingSinceTest is InstantMarketBase {
         (uint64 stated, uint256 n) = _fillWaiting(vm.getRecordedLogs(), lender);
         assertEq(n, 1, "one fill, one statement");
         assertEq(stated, w1, "the balance's time, later than the terms'");
+        assertEq(viewed, stated, "the slot view states what the fill states");
         assertEq(_since(lender), w1, "the draw leaves the remaining money's place");
     }
 
@@ -126,6 +128,7 @@ contract LendingWaitingSinceTest is InstantMarketBase {
             mockERC20, mockCollateralERC20, 0, true, true, true, true, type(uint64).max
         );
         _age();
+        assertEq(_slotSince(lender), termsAt, "the slot view: the later of the two");
 
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
         srcs[0] = _src(lender);
@@ -135,5 +138,9 @@ contract LendingWaitingSinceTest is InstantMarketBase {
         assertGt(termsAt, w, "terms re-set after the money arrived");
         assertEq(stated, termsAt, "the later of the two");
         assertEq(_since(lender), w, "the balance's own time is unchanged");
+    }
+
+    function _slotSince(address who) internal view returns (uint64) {
+        return LendingBalanceFacet(address(diamond)).getSlotWaitingSince(who, mockERC20, mockCollateralERC20, 0);
     }
 }
