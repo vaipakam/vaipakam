@@ -1,6 +1,7 @@
 # One lending balance, room for a term loan, and notice to leave: design
 
 **Status:** design for the builders. The owner approved the six items on 2026-11-19 and decided the last one the same day ("facts now, the move as a later card"). Design first, no code yet. Reaches a chain by fresh deploy. Cards: #3811 (one lending balance), #3814 (the "Available now" line), #3812 (make room), #3813 (notice to leave), #3815 (the borrower's mirror), #3816 (the later one-transaction move).
+**Amended 2026-12-02 (owner decision): floating-rate loans are not adopted for now.** Nothing more of them is built, and the parts on main that exist only for them are removed (#4173, #4174, #4175); the design stays on record. The rate reference and the market link on fixed rates stay (`MarketLinkedRateLimitsDesign.md` section 4, `TermAverageAndLinkGuardsDesign.md`). Standard lending classes are defined on the market link (`StandardLendingClassesDesign.md`), and a lender's waiting money may be held in an outside venue at the lender's own choice (`OutsideVenueHoldingDesign.md`). In this document: section 3 (the one lending balance, built) stands, without the listing by principal out on floating slots in 3.6; section 4 (make room, #3812), section 5 (the borrower's mirror, #3815) and section 6 (notice to leave, #3813) are not built, and their cards are closed as not planned. A lender leaves a loan at its due date, by a takeover at face value, or by cash-out.
 **Related:** `InstantMarketDesign.md` (slots, renewal, takeover, the ledger), `TermAverageAndLinkGuardsDesign.md` section 7 (available), `FloatingRateLoansDesign.md` and `MarketLinkedRateLimitsDesign.md` section 5 (floating loans and floating slots), `DueDatePlanDesign.md` and `BorrowingDesign.md` (the borrower's plan for the due date), `KeeperApprovalsReviewDesign.md` ("lend again what comes back"), `FlashLendingDesign.md`, `PayoutDestinationRuleDesign.md`.
 **Base:** read on main at `2687a4cbf`.
 
@@ -13,7 +14,7 @@
 5. **The base term stays 7 or 30 days.** No 1-day term.
 6. **An "Available now" line** per pair, as facts the borrower reads, with no guidance to move a loan. The one-transaction move of a loan held elsewhere is a later card (section 9).
 
-Already decided and not reopened here: the opening fee and the yield fee are the same for every loan kind and term; lenders never share interest; the platform holds no funds together on or above it; no self-adjusting margin; idle funds leave a vault only in a one-transaction flash loan. Pre-selecting a margin of zero on floating slots is paused by the owner and is not in this design.
+Already decided and not reopened here: the opening fee and the yield fee are the same for every loan kind and term; lenders never share interest; the platform holds no funds together on or above it; no self-adjusting margin; idle funds leave a vault only in a one-transaction flash loan (amended 2026-12-02: and where their owner chose to hold them in an outside venue, `OutsideVenueHoldingDesign.md`). Pre-selecting a margin of zero on floating slots is paused by the owner and is not in this design.
 
 ## 2. What the code does today
 
@@ -105,6 +106,8 @@ One figure per asset, "Lending balance", with Add and Withdraw. Beneath it, the 
 
 ## 4. Making room for a term loan
 
+_Not built: floating-rate loans are not adopted for now (owner, 2026-12-02). Kept on record._
+
 ### 4.1 The rule
 
 A slot that makes fixed-rate loans may carry one more consent: **make room**. In the lender's words: "When this slot can make a loan and my lending balance is short, hand over floating loans made from my balance, at face value, to make room."
@@ -136,6 +139,8 @@ A slot that makes fixed-rate loans may carry one more consent: **make room**. In
 
 ## 5. The borrower's mirror (app only)
 
+_Not built: floating-rate loans are not adopted for now (owner, 2026-12-02). Kept on record._
+
 A borrower borrows now at the floating rate and also posts a refinance request for the same loan on fixed terms ("fix my rate", #3637, kept standing). When a term lender takes the request, the existing refinance settles the floating loan and opens the fixed one. The mirror itself needs no contract change.
 
 Three facts shape the app flow:
@@ -147,6 +152,8 @@ Three facts shape the app flow:
 Not proposed now: a request that survives a renewal. It would change what a request is priced against, which is a contract change with its own review (section 13).
 
 ## 6. Notice to leave
+
+_Not built: floating-rate loans are not adopted for now (owner, 2026-12-02). Kept on record._
 
 ### 6.1 The rule
 
