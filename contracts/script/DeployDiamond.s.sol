@@ -2992,7 +2992,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         Permit2 witness), signer-only cancel + batch nonce
     ///         invalidation, and the four read views.
     function _getSignedOfferFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](13);
+        s = new bytes4[](15);
         s[0] = SignedOfferFacet.acceptSignedOffer.selector;
         s[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         s[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -3009,6 +3009,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[11] = SignedOfferFacet.hashSignedOfferSet.selector;
         // The match route's signed-offer half (self-call only).
         s[12] = SignedOfferFacet.takeSignedMatchSlice.selector;
+        // #3973 (VLT-183) — the signer's own voids of an accept-terms and an
+        // adoption signature.
+        s[13] = SignedOfferFacet.voidAcceptNonce.selector;
+        s[14] = SignedOfferFacet.voidAdoptionNonce.selector;
     }
 
     /// @dev Selectors for `MarketLedgerFacet` — the instant market's common

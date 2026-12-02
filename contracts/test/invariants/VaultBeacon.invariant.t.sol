@@ -38,6 +38,9 @@ contract BeaconInvVault {
  *         read the ghosts (#3436).
  */
 contract VaultBeaconHandler is Test {
+    /// @dev #3973 — every pin signature carries an expiry; these tests sign far ahead.
+    uint64 internal constant EXP = type(uint64).max;
+
     VaultBeacon public immutable beacon;
     BeaconInvDiamond public immutable diamond;
     address public immutable owner;
@@ -203,9 +206,9 @@ contract VaultBeaconHandler is Test {
         uint256 id = _id(idSeed);
         Snap memory b = _snap();
         vm.prank(address(diamond));
-        try beacon.requestPin(v, id, junk) {} catch {}
+        try beacon.requestPin(v, id, EXP, junk) {} catch {}
         vm.prank(address(diamond));
-        try beacon.requestUnpin(v, junk) {} catch {}
+        try beacon.requestUnpin(v, EXP, junk) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }
@@ -213,10 +216,10 @@ contract VaultBeaconHandler is Test {
     function diamondStrangerSignedPin(uint256 vSeed, uint256 idSeed) external {
         address v = _vault(vSeed);
         uint256 id = _id(idSeed);
-        bytes memory sig = _sign(STRANGER_KEY, beacon.pinChangeDigest(v, id));
+        bytes memory sig = _sign(STRANGER_KEY, beacon.pinChangeDigest(v, id, EXP));
         Snap memory b = _snap();
         vm.prank(address(diamond));
-        try beacon.requestPin(v, id, sig) {} catch {}
+        try beacon.requestPin(v, id, EXP, sig) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }
@@ -239,7 +242,7 @@ contract VaultBeaconHandler is Test {
         if (voidAll) {
             try beacon.voidPending(v) {} catch {}
         } else {
-            try beacon.cancelPin(v, "") {} catch {}
+            try beacon.cancelPin(v, EXP, "") {} catch {}
         }
         _checkNoPinMove(b);
         _after(b, false);
@@ -250,7 +253,7 @@ contract VaultBeaconHandler is Test {
     function ownerPin(uint256 vSeed, uint256 idSeed, bool unpin) external {
         address v = _vault(vSeed);
         uint256 id = unpin ? 0 : _id(idSeed);
-        bytes memory sig = _sign(_keyOf(v), beacon.pinChangeDigest(v, id));
+        bytes memory sig = _sign(_keyOf(v), beacon.pinChangeDigest(v, id, EXP));
         _submitPin(v, id, sig, unpin);
     }
 
@@ -271,9 +274,9 @@ contract VaultBeaconHandler is Test {
         vm.prank(address(diamond));
         bool ok;
         if (unpin) {
-            try beacon.requestUnpin(v, sig) { ok = true; } catch {}
+            try beacon.requestUnpin(v, EXP, sig) { ok = true; } catch {}
         } else {
-            try beacon.requestPin(v, id, sig) { ok = true; } catch {}
+            try beacon.requestPin(v, id, EXP, sig) { ok = true; } catch {}
         }
         if (ok) {
             bytes32 k = keccak256(sig);
@@ -291,9 +294,9 @@ contract VaultBeaconHandler is Test {
     function ownerSetDelay(uint256 vSeed, uint256 delay) external {
         address v = _vault(vSeed);
         delay = bound(delay, 0, 31 days);
-        bytes memory sig = _sign(_keyOf(v), beacon.pinDelayDigest(v, delay));
+        bytes memory sig = _sign(_keyOf(v), beacon.pinDelayDigest(v, delay, EXP));
         Snap memory b = _snap();
-        try beacon.setPinDelay(v, delay, sig) {
+        try beacon.setPinDelay(v, delay, EXP, sig) {
             bytes32 k = keccak256(sig);
             if (_usedSig[k]) ghostSignatureReused = true;
             _usedSig[k] = true;
@@ -304,9 +307,9 @@ contract VaultBeaconHandler is Test {
     function strangerSetDelay(uint256 vSeed, uint256 delay) external {
         address v = _vault(vSeed);
         delay = bound(delay, 0, 31 days);
-        bytes memory sig = _sign(STRANGER_KEY, beacon.pinDelayDigest(v, delay));
+        bytes memory sig = _sign(STRANGER_KEY, beacon.pinDelayDigest(v, delay, EXP));
         Snap memory b = _snap();
-        try beacon.setPinDelay(v, delay, sig) {} catch {}
+        try beacon.setPinDelay(v, delay, EXP, sig) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }

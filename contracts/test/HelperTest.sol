@@ -1539,7 +1539,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](15);
         selectors[0] = SignedOfferFacet.acceptSignedOffer.selector;
         selectors[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         selectors[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -1556,6 +1556,10 @@ contract HelperTest {
         selectors[11] = SignedOfferFacet.hashSignedOfferSet.selector;
         // The match route's signed-offer half (self-call only).
         selectors[12] = SignedOfferFacet.takeSignedMatchSlice.selector;
+        // #3973 (VLT-183) — the signer's own voids of an accept-terms and an
+        // adoption signature.
+        selectors[13] = SignedOfferFacet.voidAcceptNonce.selector;
+        selectors[14] = SignedOfferFacet.voidAdoptionNonce.selector;
     }
 
     function getLenderIntentFacetSelectors()

@@ -29,6 +29,9 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 ///         pinned to an older version pays that version's treasury. The
 ///         Diamond counts a fee as held only when it went to the Diamond.
 contract TreasuryFromVaultCodeTest is SetupTest {
+    /// @dev #3973 — every pin signature carries an expiry; these tests sign far ahead.
+    uint64 internal constant EXP = type(uint64).max;
+
     VaultBeacon internal beacon;
     address internal bVault;
     address internal newTreasury;
@@ -64,9 +67,9 @@ contract TreasuryFromVaultCodeTest is SetupTest {
         // A pin waits until the version has been visible a code delay (#3983).
         uint256 usableAt = beacon.versionUsableAt(id);
         if (id != 1 && block.timestamp < usableAt) vm.warp(usableAt);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, beacon.pinChangeDigest(bVault, id));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, beacon.pinChangeDigest(bVault, id, EXP));
         vm.prank(borrower);
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, abi.encodePacked(r, s, v));
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, EXP, abi.encodePacked(r, s, v));
         assertEq(beacon.resolvedVersionOf(bVault), id, "the borrower's vault runs the pinned version");
     }
 

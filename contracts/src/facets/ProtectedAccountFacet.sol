@@ -426,7 +426,7 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
         if (vault == address(0) || address(beacon) == address(0)) return false;
         (, uint256 at) = beacon.pendingPinOf(vault);
         if (at == 0) return false;
-        beacon.cancelPin(vault, "");
+        beacon.cancelPin(vault, 0, "");
         return true;
     }
 

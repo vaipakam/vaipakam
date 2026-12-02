@@ -70,6 +70,9 @@ contract ArbitraryStorageFacet {
  *         per-proxy resolution no facet can change.
  */
 contract VaultBeaconTest is Test {
+    /// @dev #3973 — every pin signature carries an expiry; these tests sign far ahead.
+    uint64 internal constant EXP = type(uint64).max;
+
     VaipakamDiamond diamond;
     HelperTest helperTest;
     VaultBeacon beacon;
@@ -155,15 +158,15 @@ contract VaultBeaconTest is Test {
     }
 
     function _pinAlice(uint256 id) internal {
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id, EXP));
         vm.prank(alice);
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, EXP, sig);
     }
 
     function _unpinAlice() internal {
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0, EXP));
         vm.prank(alice);
-        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, sig);
+        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, EXP, sig);
     }
 
     // ─── One central version ─────────────────────────────────────────────
@@ -308,7 +311,7 @@ contract VaultBeaconTest is Test {
         address nobody = makeAddr("noVaultYet");
         vm.prank(nobody);
         vm.expectRevert(abi.encodeWithSelector(VaultDepositoryFacet.NoVaultToPin.selector, nobody));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, "");
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, EXP, "");
     }
 
     /// Revoking the current version needs a live successor, which becomes current.
@@ -367,17 +370,17 @@ contract VaultBeaconTest is Test {
         uint256 id4 = beacon.registerVersion(v4);
         uint256 usableAt = beacon.versionUsableAt(id4);
         uint256 nonceBefore = beacon.nonces(vaultA);
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id4));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id4, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, EXP, sig);
         assertEq(beacon.nonces(vaultA), nonceBefore, "nothing changes: the signature is not spent");
         assertEq(beacon.pinnedVersion(vaultA), 0, "no pin");
 
         vm.warp(usableAt - 1);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, EXP, sig);
 
         vm.warp(usableAt);
         _pinAlice(id4);
@@ -457,10 +460,10 @@ contract VaultBeaconTest is Test {
         assertEq(_marker(vaultB), 1, "vault B still runs version 1");
 
         // A pin carrying someone else's signature is refused at the beacon.
-        bytes memory wrong = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 3));
+        bytes memory wrong = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 3, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, alice));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, wrong);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, EXP, wrong);
     }
 
     /// The Diamond itself cannot pin without the owner's signature, and a
@@ -468,18 +471,18 @@ contract VaultBeaconTest is Test {
     function test_diamondCannotPinWithoutTheOwner_andSignaturesAreSingleUse() public {
         vm.prank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, alice));
-        beacon.requestPin(vaultA, 3, "");
+        beacon.requestPin(vaultA, 3, EXP, "");
 
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3, EXP));
         vm.prank(address(diamond));
-        beacon.requestPin(vaultA, 3, sig);
+        beacon.requestPin(vaultA, 3, EXP, sig);
         vm.prank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, alice));
-        beacon.requestPin(vaultA, 3, sig); // the nonce moved
+        beacon.requestPin(vaultA, 3, EXP, sig); // the nonce moved
 
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotDiamond.selector, stranger));
-        beacon.requestPin(vaultA, 2, sig);
+        beacon.requestPin(vaultA, 2, EXP, sig);
     }
 
     // ─── Protected mode: the pin delay ───────────────────────────────────
@@ -525,10 +528,10 @@ contract VaultBeaconTest is Test {
         LibTestProtection.lock(address(diamond), alice, alice);
         (, uint256 at) = beacon.pendingPinOf(vaultA);
         assertEq(at, 0, "the lock cancelled the pending pin");
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, alice));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, EXP, sig);
     }
 
     /// #3522 seam 4 (in #3489): pin authority follows the vault's owner
@@ -543,18 +546,18 @@ contract VaultBeaconTest is Test {
         vm.warp(block.timestamp + beacon.pinDelay(vaultA));
         beacon.executePin(vaultA);
         assertEq(beacon.pinnedVersion(vaultA), 1, "fixture: pinned");
-        bytes memory preRecovery = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0));
+        bytes memory preRecovery = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0, EXP));
         // External review 2026-11-11: the old key leaves changes pending (an
         // unpin and a delay lowering) before the recovery; neither survives it.
         _unpinAlice();
         uint256 dBefore = beacon.pinDelay(vaultA);
-        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, dBefore - 1));
-        beacon.setPinDelay(vaultA, dBefore - 1, lower);
+        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, dBefore - 1, EXP));
+        beacon.setPinDelay(vaultA, dBefore - 1, EXP, lower);
         (, uint256 pinAt) = beacon.pendingPinOf(vaultA);
         (, uint256 delayAt) = beacon.pendingPinDelayOf(vaultA);
         assertGt(pinAt, 0, "fixture: an unpin pending");
         assertGt(delayAt, 0, "fixture: a lowering pending");
-        preRecovery = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0));
+        preRecovery = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0, EXP));
 
         LibTestProtection.propose(address(diamond), alice, alice, bob);
         vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
@@ -568,23 +571,23 @@ contract VaultBeaconTest is Test {
 
         vm.prank(bob);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, bob));
-        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, preRecovery);
-        bytes memory retired = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0));
+        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, EXP, preRecovery);
+        bytes memory retired = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 0, EXP));
         vm.prank(bob);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, bob));
-        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, retired);
+        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, EXP, retired);
         uint256 d = beacon.pinDelay(vaultA);
-        bytes memory retiredDelay = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d + 1));
+        bytes memory retiredDelay = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d + 1, EXP));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, bob));
-        beacon.setPinDelay(vaultA, d + 1, retiredDelay);
+        beacon.setPinDelay(vaultA, d + 1, EXP, retiredDelay);
 
-        bytes memory controller = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 0));
+        bytes memory controller = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 0, EXP));
         vm.prank(bob);
-        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, controller);
+        VaultDepositoryFacet(address(diamond)).unpinVaultVersion(alice, EXP, controller);
         // The retired key cannot cancel the controller's request.
-        bytes memory oldCancel = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA));
+        bytes memory oldCancel = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA, EXP));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, bob));
-        beacon.cancelPin(vaultA, oldCancel);
+        beacon.cancelPin(vaultA, EXP, oldCancel);
         vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
         beacon.executePin(vaultA);
         assertEq(beacon.pinnedVersion(vaultA), 0, "the controller unpinned");
@@ -598,8 +601,8 @@ contract VaultBeaconTest is Test {
         uint256 raised = beacon.pinDelay(vaultA);
         assertEq(raised, beacon.MAX_DIAMOND_PIN_DELAY(), "fixture: protected mode raised it (capped)");
         // The owner lowers the beacon's pin delay on its own (waits the delay).
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0));
-        beacon.setPinDelay(vaultA, 0, sig);
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        beacon.setPinDelay(vaultA, 0, EXP, sig);
         vm.warp(block.timestamp + raised);
         beacon.executePinDelay(vaultA);
         assertEq(beacon.pinDelay(vaultA), 0, "fixture: lowered at the beacon");
@@ -608,30 +611,102 @@ contract VaultBeaconTest is Test {
         assertEq(beacon.pinDelay(vaultA), raised, "raised again to the vault's delay");
     }
 
+    /// #3973 (PLT-112, VLT-183) — every pin signature states an expiry: it is
+    /// accepted at that second, refused one second later and refused when
+    /// zero. The owner's direct void refuses all three types after it, and a
+    /// void and a use in one block each win only when first.
+    function test_3973_pinSignaturesExpire_andTheOwnerVoidsThem() public {
+        _protectAlice();
+        uint64 exp = uint64(block.timestamp + 1 hours);
+
+        // Pin change: zero refused, past refused, at the second accepted.
+        bytes memory zero = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3, 0));
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.SignatureExpired.selector, uint64(0)));
+        beacon.requestPin(vaultA, 3, 0, zero);
+        bytes memory pin = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3, exp));
+        vm.warp(exp + 1);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.SignatureExpired.selector, exp));
+        beacon.requestPin(vaultA, 3, exp, pin);
+        vm.warp(exp);
+        vm.prank(address(diamond));
+        beacon.requestPin(vaultA, 3, exp, pin);
+
+        // Cancel: past refused, at the second accepted.
+        exp = uint64(block.timestamp + 1 hours);
+        bytes memory cancel = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA, exp));
+        vm.warp(exp + 1);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.SignatureExpired.selector, exp));
+        beacon.cancelPin(vaultA, exp, cancel);
+        vm.warp(exp);
+        beacon.cancelPin(vaultA, exp, cancel);
+
+        // Pin delay: zero refused.
+        bytes memory delayZero = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, 0));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.SignatureExpired.selector, uint64(0)));
+        beacon.setPinDelay(vaultA, 0, 0, delayZero);
+
+        // The void refuses every type signed under the old nonce.
+        bytes memory p2 = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        bytes memory c2 = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA, EXP));
+        bytes memory d2 = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        uint256 n = beacon.nonces(vaultA);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotVaultOwner.selector, vaultA, bob));
+        beacon.voidPinNonce(vaultA);
+        vm.expectEmit(true, false, false, true, address(beacon));
+        emit VaultBeacon.PinNonceVoided(vaultA, n);
+        vm.prank(alice);
+        beacon.voidPinNonce(vaultA);
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        beacon.requestPin(vaultA, 2, EXP, p2);
+        vm.expectRevert();
+        beacon.setPinDelay(vaultA, 0, EXP, d2);
+        bytes memory fresh = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.prank(address(diamond));
+        beacon.requestPin(vaultA, 2, EXP, fresh);
+        vm.expectRevert();
+        beacon.cancelPin(vaultA, EXP, c2);
+
+        // Void and use in one block: whichever comes first wins.
+        bytes memory raceUse = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 30 days, EXP));
+        beacon.setPinDelay(vaultA, 30 days, EXP, raceUse);
+        vm.prank(alice);
+        beacon.voidPinNonce(vaultA);
+        assertEq(beacon.pinDelay(vaultA), 30 days, "the use first landed");
+        bytes memory raceVoid = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 30 days - 1, EXP));
+        vm.prank(alice);
+        beacon.voidPinNonce(vaultA);
+        vm.expectRevert();
+        beacon.setPinDelay(vaultA, 30 days - 1, EXP, raceVoid);
+    }
+
     /// A facet calling the beacon directly with a valid owner signature can
     /// neither execute a pin before its time nor after a cancel, nor lower
     /// the pin delay before the current delay has passed.
     function test_validSignatureCannotSkipTheBeaconsDelay() public {
         _protectAlice();
         uint256 d = beacon.pinDelay(vaultA);
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 3, EXP));
         vm.prank(address(diamond));
-        beacon.requestPin(vaultA, 3, sig);
+        beacon.requestPin(vaultA, 3, EXP, sig);
         (, uint256 at) = beacon.pendingPinOf(vaultA);
         vm.warp(at - 1);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.TooEarly.selector, at));
         beacon.executePin(vaultA);
 
         // The owner's own cancel at the beacon.
-        bytes memory cancelSig = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA));
-        beacon.cancelPin(vaultA, cancelSig);
+        bytes memory cancelSig = _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA, EXP));
+        beacon.cancelPin(vaultA, EXP, cancelSig);
         vm.warp(at + 1);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
         beacon.executePin(vaultA);
 
         // Lowering the pin delay waits the current delay.
-        bytes memory lowerSig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0));
-        beacon.setPinDelay(vaultA, 0, lowerSig);
+        bytes memory lowerSig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        beacon.setPinDelay(vaultA, 0, EXP, lowerSig);
         assertEq(beacon.pinDelay(vaultA), d, "not lowered yet");
         vm.expectRevert();
         beacon.executePinDelay(vaultA);
@@ -664,8 +739,8 @@ contract VaultBeaconTest is Test {
         assertEq(_marker(vaultB), 2);
 
         // Only the owner's own signature may go above the cap.
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 30 days));
-        beacon.setPinDelay(vaultA, 30 days, sig);
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 30 days, EXP));
+        beacon.setPinDelay(vaultA, 30 days, EXP, sig);
         assertEq(beacon.pinDelay(vaultA), 30 days);
     }
 
@@ -675,21 +750,21 @@ contract VaultBeaconTest is Test {
     function test_pinDelayIsBounded_noOverflowToZero() public {
         uint256 huge = uint256(1) << 64;
         uint256 max = beacon.MAX_PIN_DELAY();
-        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, huge));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, huge, EXP));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.DelayTooLong.selector, huge, max));
-        beacon.setPinDelay(vaultA, huge, sig);
+        beacon.setPinDelay(vaultA, huge, EXP, sig);
 
-        bytes memory over = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, max + 1));
+        bytes memory over = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, max + 1, EXP));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.DelayTooLong.selector, max + 1, max));
-        beacon.setPinDelay(vaultA, max + 1, over);
+        beacon.setPinDelay(vaultA, max + 1, EXP, over);
 
-        bytes memory atMax = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, max));
-        beacon.setPinDelay(vaultA, max, atMax);
+        bytes memory atMax = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, max, EXP));
+        beacon.setPinDelay(vaultA, max, EXP, atMax);
         assertEq(beacon.pinDelay(vaultA), max, "the boundary is accepted");
 
         // A lowering from the maximum still waits the full current delay.
-        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0));
-        beacon.setPinDelay(vaultA, 0, lower);
+        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        beacon.setPinDelay(vaultA, 0, EXP, lower);
         (, uint256 at) = beacon.pendingPinDelayOf(vaultA);
         assertEq(at, block.timestamp + max, "the lowering waits the 30-day delay, not zero");
     }
@@ -723,8 +798,8 @@ contract VaultBeaconTest is Test {
         uint256 d = beacon.pinDelay(vaultA);
         uint256 t0 = block.timestamp;
         LibTestProtection.requestDisable(address(diamond), alice, alice);
-        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0));
-        beacon.setPinDelay(vaultA, 0, lower);
+        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        beacon.setPinDelay(vaultA, 0, EXP, lower);
         (, uint256 lowerAt) = beacon.pendingPinDelayOf(vaultA);
         assertGt(lowerAt, 0, "a lowering is pending");
 
@@ -744,10 +819,10 @@ contract VaultBeaconTest is Test {
     /// already equals the protection delay, so no raise was needed.
     function test_equalDelayReEnableStillVoidsAPendingLowering() public {
         uint256 cap = beacon.MAX_DIAMOND_PIN_DELAY();
-        bytes memory set = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, cap));
-        beacon.setPinDelay(vaultA, cap, set);
-        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0));
-        beacon.setPinDelay(vaultA, 0, lower);
+        bytes memory set = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, cap, EXP));
+        beacon.setPinDelay(vaultA, cap, EXP, set);
+        bytes memory lower = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 0, EXP));
+        beacon.setPinDelay(vaultA, 0, EXP, lower);
         (, uint256 lowerAt) = beacon.pendingPinDelayOf(vaultA);
         assertGt(lowerAt, 0, "a lowering is pending");
 

@@ -353,7 +353,8 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         your vault then runs that version until you change the pin, or
      *         until governance revokes it. Caller: the vault's manager.
      * @dev    The VaultBeacon holds the pin, verifies `signature` (the vault
-     *         owner's, over vault, id and the beacon's nonce) against the
+     *         owner's, over vault, id, the beacon's nonce and `expiry`, and
+     *         refused after `expiry`, #3973) against the
      *         owner wallet the vault recorded, and applies the change at once,
      *         or after the vault's pin delay (raised by protected mode).
      *         Refused here while the account is locked or in a new
@@ -362,12 +363,12 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         platform is paused (#3969, VLT-232). It needs the vault to
      *         exist already: asking for a pin never creates one.
      */
-    function pinVaultVersion(uint256 id, bytes calldata signature) external nonReentrant {
+    function pinVaultVersion(uint256 id, uint64 expiry, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(msg.sender);
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[msg.sender];
         if (vault == address(0)) revert NoVaultToPin(msg.sender);
         _requirePinnable(msg.sender);
-        VaultBeacon(LibVaipakam.storageSlot().vaultBeacon).requestPin(vault, id, signature);
+        VaultBeacon(LibVaipakam.storageSlot().vaultBeacon).requestPin(vault, id, expiry, signature);
     }
 
     /**
@@ -376,13 +377,13 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         beacon rules as {pinVaultVersion}, and likewise open while
      *         the platform is paused (#3969, VLT-232).
      */
-    function unpinVaultVersion(address account, bytes calldata signature) external nonReentrant {
+    function unpinVaultVersion(address account, uint64 expiry, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(account);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.userVaipakamVaults[account];
         if (vault == address(0)) revert NoVaultToPin(account);
         _requirePinnable(account);
-        VaultBeacon(s.vaultBeacon).requestUnpin(vault, signature);
+        VaultBeacon(s.vaultBeacon).requestUnpin(vault, expiry, signature);
     }
 
     /// @dev A protected account asks for no pin change while locked or during

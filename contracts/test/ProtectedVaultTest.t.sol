@@ -12,6 +12,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
@@ -376,6 +377,55 @@ contract ProtectedVaultTest is Test {
         vm.prank(user);
         vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
         _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
+    }
+
+    // ─── #3973: the signer voids an unused adoption acknowledgement ─────
+
+    /// @dev Cuts in the one void entry this hand-built Diamond needs.
+    function _cutAdoptionVoid() internal {
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = SignedOfferFacet.voidAdoptionNonce.selector;
+        cuts[0] = _cut(type(SignedOfferFacet).name, sels);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    /// @dev Void first: the acknowledgement signed before the void is refused,
+    ///      and the void is open while the platform is paused.
+    function test3973_voidedAdoptionNonceRefusesTheAcknowledgement() public {
+        _cutAdoptionVoid();
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 10 ether, deadline);
+
+        AdminFacet(address(diamond)).pause();
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit SignedOfferFacet.AdoptionNonceVoided(user, 0);
+        vm.prank(user);
+        SignedOfferFacet(address(diamond)).voidAdoptionNonce();
+        AdminFacet(address(diamond)).unpause();
+        assertEq(_depo().adoptionNonce(user), 1, "nonce moved on");
+
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.RecoverySignatureInvalid.selector);
+        _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
+    }
+
+    /// @dev Use first: the adoption stands and a later void moves only the
+    ///      next nonce on.
+    function test3973_adoptThenVoid() public {
+        _cutAdoptionVoid();
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 10 ether, deadline);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit SignedOfferFacet.AdoptionNonceVoided(user, 1);
+        vm.prank(user);
+        SignedOfferFacet(address(diamond)).voidAdoptionNonce();
+        assertEq(_tracked(user, address(token), 0), 10 ether, "adoption stands");
+        assertEq(_depo().adoptionNonce(user), 2);
     }
 
     // ─── #3780: a contract wallet adopts through ERC-1271 ────────────────
