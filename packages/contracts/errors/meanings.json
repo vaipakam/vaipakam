@@ -1093,6 +1093,10 @@
       "actor": "user",
       "message": "The platform is paused, so no new payout can be queued. A payout queued before the pause waits until the pause ends or the escape route opens. Nothing was queued and nothing was sent."
     },
+    "NativeCoinRefused": {
+      "actor": "user",
+      "message": "The platform does not take the network's coin sent on its own, only as part of a step that asks for it. The coin was not taken and stays with the sender."
+    },
     "EscapeClosed": {
       "actor": "user",
       "message": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent."
