@@ -2895,6 +2895,7 @@
         "InstantLoanOpened": "Prêt ouvert par un emprunt instantané",
         "InstantSlotSet": "Réglages du marché instantané mis à jour",
         "InstantTakenOver": "Prêt repris par un autre prêteur",
+        "CollateralSwapped": "Garantie échangée contre un autre actif",
         "LoanSoldToSlot": "Prêt vendu à un acheteur Auto-lend",
         "ReadyMoved": "Solde Ready mis à jour",
         "ReadyTopUpRequested": "Recharge du solde Ready demandée",
@@ -2933,6 +2934,7 @@
         "AdvanceInKindSplit": "Garantie partagée avec une avance",
         "AdvanceSlotSet": "Consentement aux avances mis à jour",
         "BuyingSlotSet": "Consentement à l’achat de prêts mis à jour",
+        "SwapInSlotSet": "Consentement à l’échange de garantie mis à jour",
         "SaleInstructionSet": "Instruction de vente définie",
         "SaleInstructionCleared": "Instruction de vente supprimée",
         "AdvancesEnabledSet": "Avances activées ou désactivées",
@@ -5075,6 +5077,18 @@
     "InvalidTakeoverOffer": "Une demande de reprise d'un prêt doit nommer un prêt toujours ouvert et être une simple demande d'emprunt (ni refinancement ni vente). Rien n'a été publié. Vérifiez le prêt et publiez de nouveau la demande.",
     "RenterForwardRefused": "La location n'a pas pu commencer car la collection de l'objet a refusé d'enregistrer le locataire. Rien n'a été déplacé. Essayez un autre objet, ou demandez à l'opérateur de la collection pourquoi il refuse.",
     "PrimaryReadFailed": "Une source de prix dont dépend cet actif n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. Le prix n'est pas fiable, donc l'étape est refusée au lieu d'être traitée comme sans prix. Réessayez plus tard ; les opérateurs sont alertés lorsqu'une source cesse de répondre.",
-    "HandoverOfferTokenMoved": "La position de la demande de reprise a été transférée vers un autre portefeuille depuis sa publication : la personne qui la détient aujourd'hui n'est pas celle qui l'a publiée et qui détient la garantie associée. La reprise ne peut pas l'utiliser. Rien n'a été envoyé. Le détenteur de la position de la demande peut toujours l'annuler et récupérer ce qu'elle contient."
+    "HandoverOfferTokenMoved": "La position de la demande de reprise a été transférée vers un autre portefeuille depuis sa publication : la personne qui la détient aujourd'hui n'est pas celle qui l'a publiée et qui détient la garantie associée. La reprise ne peut pas l'utiliser. Rien n'a été envoyé. Le détenteur de la position de la demande peut toujours l'annuler et récupérer ce qu'elle contient.",
+    "CollateralSwapPastDue": "Le prêt a dépassé son échéance, sa garantie ne peut donc pas être échangée. Remboursez plutôt le prêt.",
+    "CollateralSwapAssetRefused": "Cet actif ne peut pas être la nouvelle garantie. Il doit être un jeton différent de la garantie et de l’actif prêté, non suspendu et évalué comme liquide maintenant.",
+    "CollateralSwapLoanShape": "Ce prêt ne peut pas échanger sa garantie : seul un prêt de jeton contre une garantie en jeton, tous deux évalués comme liquides, le peut.",
+    "CollateralSwapAllRoutesFailed": "Aucune route d’échange n’a pu vendre la garantie pour au moins votre minimum. Rien n’a changé. Réessayez, ou avec un minimum plus bas.",
+    "SwapInNotOffered": "Le prêteur n’a pas accepté les échanges de garantie vers cet actif. Il les accepte en activant le consentement d’échange sur son emplacement Auto-lend pour cette paire.",
+    "SwapInLtvAboveSlot": "Après l’échange, le ratio prêt-valeur dépasserait ce que l’emplacement du prêteur pour le nouvel actif accepte. Ajoutez d’abord de la garantie, puis échangez.",
+    "CollateralSwapPartialFill": "La route d’échange n’a vendu qu’une partie de la garantie, et un prêt ne détient qu’un seul actif de garantie, l’échange a donc été refusé. Rien n’a changé. Essayez une autre route.",
+    "CollateralSwapLoanBusy": "Le prêt fait l’objet d’une autre étape ouverte (une offre de compensation, une mise en vente de la garantie, un engagement, une demande de refinancement ou une mise en vente par le prêteur). Clôturez d’abord cette étape, puis échangez la garantie.",
+    "CollateralSwapInBorrowing": "Ce prêt fait partie d’un groupe d’emprunts. Retirez-le d’abord du groupe, puis échangez sa garantie.",
+    "SwapInRateBelowSlot": "Le taux du prêt est inférieur à ce que l’emplacement du prêteur pour le nouvel actif demande pour la durée restante ; le prêteur n’a donc pas accepté cet échange.",
+    "CollateralSwapPeriodDue": "Une période d’intérêts s’est terminée avec des intérêts encore dus. Payez d’abord les intérêts, puis échangez la garantie.",
+    "SwapInTermPastSlot": "Le prêt dure au-delà de la durée maximale que l’emplacement du prêteur pour le nouvel actif accepte ; le prêteur n’a donc pas accepté cet échange."
   }
 }

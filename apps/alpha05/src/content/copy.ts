@@ -3033,6 +3033,10 @@ export const copy = {
         yes: B('An Auto-lend standing order was opened to buying existing loans.'),
         no: B('An Auto-lend standing order stopped buying existing loans.'),
       },
+      SwapInSlotSet: {
+        yes: B('An Auto-lend standing order agreed to collateral swaps onto its asset.'),
+        no: B('An Auto-lend standing order stopped agreeing to collateral swaps onto its asset.'),
+      },
       AdvancesEnabledSet: {
         yes: B('Advances against lender positions were switched on.'),
         no: B('Advances against lender positions were switched off.'),
@@ -3102,6 +3106,7 @@ export const copy = {
       AdvanceRepaidByHolder: B('A lender repaid an advance on their position.'),
       AdvanceSlotSet: B('Consent to give advances from an Auto-lend standing order changed.'),
       BuyingSlotSet: B('Consent to buy existing loans from an Auto-lend standing order changed.'),
+      SwapInSlotSet: B('Consent to collateral swaps onto an Auto-lend standing order’s asset changed.'),
       AdvanceTaken: B('A lender took an advance against a loan they made.'),
       AdvancesEnabledSet: B('Advances against lender positions were switched on or off.'),
       AllowlistAddCancelled: B('A pending addition to the allowed destinations was cancelled.'),
@@ -3173,6 +3178,7 @@ export const copy = {
       InstantLoanOpened: B('A loan opened as part of an instant borrow.'),
       InstantSlotSet: B('The instant market settings of a lending slot changed.'),
       InstantTakenOver: B('Another lender took over a loan for the principal outstanding.'),
+      CollateralSwapped: B('A loan’s whole collateral was swapped for another asset the lender agreed to.'),
       LoanSoldToSlot: B('A lender sold a loan to an Auto-lend standing order that buys loans, at its price.'),
       SaleInstructionSet: B('A lender set the price and times at which their loan may be sold without them.'),
       SaleInstructionCleared: B('A lender cleared the sale instruction on their loan.'),

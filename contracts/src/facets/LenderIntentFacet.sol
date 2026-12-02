@@ -390,6 +390,7 @@ contract LenderIntentFacet is
         delete s.advanceSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // #3667 Part B — and its consent to buy existing loans.
         delete s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        delete s.swapInSlot[msg.sender][lendingAsset][collateralAsset][slot];
 
         emit LenderIntentSet(
             msg.sender,
@@ -454,6 +455,7 @@ contract LenderIntentFacet is
         delete s.advanceSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // #3667 Part B — and buys nothing.
         delete s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        delete s.swapInSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // A new intent in the slot starts with the calm-price check on.
         if (s.intentCalmCheckOff[msg.sender][lendingAsset][collateralAsset][slot]) {
             delete s.intentCalmCheckOff[msg.sender][lendingAsset][collateralAsset][slot];

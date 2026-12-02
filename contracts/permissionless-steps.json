@@ -1197,6 +1197,14 @@
       "class": "user",
       "why": "the lender position's holder borrows against its own position (refused for anyone else by the rule the entry runs); no step waits on it"
     },
+    "CollateralSwapCheckFacet.setSwapInSlot(address,address,uint8,bool)": {
+      "class": "user",
+      "why": "a slot owner sets or clears its own slot's consent to collateral swaps onto the slot's collateral asset; no step waits on it"
+    },
+    "CollateralSwapCheckFacet.previewSwapCollateral(uint256,address,address,uint8)": {
+      "class": "user",
+      "why": "a preview read by eth_call: it runs the step without the sale and unwinds it, so nothing it does remains"
+    },
     "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool)": {
       "class": "user",
       "why": "a slot owner sets or clears its own slot's consent to buy existing loans; no step waits on it"

@@ -1408,6 +1408,26 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'principalOut' } },
     legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
+  // #4191 — the loan's whole collateral sold for another asset inside the
+  // vault of the wallet the loan record names as borrower; the loan holds
+  // what reached the vault from then on. Nothing goes to the lender side or
+  // the platform.
+  {
+    id: 'CollateralSwapped.oldAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'oldAmount' },
+    asset: { arg: 'oldAsset' },
+    counter: { asset: { arg: 'newAsset' }, amount: { arg: 'newAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'out', kind: 'Collateral sold for new collateral', side: 'borrower' }],
+  },
+  {
+    id: 'CollateralSwapped.newAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'newAmount' },
+    asset: { arg: 'newAsset' },
+    counter: { asset: { arg: 'oldAsset' }, amount: { arg: 'oldAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'in', kind: 'New collateral bought', side: 'borrower' }],
+  },
   {
     id: 'SwapToRepayPartialExecuted.collateralIn',
     event: 'SwapToRepayPartialExecuted',
@@ -2299,6 +2319,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InstantSlotSet: 'A setting; moves nothing.',
   AdvanceSlotSet: 'A setting; moves nothing.',
   BuyingSlotSet: 'A setting; moves nothing.',
+  SwapInSlotSet: 'A setting; moves nothing.',
   SaleInstructionSet: 'A consent setting; moves nothing.',
   SaleInstructionCleared: 'A setting; moves nothing.',
   TakeoverOfferPosted: 'An offer; moves nothing until accepted.',

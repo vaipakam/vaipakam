@@ -497,6 +497,21 @@ library LibMarketLedger {
         s.lentByPair[loan.principalAsset][loan.collateralAsset].instant += amount;
     }
 
+    /// @dev #4191 — the loan's collateral asset changed from `oldCollateral`
+    ///      to `loan.collateralAsset` (a collateral swap). Its contribution to
+    ///      the Lent figures by pair moves from the old pair to the new one, in
+    ///      every figure it counts in. The by-asset figures and the slot's
+    ///      live principal are unchanged: neither is keyed by the collateral.
+    function movePair(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, address oldCollateral)
+        internal
+    {
+        LibVaipakam.LentRecord storage rec = s.loanLentRecord[loan.id];
+        uint256 amount = rec.amount;
+        if (amount == 0) return;
+        _shift(s.lentByPair[loan.principalAsset][oldCollateral], amount, 0, rec.fromSlot, rec.instant);
+        _shift(s.lentByPair[loan.principalAsset][loan.collateralAsset], 0, amount, rec.fromSlot, rec.instant);
+    }
+
     function _moveLent(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,

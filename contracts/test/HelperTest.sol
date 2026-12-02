@@ -148,6 +148,8 @@ import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1242,6 +1244,24 @@ contract HelperTest {
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
+    }
+
+    /// @dev #4191 — mirrors `DeployDiamond._getCollateralSwapSelectors`.
+    function getCollateralSwapFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = CollateralSwapFacet.swapCollateral.selector;
+        selectors[1] = CollateralSwapFacet.simulateSwapCollateral.selector;
+    }
+
+    /// @dev #4191 — mirrors `DeployDiamond._getCollateralSwapCheckSelectors`.
+    function getCollateralSwapCheckFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](6);
+        selectors[0] = CollateralSwapCheckFacet.setSwapInSlot.selector;
+        selectors[1] = CollateralSwapCheckFacet.getSwapInSlot.selector;
+        selectors[2] = CollateralSwapCheckFacet.requireSwapOpen.selector;
+        selectors[3] = CollateralSwapCheckFacet.requireSwapAdmissible.selector;
+        selectors[4] = CollateralSwapCheckFacet.expectedSwapOut.selector;
+        selectors[5] = CollateralSwapCheckFacet.previewSwapCollateral.selector;
     }
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.

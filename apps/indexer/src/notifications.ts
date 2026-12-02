@@ -309,6 +309,9 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   TakeoverOfferPosted: 'own action — the creator posted an offer for a named loan\'s handover (#3845)',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
   CollateralAdded: 'own action — the borrower topped up their own collateral',
+  CollateralSwapped:
+    '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
+  SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
   LoanPartiallyLiquidated: 'partial-liquidation companion — loan stays ACTIVE with reduced size (NOT terminal), unlike the mapped terminal HFLiquidationTriggered',

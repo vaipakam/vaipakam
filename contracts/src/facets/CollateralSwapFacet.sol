@@ -1,0 +1,198 @@
+// src/facets/CollateralSwapFacet.sol
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAuth} from "../libraries/LibAuth.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
+import {LibConsolidation} from "../libraries/LibConsolidation.sol";
+import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibSwap} from "../libraries/LibSwap.sol";
+import {LibTiming} from "../libraries/LibTiming.sol";
+import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
+import {CollateralSwapCheckFacet} from "./CollateralSwapCheckFacet.sol";
+import {RiskFacet} from "./RiskFacet.sol";
+
+/**
+ * @title  CollateralSwapFacet
+ * @author Vaipakam Developer Team
+ * @notice #4191 — swap the WHOLE collateral of an open loan for another asset
+ *         the lender has agreed to, in one call, and check the loan after as
+ *         if it were opened now on the new collateral.
+ * @dev    Design: `/mnt/project-files/cash-out/4191-swap-collateral-design.md`
+ *         (option A, ruled by the design thread on 2026-12-02). The rules
+ *         (the slot's consent, the refusals, the check after, the preview)
+ *         are on {CollateralSwapCheckFacet}, which this facet self-calls;
+ *         the two are refreshed together.
+ *
+ *         The step, in order: the borrower side consolidated into its
+ *         holder's vault; the refusals ({CollateralSwapCheckFacet.requireSwapOpen});
+ *         the loan's lien released and the whole collateral pulled to the
+ *         Diamond; one sale through the swap failover (a route that sells
+ *         only part is refused: one loan holds one collateral asset); the
+ *         output pushed into the same vault; the collateral rewritten by its
+ *         one writer ({LibLoanCollateral.replaceAsset}, which marks the
+ *         position tokens and moves the pair-keyed records); the lien
+ *         re-created on the new asset; the collateral stamps taken again by
+ *         the origination rule ({LibCollateralStamp}); then the slot's
+ *         loan-to-value ceiling and the one new-loan check
+ *         ({CollateralSwapCheckFacet.requireSwapAdmissible}). Any failure
+ *         reverts the whole call, the sale included.
+ *
+ *         Fees: none to the platform and no opening fee; the borrower bears
+ *         what the route costs. The sale's minimum output is the higher of
+ *         the caller's and the oracle's expected output less the
+ *         swap-to-repay slippage cap.
+ *
+ *         Its own facet: the swap-to-repay hosts and the takeover host have no
+ *         EIP-170 room.
+ */
+contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
+    /// @notice The loan's whole collateral was swapped for another asset.
+    /// @param loanId          The loan.
+    /// @param actor           The wallet that called (the borrower position's
+    ///                        holder or its manager).
+    /// @param consentingLender The lender position's holder, whose slot agreed.
+    /// @param vaultOwner      The owner of the vault the collateral sits in
+    ///                        before and after (the loan's stored borrower).
+    /// @param oldAsset        The collateral asset sold.
+    /// @param oldAmount       The amount sold (the whole collateral).
+    /// @param newAsset        The collateral asset bought.
+    /// @param newAmount       What reached the vault, now the loan's collateral.
+    /// @param slot            The consenting slot.
+    /// @param adapterUsed     The swap route that sold it.
+    /// @custom:event-category state-change/loan-mutation
+    event CollateralSwapped(
+        uint256 indexed loanId,
+        address indexed actor,
+        address indexed consentingLender,
+        address vaultOwner,
+        address oldAsset,
+        uint256 oldAmount,
+        address newAsset,
+        uint256 newAmount,
+        uint8 slot,
+        uint256 adapterUsed
+    );
+
+    /// @notice Every route in the caller's list failed or was refused.
+    error CollateralSwapAllRoutesFailed();
+    /// @notice The route sold only part of the collateral.
+    error CollateralSwapPartialFill(uint256 spent, uint256 offered);
+    /// @notice The preview's run, unwound with what it found. Never raised by
+    ///         {swapCollateral}.
+    error CollateralSwapSimulated(
+        uint256 newAmount, uint256 ltvBps, uint256 healthFactor, uint256 capBps, uint256 slotMaxLtvBps, bytes refusal
+    );
+
+    /**
+     * @notice Swap the whole collateral of `loanId` for `newAsset`.
+     * @param loanId       The loan.
+     * @param newAsset     The new collateral asset.
+     * @param slot         The lender position holder's slot on (the loan's
+     *                     lending asset, `newAsset`) that agreed.
+     * @param minOut       The caller's least acceptable output.
+     * @param adapterCalls The routes to try, in order.
+     * @param validUntil   The caller's deadline (a swap is price-exposed).
+     */
+    function swapCollateral(
+        uint256 loanId,
+        address newAsset,
+        uint8 slot,
+        uint256 minOut,
+        LibSwap.AdapterCall[] calldata adapterCalls,
+        uint64 validUntil
+    ) external nonReentrant whenNotPaused {
+        LibTiming.requireDeadline(validUntil);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibAuth.requireBorrowerNftOwner(loan);
+        (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, msg.sender, newAsset, slot);
+
+        address oldAsset = loan.collateralAsset;
+        uint256 oldAmount = loan.collateralAmount;
+        (, uint256 floor) = CollateralSwapCheckFacet(address(this)).expectedSwapOut(oldAsset, newAsset, oldAmount);
+        if (minOut > floor) floor = minOut;
+
+        _releaseLien(loanId);
+        LibVaultOutflow.toDiamondExact(loan.borrower, oldAsset, oldAmount, loanId, OutflowReason.SWAP);
+        (bool success, uint256 out, uint256 adapterUsed, uint256 spent) = LibSwap.swapWithFailoverUpTo(
+            loanId, oldAsset, newAsset, oldAmount, floor, address(this), adapterCalls
+        );
+        if (!success) revert CollateralSwapAllRoutesFailed();
+        if (spent != oldAmount) revert CollateralSwapPartialFill(spent, oldAmount);
+        LibDelivery.pushExact(newAsset, LibFacet.getOrCreateVault(loan.borrower), out);
+        LibVaipakam.recordVaultDeposit(loan.borrower, newAsset, out);
+
+        _rebase(loan, loanId, newAsset, out);
+        CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);
+
+        emit CollateralSwapped(
+            loanId, msg.sender, lender, loan.borrower, oldAsset, oldAmount, newAsset, out, slot, adapterUsed
+        );
+    }
+
+    /**
+     * @notice The preview's run: the step without the sale, at `amountOut`.
+     * @dev    `address(this)`-gated, and always reverts: with
+     *         {CollateralSwapSimulated} carrying what it found, or with the
+     *         step's own refusal. {CollateralSwapCheckFacet.previewSwapCollateral}
+     *         reaches it.
+     */
+    function simulateSwapCollateral(
+        uint256 loanId,
+        address caller,
+        address newAsset,
+        uint8 slot,
+        uint256 amountOut
+    ) external {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        (, uint256 slotMaxLtvBps) = _openFor(loanId, caller, newAsset, slot);
+        _releaseLien(loanId);
+        _rebase(loan, loanId, newAsset, amountOut);
+        uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
+        uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
+        (uint256 cap,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(newAsset);
+        bytes memory refusal;
+        try CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps) {}
+        catch (bytes memory r) {
+            refusal = r;
+        }
+        revert CollateralSwapSimulated(amountOut, ltv, hf, cap, slotMaxLtvBps, refusal);
+    }
+
+    /// @dev Consolidate the borrower side into its holder's vault (the
+    ///      collateral then lives in the vault of the wallet acting for it),
+    ///      then every refusal that does not need the sale.
+    function _openFor(uint256 loanId, address caller, address newAsset, uint8 slot)
+        private
+        returns (address lender, uint256 slotMaxLtvBps)
+    {
+        LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier1Strict);
+        return CollateralSwapCheckFacet(address(this)).requireSwapOpen(loanId, caller, newAsset, slot);
+    }
+
+    /// @dev The loan now holds `amount` of `newAsset`: the one collateral
+    ///      writer, the lien on the new asset, and the stamps again.
+    function _rebase(LibVaipakam.Loan storage loan, uint256 loanId, address newAsset, uint256 amount) private {
+        LibLoanCollateral.replaceAsset(loan, newAsset, amount);
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)
+        );
+        LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false);
+    }
+
+    function _releaseLien(uint256 loanId) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.releaseCollateralLien.selector, loanId), bytes4(0)
+        );
+    }
+}

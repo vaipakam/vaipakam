@@ -2895,6 +2895,7 @@
         "InstantLoanOpened": "Préstamo iniciado por un préstamo instantáneo",
         "InstantSlotSet": "Ajustes del mercado instantáneo actualizados",
         "InstantTakenOver": "Préstamo asumido por otro prestamista",
+        "CollateralSwapped": "Garantía cambiada por otro activo",
         "LoanSoldToSlot": "Préstamo vendido a un comprador de Auto-lend",
         "ReadyMoved": "Saldo Ready actualizado",
         "ReadyTopUpRequested": "Recarga del saldo Ready solicitada",
@@ -2933,6 +2934,7 @@
         "AdvanceInKindSplit": "Garantía repartida con un anticipo",
         "AdvanceSlotSet": "Consentimiento de anticipos actualizado",
         "BuyingSlotSet": "Consentimiento para comprar préstamos actualizado",
+        "SwapInSlotSet": "Consentimiento para cambiar la garantía actualizado",
         "SaleInstructionSet": "Instrucción de venta establecida",
         "SaleInstructionCleared": "Instrucción de venta eliminada",
         "AdvancesEnabledSet": "Anticipos activados o desactivados",
@@ -5075,6 +5077,18 @@
     "InvalidTakeoverOffer": "Una solicitud para asumir un préstamo debe nombrar un préstamo que siga abierto y ser una solicitud de préstamo simple (no de refinanciación ni de venta). No se publicó nada. Revisa el préstamo y publica la solicitud de nuevo.",
     "RenterForwardRefused": "El alquiler no pudo empezar porque la colección del artículo se negó a registrar al arrendatario. No se movió nada. Prueba con otro artículo o pregunta al operador de la colección por qué lo rechaza.",
     "PrimaryReadFailed": "Una fuente de precio de la que depende este activo no respondió, o respondió en un formato que la plataforma no acepta. No se confía en el precio, así que el paso se rechaza en lugar de tratarse como si no hubiera precio. Inténtalo más tarde; los operadores reciben un aviso cuando una fuente deja de responder.",
-    "HandoverOfferTokenMoved": "La posición de la solicitud de traspaso se ha movido a otra billetera desde que se publicó, así que quien la tiene ahora no es quien la publicó ni quien tiene la garantía que la respalda. El traspaso no puede usarla. No se envió nada. Quien tenga la posición de la solicitud aún puede cancelarla y cobrar lo que contiene."
+    "HandoverOfferTokenMoved": "La posición de la solicitud de traspaso se ha movido a otra billetera desde que se publicó, así que quien la tiene ahora no es quien la publicó ni quien tiene la garantía que la respalda. El traspaso no puede usarla. No se envió nada. Quien tenga la posición de la solicitud aún puede cancelarla y cobrar lo que contiene.",
+    "CollateralSwapPastDue": "El préstamo ha superado su vencimiento, por lo que su garantía no se puede cambiar. Reembolse el préstamo en su lugar.",
+    "CollateralSwapAssetRefused": "Ese activo no puede ser la nueva garantía. Debe ser un token distinto de la garantía y del activo prestado, no estar pausado y estar valorado como líquido ahora.",
+    "CollateralSwapLoanShape": "Este préstamo no puede cambiar su garantía: solo puede hacerlo un préstamo de token contra garantía en token, ambos valorados como líquidos.",
+    "CollateralSwapAllRoutesFailed": "Ninguna ruta de intercambio pudo vender la garantía por al menos su mínimo. No cambió nada. Inténtelo de nuevo o con un mínimo más bajo.",
+    "SwapInNotOffered": "El prestamista no ha aceptado cambios de garantía a este activo. Lo acepta activando el consentimiento de cambio en su espacio Auto-lend para este par.",
+    "SwapInLtvAboveSlot": "Tras el cambio, la relación préstamo-valor superaría lo que acepta el espacio del prestamista para el nuevo activo. Añada garantía primero y luego cambie.",
+    "CollateralSwapPartialFill": "La ruta de intercambio vendió solo una parte de la garantía, y un préstamo tiene un solo activo de garantía, así que el cambio se rechazó. No cambió nada. Pruebe otra ruta.",
+    "CollateralSwapLoanBusy": "El préstamo tiene otro paso abierto (una oferta de compensación, una venta de la garantía, un compromiso, una solicitud de refinanciación o una venta del prestamista). Cierre primero ese paso y luego cambie la garantía.",
+    "CollateralSwapInBorrowing": "Este préstamo forma parte de un grupo de préstamos. Sáquelo primero del grupo y luego cambie su garantía.",
+    "SwapInRateBelowSlot": "La tasa del préstamo está por debajo de lo que pide el espacio del prestamista para el nuevo activo según el plazo restante, así que el prestamista no ha aceptado este cambio.",
+    "CollateralSwapPeriodDue": "Un período de intereses terminó con intereses aún pendientes. Pague primero los intereses y luego cambie la garantía.",
+    "SwapInTermPastSlot": "El préstamo dura más que el plazo máximo que acepta el espacio del prestamista para el nuevo activo, así que el prestamista no ha aceptado este cambio."
   }
 }

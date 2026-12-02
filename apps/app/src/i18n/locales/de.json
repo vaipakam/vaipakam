@@ -2895,6 +2895,7 @@
         "InstantLoanOpened": "Kredit durch Sofortkredit gestartet",
         "InstantSlotSet": "Einstellungen für den Sofortmarkt aktualisiert",
         "InstantTakenOver": "Kredit von einem anderen Kreditgeber übernommen",
+        "CollateralSwapped": "Sicherheit gegen einen anderen Vermögenswert getauscht",
         "LoanSoldToSlot": "Kredit an einen Auto-lend-Käufer verkauft",
         "ReadyMoved": "Ready-Guthaben aktualisiert",
         "ReadyTopUpRequested": "Aufstockung des Ready-Guthabens angefordert",
@@ -2933,6 +2934,7 @@
         "AdvanceInKindSplit": "Sicherheit mit Vorschuss geteilt",
         "AdvanceSlotSet": "Vorschuss-Zustimmung aktualisiert",
         "BuyingSlotSet": "Zustimmung zum Kauf von Krediten aktualisiert",
+        "SwapInSlotSet": "Zustimmung zum Sicherheitentausch aktualisiert",
         "SaleInstructionSet": "Verkaufsanweisung festgelegt",
         "SaleInstructionCleared": "Verkaufsanweisung gelöscht",
         "AdvancesEnabledSet": "Vorschüsse ein- oder ausgeschaltet",
@@ -5075,6 +5077,18 @@
     "InvalidTakeoverOffer": "Eine Anfrage zur Übernahme eines Kredits muss einen noch offenen Kredit nennen und eine einfache Kreditanfrage sein (keine Refinanzierungs- oder Verkaufsanfrage). Es wurde nichts veröffentlicht. Prüfe den Kredit und veröffentliche die Anfrage erneut.",
     "RenterForwardRefused": "Die Vermietung konnte nicht beginnen, weil die Kollektion des Objekts die Eintragung des Mieters verweigert hat. Es wurde nichts bewegt. Versuche ein anderes Objekt oder frage den Betreiber der Kollektion, warum er ablehnt.",
     "PrimaryReadFailed": "Eine Preisquelle, auf die sich dieses Asset stützt, hat nicht geantwortet oder in einer Form geantwortet, die die Plattform nicht akzeptiert. Dem Preis wird nicht vertraut, daher wird der Schritt abgelehnt, statt so behandelt zu werden, als gäbe es keinen Preis. Versuche es später erneut; die Betreiber werden benachrichtigt, wenn eine Quelle nicht mehr antwortet.",
-    "HandoverOfferTokenMoved": "Die Position der Übernahmeanfrage wurde seit ihrer Veröffentlichung in eine andere Wallet verschoben. Wer sie jetzt hält, ist also nicht die Person, die sie veröffentlicht hat und die Sicherheit dahinter hält. Die Übergabe kann sie nicht verwenden. Es wurde nichts gesendet. Wer die Position der Anfrage hält, kann sie weiterhin stornieren und einziehen, was sie enthält."
+    "HandoverOfferTokenMoved": "Die Position der Übernahmeanfrage wurde seit ihrer Veröffentlichung in eine andere Wallet verschoben. Wer sie jetzt hält, ist also nicht die Person, die sie veröffentlicht hat und die Sicherheit dahinter hält. Die Übergabe kann sie nicht verwenden. Es wurde nichts gesendet. Wer die Position der Anfrage hält, kann sie weiterhin stornieren und einziehen, was sie enthält.",
+    "CollateralSwapPastDue": "Der Kredit ist überfällig, daher kann seine Sicherheit nicht getauscht werden. Zahlen Sie den Kredit stattdessen zurück.",
+    "CollateralSwapAssetRefused": "Dieser Vermögenswert kann nicht die neue Sicherheit sein. Er muss ein anderer Token als die Sicherheit und der Kreditwert des Kredits sein, darf nicht pausiert sein und muss jetzt als liquide bewertet werden.",
+    "CollateralSwapLoanShape": "Bei diesem Kredit kann die Sicherheit nicht getauscht werden: Das geht nur bei einem Token-Kredit gegen Token-Sicherheit, beide als liquide bewertet.",
+    "CollateralSwapAllRoutesFailed": "Keine Tauschroute konnte die Sicherheit für mindestens Ihren Mindestbetrag verkaufen. Nichts wurde geändert. Versuchen Sie es erneut oder mit einem niedrigeren Minimum.",
+    "SwapInNotOffered": "Der Kreditgeber hat dem Sicherheitentausch auf diesen Vermögenswert nicht zugestimmt. Er stimmt zu, indem er die Tauschzustimmung in seinem Auto-Lend-Slot für dieses Paar einschaltet.",
+    "SwapInLtvAboveSlot": "Nach dem Tausch läge der Beleihungswert über dem, was der Slot des Kreditgebers für den neuen Vermögenswert akzeptiert. Fügen Sie zuerst Sicherheiten hinzu und tauschen Sie dann.",
+    "CollateralSwapPartialFill": "Die Tauschroute hat nur einen Teil der Sicherheit verkauft, und ein Kredit hält nur einen Sicherheitswert, daher wurde der Tausch abgelehnt. Nichts wurde geändert. Versuchen Sie eine andere Route.",
+    "CollateralSwapLoanBusy": "Für den Kredit läuft ein anderer offener Schritt (ein Verrechnungsangebot, ein Verkaufsangebot für die Sicherheit, eine Bindung, eine Refinanzierungsanfrage oder ein Verkaufsangebot des Kreditgebers). Schließen Sie diesen Schritt zuerst ab und tauschen Sie dann die Sicherheit.",
+    "CollateralSwapInBorrowing": "Dieser Kredit gehört zu einer Kreditgruppe. Nehmen Sie ihn zuerst aus der Gruppe heraus und tauschen Sie dann seine Sicherheit.",
+    "SwapInRateBelowSlot": "Der Zinssatz des Kredits liegt unter dem, was der Slot des Kreditgebers für den neuen Vermögenswert für die Restlaufzeit verlangt, daher hat der Kreditgeber diesem Tausch nicht zugestimmt.",
+    "CollateralSwapPeriodDue": "Eine Zinsperiode ist mit noch offenen Zinsen abgelaufen. Zahlen Sie zuerst die Zinsen und tauschen Sie dann die Sicherheit.",
+    "SwapInTermPastSlot": "Der Kredit läuft über die längste Laufzeit hinaus, die der Slot des Kreditgebers für den neuen Vermögenswert akzeptiert, daher hat der Kreditgeber diesem Tausch nicht zugestimmt."
   }
 }

@@ -16,6 +16,7 @@ import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibInitRiskGate} from "../libraries/LibInitRiskGate.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -1196,7 +1197,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.assetType = offer.assetType;
         LibLifecycle.initialize(loan);
         loan.principalLiquidity = lendingAssetLiquidity;
-        loan.collateralLiquidity = collateralLiquidity;
         loan.useFullTermInterest = offer.useFullTermInterest;
         loan.prepayAsset = offer.prepayAsset;
         // Snapshot the lender-opt-in flag for borrower-initiated partial
@@ -1243,82 +1243,12 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.minHealthFactorAtInit = uint64(
             LibVaipakam.admissionHealthFactorFloor()
         );
-        // Snapshot the effective per-tier LIQUIDATION threshold (PR2 of
-        // internal-match work, 2026-05-14). Replaces the retired
-        // per-asset `RiskParams.liqThresholdBps`. Read by
-        // `RiskFacet.calculateHealthFactor` /
-        // `isCollateralValueCollapsed` / `PartialWithdrawalFacet` for
-        // the loan's entire lifetime. Snapshot semantics mirror the
-        // fallback split above — any subsequent admin tune via
-        // `ConfigFacet.setTierLiquidationLtvBps` applies prospectively
-        // only. Illiquid collateral leaves the field at 0 (the HF
-        // consumers revert `IlliquidLoanNoRiskMath` upstream so the
-        // zero never reaches math). When the asset IS liquid but the
-        // depth-tier classifier returns 0 (e.g. test envs where pool
-        // depth isn't simulated), `cfgTierLiquidationLtvBps(0)`
-        // already returns the conservative Tier-3 default — no
-        // further fallback needed here.
-        if (collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
-            // Low-level staticcall + fallback so the snapshot stays
-            // operational on test diamonds that don't cut
-            // `getEffectiveLiquidityTier` into their oracle surface.
-            // Failure ⇒ treat as tier 0 (unclassified); the
-            // `cfgTierLiquidationLtvBps(0)` helper returns the
-            // conservative Tier-3 default anyway. A read that ran short of
-            // gas reverts by name instead, so the caller's gas limit cannot
-            // pick the tier stamped on the loan (#3504).
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeWithSelector(
-                    OracleFacet.getEffectiveLiquidityTier.selector,
-                    loan.collateralAsset
-                )
-            );
-            uint8 effTier = ok ? abi.decode(ret, (uint8)) : 0;
-            loan.liquidationLtvBpsAtInit = uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
-            // #394 Lever A (Codex #647 round-3 P1) — snapshot the EFFECTIVE
-            // init-LTV cap this loan is admitted under, identical to the
-            // `LibNewLoanRisk.requireAdmissible` gate: depth-tiered ⇒ min(per-asset cap,
-            // tier cap); non-tiered ⇒ the per-asset cap. Post-admission
-            // withdrawal / cure enforce this snapshot so the tier buffer can't
-            // be shed later (the branch-aware HF snapshot alone doesn't bound LTV).
-            // #3685 — the same host the admission gate read, so the stamp and
-            // the gate cannot differ; it also records the collateral's
-            // concentration level at opening (a loan opened at Caution or
-            // above is not eligible for the shortfall reserve).
-            (uint256 assetCap,, uint8 level,) =
-                CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
-            loan.initLtvCapBpsAtInit = uint16(assetCap);
-            if (level != 0) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
-            _snapshotLiqDiscount(loan);
-        }
-    }
-
-    /// @dev #910 / #3351 — stamp the discounted liquidation's tier and
-    ///      discount for this loan's whole life. The tier is the lower of
-    ///      the collateral's CLOSE-OUT depth tier and its keeper tier. The
-    ///      close-out read credits each pool's window-mean depth at the feed
-    ///      price and runs no check against the pool's current price, so a
-    ///      price pushed or depth pulled in the accept's own block cannot
-    ///      lower it (the admission read above can drop a pool whose price
-    ///      was pushed, and a lower tier is a WIDER discount). A tier of 0
-    ///      (no probe passes at close-out) stamps nothing, and the
-    ///      discounted route refuses such a loan: it closes that one route
-    ///      and never widens a discount.
-    ///
-    ///      The read is a plain call, so a revert inside it reverts the
-    ///      accept. It is deliberately NOT a swallowed staticcall: the read
-    ///      searches every pool, and a swallowed out-of-gas would let a
-    ///      caller's gas limit decide the stamp (a tight limit stamping 0
-    ///      would close the route for the loan's whole life), and would
-    ///      leave the accept only 1/64 of its gas for everything after the
-    ///      failed call, which makes gas estimation unreliable.
-    function _snapshotLiqDiscount(LibVaipakam.Loan storage loan) private {
-        uint8 tier = OracleFacet(address(this)).getCloseOutLiquidityTier(loan.collateralAsset);
-        if (tier == 0) return;
-        uint8 keeperTier = LibVaipakam.effectiveKeeperTier(loan.collateralAsset);
-        if (keeperTier < tier) tier = keeperTier;
-        loan.liqDiscountTierAtInit = tier;
-        loan.liqDiscountBpsAtInit = LibVaipakam.effectiveTierLiqDiscountBps(tier);
+        // The collateral's risk stamps (liquidation loan-to-value, opening
+        // cap, concentration level, discounted-liquidation tier) through the
+        // one rule the collateral swap re-stamps with (#4191), so the two
+        // cannot differ. Each is immutable for the loan's life on this
+        // collateral; a later admin retune applies to new loans only.
+        LibCollateralStamp.stamp(loan, collateralLiquidity, true);
     }
 
     function _copyCollateralAssetFields(

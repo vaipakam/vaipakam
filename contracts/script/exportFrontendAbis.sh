@@ -342,6 +342,9 @@ FACETS=(
   "PositionWorthFacet"
   # The fallback record's side of an internal match leg (EIP-170 split).
   "FallbackMatchLegFacet"
+  # #4191 — the whole collateral swap on an open loan.
+  "CollateralSwapFacet"
+  "CollateralSwapCheckFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,

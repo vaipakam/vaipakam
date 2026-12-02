@@ -84,6 +84,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvanceShortfallRaised', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
   ['BuyingSlotSet', ['owner']],
+  ['SwapInSlotSet', ['owner']],
   ['SaleInstructionSet', ['holder']],
   ['SaleInstructionCleared', ['holder']],
   ['SettlementLegReleased', ['payer']],
@@ -92,6 +93,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AutoListOptOutCleared', ['clearedBy']],
   ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
+  // #4191 — the vault owner, the wallet that called and the consenting lender.
+  ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
   ['PartialCollateralWithdrawn', ['borrower']],
   // `from` is the side's previous holder, `to` its current one.
   ['CollateralConsolidated', ['from', 'to']],
@@ -397,6 +400,8 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['LoanKeeperEnabled', { keeper: 'the keeper being permitted on the loan' }],
   ['OfferKeeperEnabled', { keeper: 'the keeper being permitted on the offer' }],
   ['SwapToRepayIntentForceCancelled', { source: 'the Diamond itself' }],
+  // #4191 — the collateral sold and bought.
+  ['CollateralSwapped', { oldAsset: 'an asset', newAsset: 'an asset' }],
   ['HourlyPriceCheckpointed', { guard: 'the price guard the price was read from' }],
   ['VaultOutflow', { vault: "the owner's own vault contract; the owner is a party" }],
   ['VaultGrantSettled', {

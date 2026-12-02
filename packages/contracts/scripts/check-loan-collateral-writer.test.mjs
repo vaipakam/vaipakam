@@ -56,10 +56,12 @@ test('an unlisted site fails, a listed site with its count passes, a stale entry
   const problems = verdict(bad);
   assert.ok(problems.some((p) => p.includes('src/facets/X.sol:X.f') && p.includes('outside LibLoanCollateral')));
   assert.ok(problems.some((p) => p.includes(ALLOWED[0].site) && p.includes('no longer writes')));
-  const [file, rest] = ALLOWED[0].site.split(':');
-  const [contract, fn] = rest.split('.');
-  const ok = collateralWriteSites([
-    unit(file, contract, fn, Array.from({ length: ALLOWED[0].writes }, () => assign(member('collateralAmount')))),
-  ]);
+  const ok = collateralWriteSites(
+    ALLOWED.map((a) => {
+      const [file, rest] = a.site.split(':');
+      const [contract, fn] = rest.split('.');
+      return unit(file, contract, fn, Array.from({ length: a.writes }, () => assign(member('collateralAmount'))));
+    }),
+  );
   assert.deepEqual(verdict(ok), []);
 });
