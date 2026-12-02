@@ -14,7 +14,7 @@ import { OwnStamp } from '../ui/OwnStamp';
 import { formatSpan, formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { PayoutQueue } from './PayoutQueue';
-import { usePasskeyControlled } from '../passkey/usePasskeyControlled';
+import { usePasskeyRecoveryRefusal } from '../passkey/usePasskeyRecoveryRefusal';
 import { answerFits, hasRecovery, parseRecoveryProof, recoveryAddressProblem, recoveryRequestLink } from './recovery';
 import { changeText, dueChanges, pendingChanges, readSafetyFacts, safetyClock, type SafetyAction, type SafetyDraft, type SafetyFacts, type SafetyMode } from './safety';
 import { SafetyActionFlow, useSafetyHeld } from './SafetyAction';
@@ -48,8 +48,9 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
   const [params] = useSearchParams();
   const answered = params.has('rp_sig');
   const answer = answered ? parseRecoveryProof(params) : null;
-  // #4203 (C11): a passkey account refuses a recovery address its passkey controls.
-  const answerControlled = usePasskeyControlled(answer?.recovery ?? null);
+  // #4203 (C11), #4223: a passkey account refuses a recovery address its
+  // passkey controls or one already an owner of the account.
+  const answerControlled = usePasskeyRecoveryRefusal(answer?.recovery ?? null);
   const answerFitsHere =
     answer !== null && f !== null && f !== undefined && answerFits(answer, chain.chainId, diamond, wallet, f.vault) && !answerControlled.checking && answerControlled.refusal === null;
   const openedAnswer = useRef<string | null>(null);
@@ -126,8 +127,10 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
             {text(
               answer === null
                 ? 'recovery.proofBad'
-                : answerControlled.refusal !== null
-                  ? 'recovery.proofControlled'
+                : answerControlled.refusal === 'is-owner'
+                  ? 'recovery.proofIsOwner'
+                  : answerControlled.refusal !== null
+                    ? 'recovery.proofControlled'
                   : f?.vault === null
                     ? 'recovery.proofNoVault'
                     : 'recovery.proofOther',
@@ -347,8 +350,9 @@ function RecoverySection({
   const r = f.recovery;
   const valid = isAddress(typed.trim(), { strict: false });
   const problem = valid && f.vault !== null ? recoveryAddressProblem(getAddress(typed.trim()), f.account, f.vault, diamond, r) : null;
-  // #4203 (C11): a passkey account may not name an address its passkey controls.
-  const controlled = usePasskeyControlled(valid ? getAddress(typed.trim()) : null);
+  // #4203 (C11), #4223: a passkey account may not name an address its passkey
+  // controls or one already an owner of the account.
+  const controlled = usePasskeyRecoveryRefusal(valid ? getAddress(typed.trim()) : null);
   const error =
     typed.trim() === ''
       ? null
@@ -356,8 +360,10 @@ function RecoverySection({
         ? text('recovery.badAddress')
         : problem !== null
           ? text(PROBLEM[problem])
-          : controlled.refusal !== null
-            ? text('passkey.recoveryRefused')
+          : controlled.refusal === 'is-owner'
+            ? text('passkey.recoveryIsOwner')
+            : controlled.refusal !== null
+              ? text('passkey.recoveryRefused')
             : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
