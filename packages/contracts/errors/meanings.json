@@ -1052,6 +1052,14 @@
     "ReplacementOpen": {
       "actor": "user",
       "message": "A replacement of this account's owner is proposed. The replacement delay cannot change until that proposal is completed or withdrawn."
+    },
+    "NoReviewNote": {
+      "actor": "operator",
+      "message": "A security version of the vault code must carry the hash of its review note. Nothing was registered."
+    },
+    "NotASecurityPatch": {
+      "actor": "operator",
+      "message": "The emergency switch can only move vaults onto a security version that patches the version being revoked. Name that patch, or use the timelocked revoke."
     }
   }
 }
