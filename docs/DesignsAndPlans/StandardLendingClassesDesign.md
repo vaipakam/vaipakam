@@ -29,7 +29,7 @@ For slots in general it cannot. Whether a slot serves a request depends on that 
 | Up to 8 slots per owner and pair | `MAX_INTENT_SLOTS` | A standard slot is one of them |
 | The instant market's fill executor and its source kinds | `InstantFillFacet.fillInstant`, `InstantSource.kind` | A new source kind, "class" |
 | The slot ledger host | `MarketLedgerFacet` | Declared, Available and Lent stay written there, unchanged |
-| The roll of a repaid loan and the re-commit of held payments | `LenderIntentFacet.rollIntentLoan`, `recommitHeldToIntent` (keeper-backed) | The only routes, with the owner's own add, by which money returns to a balance |
+| The roll of a repaid loan and the re-commit of held payments | `LenderIntentFacet.rollIntentLoan`, `recommitHeldToIntent` (keeper-backed) | Two of the routes by which money returns to a balance. The others are the owner's own add, the proceeds of a make-room handover (#3812) and a released bid of a rate auction; every one passes the balance's increase writer |
 | The takeover at face value | `InstantTakeoverFacet` | The handover's body; its target becomes the head |
 
 ## 4. The design
@@ -59,7 +59,8 @@ The slot setter takes one flag, "standard", with the class's four parts. It refu
 
 A doubly linked list per class, with a head and a tail, keyed by member (owner). One entry per member and class.
 
-- **Join.** Appended at the tail. A member already in the line is not moved by a join.
+- **Join.** Appended at the tail. A member already in the line is not moved when money returns to its balance (4.3 point 3).
+- **Setting the slot again sends the entry to the back.** A standard slot's owner may set it again to change what is the member's own (the largest exposure, the lend-until date, the renewal consent). Every set restarts the slot's minimum age, as it does for any slot, and moves the entry to the tail in the same step. So a member whose terms are young is young at the back, and nobody keeps a place while changing what stands in it.
 - **Leave by the owner.** Cancelling the slot or taking it out of the class unlinks the entry, in constant work.
 - **Leave at the head.** A fill that reaches a member that cannot lend unlinks it. The grounds for removal are the lasting ones, each a single read: the slot is inactive, its owner may not open a commitment or is flagged, its lending balance is below the class minimum, its room is below the class minimum, or its lend-until date does not fit the term.
 - **Passed over, never removed.** Two grounds are passing or belong to one request only, so the member keeps its place and the walk goes to the next: the slot's terms are still inside the minimum age every slot waits before its first fill (a member that has just joined), and the member is the borrower of this very request (the self-trade rule; other borrowers still reach it). `clearClassLine` removes neither.
@@ -72,11 +73,11 @@ A doubly linked list per class, with a head and a tail, keyed by member (owner).
 
 A member joins the back of every class it belongs to in the lending asset when:
 
-1. its slot is set as standard (that class only);
+1. its slot is set as standard, for the first time or again (that class only): a set by the owner always sends the entry to the back (4.2);
 2. its owner adds to the lending balance, **whether or not it is in the line**: an owner's own addition always sends the entry to the back, so a small old entry cannot be topped up into an old place;
-3. money returns to the balance on the roll of a repaid loan or the re-commit of held payments, **and the member is out of the line**. A member still in the line keeps its place.
+3. money returns to the balance by any route other than the owner's own addition, **and the member is out of the line**. A member still in the line keeps its place. The routes are the roll of a repaid loan, the re-commit of held payments, the proceeds of a make-room handover (`LendingBalanceDesign.md` 3.5 and 4.1) and a released bid of a rate auction. The rule is written against the balance's increase writer, so a route added later is covered without a change here. A make-room handover runs inside a fill that then draws from the same balance, so its rejoin is tested once, on the balance that fill leaves after its draw: a handover never puts an entry in a line for money the same fill is about to take, and the part a whole loan freed beyond the fill's need (4.1 point 3 there) does rejoin.
 
-None of these is a close-out path: a repayment, a default, a liquidation or a claim writes nothing to a line. A lender belongs to at most **8 standard classes per lending asset**, so every join is bounded.
+None of these is a close-out path: a repayment, a default, a liquidation or a claim writes nothing to a line. A make-room handover is a step of a fill, not a close-out, and its borrower's loan is unchanged. A lender belongs to at most **8 standard classes per lending asset**, so every join is bounded.
 
 **Stated residual.** Money that returns to a balance still in a line shares that balance's place. It did not wait as long as the money beside it. The alternative, moving the entry back on every return, would let a borrower who owes a lender send that lender to the back by repaying a little, and would put a write per class on each return.
 
@@ -110,7 +111,7 @@ A member must hold the class minimum in free money and in room to join, and a wi
 
 **Stated residual.** There is no bound on how many members of one line can be in that state at once, so the work to clear a line grows with the line: each clearing call removes up to 16, a line with more needs more calls, and a borrower's fill is refused by name until the head can lend. The delay is the keeper's cadence times the calls needed, and whoever clears pays the gas. An attacker who wants to cause it must lend real money through another class for every entry, and gains nothing from the delay. A fill's own gas stays bounded whatever the line holds, by the three looks.
 
-A member passed over for young terms can hold a place for only the minimum age (seconds), and a borrower passed over as its own lender delays only itself.
+A member passed over for young terms holds a place for one minimum age (seconds) and no longer. The only way to become young again is to set the slot again, and that sends the entry to the back (4.2). So members that set their slots again and again stand behind every member that did not, and a fill reaches those first. A line made only of such members lends nothing, which is what an empty class does, and costs them their own lending. A young member can stand ahead of an older one only where the older one went to the back after it (its owner added money, or its money returned), and then for at most one minimum age. A borrower passed over as its own lender delays only itself.
 
 ### 4.8 Switches and limits
 
@@ -128,7 +129,7 @@ Removing a margin step from the list closes its classes to new members and new f
 ### 4.9 Screens
 
 - **The holder setup (#4162)** sets a standard slot: the holder picks a margin from the steps, the collateral and the base term, with nothing pre-selected, and sees the tier's loan-to-value limit, that joining includes receiving a loan in a handover, the place in line and the time waited.
-- **A lender's page** shows, per class, the place in line and the money ahead of it, as facts with their read time.
+- **A lender's page** shows, per class, the place in line and the money ahead of it, as facts with their read time. Before the lender adds money or changes the slot's settings, the page says that either sends the entry to the back of the line.
 - **The depth view (#4147)** shows the money waiting per class.
 
 ## 5. Tests the build owes
@@ -138,10 +139,11 @@ Removing a margin step from the list closes its classes to new members and new f
 3. A head with money but no room, a flagged owner, a locked owner, a balance below the class minimum and a lend-until date that does not fit are each removed, and the fill proceeds to the next.
 3a. A head whose terms are too young is passed over and keeps its place; `clearClassLine` does not remove it; once its terms have aged it is lent from first. A borrower at the head of the class it borrows from is passed over and keeps its place, in an instant borrow and in the keeper's match, and the next borrower is lent from it.
 3b. A withdrawal that takes a balance below the class minimum unlinks the member from every line; one that leaves the minimum does not.
+3c. Four members at the head set their slots again, in turn and for several rounds: each goes to the back at its set, a fifth member that never set again is lent from within the three looks every time, and no member is both young and ahead of a member that joined before its last set.
 4. Four members in a row that cannot lend or are passed over: the fill is refused by name. Twenty members that meet a removal ground: one `clearClassLine` call removes 16, a second the rest, and the fill then succeeds.
 5. A member in two classes is used up through the first; the second line removes it only when it reaches it.
-6. Money returning by the roll and by the re-commit rejoins a member that was out of the line at the back, and does not move one still in it.
-7. An owner's own addition sends an entry in the line to the back.
+6. Money returning by the roll, by the re-commit and by a released auction bid rejoins a member that was out of the line at the back, and does not move one still in it. A make-room handover whose loan frees more than the fill needs: where what the fill leaves is at or above the class minimum the member rejoins at the back, and where it is below the member stays out.
+7. An owner's own addition sends an entry in the line to the back, and so does setting the slot again.
 8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover.
 9. A slot whose terms differ from the class in any row of 4.1 is refused as standard; changing a standard slot's terms removes it from its line.
 10. A handover goes to the head; a head that cannot take the loan is passed over and keeps its place.
@@ -161,6 +163,7 @@ Removing a margin step from the list closes its classes to new members and new f
 6. **Move an entry to the back on every return of money.** Exact for returning money, but a borrower could push a lender back with small repayments, and each return would write to every class.
 7. **The loan-to-value limit as a fifth part of the class.** More choice for a lender, several times the classes, and thinner lines. The tier's limit is used.
 8. **Let a borrower pass a small head to open fewer loans.** The small lender would never get a turn. Refused inside a class; a borrower who wants one large lender can take a custom slot or an offer.
+9. **Let a member change its own settings in place.** A lender who only extends its lend-until date would keep its turn. But every set restarts the minimum age, which guards a borrower against terms changed just ahead of a fill, so members at the head could stay young for as long as they liked and use up a fill's three looks. Exempting some settings from the age would need a second rule for which set counts, and raising the largest exposure in place is topping up an old place by another name. Refused: a set goes to the back.
 
 ## 7. Recommendation
 
