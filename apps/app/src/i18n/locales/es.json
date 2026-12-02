@@ -2326,6 +2326,7 @@
         "expiryGtcSignedHint": "Una oferta firmada gratis sigue abierta hasta 7 días y luego caduca sola. Puedes cancelarla antes (cancelar requiere una comisión de red).",
         "gaslessBelowFloor": "Esta orden es menor que la oferta más pequeña que el protocolo acepta en este token, así que nadie podría tomarla. No se publicó nada. Aumenta el monto y firma de nuevo.",
         "gaslessBelowCancelFloor": "Esta orden quedaría cubierta por una cancelación total hecha antes desde tu cartera, así que se cancelaría en cuanto se publicara. No se publicó nada. Vuelve a firmar.",
+        "gaslessNotSetUpOnNetwork": "Esta cuenta aún no está configurada en esta red. Configúrala y vuelve a publicar. No se publicó nada.",
         "feesChanged": "Las comisiones del protocolo cambiaron después de que revisaras esta orden. No se publicó nada. Revisa las nuevas comisiones y vuelve a firmar.",
         "feeCapNote": "Tu orden firmada solo se ejecuta mientras las comisiones del protocolo no superen estas: {{interestPct}} % de los intereses y {{startPct}} % al iniciar un préstamo. Si alguna sube, nadie podrá aceptarla mientras siga más alta, pero vuelve a poder aceptarse si la comisión baja. Para detenerla definitivamente, cancélala."
       },

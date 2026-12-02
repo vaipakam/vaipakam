@@ -302,7 +302,7 @@ export function SignedFillConfirm({
       // signed order; taking one is new exposure, and `acceptSignedOffer`
       // would have rejected it only once a taker-side allowance had been
       // mined and kept.
-      const termsForFill = termsVerdict();
+      const termsForFill = await termsVerdict();
       if (termsForFill !== 'ok') {
         throw new Error(
           termsForFill === 'unknown'
