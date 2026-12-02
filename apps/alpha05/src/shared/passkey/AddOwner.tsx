@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { createWalletClient, custom, getAddress, type EIP1193Provider, type PublicClient } from 'viem';
 import { useConfig, useConnect, useDisconnect, useAccount } from 'wagmi';
 import { getPublicClient } from 'wagmi/actions';
-import { checkAccount } from '../../chain/passkey/accountCheck';
 import { bundlerRoutes } from '../../chain/passkey/bundler';
 import { confirmer } from '../../chain/passkey/confirm';
 import { assertPasskey } from '../../chain/passkey/credential';
@@ -13,7 +12,7 @@ import { SUPPORTED_CHAINS, type SupportedChain } from '../../chain/chains';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
-import { ownerChangeDraft, ownerProofTypedData, ownerRefusal, PROOF_LIFETIME_SECONDS, proofRefusal, runOwnerChange, type OwnerRefusal } from './ownerChange';
+import { ownerChangeDraft, ownerProofTypedData, ownerRefusal, PROOF_LIFETIME_SECONDS, proofRefusal, readAddedOwner, runOwnerChange, type ChainOwner, type OwnerRefusal } from './ownerChange';
 
 type Address = `0x${string}`;
 
@@ -25,6 +24,8 @@ type RowState =
   | { kind: 'running' }
   | { kind: 'done'; owner: Address; threshold: 1n | 2n }
   | { kind: 'other-owner'; owner: Address }
+  | { kind: 'on-chain'; owner: Address; threshold: 1n | 2n }
+  | { kind: 'differs'; why: string }
   | { kind: 'unreadable' }
   | { kind: 'failed'; message: string };
 
@@ -69,9 +70,10 @@ export function AddOwner() {
           const c = getPublicClient(config, { chainId: ch.chainId }) as PublicClient | undefined;
           if (!c) throw new Error('no client');
           const code = await c.getCode({ address: record.account });
-          const added = addedOn(record, ch.chainId);
           const state: RowState =
-            code === undefined || code === '0x' ? { kind: 'no-account' } : added !== null ? { kind: 'done', owner: added.owner, threshold: added.threshold } : { kind: 'ready' };
+            code === undefined || code === '0x'
+              ? { kind: 'no-account' }
+              : rowFromChain(await readAddedOwner(c, { account: record.account, plan: planOf(record), diamond: ch.diamondAddress }), addedOn(record, ch.chainId));
           if (live) setRow(ch.chainId, state);
         } catch {
           if (live) setRow(ch.chainId, { kind: 'unreadable' });
@@ -84,6 +86,22 @@ export function AddOwner() {
   }, [config, record?.account]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (record === null || account === null || record.second !== null) return null;
+
+  /** Records `added` on this device for one network, after the person has
+   *  seen it, and connects again so later steps use it. */
+  const recordAdded = async (id: number, added: AddedOwner) => {
+    const latest = readRecord();
+    if (latest === null || latest.account.toLowerCase() !== account.toLowerCase()) throw new Error('This device no longer holds this passkey account.');
+    writeRecord(withAdded(latest, id, added));
+    setRow(id, { kind: 'done', owner: added.owner, threshold: added.threshold });
+    // The connected provider was built from the old record: connect again
+    // so every later step checks and signs with the new owners.
+    if (connector?.id === PASSKEY_CONNECTOR_ID) {
+      const c2 = connectors.find((x) => x.id === PASSKEY_CONNECTOR_ID);
+      await disconnectAsync({ connector });
+      if (c2) await connectAsync({ connector: c2, chainId: connectedChain ?? id });
+    }
+  };
 
   const pickWallet = async () => {
     setNote(null);
@@ -110,14 +128,17 @@ export function AddOwner() {
       const plan = planOf(current);
       const c = getPublicClient(config, { chainId: id }) as PublicClient | undefined;
       if (!c) throw new Error('No network client.');
-      const existing = addedOn(current, id);
-      if (existing !== null) {
-        setRow(id, { kind: 'other-owner', owner: existing.owner });
+      // The account as it stands, from the chain (C3), before anything else.
+      // An owner already there (added from another device, or by a run whose
+      // read-back failed) is never added again: the same one is recorded,
+      // another one is shown.
+      const before = await readAddedOwner(c, { account, plan, diamond: ch.diamondAddress });
+      if (before.kind === 'refused') throw new Error(format('passkey.refused', { why: before.why }));
+      if (before.kind === 'found') {
+        if (before.added.owner.toLowerCase() === owner.toLowerCase() && before.added.threshold === threshold) await recordAdded(id, before.added);
+        else setRow(id, { kind: 'other-owner', owner: before.added.owner });
         return;
       }
-      // The account as it stands, from the chain (C3), before anything else.
-      const before = await checkAccount(c, account, plan, null);
-      if (!before.ok) throw new Error(format('passkey.refused', { why: before.refusal.why }));
       // W3 + W4.
       const refused = await ownerRefusal(c, { candidate: owner, account, plan, diamond: ch.diamondAddress });
       if (refused !== null) throw new Error(text(REFUSAL_KEY[refused]));
@@ -128,8 +149,12 @@ export function AddOwner() {
       const expiry = BigInt(now + PROOF_LIFETIME_SECONDS);
       const wallet = createWalletClient({ account: owner, transport: custom(eth) });
       const signature = await wallet.signTypedData({ account: owner, ...ownerProofTypedData({ account, chainId: id, owner, threshold, expiry }) });
-      const bad = await proofRefusal({ owner, threshold, chainId: id, expiry, signature }, { account, chainId: id, owner, threshold }, now);
-      if (bad !== null) throw new Error(text('passkey.ownerProofRefused'));
+      const proof = { owner, threshold, chainId: id, expiry, signature };
+      const want = { account, chainId: id, owner, threshold };
+      // The proof is checked against the chain's time when it is used, not
+      // when it was asked for: a prompt left open past the expiry fails.
+      const chainNow = async () => Number((await c.getBlock()).timestamp);
+      if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
       // W1: the one call, shown before the passkey is asked (C5).
       const change: AddedOwner = { owner, threshold };
       const routes = bundlerRoutes(id, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(id));
@@ -138,6 +163,7 @@ export function AddOwner() {
         setRow(id, { kind: 'ready' });
         return;
       }
+      if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
       const outcome = await runOwnerChange({
         client: c,
         chainId: id,
@@ -151,16 +177,9 @@ export function AddOwner() {
       if (outcome.kind === 'refused') throw new Error(format('passkey.refused', { why: outcome.refusal.why }));
       if (outcome.kind === 'failed') throw new Error(text(outcome.reason === 'expired' ? 'passkey.expired' : 'passkey.callFailed'));
       // W7: read back and passed; only now does the device record change.
-      const latest = readRecord() ?? current;
-      writeRecord(withAdded(latest, id, change));
-      setRow(id, { kind: 'done', owner, threshold });
-      // The connected provider was built from the old record: connect again
-      // so every later step checks and signs with the new owners.
-      if (connector?.id === PASSKEY_CONNECTOR_ID) {
-        const c2 = connectors.find((x) => x.id === PASSKEY_CONNECTOR_ID);
-        await disconnectAsync({ connector });
-        if (c2) await connectAsync({ connector: c2, chainId: connectedChain ?? id });
-      }
+      // A read that failed after the change was sent leaves the row failed;
+      // trying again reads the owner from the chain and records it.
+      await recordAdded(id, change);
     } catch (e) {
       setRow(id, { kind: 'failed', message: e instanceof Error && e.message ? e.message : format('passkey.failed', { reason: refusalFromError(e).reason }) });
     }
@@ -180,6 +199,10 @@ export function AddOwner() {
         return format('passkey.ownerRowDone', { owner: (r as { owner: Address }).owner, threshold: String((r as { threshold: bigint }).threshold) });
       case 'other-owner':
         return format('passkey.ownerRowOther', { owner: (r as { owner: Address }).owner });
+      case 'on-chain':
+        return format('passkey.ownerRowOnChain', { owner: (r as { owner: Address }).owner, threshold: String((r as { threshold: bigint }).threshold) });
+      case 'differs':
+        return format('passkey.refused', { why: (r as { why: string }).why });
       case 'unreadable':
         return text('passkey.ownerRowUnreadable');
       case 'failed':
@@ -216,6 +239,16 @@ export function AddOwner() {
           return (
             <li key={ch.chainId} data-testid={`passkey-owner-row-${ch.chainId}`}>
               <strong>{ch.name}</strong>: {rowText(ch, r)}{' '}
+              {r?.kind === 'on-chain' && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void recordAdded(ch.chainId, { owner: r.owner, threshold: r.threshold }).catch((e) => setRow(ch.chainId, { kind: 'failed', message: e instanceof Error ? e.message : String(e) }))}
+                  data-testid={`passkey-owner-record-${ch.chainId}`}
+                >
+                  {text('passkey.ownerRecord')}
+                </button>
+              )}
               {(r?.kind === 'ready' || r?.kind === 'failed') && (
                 <button type="button" className="btn" disabled={owner === null || threshold === null} onClick={() => void run(ch)} data-testid={`passkey-owner-run-${ch.chainId}`}>
                   {format('passkey.ownerRun', { network: ch.name })}
@@ -227,4 +260,13 @@ export function AddOwner() {
       </ul>
     </section>
   );
+}
+
+/** A row's state from what the chain shows and what this device recorded. */
+function rowFromChain(chain: ChainOwner, recorded: AddedOwner | null): RowState {
+  if (chain.kind === 'none') return { kind: 'ready' };
+  if (chain.kind === 'refused') return chain.why === 'unreadable' ? { kind: 'unreadable' } : { kind: 'differs', why: chain.why };
+  const a = chain.added;
+  if (recorded !== null && recorded.owner.toLowerCase() === a.owner.toLowerCase() && recorded.threshold === a.threshold) return { kind: 'done', owner: a.owner, threshold: a.threshold };
+  return { kind: 'on-chain', owner: a.owner, threshold: a.threshold };
 }

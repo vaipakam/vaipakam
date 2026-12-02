@@ -86,10 +86,10 @@ test.describe('the published account on chain', () => {
     await checkProviderSend(c);
   });
 
-  test('#4217: an added wallet reads back at threshold 1 and 2; one signature fails at 2; a contract, a delegatecall or batched change, and the change as an ordinary step are refused', async () => {
+  test('#4217: an added wallet reads back at threshold 1 and 2; one signature fails at 2; both are found again from the chain, two added owners are not; a contract, a delegatecall or batched change, and the change as an ordinary step are refused', async () => {
     const c = chain();
     await setUp(c);
-    expect(await checkOwnerChange(c)).toEqual(['threshold-1', 'threshold-2', 'contract', 'delegatecall-and-batch']);
+    expect(await checkOwnerChange(c)).toEqual(['threshold-1', 'threshold-2', 'two-owners', 'contract', 'delegatecall-and-batch']);
   });
 });
 

@@ -27,6 +27,7 @@ export function PasskeySettings() {
     <section className="home-section" aria-labelledby="settings-passkey" data-testid="settings-passkey">
       <h2 id="settings-passkey">{text('passkey.settingsTitle')}</h2>
       <p className="tier-b">{format('passkey.settingsSigners', { signers })}</p>
+      {added !== null && <p className="tier-a" data-testid="settings-passkey-added-device">{text('passkey.settingsAddedThisDevice')}</p>}
       {routes.length > 0 ? (
         <p className="tier-b">{format('passkey.settingsRelay', { relays: routes.map((r) => r.label).join(', ') })}</p>
       ) : (

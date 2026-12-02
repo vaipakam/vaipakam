@@ -32,7 +32,7 @@ import { accountAddress, encodeUserHandle, type AccountPlan } from '../../src/ch
 import { recordOf, withAdded } from '../../src/chain/passkey/store';
 import { operationStatus } from '../../src/chain/passkey/tracker';
 import { deployDraft, findAccount, passkeyControls } from '../../src/shared/passkey/setup';
-import { ownerChangeDraft, ownerRefusal, runOwnerChange } from '../../src/shared/passkey/ownerChange';
+import { ownerChangeDraft, ownerRefusal, readAddedOwner, runOwnerChange } from '../../src/shared/passkey/ownerChange';
 import { installPublishedContracts, removeCode, SoftPasskey } from './passkeyChain';
 
 type Address = `0x${string}`;
@@ -53,6 +53,9 @@ const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c9
 function fail(message: string): never {
   throw new Error(message);
 }
+/** JSON that carries bigints, for failure messages. */
+const show = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+
 function check(ok: boolean, message: string): void {
   if (!ok) fail(message);
 }
@@ -70,7 +73,10 @@ async function handle(c: PasskeyChain, from: PrivateKeyAccount, op: UserOperatio
   const req = handleOpsRequest(op, from.address);
   const hash = await w.sendTransaction({ to: req.to, data: req.data, gas: 5_000_000n });
   const rc = await c.client.waitForTransactionReceipt({ hash });
-  if (rc.status !== 'success') fail('handleOps reverted');
+  if (rc.status !== 'success') {
+    const why = await c.client.call({ account: from.address, to: req.to, data: req.data, gas: 5_000_000n, blockNumber: rc.blockNumber - 1n }).then(() => 'no revert on replay', (e: Error) => e.message.slice(0, 400));
+    fail(`handleOps reverted: ${why}`);
+  }
   return rc.gasUsed;
 }
 
@@ -379,13 +385,18 @@ export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
   const { account: acc1 } = await deploy(c, pk1, plan1);
   const wallet1 = privateKeyToAccount(generatePrivateKey());
   const out1 = await addOwner(c, pk1, plan1, wallet1.address, 1n);
-  check(out1.kind === 'done', `the threshold-1 change did not read back: ${JSON.stringify(out1)}`);
+  check(out1.kind === 'done', `the threshold-1 change did not read back: ${show(out1)}`);
   check((await checkAccount(c.client, acc1, plan1, { owner: wallet1.address, threshold: 1n })).ok, 'the full check failed after the change');
   check(!(await checkAccount(c.client, acc1, plan1)).ok, 'the old record still passed after the owners changed');
   check((await c.client.readContract({ address: acc1, abi: SAFE_ABI, functionName: 'getThreshold' })) === 1n, 'the threshold is not 1');
   const d1 = await draftFor(c, plan1, [{ to: DEAD, value: 1n, data: '0x' }]);
   const walletOnly = { ...d1.op, signature: operationSignature(d1.validity, packSafeSignatures([{ owner: wallet1.address, kind: 'ecdsa', data: await wallet1.signTypedData(safeOpTypedData(c.chainId, d1.op, d1.validity) as never) }])) };
   check((await refusal(c, from.address, walletOnly)) === '', 'at threshold 1 the added wallet alone could not execute');
+  // Found again from the chain alone (another device, or a lost read-back).
+  const DIAMOND = '0x00000000000000000000000000000000000d1a30' as Address;
+  await c.rpc('anvil_setCode', [DIAMOND, '0x60206000f3']); // answers every read with a zero word: no vault
+  const found1 = await readAddedOwner(c.client, { account: acc1, plan: plan1, diamond: DIAMOND });
+  check(found1.kind === 'found' && found1.added.owner.toLowerCase() === wallet1.address.toLowerCase() && found1.added.threshold === 1n, `the added owner was not read from the chain: ${show(found1)}`);
   seen.push('threshold-1');
 
   // Threshold 2: one signature fails, both run through the connector.
@@ -394,7 +405,7 @@ export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
   const { account: acc2 } = await deploy(c, pk2, plan2);
   const wallet2 = privateKeyToAccount(generatePrivateKey());
   const out2 = await addOwner(c, pk2, plan2, wallet2.address, 2n);
-  check(out2.kind === 'done', `the threshold-2 change did not read back: ${JSON.stringify(out2)}`);
+  check(out2.kind === 'done', `the threshold-2 change did not read back: ${show(out2)}`);
   check((await c.client.readContract({ address: acc2, abi: SAFE_ABI, functionName: 'getThreshold' })) === 2n, 'the threshold is not 2');
   const d2 = await draftFor(c, plan2, [{ to: DEAD, value: 1n, data: '0x' }]);
   const passkeyOnly = { ...d2.op, signature: operationSignature(d2.validity, packSafeSignatures([{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(pk2.sign(safeOpHash(c.chainId, d2.op, d2.validity))) }])) };
@@ -427,7 +438,7 @@ export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
     const hash = (await provider.request({ method: 'eth_sendTransaction', params: [{ from: acc2, to: DEAD, value: '0x7', data: '0x' }] })) as Hex;
     check(askedFor !== null && (askedFor as Address).toLowerCase() === wallet2.address.toLowerCase(), 'the connector did not ask the added owner to co-sign');
     const s = await operationStatus(c.client, hash, { chainId: c.chainId, account: acc2, validUntil: Number.MAX_SAFE_INTEGER, fromBlock: 0n });
-    check(s.kind === 'included' && s.success, `the co-signed step did not run: ${JSON.stringify(s)}`);
+    check(s.kind === 'included' && s.success, `the co-signed step did not run: ${show(s)}`);
     // The change sent as an ordinary step is refused (C4 stays in force).
     const asStep = await provider
       .request({ method: 'eth_sendTransaction', params: [{ from: acc2, to: acc2, value: '0x0', data: encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [DEAD, 1n] }) }] })
@@ -436,7 +447,22 @@ export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
   } finally {
     off();
   }
+  const found2 = await readAddedOwner(c.client, { account: acc2, plan: plan2, diamond: DIAMOND });
+  check(found2.kind === 'found' && found2.added.threshold === 2n, `the threshold-2 owner was not read from the chain: ${show(found2)}`);
   seen.push('threshold-2');
+
+  // A second extra owner (the threshold-1 wallet adds one on its own) is
+  // not the shape the app makes, so the account is no longer taken.
+  const third = privateKeyToAccount(generatePrivateKey()).address;
+  const d3 = await draftFor(c, plan1, [{ to: DEAD, value: 0n, data: '0x' }]);
+  d3.op.callData = ownerChangeCallData(acc1, { owner: third, threshold: 1n });
+  const byWallet = { ...d3.op, signature: operationSignature(d3.validity, packSafeSignatures([{ owner: wallet1.address, kind: 'ecdsa', data: await wallet1.signTypedData(safeOpTypedData(c.chainId, d3.op, d3.validity) as never) }])) };
+  const why3 = await refusal(c, from.address, byWallet);
+  if (why3 !== '') fail(`the wallet's own owner change was refused: ${why3.slice(0, 300)}`);
+  await handle(c, from, byWallet);
+  const two = await readAddedOwner(c.client, { account: acc1, plan: plan1, diamond: DIAMOND });
+  check(two.kind === 'refused' && two.why === 'owners', `two added owners were not refused: ${show(two)}`);
+  seen.push('two-owners');
 
   // A contract owner is refused (W3), before anything is built.
   check((await ownerRefusal(c.client, { candidate: PINNED.multiSend.address, account: acc1, plan: plan1, diamond: DEAD })) === 'contract', 'a contract owner was not refused');

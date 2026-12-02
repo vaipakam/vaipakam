@@ -18,11 +18,12 @@
  * - W7: afterwards the full account check is read again from the chain, and
  *   only then is the device record updated.
  */
-import { recoverTypedDataAddress, zeroAddress, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
+import { getAddress, recoverTypedDataAddress, zeroAddress, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
 import { checkAccount, type AccountRefusal } from '../../chain/passkey/accountCheck';
 import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from '../../chain/passkey/bundler';
+import { SAFE_ABI } from '../../chain/passkey/published';
 import { prepareOperation, signOperation, type OperationDraft, type OperationSigners } from '../../chain/passkey/operation';
-import { accountAddress, type AccountPlan, type AddedOwner } from '../../chain/passkey/safeSetup';
+import { accountAddress, planOwners, type AccountPlan, type AddedOwner } from '../../chain/passkey/safeSetup';
 import { operationStatus } from '../../chain/passkey/tracker';
 import { readVault } from '../offers/reads';
 import { readRecovery } from '../protection/recovery';
@@ -180,4 +181,44 @@ export async function runOwnerChange(args: {
   }
   const check = await checkAccount(client, account, plan, args.change);
   return check.ok ? { kind: 'done' } : { kind: 'refused', refusal: check.refusal };
+}
+
+/** What the chain shows about an added owner on one network. */
+export type ChainOwner = { kind: 'none' } | { kind: 'found'; added: AddedOwner } | { kind: 'refused'; why: AccountRefusal['why'] | OwnerRefusal };
+
+/**
+ * The added owner as the chain has it (#4217), never as a device recorded
+ * it: the record is what this device has shown the person, the chain is
+ * what holds. Accepted only in the one shape this app makes: the plan's
+ * owners plus exactly one more, at threshold 1 or 2, on an account created
+ * without a second signer, that passes the W3 and W4 refusals now, and with
+ * which the whole account check passes. Anything else is refused.
+ */
+export async function readAddedOwner(
+  c: Pick<PublicClient, 'getCode' | 'getStorageAt' | 'readContract'>,
+  args: { account: Address; plan: AccountPlan; diamond: Address },
+): Promise<ChainOwner> {
+  const { account, plan } = args;
+  const base = await checkAccount(c, account, plan, null);
+  if (base.ok) return { kind: 'none' };
+  if (base.refusal.why !== 'owners' && base.refusal.why !== 'threshold') return { kind: 'refused', why: base.refusal.why };
+  if (plan.second !== null) return { kind: 'refused', why: base.refusal.why };
+  let owners: readonly Address[];
+  let threshold: bigint;
+  try {
+    [owners, threshold] = await Promise.all([
+      c.readContract({ address: account, abi: SAFE_ABI, functionName: 'getOwners' }) as Promise<readonly Address[]>,
+      c.readContract({ address: account, abi: SAFE_ABI, functionName: 'getThreshold' }) as Promise<bigint>,
+    ]);
+  } catch {
+    return { kind: 'refused', why: 'unreadable' };
+  }
+  const mine = planOwners(plan).map((a) => a.toLowerCase());
+  const extra = owners.filter((o) => !mine.includes(o.toLowerCase()));
+  if (extra.length !== 1 || owners.length !== mine.length + 1 || (threshold !== 1n && threshold !== 2n)) return { kind: 'refused', why: base.refusal.why };
+  const added: AddedOwner = { owner: getAddress(extra[0]!), threshold: threshold === 2n ? 2n : 1n };
+  const refused = await ownerRefusal(c, { candidate: added.owner, account, plan, diamond: args.diamond });
+  if (refused !== null) return { kind: 'refused', why: refused };
+  const full = await checkAccount(c, account, plan, added);
+  return full.ok ? { kind: 'found', added } : { kind: 'refused', why: full.refusal.why };
 }
