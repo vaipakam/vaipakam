@@ -206,8 +206,9 @@ When an outflow would take a brake bucket below zero, `LibOutflowLimiter`
 calls no pause and does not revert:
 - an owner outflow is **held, not refused**: it becomes a queued vault row,
   as protected mode holds payouts today, and can be released once the bucket
-  has refilled enough to cover it. The pause wallet may release it early after
-  a look;
+  has refilled enough to cover it, under the release rules of section 8.
+  No wallet can release it early: an override would be a key that waves value
+  past the line;
 - a Diamond push to a wallet is credited to the recipient's vault (the existing
   `creditIfProtected` path), and a treasury push is accrued at the Diamond;
 - treasury and incentive classes complete.
