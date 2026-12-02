@@ -329,6 +329,10 @@ contract PartialRefreshRoutingTest is Test {
             surface.offerAcceptFeeSelectors(),
             "OfferAcceptFeeFacet"
         );
+        _assertSingleHost(
+            surface.offerAcceptTermsSelectors(),
+            "OfferAcceptTermsFacet"
+        );
         _assertSingleHost(surface.oracleSelectors(), "OracleFacet");
         _assertSingleHost(surface.vaultFactorySelectors(), "VaultFactoryFacet");
         _assertSingleHost(surface.numeraireConfigSelectors(), "NumeraireConfigFacet");
@@ -842,6 +846,10 @@ contract SelectorSurfaceHarness is ReplaceStaleFacets {
 
     function offerAcceptSelectors() external pure returns (bytes4[] memory) {
         return _getOfferAcceptSelectors();
+    }
+
+    function offerAcceptTermsSelectors() external pure returns (bytes4[] memory) {
+        return _getOfferAcceptTermsSelectors();
     }
 
     function offerAcceptFeeSelectors() external pure returns (bytes4[] memory) {

@@ -29,6 +29,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -450,6 +451,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #1835 — the borrower-LIF charge + net delivery, split out of
         // OfferAcceptFacet for EIP-170 headroom (24,412 of 24,576 bytes used).
         OfferAcceptFeeFacet offerAcceptFeeFacet = OfferAcceptFeeFacet(ArtifactDeploy.deploy(type(OfferAcceptFeeFacet).name));
+        // #3851 — the accept-terms check, split out of OfferAcceptFacet for
+        // EIP-170 headroom.
+        OfferAcceptTermsFacet offerAcceptTermsFacet = OfferAcceptTermsFacet(ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name));
         OfferPreviewFacet offerPreviewFacet = OfferPreviewFacet(ArtifactDeploy.deploy(type(OfferPreviewFacet).name));
         // Range Orders Phase 1 EIP-170 split: matchOffers + previewMatch
         // live on a separate facet to keep OfferFacet under the
@@ -761,7 +765,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -932,6 +936,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3667 part D — the one public read of a position's worth.
         cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
         cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
+        cuts[153] = _buildCut(address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1639,6 +1645,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("offerParallelSaleFacet",  address(offerParallelSaleFacet));
         Deployments.writeFacet("offerAcceptFacet",        address(offerAcceptFacet));
         Deployments.writeFacet("offerAcceptFeeFacet",     address(offerAcceptFeeFacet));
+        Deployments.writeFacet("offerAcceptTermsFacet",   address(offerAcceptTermsFacet));
         Deployments.writeFacet("offerMatchFacet",         address(offerMatchFacet));
         Deployments.writeFacet("offerCancelFacet",        address(offerCancelFacet));
         // #193 / Codex round-2 — persist OfferMutateFacet for explorer
@@ -2446,7 +2453,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOfferAcceptSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](4);
         s[0] = OfferAcceptFacet.acceptOffer.selector;
         // Phase 8b.1 Permit2 addition.
         s[1] = OfferAcceptFacet.acceptOfferWithPermit.selector;
@@ -2461,21 +2468,34 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #627 — public KYC-value view; the aggregator adapter calls it to
         // screen its real principal at the exact accept-path valuation.
         s[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
-        // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
-        // is the diamond-internal gated cross-facet hop SignedOfferFacet uses to
-        // share the one binding implementation (`address(this)`-only, like
-        // `acceptOfferInternal`). The EIP-712 digest is computed client-side
-        // (frontend `signTypedData`; tests `LibAcceptTerms.digestFor`) — there is
-        // no on-chain `hashAcceptTerms` view (removed for EIP-170 headroom, #730).
-        // The direct-path offerKey (`keccak256(abi.encode(offerId))`) is likewise
-        // client-side.
-        s[4] = OfferAcceptFacet.verifyAndBindAccept.selector;
+        // #3851 — `verifyAndBindAccept` moved to `OfferAcceptTermsFacet`
+        // (`_getOfferAcceptTermsSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to `OfferAcceptFeeFacet`
         // (`_getOfferAcceptFeeSelectors`) for EIP-170 headroom. It is still
         // routed, just to a different host; the selector itself is unchanged.
         // `cancelOffer`, `getCompatibleOffers`, `getOffer`, and
         // `getOfferDetails` live on `OfferCancelFacet` — see
         // `_getOfferCancelSelectors`.
+    }
+
+    /// @dev #3851 — `OfferAcceptTermsFacet`, the accept-terms check split out
+    ///      of OfferAcceptFacet for EIP-170 headroom.
+    function _getOfferAcceptTermsSelectors()
+        internal
+        pure
+        returns (bytes4[] memory s)
+    {
+        s = new bytes4[](1);
+        // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
+        // is the diamond-internal gated cross-facet hop every accept that binds
+        // signed terms uses (the direct accepts, SignedOfferFacet and
+        // CollectionOfferFacet), so there is one binding implementation
+        // (`address(this)`-only, like `acceptOfferInternal`). The EIP-712 digest
+        // is computed client-side (frontend `signTypedData`; tests
+        // `LibAcceptTerms.digestFor`) — there is no on-chain `hashAcceptTerms`
+        // view (removed for EIP-170 headroom, #730). The direct-path offerKey
+        // (`keccak256(abi.encode(offerId))`) is likewise client-side.
+        s[0] = OfferAcceptTermsFacet.verifyAndBindAccept.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for

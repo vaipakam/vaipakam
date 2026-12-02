@@ -176,7 +176,9 @@ abstract contract DiamondFacetNames {
     ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
     ///      side of an internal match leg, split off
     ///      RiskMatchLiquidationFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[153] memory) {
+    ///      153 → 154 with `OfferAcceptTermsFacet` (the accept-terms check,
+    ///      split off OfferAcceptFacet for EIP-170, #3851).
+    function cutFacetNames() internal pure returns (string[154] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -204,6 +206,8 @@ abstract contract DiamondFacetNames {
             // #1835 — the borrower-LIF charge + net delivery, split off
             // OfferAcceptFacet for EIP-170 headroom.
             "OfferAcceptFeeFacet",
+            // #3851 — the accept-terms check, split off OfferAcceptFacet.
+            "OfferAcceptTermsFacet",
             "OfferPreviewFacet",
             "OfferCancelFacet",
             "OfferCreateFacet",

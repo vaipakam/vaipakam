@@ -6,6 +6,7 @@ import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -512,7 +513,9 @@ contract InvariantBase is Test {
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         IDiamondCut(address(diamond)).diamondCut(
-            LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts)))), address(0), ""
+            LibTestAcceptTermsCut.withAcceptTermsHost(
+                LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts))))
+            ), address(0), ""
         ); // #3734
         LibTestSettlementLeg.install(address(diamond)); // #3669
         LibTestForcedSalePreview.install(address(diamond));

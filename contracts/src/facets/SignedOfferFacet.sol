@@ -9,6 +9,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {OfferMaterializeFacet} from "./OfferMaterializeFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -97,7 +98,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         // #662 — bind the acceptor's signed terms against the materialized
         // offer. `offerKey` is the signed-offer order hash (no offerId existed
         // at sign time); the acceptor is `msg.sender`, the filling counterparty.
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
@@ -134,7 +135,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
         uint256 offerId = _materializeWallet(o, permit, orderHash, permitSig);
         // #662 — bind the acceptor's signed terms against the materialized offer.
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms.riskAndTermsConsent);

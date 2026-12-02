@@ -6,6 +6,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -712,7 +713,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](4);
         // #662 — `acceptOffer(uint256,AcceptTerms,bytes)` now binds the
         // acceptor's EIP-712-signed terms to every loan-affecting offer field
         // (anti-phishing; OfferAcceptTermBindingDesign.md).
@@ -726,12 +727,8 @@ contract HelperTest {
         // (`getOfferPreviewFacetSelectors`).
         // #627 — public KYC-value view (aggregator adapter principal screen).
         selectors[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
-        // #662 — gated cross-facet hop SignedOfferFacet uses to share the one
-        // binding impl (`address(this)`-only). Must be cut so signed-offer
-        // fills route to it. (The EIP-712 digest is computed off-chain — the
-        // `hashAcceptTerms` view was removed for EIP-170 headroom, #730; the test
-        // signer uses `LibAcceptTerms.digestFor`.)
-        selectors[4] = OfferAcceptFacet.verifyAndBindAccept.selector;
+        // #3851 — `verifyAndBindAccept` moved to OfferAcceptTermsFacet
+        // (`getOfferAcceptTermsFacetSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to OfferAcceptFeeFacet
         // (`getOfferAcceptFeeFacetSelectors`) for EIP-170 headroom.
         return selectors;
@@ -751,6 +748,18 @@ contract HelperTest {
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
         return selectors;
+    }
+
+    /// @dev #3851 — `OfferAcceptTermsFacet`, the accept-terms check split out of
+    ///      OfferAcceptFacet for EIP-170 headroom. Every accept that binds signed
+    ///      terms reaches it by self-call, so a Diamond that routes the accept
+    ///      without it reverts every accept `FunctionDoesNotExist`.
+    function getOfferAcceptTermsFacetSelectors()
+        public
+        pure
+        returns (bytes4[] memory selectors)
+    {
+        return LibTestAcceptTermsCut.acceptTermsSelectors();
     }
 
     /// @dev #980 — `OfferPreviewFacet.previewAccept`, split out of OfferAcceptFacet.
