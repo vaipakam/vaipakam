@@ -637,10 +637,11 @@ export function offerRemaining(o: IndexedOffer): bigint {
 
 /** A row belongs in the (pair, tenor) ladder only when it is live:
  *  active, ERC-20 on BOTH legs (NFT legs carry token identity and
- *  must not merge into a fungible rate level), the exact tenor (the
- *  matcher requires exact durationDays equality — depth at other
- *  tenors cannot cross), not lazily-expired GTT, and with remaining
- *  size. */
+ *  must not merge into a fungible rate level), the listed tenor (the
+ *  trading ladder lists one loan length at a time; the matcher also
+ *  pairs a shorter borrower term with a longer pro-rata lender term,
+ *  which the term-range market view states), not lazily-expired GTT,
+ *  and with remaining size. */
 export function isLiveMarketRow(
   o: IndexedOffer,
   durationDays: number,
