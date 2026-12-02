@@ -1897,4 +1897,12 @@ interface IVaipakamErrors {
     ///         borrower agrees to a handover only by posting an offer that
     ///         names the loan.
     error TakeoverOfferNotForLoan(uint256 loanId, uint256 offerId);
+    /// @notice #3744 — an obligation handover named a takeover offer whose
+    ///         position token has moved: `holder` holds it, and `creator`
+    ///         posted the offer and holds the collateral behind it. The
+    ///         handover would take the borrower side for the creator while
+    ///         consuming the holder's token, so it is refused and moves
+    ///         nothing; the holder keeps the token and may still cancel the
+    ///         offer and collect what it holds.
+    error HandoverOfferTokenMoved(uint256 offerId, address holder, address creator);
 }

@@ -7,7 +7,6 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibReadyBalance} from "./LibReadyBalance.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
-import {LibPausable} from "./LibPausable.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 
 /**
@@ -68,9 +67,10 @@ library LibVaultWithdraw {
 
     /**
      * @notice Withdraw `amount` of `account`'s own `asset` to `recipient`.
-     * @dev    `kind` and `tokenId` are already normalised by the entry. Not
-     *         pause-gated for a protected account during an open escape
-     *         window. The ledger is debited when the withdrawal is asked
+     * @dev    `kind` and `tokenId` are already normalised by the entry. Open
+     *         during a pause once the escape opens, for every owner
+     *         ({LibProtectedAccount.requireLiveOrEscape}); the escape pays a
+     *         recovery address in force. The ledger is debited when the withdrawal is asked
      *         for, paid or queued; a cancelled queued payout is credited back.
      * @return queuedId The pending payout id, or zero when paid at once.
      */
@@ -82,11 +82,7 @@ library LibVaultWithdraw {
         uint256 amount,
         address recipient
     ) internal returns (uint256 queuedId) {
-        if (
-            LibPausable.paused()
-                && !(LibProtectedAccount.isProtected(account)
-                    && LibProtectedAccount.escapeOpen())
-        ) revert LibPausable.EnforcedPause();
+        bool escaping = LibProtectedAccount.requireLiveOrEscape();
         LibProtectedAccount.requireManager(account);
         LibVaipakam._assertNotSanctioned(msg.sender);
         // Funds out to a caller-chosen address: the recipient is screened
@@ -99,6 +95,18 @@ library LibVaultWithdraw {
             if (amount > free) revert LibProtectedAccount.AmountExceedsFree(amount, free);
         }
         LibDepositoryLedger.debit(account, asset, tokenId, amount);
+        // VLT-091 — during the escape, a recovery address in force (an
+        // account that set one keeps it with protected mode off too) is
+        // paid in place of the recipient, at once.
+        if (escaping) {
+            (address recovery,) = LibProtectedAccount.recoveryOf(account);
+            if (recovery != address(0)) {
+                LibVaipakam.assertRecipientNotBarred(recovery);
+                LibVaultOutflow.toRecovery(account, kind, asset, tokenId, amount, OutflowReason.ESCAPE);
+                emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recovery, false);
+                return 0;
+            }
+        }
         if (LibProtectedAccount.isProtected(account)) {
             queuedId = LibProtectedAccount.queuePayout(account, kind, asset, tokenId, amount, recipient);
             emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, true);
