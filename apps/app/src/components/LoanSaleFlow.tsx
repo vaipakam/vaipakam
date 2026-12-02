@@ -258,7 +258,7 @@ export function LoanSaleFlow({
     // exempts so a held user can repay; the listing is NOT an exit, so
     // `useDiamondWrite` would refuse it at submission. Say so before the
     // live reads rather than after them.
-    const termsForFlow = termsVerdict();
+    const termsForFlow = await termsVerdict();
     if (termsForFlow !== 'ok') {
       setError(
         termsForFlow === 'unknown'

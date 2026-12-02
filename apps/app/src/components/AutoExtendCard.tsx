@@ -303,7 +303,7 @@ function ReservePanel({
     try {
       // The deposit is not a Terms-gate exit: refuse it here, before any
       // approval, rather than after one has been paid for.
-      const terms = termsVerdict();
+      const terms = await termsVerdict();
       if (terms !== 'ok') {
         throw new Error(terms === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted);
       }

@@ -306,7 +306,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
-    const verdict = termsBlocked();
+    const verdict = await termsBlocked();
     if (verdict !== 'ok') {
       throw new Error(verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted);
     }

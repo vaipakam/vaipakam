@@ -626,7 +626,7 @@ export function OrderTicket({
     // `postSignedOffer` — so the write-level enforcement could not see
     // it, and the on-chain path would have mined an approval before
     // being refused.
-    const terms = termsVerdict();
+    const terms = await termsVerdict();
     if (terms !== 'ok') {
       setError(
         terms === 'unknown'
@@ -832,7 +832,7 @@ export function OrderTicket({
     // `postSignedOffer` — so the write-level enforcement could not see
     // it, and the on-chain path would have mined an approval before
     // being refused.
-    const terms = termsVerdict();
+    const terms = await termsVerdict();
     if (terms !== 'ok') {
       setError(
         terms === 'unknown'
