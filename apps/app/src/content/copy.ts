@@ -5802,7 +5802,7 @@ const copySource = {
       internal_matched: 'matched',
     },
     title: 'Rate Desk',
-    lede: 'The open offers for one pair of assets on one page. See the rates other people are offering, post your own offer at the rate you want, and manage the offers you have open.',
+    lede: 'One pair of assets on one page: the money waiting to lend by loan term, and the open offers for one loan length. See the rates other people are offering, post your own offer at the rate you want, and manage the offers you have open.',
     // Naive-user redesign — a four-step orientation, open by default for
     // a first visit and collapsible after.
     howItWorks: {
@@ -7811,6 +7811,131 @@ const copySource = {
     postAnother: 'Post another',
   },
   /** #4145 — how long lender offers on one pair took to fill (past facts). */
+  deskAssetDepth: {
+    title: tmpl('Lending in {{symbol}} on {{network}}', ['symbol', 'network']),
+    titleNoSymbol: tmpl('Lending in this asset on {{network}}', ['network']),
+    lede: 'Every pair with this lending asset on this network. Each figure is stated on its own, with the source it comes from.',
+    figureHeading: 'Figure',
+    amountHeading: 'Amount',
+    sourceHeading: 'Source',
+    groupWaiting: 'Waiting to lend',
+    groupLent: 'Already lent',
+    slotsAvailable: 'Auto-lend available, by the chain’s ledger',
+    setAside: 'Set aside in lending balances',
+    offers: 'Offers on the book',
+    signed: 'Signed offers',
+    flash: 'Available for flash loans',
+    flashNotYet: 'Not available yet',
+    lent: 'Lent now, on every route',
+    lentFromSlots: 'Of it, from Auto-lend slots',
+    lentInstant: 'Of it, through the instant market',
+    sourceChain: 'Read from the chain',
+    sourceChainAt: tmpl('Read from the chain at {{when}}', ['when']),
+    sourceIndex: 'From the indexed record',
+    loading: 'Loading…',
+    chainUnknown: 'Could not be read from the chain',
+    indexUnavailable: 'Could not be read from the index right now',
+    indexMalformed: 'Came back in a form the app cannot check',
+    tooMany: 'Not shown: more open offers than the view reads at once',
+    replayPending: 'Not shown while the index re-reads which were taken or cancelled, after the network replaced some recent blocks',
+    ruleChain:
+      'The chain counts Auto-lend as of the start of today (UTC) and counts each lender’s balance once, however many slots it serves.',
+    ruleSetAside:
+      'Money set aside can serve every pair a lender has a slot on, so it is not split by pair; what slots could lend now is the part their open room allows.',
+    ruleApart:
+      'The chain figures and the offer figures are read at different times, so they are shown apart and never added together.',
+    ruleLedger:
+      'The ledger’s Auto-lend figure is not what a borrow will get: it can count a lender’s balance that is below the smallest fill of every slot that still has room, and slots whose terms are too new to fill yet. A borrow preview is the binding answer for one borrow.',
+    ruleFlash: 'Flash loans are not on this network yet. This line shows their figure once they are.',
+  },
+  deskMarket: {
+    title: 'Money waiting to lend on this pair',
+    lede: 'What lenders could lend now, by rate and loan term, from Auto-lend slots, offers on the book and signed offers. Facts from the indexed record; no lender is named.',
+    rangeLabel: 'Loan term',
+    ranges: {
+      'd1-7': 'Up to 7 days',
+      'd8-30': '8–30 days',
+      'd31-90': '31–90 days',
+      'd91-180': '91–180 days',
+      'd181-365': '181–365 days',
+      'd366-plus': 'Over 365 days',
+    },
+    loading: 'Loading what lenders could lend…',
+    unavailable:
+      'This view could not be read right now. On a network whose index is still filling its Auto-lend record, it appears once that is done.',
+    malformed: 'This view came back in a form the app cannot check, so it is not shown.',
+    asOf: tmpl('From the indexed record through block {{block}} ({{when}}).', ['block', 'when']),
+    asOfBlockOnly: tmpl('From the indexed record through block {{block}}.', ['block']),
+    behind: 'This network’s index is behind, so these figures may miss recent changes.',
+    tooMany: tmpl('{{source}}: not shown, because this pair has more than the view reads at once.', ['source']),
+    replayPending: tmpl(
+      '{{source}}: not shown while the index re-reads which of them were taken or cancelled, after the network replaced some recent blocks.',
+      ['source'],
+    ),
+    empty: 'Nothing is waiting to lend on this pair for this loan term.',
+    emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
+    // The cap is checked when an offer is created and when a signed offer or
+    // an Auto-lend slice becomes an offer; a stored offer is not re-checked
+    // at match, so an offer listed before the cap fell can still open.
+    capAbove: tmpl(
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots cannot open a loan in this range now. An offer already on the book from before the limit was lowered can still open one.',
+      ['days'],
+    ),
+    capWithin: tmpl(
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots open loans only up to it. An offer already on the book from before the limit was lowered can still open a longer one.',
+      ['days'],
+    ),
+    capUnknown:
+      'This network’s longest loan term has not been read yet. New offers, signed offers and Auto-lend slots cannot open a loan above it.',
+    rateHeading: 'Rate (yearly)',
+    amountHeading: 'Amount',
+    depthHeading: 'At this rate or lower',
+    sourceAutoLend: 'Auto-lend slots',
+    sourceOffers: 'Offers on the book',
+    sourceSigned: 'Signed offers',
+    atLeast: tmpl('at least {{rate}}', ['rate']),
+    slotsOneTerm: tmpl('{{count}} slots, lending up to {{days}} days', ['count', 'days'], {
+      one: '{{count}} slot, lending up to {{days}} days',
+    }),
+    slotsTerms: tmpl('{{count}} slots, lending up to {{min}}–{{max}} days', ['count', 'min', 'max']),
+    instantPart: tmpl('{{amount}} of it also fills instant borrowing.', ['amount']),
+    offerCount: tmpl('{{count}} offers', ['count'], { one: '{{count}} offer' }),
+    moreRows: tmpl('{{count}} higher rates are not listed.', ['count'], { one: '{{count}} higher rate is not listed.' }),
+    lenders: tmpl('Auto-lend money here comes from {{count}} lenders.', ['count'], {
+      one: 'Auto-lend money here comes from {{count}} lender.',
+    }),
+    idleSlots: tmpl('{{count}} more Auto-lend slots cover this term but have no money to lend now.', ['count'], {
+      one: '{{count}} more Auto-lend slot covers this term but has no money to lend now.',
+    }),
+    amountUnknownDecimals: 'amount not shown (token details not read)',
+    depthCaption: 'Money waiting at each rate or lower, from the rows above.',
+    ruleSlots:
+      'An Auto-lend slot lends at any term from one day up to its longest, never more than 365 days, so the same money shows in every term it covers.',
+    ruleBalance:
+      'A lender’s lending balance can serve several slots; here it is counted once per loan term, going to their lowest-rate slots first.',
+    ruleLinked:
+      '“At least” marks slots and offers that follow a market rate: they lend at the rate shown or the market rate plus their margin, whichever is higher. An offer whose link the index has not recorded is shown the same way.',
+    ruleOffers:
+      'An offer shows under its own loan term. A signed offer’s money is checked only when someone takes it.',
+    pausedOn:
+      'This network is paused, so no loan opens from the money shown here until it resumes, whatever the switches below say.',
+    pausedOff: 'This network is not paused.',
+    pausedUnknown: 'Whether this network is paused could not be read.',
+    autoLendOn: 'Auto-lend is on for this network.',
+    autoLendOff: 'Auto-lend is off for this network, so slots do not lend now.',
+    autoLendUnknown: 'Whether Auto-lend is switched on could not be read.',
+    instantOn:
+      'The instant market is on for this network. It serves only pairs whose two assets are both on the network’s blue-chip list, which this view does not check.',
+    instantOff: 'The instant market is off for this network, so no slot fills instant borrowing now.',
+    instantUnknown: 'Whether the instant market is switched on could not be read.',
+    matchingOn: 'Matching is on for this network.',
+    matchingOff: 'Matching is off for this network, so neither Auto-lend slots nor the instant market fill now.',
+    matchingUnknown: 'Whether matching is switched on could not be read.',
+    linkedOutOfDepth: tmpl(
+      '{{amount}} in “at least” rows is left out of the running totals and the chart: its rate may be above the rates listed after it.',
+      ['amount'],
+    ),
+  },
   lenderWait: {
     title: 'How lender offers on this pair fared',
     notice: 'Past facts, not a forecast: what happened to lender offers posted on this pair. It says nothing about how long yours will take.',

@@ -27,6 +27,7 @@
  */
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { CURSOR_KIND } from '../chainIndexer';
 import type { Env } from '../env';
 import { chainNotServed, parseChainId } from '../servedChain';
@@ -227,6 +228,9 @@ const EVENT_COLUMNS = `e.block_number, e.log_index, e.tx_hash, c.tx_index, e.kin
 
 /** `GET /statements/{address}` */
 export async function handleStatement(req: Request, env: Env, addressRaw: string): Promise<Response> {
+  // #4157 — the caller's budget is taken before any work, like every public read.
+  const refusal = slotRefusalStatus(await takeCallerSlot(req, env.STATEMENT_RATELIMIT));
+  if (refusal) return json({ error: refusal.error }, refusal.status);
   const url = new URL(req.url);
   const p = parseParams(url, addressRaw);
   if ('error' in p) return json({ error: p.error }, 400);

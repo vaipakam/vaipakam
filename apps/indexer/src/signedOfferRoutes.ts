@@ -49,6 +49,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam/lib/signedOfferWire';
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
+import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 
 /** A signed offer: the order struct and its signature, which for a smart
  *  account (ERC-6492) can run to a few kilobytes (#2756). */
@@ -758,27 +759,41 @@ export async function handleSignedOfferPost(
   // floor would sit on the book as depth no taker can fill directly, so it is
   // refused here with the floor in the token's units. The same best-effort
   // posture: a failed read admits the order and the protocol is the backstop.
+  //
+  // #4147 — the reads are pinned at one named block, so a seeded fill
+  // carries where it was read. A remainder taken after a fill is a figure
+  // the chain produced at that block, and every answer stated "as of" the
+  // scan cursor (the lend book, the asset depth, the lender wait) must be
+  // able to tell a read beyond its cursor from one behind it. The row
+  // names the read's block only when the figure depends on it (a non-zero
+  // fill): a zero fill read at any block is the order's whole range at
+  // every earlier block too, since the fill ledger only grows.
   let initialFilledAmount = '0';
+  let seededAt: RowPosition = UNKNOWN_POSITION;
   try {
     const client = createPublicClient({ transport: http(chain.rpc) });
+    const atBlock = await client.getBlockNumber();
     const [nonceUsed, filled, floor, cancelFloor] = await Promise.all([
       client.readContract({
         address: chain.diamond as Address,
         abi: DIAMOND_SIGNED_OFFER_ABI,
         functionName: 'isSignedOfferNonceUsed',
         args: [order.signer as Address, BigInt(order.nonce)],
+        blockNumber: atBlock,
       }) as Promise<boolean>,
       client.readContract({
         address: chain.diamond as Address,
         abi: DIAMOND_SIGNED_OFFER_ABI,
         functionName: 'signedOfferFilledAmount',
         args: [orderHash],
+        blockNumber: atBlock,
       }) as Promise<bigint>,
       client.readContract({
         address: chain.diamond as Address,
         abi: DIAMOND_OFFER_BOOK_ABI,
         functionName: 'getMinOfferAmount',
         args: [order.lendingAsset as Address],
+        blockNumber: atBlock,
         // Its own failure (a Diamond that predates the floor, a blip) costs
         // only this check, never the two above.
       }).catch(() => null) as Promise<readonly [boolean, bigint] | null>,
@@ -790,6 +805,7 @@ export async function handleSignedOfferPost(
         abi: DIAMOND_SIGNED_OFFER_ABI,
         functionName: 'signedOfferCancelFloor',
         args: [order.signer as Address],
+        blockNumber: atBlock,
       }).catch(() => null) as Promise<bigint | null>,
     ]);
     if (nonceUsed) {
@@ -837,6 +853,7 @@ export async function handleSignedOfferPost(
         return jsonResponse({ error: 'order-consumed' }, 409);
       }
       initialFilledAmount = filled.toString();
+      seededAt = readPosition(atBlock);
     }
   } catch (err) {
     console.warn(
@@ -857,9 +874,9 @@ export async function handleSignedOfferPost(
          interest_rate_bps, interest_rate_bps_max,
          amount, amount_max, collateral_amount, collateral_amount_max,
          fill_mode, expires_at, deadline, nonce,
-         status, filled_amount, created_at, updated_at, offer_set)
-       /* last-event: unchanged — born off chain, so the three columns take their NULL default (unknown): no event has changed the order yet, and a filled amount taken at ingest is a read at the head, whose block is not named. Not named here, so this POST still works on the schema before migration 0129 */
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+         status, filled_amount, created_at, updated_at, offer_set,
+         last_event_block, last_event_tx_index, last_event_log_index)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
@@ -889,6 +906,9 @@ export async function handleSignedOfferPost(
         now,
         now,
         placement === null ? null : canonicalPlacementJson(placement),
+        // Born off chain: unknown (no event has changed it) unless the fill
+        // seeded above was read, at the named block (see the gate above).
+        ...lastEventBinds(seededAt),
       )
       .run();
     // #1270 — gasless posts never cross the chain scan, so the POST
