@@ -167,6 +167,17 @@ describe('parseLendBookAnswer', () => {
   type Body = ReturnType<typeof body>;
   const auto = (b: Body) => b.autoLend.ranges;
 
+  it('reads a sum of many uint256 orders, which no single order could state', () => {
+    const max = (1n << 256n) - 1n;
+    const rows = Array.from({ length: 9 }, () => ({ rateBps: 700, termDays: 3, remaining: max }));
+    const b = { ...body(), signed: { state: 'shown', count: 9, ranges: offerRanges(rows) } };
+    const a = parseLendBookAnswer(JSON.parse(JSON.stringify(b)));
+    if (a.signed.state !== 'shown') throw new Error('signed not shown');
+    expect(BigInt(a.signed.ranges[0]!.total)).toBe(max * 9n);
+    const tooLong = { ...body(), signed: { state: 'shown', count: 1, ranges: offerRanges([{ rateBps: 700, termDays: 3, remaining: 10n ** 82n }]) } };
+    expect(() => parseLendBookAnswer(JSON.parse(JSON.stringify(tooLong)))).toThrow(LendBookAnswerError);
+  });
+
   it('accepts what the rules produce, checked against the request', () => {
     const parsed = parseLendBookAnswer(JSON.parse(JSON.stringify(body())), { chainId: 84532, lendingAsset: A.toUpperCase().replace('0X', '0x'), collateralAsset: B });
     expect(parsed.autoLend.state === 'shown' && parsed.autoLend.ranges[0]!.total).toBe('2000');
