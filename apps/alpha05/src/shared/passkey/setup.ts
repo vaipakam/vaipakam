@@ -18,8 +18,8 @@ import { checkAccount, type AccountRefusal } from '../../chain/passkey/accountCh
 import { candidatePlans, type PasskeyAssertion } from '../../chain/passkey/credential';
 import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from '../../chain/passkey/bundler';
 import { prepareOperation, signOperation, type OperationDraft, type OperationSigners } from '../../chain/passkey/operation';
-import { PINNED, SHARED_SIGNER_ABI, pinnedCodeMismatches } from '../../chain/passkey/published';
-import { accountAddress, type AccountPlan, type PasskeyKey } from '../../chain/passkey/safeSetup';
+import { PINNED, SAFE_ABI, SHARED_SIGNER_ABI, pinnedCodeMismatches } from '../../chain/passkey/published';
+import { accountAddress, planOwners, type AccountPlan, type PasskeyKey } from '../../chain/passkey/safeSetup';
 import { operationStatus } from '../../chain/passkey/tracker';
 
 type Address = `0x${string}`;
@@ -156,4 +156,34 @@ export async function passkeyControls(
     return 'unreadable';
   }
   return null;
+}
+
+/** Why an address cannot be a passkey account's recovery address: one its
+ *  passkey controls (C11), or one already an owner of the account (#4223). */
+export type RecoveryRefusal = ControlRefusal | 'is-owner';
+
+/**
+ * #4223 — the reverse of the owner rule of #4217: the recovery address must
+ * stay separate from everyone who can move the account's funds. Refuses an
+ * address the passkey controls, then any address the account lists as an
+ * owner on this network, read from the chain (an owner added on another
+ * device is in no record here). Before the account exists on this network
+ * its owners are the ones its setup will install. A failed read refuses.
+ */
+export async function recoveryCandidateRefusal(
+  client: Pick<PublicClient, 'getCode' | 'readContract'>,
+  candidate: Address,
+  account: Address,
+  plan: AccountPlan,
+): Promise<RecoveryRefusal | null> {
+  const controlled = await passkeyControls(client, candidate, account, plan.key);
+  if (controlled !== null) return controlled;
+  let owners: readonly Address[];
+  try {
+    const code = await client.getCode({ address: account });
+    owners = code === undefined || code === '0x' ? planOwners(plan) : ((await client.readContract({ address: account, abi: SAFE_ABI, functionName: 'getOwners' })) as readonly Address[]);
+  } catch {
+    return 'unreadable';
+  }
+  return owners.some((o) => o.toLowerCase() === candidate.toLowerCase()) ? 'is-owner' : null;
 }

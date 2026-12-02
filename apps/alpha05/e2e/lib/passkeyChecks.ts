@@ -31,7 +31,7 @@ import { encodeWebAuthnSignature, operationCallData, ownerChangeCallData, operat
 import { accountAddress, encodeUserHandle, type AccountPlan } from '../../src/chain/passkey/safeSetup';
 import { recordOf, withAdded } from '../../src/chain/passkey/store';
 import { operationStatus } from '../../src/chain/passkey/tracker';
-import { deployDraft, findAccount, passkeyControls } from '../../src/shared/passkey/setup';
+import { deployDraft, findAccount, passkeyControls, recoveryCandidateRefusal } from '../../src/shared/passkey/setup';
 import { ownerChangeDraft, ownerRefusal, readAddedOwner, runOwnerChange } from '../../src/shared/passkey/ownerChange';
 import { installPublishedContracts, removeCode, SoftPasskey } from './passkeyChain';
 
@@ -398,6 +398,11 @@ export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
   const found1 = await readAddedOwner(c.client, { account: acc1, plan: plan1, diamond: DIAMOND });
   check(found1.kind === 'found' && found1.added.owner.toLowerCase() === wallet1.address.toLowerCase() && found1.added.threshold === 1n, `the added owner was not read from the chain: ${show(found1)}`);
   seen.push('threshold-1');
+  // #4223: the added owner can no longer be named the recovery address, read
+  // from the chain with no record of the change; an unrelated wallet can.
+  check((await recoveryCandidateRefusal(c.client, wallet1.address, acc1, plan1)) === 'is-owner', 'the added owner was not refused as the recovery address');
+  check((await recoveryCandidateRefusal(c.client, privateKeyToAccount(generatePrivateKey()).address, acc1, plan1)) === null, 'an unrelated wallet was refused as the recovery address');
+  seen.push('recovery-refuses-owner');
 
   // Threshold 2: one signature fails, both run through the connector.
   const pk2 = new SoftPasskey();
