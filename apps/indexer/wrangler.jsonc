@@ -286,6 +286,18 @@
         "namespace_id": "2006",
         "simple": { "limit": 120, "period": 60 },
       },
+      // #4157 — per-IP cap on the wallet statement reads
+      // (`GET /statements/{address}` and `/statements/{address}/lender-share`).
+      // Each read runs several bounded D1 queries; the app's JSON download
+      // walks at most 40 pages of one statement, so 120 a minute covers a
+      // whole download with the page's own reads beside it. Fails closed
+      // like every limiter here.
+      {
+        "name": "STATEMENT_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "2007",
+        "simple": { "limit": 120, "period": 60 },
+      },
     ],
   },
 
