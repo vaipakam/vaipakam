@@ -655,8 +655,11 @@ export async function handleSignedOfferPost(
   // compact), or a contract account's signature, which may be any length up
   // to the shared cap: an EIP-6492 wrapper from an account not deployed yet
   // carries its factory call (#4203). The largest one fits the body cap
-  // (#2756) beside a full order and a 33-order set placement.
-  if (!isAccountSignatureShape(b.signature) || b.signature.length <= 2) {
+  // (#2756) beside a full order and a 33-order set placement. The empty
+  // signature `0x` is a valid shape: a Safe that approved the hash on chain
+  // answers with it (#3770), and the contracts' EIP-1271 check accepts it, so
+  // the simulated call decides it like any other contract signature.
+  if (!isAccountSignatureShape(b.signature)) {
     return jsonResponse({ error: 'invalid-signature-shape' }, 400);
   }
   const posted = b.signature;

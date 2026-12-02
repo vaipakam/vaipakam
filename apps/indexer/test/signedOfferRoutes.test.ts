@@ -1348,6 +1348,31 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
     expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
   });
 
+  it('takes the empty signature of an account that approved the hash on chain to the simulated call', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = makeOrder({ signer: SMART });
+    const seen: unknown[] = [];
+    const res = await handleSignedOfferPost(
+      new Request('http://indexer.test/signed-offers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chainId: CHAIN_ID, order, signature: '0x' }),
+      }),
+      env,
+      async (...args) => {
+        seen.push(args[4]);
+        return true;
+      },
+      async () => true,
+    );
+    expect(res.status).toBe(201);
+    expect(seen).toEqual(['0x']);
+    expect(db.prepare(`SELECT signature FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toEqual({
+      signature: '0x',
+    });
+  });
+
   it('never calls the chain for an ordinary wallet signature', async () => {
     let calls = 0;
     const env = makeEnv('active');
