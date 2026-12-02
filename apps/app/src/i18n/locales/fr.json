@@ -4949,6 +4949,7 @@
     "CollectionCallGasShort": "La transaction n'avait pas assez de gas pour l'étape qui met à jour la collection de l'objet. Rien n'a été modifié. Renvoyez-la avec une limite de gas plus élevée.",
     "InvalidTakeoverOffer": "Une demande de reprise d'un prêt doit nommer un prêt toujours ouvert et être une simple demande d'emprunt (ni refinancement ni vente). Rien n'a été publié. Vérifiez le prêt et publiez de nouveau la demande.",
     "RenterForwardRefused": "La location n'a pas pu commencer car la collection de l'objet a refusé d'enregistrer le locataire. Rien n'a été déplacé. Essayez un autre objet, ou demandez à l'opérateur de la collection pourquoi il refuse.",
-    "PrimaryReadFailed": "Une source de prix dont dépend cet actif n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. Le prix n'est pas fiable, donc l'étape est refusée au lieu d'être traitée comme sans prix. Réessayez plus tard ; les opérateurs sont alertés lorsqu'une source cesse de répondre."
+    "PrimaryReadFailed": "Une source de prix dont dépend cet actif n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. Le prix n'est pas fiable, donc l'étape est refusée au lieu d'être traitée comme sans prix. Réessayez plus tard ; les opérateurs sont alertés lorsqu'une source cesse de répondre.",
+    "HandoverOfferTokenMoved": "La position de la demande de reprise a été transférée vers un autre portefeuille depuis sa publication : la personne qui la détient aujourd'hui n'est pas celle qui l'a publiée et qui détient la garantie associée. La reprise ne peut pas l'utiliser. Rien n'a été envoyé. Le détenteur de la position de la demande peut toujours l'annuler et récupérer ce qu'elle contient."
   }
 }

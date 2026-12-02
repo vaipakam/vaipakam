@@ -4949,6 +4949,7 @@
     "CollectionCallGasShort": "La transacción no llevaba gas suficiente para el paso que actualiza la colección del artículo. No se cambió nada. Envíala de nuevo con un límite de gas mayor.",
     "InvalidTakeoverOffer": "Una solicitud para asumir un préstamo debe nombrar un préstamo que siga abierto y ser una solicitud de préstamo simple (no de refinanciación ni de venta). No se publicó nada. Revisa el préstamo y publica la solicitud de nuevo.",
     "RenterForwardRefused": "El alquiler no pudo empezar porque la colección del artículo se negó a registrar al arrendatario. No se movió nada. Prueba con otro artículo o pregunta al operador de la colección por qué lo rechaza.",
-    "PrimaryReadFailed": "Una fuente de precio de la que depende este activo no respondió, o respondió en un formato que la plataforma no acepta. No se confía en el precio, así que el paso se rechaza en lugar de tratarse como si no hubiera precio. Inténtalo más tarde; los operadores reciben un aviso cuando una fuente deja de responder."
+    "PrimaryReadFailed": "Una fuente de precio de la que depende este activo no respondió, o respondió en un formato que la plataforma no acepta. No se confía en el precio, así que el paso se rechaza en lugar de tratarse como si no hubiera precio. Inténtalo más tarde; los operadores reciben un aviso cuando una fuente deja de responder.",
+    "HandoverOfferTokenMoved": "La posición de la solicitud de traspaso se ha movido a otra billetera desde que se publicó, así que quien la tiene ahora no es quien la publicó ni quien tiene la garantía que la respalda. El traspaso no puede usarla. No se envió nada. Quien tenga la posición de la solicitud aún puede cancelarla y cobrar lo que contiene."
   }
 }
