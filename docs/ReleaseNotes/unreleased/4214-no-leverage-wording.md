@@ -1,4 +1,4 @@
-## Thread — No leverage wording in user copy (PR #<n>)
+## Thread — No leverage wording in user copy (PR #4215)
 
 Closes #4214.
 
