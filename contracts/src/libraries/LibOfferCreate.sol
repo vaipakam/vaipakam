@@ -40,15 +40,58 @@ import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
  *         `IVaipakamErrors` declarations, so selectors are unchanged.
  */
 library LibOfferCreate {
-    /// @dev Shared pre-pull setup. Runs every validation + allocates
-    ///      the offer id + writes offer fields + stores liquidity.
-    ///      Returns the new offer id and the caller's vault address
-    ///      so the caller can do the actual asset pull via whichever
-    ///      path (safeTransferFrom vs Permit2) fits.
+    /// @dev Shared pre-pull setup: {build} the offer, {rest} it on the
+    ///      book's record, and resolve the creator's vault. Returns the new
+    ///      offer id and the vault so the caller can do the actual asset pull
+    ///      via whichever path (safeTransferFrom vs Permit2) fits.
     function setup(
         address creator,
         LibVaipakam.CreateOfferParams calldata params
     ) internal returns (uint256 offerId, address vault) {
+        LibVaipakam.Offer memory offer = build(creator, params);
+        offerId = rest(creator, offer);
+        vault = LibUserVault.getOrCreate(creator);
+    }
+
+    /// @notice Store a built offer as a new offer record (#3851 stage 1):
+    ///         allocate its id, list it under its creator, record a
+    ///         refinance request when it carries one, and write the record.
+    ///         The position token, the lien and the book entry follow in
+    ///         {finish}, after the caller's funding step.
+    /// @param  creator The offer's creator, as {build} was given it.
+    /// @param  offer   The value {build} returned for `creator`, unchanged.
+    /// @return offerId The new offer's id.
+    function rest(address creator, LibVaipakam.Offer memory offer)
+        internal
+        returns (uint256 offerId)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        unchecked {
+            offerId = ++s.nextOfferId;
+        }
+        s.userOfferIds[creator].push(offerId);
+        offer.id = offerId;
+        // #2407 — one standing request per loan, indexed so the borrower
+        // actions that would change the loan can refuse while it is live.
+        // {build} ran its checks ({LibRefinanceRequest.requireRecordable}).
+        if (offer.refinanceTargetLoanId != 0) {
+            LibRefinanceRequest.write(offer.refinanceTargetLoanId, offerId);
+        }
+        s.offers[offerId] = offer;
+    }
+
+    /// @notice Run every check offer creation makes and build the offer as a
+    ///         value, writing nothing (#3851 stage 1). The value's id is zero:
+    ///         it rests nowhere until {rest} stores it. The checks run in the
+    ///         order creation has always run them, so the first refusal is
+    ///         the same.
+    /// @param  creator The offer's creator.
+    /// @param  params  The creation parameters.
+    /// @return offer   The offer as it would be stored, with id zero.
+    function build(
+        address creator,
+        LibVaipakam.CreateOfferParams calldata params
+    ) internal returns (LibVaipakam.Offer memory offer) {
         if (params.durationDays == 0) revert OfferCreateFacet.InvalidOfferType();
         // Findings 00025 — ProjectDetailsREADME §2 mandates
         // 1 ≤ durationDays ≤ 365 with on-chain enforcement so external
@@ -107,11 +150,6 @@ library LibOfferCreate {
         ) {
             revert IVaipakamErrors.VpfiNotAllowedAsRentalPrepay();
         }
-        unchecked {
-            offerId = ++s.nextOfferId;
-        }
-        s.userOfferIds[creator].push(offerId);
-
         // #576 — a refinance-tagged offer is SINGLE-PURPOSE: consumable only by
         // the direct accept-and-refinance path. It may not also opt into the
         // pre-loan parallel sale (#358 borrow-OR-sell): on a carry-over offer
@@ -125,8 +163,7 @@ library LibOfferCreate {
             revert OfferCreateFacet.InvalidRefinanceTarget();
         }
 
-        LibVaipakam.Offer storage offer = s.offers[offerId];
-        _writeOfferFields(offer, creator, offerId, params);
+        _writeOfferFields(offer, creator, params);
 
         // T-092 Phase 2b (#506) — refinance-tagged offer must be a
         // Borrower offer + creator must be the current borrower-NFT
@@ -171,7 +208,7 @@ library LibOfferCreate {
             );
             // #2407 — one standing request per loan, indexed so the borrower
             // actions that would change the loan can refuse while it is live.
-            LibRefinanceRequest.record(params.refinanceTargetLoanId, offerId);
+            LibRefinanceRequest.requireRecordable(params.refinanceTargetLoanId);
             // #576 — compute + PERSIST the carry-over decision ONCE, here, at
             // create (after validate has confirmed the asset/type identity +
             // caps). isCarryOver folds in the live-lien + exact
@@ -294,8 +331,6 @@ library LibOfferCreate {
         //   - Filter 2: duration / threshold matrix (mandatory Annual on
         //     >365d loans; finer cadences require principal ≥ threshold).
         _validatePeriodicCadence(params, offer, principalLiq, collateralLiq);
-
-        vault = LibUserVault.getOrCreate(creator);
     }
 
     /// @dev T-034 — extracted to keep `setup` readable. Reverts
@@ -304,10 +339,10 @@ library LibOfferCreate {
     ///      struct on success.
     function _validatePeriodicCadence(
         LibVaipakam.CreateOfferParams calldata params,
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         LibVaipakam.LiquidityStatus principalLiq,
         LibVaipakam.LiquidityStatus collateralLiq
-    ) internal {
+    ) internal view {
         LibVaipakam.PeriodicInterestCadence cadence =
             params.periodicInterestCadence;
 
@@ -554,22 +589,19 @@ library LibOfferCreate {
      *      onto a single stack frame in {createOffer}.
      */
     function _writeOfferFields(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         address creator,
-        uint256 offerId,
         LibVaipakam.CreateOfferParams calldata params
-    ) internal {
-        _writeOfferPrincipalFields(offer, creator, offerId, params);
+    ) internal view {
+        _writeOfferPrincipalFields(offer, creator, params);
         _writeOfferCollateralFields(offer, params);
     }
 
     function _writeOfferPrincipalFields(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         address creator,
-        uint256 offerId,
         LibVaipakam.CreateOfferParams calldata params
-    ) internal {
-        offer.id = offerId;
+    ) internal view {
         offer.creator = creator;
         offer.offerType = params.offerType;
         offer.lendingAsset = params.lendingAsset;
@@ -712,9 +744,9 @@ library LibOfferCreate {
     }
 
     function _writeOfferCollateralFields(
-        LibVaipakam.Offer storage offer,
+        LibVaipakam.Offer memory offer,
         LibVaipakam.CreateOfferParams calldata params
-    ) internal {
+    ) internal view {
         offer.collateralAsset = params.collateralAsset;
         offer.collateralAmount = params.collateralAmount;
         offer.creatorRiskAndTermsConsent = params.creatorRiskAndTermsConsent;

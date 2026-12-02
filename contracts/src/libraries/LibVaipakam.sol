@@ -9061,7 +9061,7 @@ library LibVaipakam {
         ///      The count belongs to the token, and an obligation handover
         ///      mints a new borrower token whose count restarts at 0, so the
         ///      request stands only while BOTH the token and its count are
-        ///      unchanged. Written only by `LibRefinanceRequest.record`.
+        ///      unchanged. Written only by `LibRefinanceRequest.write`.
         ///      Appended — append-only.
         mapping(uint256 => uint256) refinanceRequestTokenId;
         /// @dev #3811 — the common ledger's Set aside total per lending
