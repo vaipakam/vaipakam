@@ -4,7 +4,7 @@
 **Related:** `SameCallLoanCreationDesign.md` (#3851, the temporary offers), `InstantMarketDesign.md`, `AuditReadinessDesign.md` (the phases).
 **Base:** read on main at `70f84578bc`. The figures are from one trace on a fork at `a5fe40056b`.
 
-**In one paragraph.** An instant borrow from two sources uses 14.67 million gas today, and the line the platform holds to on the tightest networks is 13.42 million. The temporary offers are 4.2 million of it and are removed by #3851. The largest step that #3851 does not touch is the fee-discount tier record, 2.28 million. Reading the code shows that almost all of that is written for nothing: the refresh at loan start changes no balance, and it fills up to 29 daily rows for each party all the same, including for a party who holds none of the token and on networks where the rows are never read. A rule of four lines removes it with every tier read unchanged. After both changes two sources are estimated at about 8.6 million. The two next largest steps need a finer measurement before any design.
+**In one paragraph.** An instant borrow from two sources uses 14.67 million gas today, and the line the platform holds to on the tightest networks is 13.42 million. The temporary offers are 4.2 million of it and are removed by #3851. The largest step that #3851 does not touch is the fee-discount tier record, 2.28 million. Reading the code shows that almost all of that is written for nothing: the refresh at loan start changes no balance, and it fills up to 29 daily rows for each party all the same, including for a party who holds none of the token and on networks where the rows are never read. A short rule removes it with every tier read unchanged. After both changes two sources are estimated at about 8.6 million. The two next largest steps need a finer measurement before any design.
 
 ## 1. The measurement
 
@@ -62,7 +62,7 @@ Five of the six launch networks are not the canonical one.
 
 1. **A network that is not the canonical one keeps no tier history.** The refresh returns at once: no rows, no markers, nothing queued, no event.
 2. **On the canonical network, a refresh with no change writes nothing.** Where the balance now equals the last balance recorded, no row and no marker is written.
-3. **A party with no stake and no balance is not queued for a push.** A party with a stake is still queued, because time alone can raise a tier, and the push step already sends only when the tier it would send differs from the one last sent.
+3. **A refresh that changed nothing, for a party with no stake and no tier ever pushed, queues no push.** All three must hold. Any refresh in which the balance changed queues the party exactly as today, and that includes the change that ends a holding: the refresh that takes a balance to zero is the one call that both writes the change and queues the push that lowers the tier on the other networks, so it is never skipped. A party who has had a tier pushed before is still queued when nothing changed, so that a lowering not yet delivered on some lane is tried again as today; for a party with no stake that step is cheap, since the tier read returns at once. A party with a stake is still queued, because time alone can raise a tier, and the push step already sends only when the tier it would send differs from the one last sent.
 4. **Where the balance did change, nothing changes.** The days since the last refresh are filled exactly as today.
 
 **Every tier read is unchanged.** That is the acceptance: for every history of balance changes and refreshes in a fuzz run, the effective tier and its discount, the explanation view and the lender's entry reading are identical with and without the change. It is a change of what is written, never of what is read, so no statement of the specification changes.
@@ -71,7 +71,7 @@ Five of the six launch networks are not the canonical one.
 
 ### 2.4 What it saves
 
-On the tightest networks, which are not canonical, the step falls from about 0.74 million for each party to a few thousand: about 2.2 million of the 2.28 million in a two-source borrow. On Base, the canonical network, a party who holds none costs the same few thousand, and a party with a stake whose balance did not change costs the tier read of the push step (an estimated 0.13 million) and no write.
+On the tightest networks, which are not canonical, the step falls from about 0.74 million for each party to a few thousand: about 2.2 million of the 2.28 million in a two-source borrow. On Base, the canonical network, a party who holds none and never had a tier pushed costs the same few thousand, and a party with a stake whose balance did not change costs the tier read of the push step (an estimated 0.13 million) and no write.
 
 ### 2.5 The phases
 
@@ -106,7 +106,7 @@ Neither is designed here. A trace by storage write, event, transfer and vault ca
 
 ## 5. Alternatives considered
 
-1. **Leave the tier record until the refactor or the token's phase.** Refused: the root cause is a four-line rule with unchanged reads, and the tag and the gas suite are measured against the code as it stands.
+1. **Leave the tier record until the refactor or the token's phase.** Refused: the root cause is removed by a short rule with unchanged reads, and the tag and the gas suite are measured against the code as it stands.
 2. **Defer every refresh to the end of the transaction.** Refused: the same rows are written, once for each party.
 3. **One refresh for each transaction.** Already the case for a party refreshed twice on a day. The cost is the first refresh of each party.
 4. **Remove the refresh at loan start.** Not taken now. With the rule of section 2.3 it writes nothing, and what is left is the queue for a push when time has raised a tier. Removing that too would make a time-only rise reach other networks only when the party or a keeper refreshes it. It can be weighed again in the token's phase.
@@ -124,4 +124,4 @@ Build #4184 before the baseline tag: it is small, it changes no read, and with #
 
 - The tier record decides a fee discount. The rule of section 2.3 must be shown to leave every read unchanged, by the fuzz comparison of the acceptance, and it gets the usual adversarial review as a change on a fee path.
 - Point 1 of the rule must key on the same setting the tier read keys on, so that no network both skips the history and reads it.
-- Point 3 must not stop a push that lowers a tier. A lowering always follows a change of balance or of consent, which is written and pushed on its own path; the acceptance has a test for each.
+- Point 3 must not stop a push that lowers a tier. A lowering follows a change of balance or of consent. A change of balance is written and queued by the same refresh call, which point 3 never skips, because point 3 applies only where nothing changed. A change of consent is pushed on its own path. The acceptance has a test across networks for each: a holder with a tier on another network withdraws the whole balance, and the other network receives the zero tier; the same with the first delivery failing and a later refresh trying again.
