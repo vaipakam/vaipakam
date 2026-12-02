@@ -658,7 +658,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-306 unit` |  |
 | `VLT-306 functional` |  |
 | `VLT-306 process` | on at least one path |
-| `VLT-306 extra` | with one deposit under each condition, a wallet confirmed flagged before the screen stopped answering, and a wallet flagged after it deposited while the screen could not be read |
+| `VLT-306 extra` | with one deposit under each condition, a wallet confirmed flagged before the screen stopped answering, a deposit asked while the screen could not be read, and a wallet flagged after it deposited |
 | `VLT-320 unit` |  |
 | `VLT-320 functional` |  |
 | `VLT-320 process move-into-the-ready-balance.ask-for-a-move` |  |

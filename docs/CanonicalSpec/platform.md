@@ -313,7 +313,8 @@ A flag on an earlier holder never holds back or redirects what a clean holder is
 **Who:** any caller.
 **When:** a network's sanctions screen is set and cannot be read.
 
-A step that opens a position or takes a new commitment is refused, and nothing moves.
+A step that opens a position, takes a new commitment, brings new money into a vault that is
+not a cure of an open loan, or buys from the platform is refused, and nothing moves.
 On every other step a wallet that was never confirmed flagged is treated as not flagged:
 a wallet's own withdrawal and collection, and every close-out, stay open.
 A wallet confirmed flagged while the screen answered stays flagged:
