@@ -9,6 +9,7 @@ import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
+import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -40,6 +41,37 @@ import {RateLinkFacet} from "./RateLinkFacet.sol";
  *      create (a hard revert, never an offer missing from the index).
  */
 contract OfferBookFacet is IVaipakamErrors {
+    /**
+     * @notice Store a built offer as a new offer record (#3851 stage 1):
+     *         allocate its id, list it under its creator, record a refinance
+     *         request when it carries one, and write the record. The one
+     *         writer of a new offer record, so the record's layout is copied
+     *         in one place rather than in every creation host.
+     * @dev Diamond-internal: reached only from {LibOfferCreate.rest}, inside
+     *      the creation's own reentrancy guard, after {LibOfferCreate.build}
+     *      ran every creation check on the same value. The position token,
+     *      the lien and the book entry follow in the creation's own steps.
+     * @param creator The offer's creator, as the build was given it.
+     * @param offer   The built offer, with id zero.
+     * @return offerId The new offer's id.
+     */
+    function recordOffer(address creator, LibVaipakam.Offer calldata offer) external returns (uint256 offerId) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        unchecked {
+            offerId = ++s.nextOfferId;
+        }
+        s.userOfferIds[creator].push(offerId);
+        // #2407 — one standing request per loan, indexed so the borrower
+        // actions that would change the loan can refuse while it is live.
+        // The build ran its checks ({LibRefinanceRequest.requireRecordable}).
+        if (offer.refinanceTargetLoanId != 0) {
+            LibRefinanceRequest.write(offer.refinanceTargetLoanId, offerId);
+        }
+        s.offers[offerId] = offer;
+        s.offers[offerId].id = offerId;
+    }
+
     /**
      * @notice Admits offer `offerId`, just written by a creation through
      *         `route`, to the offer book: reverts with the first book bound

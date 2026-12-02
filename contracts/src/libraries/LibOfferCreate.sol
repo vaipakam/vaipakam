@@ -53,11 +53,13 @@ library LibOfferCreate {
         vault = LibUserVault.getOrCreate(creator);
     }
 
-    /// @notice Store a built offer as a new offer record (#3851 stage 1):
-    ///         allocate its id, list it under its creator, record a
-    ///         refinance request when it carries one, and write the record.
-    ///         The position token, the lien and the book entry follow in
-    ///         {finish}, after the caller's funding step.
+    /// @notice Store a built offer as a new offer record (#3851 stage 1),
+    ///         through the one record writer
+    ///         ({OfferBookFacet.recordOffer}): it allocates the id, lists the
+    ///         offer under its creator, records a refinance request when it
+    ///         carries one, and writes the record. The position token, the
+    ///         lien and the book entry follow in {finish}, after the caller's
+    ///         funding step.
     /// @param  creator The offer's creator, as {build} was given it.
     /// @param  offer   The value {build} returned for `creator`, unchanged.
     /// @return offerId The new offer's id.
@@ -65,19 +67,7 @@ library LibOfferCreate {
         internal
         returns (uint256 offerId)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        unchecked {
-            offerId = ++s.nextOfferId;
-        }
-        s.userOfferIds[creator].push(offerId);
-        offer.id = offerId;
-        // #2407 — one standing request per loan, indexed so the borrower
-        // actions that would change the loan can refuse while it is live.
-        // {build} ran its checks ({LibRefinanceRequest.requireRecordable}).
-        if (offer.refinanceTargetLoanId != 0) {
-            LibRefinanceRequest.write(offer.refinanceTargetLoanId, offerId);
-        }
-        s.offers[offerId] = offer;
+        offerId = OfferBookFacet(address(this)).recordOffer(creator, offer);
     }
 
     /// @notice Run every check offer creation makes and build the offer as a
