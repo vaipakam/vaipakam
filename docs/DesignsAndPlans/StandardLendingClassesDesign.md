@@ -1,0 +1,180 @@
+# Standard lending classes and their line — design
+
+**Status:** owner decisions of 2026-12-02. Card #4163. Built before the baseline tag, behind the floating-rate switch. Design first, no code yet. Reaches a chain by fresh deploy.
+**Related:** `LendingBalanceDesign.md` (#3811, #3812), `InstantMarketDesign.md`, `FloatingRateLoansDesign.md` (#3635 part B), `FlashLendingDesign.md`, cards #4160 (the order for slots outside the classes and the fairness report), #4161 (the keeper), #4162 (the holder setup screen).
+
+## 1. The question
+
+Lenders at the same rate should take turns, the money that has waited longest lent first. An order kept only by the platform's own app and keeper is optional for everyone else: any router or keeper may pass a lender over, and a report can only show it afterwards. Can the contract keep the order itself, in bounded work?
+
+For slots in general it cannot. Whether a slot serves a request depends on that slot's own term, loan-to-value limit, rate, smallest fill and room, so proving that no earlier-waiting slot would have served is a walk over every slot at the rate. This design keeps the order on chain for slots that have been made alike.
+
+## 2. The rule
+
+1. **A standard class** is fixed by four things: the lending asset, the collateral asset, the base term (7 or 30 days) and a margin step from a short list. Everything else a slot could vary is fixed by the class (section 4.1). So every member accepts every borrow in the class, and two members differ only in how much money is free and how much room is left.
+2. **Each class keeps a line** of its members, in the order they joined.
+3. **A fill names the class and an amount, never a lender.** The contract lends from the member at the head, until that member's money or room is used, then from the next.
+4. **A member that cannot lend now is taken out of the line where it stands**, at most three in one fill.
+5. **A member joins at the back** when its slot is set, when its owner adds money, and when money returns to a balance that was out of the line.
+6. **No route that chooses a lender may name a standard slot.** An instant borrow, the keeper's match of a waiting request, a takeover and the make-room handover all take the head.
+7. **Price is not ordered by the contract.** The borrower pays it, so the borrower takes the cheapest class that has money.
+8. **Outside the classes nothing changes.** Slots with their own terms and all offers stay chosen by the router, under the order and the report of #4160. The earlier decision against an on-chain order is set aside for standard classes only (owner, 2026-12-02).
+
+## 3. What exists today that this builds on
+
+| Part | Where | Used for |
+| --- | --- | --- |
+| One lending balance per lender and lending asset, with one increase writer and one decrease writer | `LibEncumbrance.lienLendingBalance` / `unlienLendingBalance`, `LendingBalanceFacet` | The money a member has free; the place the waiting-since time is written |
+| A slot's terms and the one rule for whether a slot is live | `LenderIntentFacet`, `LibIntentFill.requireSlotLive`, `admitFill` | What a class fixes; the head's check |
+| Up to 8 slots per owner and pair | `MAX_INTENT_SLOTS` | A standard slot is one of them |
+| The instant market's fill executor and its source kinds | `InstantFillFacet.fillInstant`, `InstantSource.kind` | A new source kind, "class" |
+| The slot ledger host | `MarketLedgerFacet` | Declared, Available and Lent stay written there, unchanged |
+| The roll of a repaid loan and the re-commit of held payments | `LenderIntentFacet.rollIntentLoan`, `recommitHeldToIntent` (keeper-backed) | The only routes, with the owner's own add, by which money returns to a balance |
+| The takeover at face value | `InstantTakeoverFacet` | The handover's body; its target becomes the head |
+
+## 4. The design
+
+### 4.1 What a class fixes
+
+A slot is a member of a class only if its terms are exactly the class's:
+
+| Slot term | In a standard class |
+| --- | --- |
+| Rate | floating: the reference rate plus the class's margin step; no typed floor above it |
+| Longest term | the class's base term |
+| Loan-to-value limit | the network's limit for the collateral's tier; no own limit |
+| Smallest fill | the class minimum (a setting per lending asset) |
+| Interest | by time |
+| Part repayment | accepted |
+| Calm-price check | on |
+| Named-keeper restriction | none |
+| Instant fills and takeover consents | both given: joining a class includes receiving a loan in a handover at face value (owner, 2026-12-02) |
+| Largest exposure | the member's own |
+| Lend-until date | the member's own |
+| Renewal consent | the member's own (it concerns only that member's own loans) |
+
+The slot setter takes one flag, "standard", with the class's four parts. It refuses terms that differ from the table. Setting a standard slot's terms to anything else removes it from the class and its line in the same step.
+
+### 4.2 The line
+
+A doubly linked list per class, with a head and a tail, keyed by member (owner). One entry per member and class.
+
+- **Join.** Appended at the tail. A member already in the line is not moved by a join.
+- **Leave by the owner.** Cancelling the slot or taking it out of the class unlinks the entry, in constant work.
+- **Leave at the head.** A fill that reaches a member that cannot lend now unlinks it. "Cannot lend now" is one bounded check: the slot is not live (`requireSlotLive`: inactive, terms too young, an owner who may not open a commitment or is flagged), its lending balance is below the class minimum, its room is below the class minimum, or its lend-until date does not fit the term.
+- **At most three** such removals in one fill. A fourth ends the fill with a named refusal that carries the class. A permissionless step, `clearClassLine(class, n)`, removes members that cannot lend now from the head, up to a bound per call, and is backed by a keeper pass that ships disarmed.
+- **A fill does not move a member that still has money and room.** The head is served until it is used up, so the member that waited longest is lent in full before the next.
+- **A member used up by a fill is unlinked by that fill.**
+
+### 4.3 Joining at the back
+
+A member joins the back of every class it belongs to in the lending asset when:
+
+1. its slot is set as standard (that class only);
+2. its owner adds to the lending balance, **whether or not it is in the line**: an owner's own addition always sends the entry to the back, so a small old entry cannot be topped up into an old place;
+3. money returns to the balance on the roll of a repaid loan or the re-commit of held payments, **and the member is out of the line**. A member still in the line keeps its place.
+
+None of these is a close-out path: a repayment, a default, a liquidation or a claim writes nothing to a line. A lender belongs to at most **8 standard classes per lending asset**, so every join is bounded.
+
+**Stated residual.** Money that returns to a balance still in a line shares that balance's place. It did not wait as long as the money beside it. The alternative, moving the entry back on every return, would let a borrower who owes a lender send that lender to the back by repaying a little, and would put a write per class on each return.
+
+### 4.4 One balance behind several lines
+
+One lending balance backs every slot of its owner on the asset. A fill through one class can leave the member short in another class, where it still stands in line. Nothing is written to the other lines at that moment. When another line reaches the member, the head check finds it cannot lend and removes it (4.2). When money returns, it rejoins at the back (4.3 point 3). So the work is always on the fill or the join that needs it, and always bounded.
+
+### 4.5 The routes
+
+- **Instant borrow.** `InstantSource` gains a kind "class", carrying the class's four parts. The executor walks the head of that class for the amount still wanted. A request's source list may mix class sources, custom slots and offers. Naming a standard slot through the slot kind is refused by name.
+- **Sources per request.** Each member lent from is one loan and counts against the request's source bound, as a slot does today. With a bound of 2, a request meets at most two heads, takes what they have and requests the rest again. Small heads clear quickly, because being lent from removes them.
+- **The keeper's match of a waiting borrower request** (`matchIntent`) names the class when the lender side is standard, and the contract takes the head.
+- **Takeover and the make-room handover (#3812).** A floating loan opened from a standard class is handed to the head of that same class. The head is checked as a takeover checks a slot today (it must admit the loan as if opened now). A head that cannot take it is passed over without being removed, up to three, because a member that cannot take one loan may still lend to the next borrower. Where no head can take it, nothing is forced, as today.
+- **Renewal with the same lender** chooses nobody and is unchanged.
+- **Flash loans** do not use the line. Which consenting lenders a flash loan draws from stays the borrower's choice, and the fairness report of #4160 covers it (owner, 2026-12-02).
+
+### 4.6 The waiting-since time (step 1, built first)
+
+One time per lender and lending asset, stored beside the lending balance and written only by the balance's increase writer:
+
+- money that arrives moves the time forward in proportion to the amount (`new = (old × balanceBefore + now × added) / (balanceBefore + added)`, rounded toward later); into an empty balance it is `now`;
+- a draw and a withdrawal do not move it.
+
+It is stated in the balance events and in the fill event of every slot fill, standard or not. For slots outside the classes it is the order the app and the keeper follow and the figure the fairness report measures against (#4160). Inside a class the line decides, and the time is a fact shown to the lender.
+
+### 4.7 Stalling a line
+
+A member must hold the class minimum in free money and in room to stand in line. A member at the head that can lend is lent from, which is what its owner asked for. A member that cannot lend is removed and must act again, or have money return, to rejoin. So filling a line with members that cannot lend costs a transaction per member, delays a borrower by at most one clearing step, and gains the attacker nothing. The bound of three removals per fill and the clearing step keep the gas of a fill bounded whatever the line holds.
+
+### 4.8 Switches and limits
+
+| Setting | Default | Range |
+| --- | --- | --- |
+| Standard classes | follow the floating-rate switch; off where it is off | on or off |
+| Margin steps | a list per network, at most 8 | each a margin the floating-rate design admits |
+| Class minimum | per lending asset | above the asset's dust floor |
+| Removals in one fill | 3 | not a setting |
+| Standard classes per lender and lending asset | 8 | not a setting |
+| Bound of the clearing step per call | 16 | not a setting |
+
+Removing a margin step from the list closes its classes to new members and new fills; members leave by their own action, and their open loans are untouched.
+
+### 4.9 Screens
+
+- **The holder setup (#4162)** sets a standard slot: the holder picks a margin from the steps, the collateral and the base term, with nothing pre-selected, and sees the tier's loan-to-value limit, that joining includes receiving a loan in a handover, the place in line and the time waited.
+- **A lender's page** shows, per class, the place in line and the money ahead of it, as facts with their read time.
+- **The depth view (#4147)** shows the money waiting per class.
+
+## 5. Tests the build owes
+
+1. Two members join in order; a fill takes the first in full before the second.
+2. A fill larger than the head takes the head and then the next, as two loans, within the source bound.
+3. A head with money but no room, a flagged owner, a locked owner, terms too young, a balance below the class minimum and a lend-until date that does not fit are each removed, and the fill proceeds to the next.
+4. Four members in a row that cannot lend: the fill is refused by name; `clearClassLine` removes them; the fill then succeeds.
+5. A member in two classes is used up through the first; the second line removes it only when it reaches it.
+6. Money returning by the roll and by the re-commit rejoins a member that was out of the line at the back, and does not move one still in it.
+7. An owner's own addition sends an entry in the line to the back.
+8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover.
+9. A slot whose terms differ from the class in any row of 4.1 is refused as standard; changing a standard slot's terms removes it from its line.
+10. A handover goes to the head; a head that cannot take the loan is passed over and keeps its place.
+11. A ninth standard class for one lender and asset is refused.
+12. The waiting-since time: an arrival into an empty balance, a proportional arrival, a draw, a withdrawal; and its value in the fill event.
+13. No repayment, default, liquidation or claim writes to a line (asserted by storage diff on each close-out route).
+14. With the floating-rate switch off, a class source and a standard slot are refused.
+15. Gas, on a fork, against the suite's budgets: a fill at the head, a fill with three removals, a join into eight classes, the clearing step at its bound.
+
+## 6. Alternatives considered
+
+1. **The order kept off chain only, with a report.** Any outside router may pass a lender over. Kept for slots outside the classes, where nothing bounded exists.
+2. **A line for every slot.** A head cannot be judged in bounded work when each slot has its own terms. Refused.
+3. **A rotation with a pointer and no removal.** No work when money returns, but in a busy market most members are fully lent, so the pointer would pass an unbounded run of empty members.
+4. **Check the order only among the sources a call names.** Bounded, but evaded by leaving a lender out.
+5. **Order by the waiting-since time inside a class** (a sorted structure). Exact, but a sorted insert is not constant work, and a time that moves on every arrival would re-sort the line.
+6. **Move an entry to the back on every return of money.** Exact for returning money, but a borrower could push a lender back with small repayments, and each return would write to every class.
+7. **The loan-to-value limit as a fifth part of the class.** More choice for a lender, several times the classes, and thinner lines. The tier's limit is used.
+8. **Let a borrower pass a small head to open fewer loans.** The small lender would never get a turn. Refused inside a class; a borrower who wants one large lender can take a custom slot or an offer.
+
+## 7. Recommendation
+
+Build it as designed, in two steps: the waiting-since time first, then the classes and their line on their own host facet. Keep it behind the floating-rate switch.
+
+## 8. Build notes
+
+- **Builder:** the Auto-lend thread. **Order:** (1) the waiting-since time, its events and the fill event field; (2) the class registry and settings; (3) the line host with join, leave and the head walk, tests 1 to 7; (4) the class source kind in the fill executor and the refusals of test 8; (5) the keeper's match and the takeover target; (6) the handover target when #3812 lands; (7) indexer events and the screens.
+- **New facet** for the line, with `address(this)`-gated entries for the head walk, join and leave, and the public `clearClassLine`: every registration in the "When you add a facet" list of `CLAUDE.md`, and a row in `contracts/permissionless-steps.json` with its keeper pass.
+- **Hosts that gain a self-call and no logic:** the instant fill executor, the intent match, the takeover, the slot setter and the lending balance facet. The builder measures the room of all five on the current tree before starting and reports it in the pull request. A host without room takes the call at the library seam it already uses.
+- **Storage:** new fields at the tail of `Storage` (the lines, the registry, the waiting-since mapping); the storage-layout golden file is rewritten.
+- **Events:** member joined, member left (with the reason: owner, used up, could not lend), class fill (class, member, amount, waiting-since), settings. The indexer handles or allowlists each.
+- **Depends on:** #3811 (on main); floating instant loans of #3635 part B for steps 2 onward; #3812 for step 6.
+- **Wording:** "line" and "place in line" in the app. Never "pool", "deposit" or "yield".
+
+## 9. What this does not do
+
+- It does not order price. A borrower's router picks the class.
+- It does not order slots with their own terms, or offers.
+- It does not order flash loans.
+- It does not move a lender's money between classes or choose a class for anyone.
+
+## 10. Open items for the builder to raise, not decide silently
+
+1. Whether the head walk should count a removed member against the request's source bound. Designed: no, only a member lent from counts.
+2. Whether a member whose balance is above the class minimum but below the amount wanted should be lent from in part. Designed: yes, always; that is the turn.
+3. The gas figures of test 15. If a join into eight classes is too heavy for the re-commit step, lower the cap before changing the rule.
