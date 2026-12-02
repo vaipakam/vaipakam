@@ -197,14 +197,16 @@ contract PositionWorthFacet {
     function _claims(LibVaipakam.Storage storage s, PositionWorth memory w) private view {
         w.claimKnown = true;
         if (!w.isLender) {
-            LibVaipakam.ClaimInfo storage b = s.borrowerClaims[w.loanId];
+            LibVaipakam.ClaimInfo memory b = s.borrowerClaims[w.loanId];
             if (b.asset != address(0) && !b.claimed) w.claimableNow = _claimNow(b, b.amount);
             LibVaipakam.ClaimInfo storage sc = s.borrowerSurplusClaims[w.loanId];
             if (!sc.claimed) w.heldForPosition = sc.amount;
             return;
         }
         w.heldForPosition = s.heldForLender[w.loanId];
-        LibVaipakam.ClaimInfo storage row = s.lenderClaims[w.loanId];
+        // Read into memory: no lender-side storage pointer leaves this read
+        // (the lender-side store has one writer, LibLenderSide).
+        LibVaipakam.ClaimInfo memory row = s.lenderClaims[w.loanId];
         bool recorded = row.asset != address(0) && !row.claimed;
         if (recorded) {
             uint256 holderPart = LibInterestLedger.holderClaimAmount(s, w.loanId);
@@ -230,7 +232,7 @@ contract PositionWorthFacet {
     }
 
     /// @dev `row` as owed now, with `amount` in place of the row's own.
-    function _claimNow(LibVaipakam.ClaimInfo storage row, uint256 amount) private view returns (ClaimNow memory c) {
+    function _claimNow(LibVaipakam.ClaimInfo memory row, uint256 amount) private pure returns (ClaimNow memory c) {
         c = ClaimNow({
             asset: row.asset, assetType: row.assetType, tokenId: row.tokenId, amount: amount, quantity: row.quantity
         });
