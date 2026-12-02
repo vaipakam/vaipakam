@@ -16,6 +16,9 @@ import {
   parseLenderOwnShareAnswer,
 } from '@vaipakam/lib/lenderOwnShareAnswer';
 
+/** An open caller budget (#4157); the refusal cases replace it. */
+const OPEN = { limit: async () => ({ success: true }) };
+
 const DAY = 86_400;
 const CHAIN = 84532;
 const ME = '0x' + 'a1'.repeat(20);
@@ -431,7 +434,7 @@ describe('lender own share: the route', () => {
     };
     insert('indexer_cursor', { chain_id: CHAIN, kind: 'ingested-before-time', last_block: T0 + 2 * DAY + 100, updated_at: T0 });
     insert('activity_participants_state', { chain_id: CHAIN, through_block: 10_000, through_log: 0, done });
-    const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    const env = { DB: h.d1, STATEMENT_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
     return { env, event, insert };
   }
 
@@ -443,6 +446,15 @@ describe('lender own share: the route', () => {
     expect(parseLenderShareParams(u('chainId=84532&from=2026-03-01&to=2026-03-02'), 'nope')).toEqual({ error: 'bad-address' });
     expect(parseLenderShareParams(u('from=2026-03-01&to=2026-03-02'), ME)).toEqual({ error: 'chain-required' });
     expect(parseLenderShareParams(u('chainId=84532&from=2026-03-01&to=2027-03-03'), ME)).toEqual({ error: 'period-over-one-year' });
+  });
+
+  it('takes the caller budget first: a spent budget is 429, a missing limiter 503 (#4157)', async () => {
+    const { env } = setup();
+    const qs = `chainId=${CHAIN}&from=${T0}&to=${T0 + 4 * DAY}`;
+    const spent = { ...env, STATEMENT_RATELIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
+    expect((await get(spent, qs)).status).toBe(429);
+    const missing = { ...env, STATEMENT_RATELIMIT: undefined } as unknown as Env;
+    expect((await get(missing, qs)).status).toBe(503);
   });
 
   it('states no figure while the participant index is incomplete', async () => {
