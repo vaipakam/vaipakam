@@ -112,7 +112,7 @@ The trace by storage write, event and vault call (#4186, same borrow, same commi
 | Counters and totals | 11 the first time, 1 after | 220,000, then 21,000 | A first-time cost of the platform, not of a loan |
 | Collateral lien and pledged total | 3 or 4 | 65,000 to 84,000 | Needed |
 | Interest ledger | 2 | 44,000 | Needed |
-| Fee entitlement | 5 | 106,000 | Packs into 3 |
+| Fee entitlement | 5 | 106,000 | Packs into 4 |
 | Working value of the fee charge | 1 a fill | 20,000 | Used only inside the call |
 | Calls into user vaults | 97 calls a borrow | 438,000 and 244,000 | Falls with #3851; measure again |
 
@@ -124,12 +124,12 @@ Read against the code, list by list:
 
 - **A wallet's loans** (`userLoanIds`, its membership map and its marker for older loans; 5 new slots a loan). The position tokens are enumerable by holder, each token carries its loan id, and one dashboard read already walks them. The wallet list repeats that and is the less truthful of the two: it only grows, so it goes on naming a wallet whose position has moved, and position moves append to it to keep up. **Remove.** A wallet's open loans are read from its tokens. Its closed history comes from events through the indexer, as its statement does today.
 - **Token to loan** (`loanIdByPositionTokenId`; 2 new slots a loan). The token's own record holds the loan id. **Remove the copy.**
-- **Open loans by asset pair** (2 new slots a loan). One view reads it, to find an opposing loan for an internal match. The keeper can find candidates from the list of all open loans and name them in its call; the chain checks the named loan either way. **Remove**, with the keeper's pass moved in the same wave.
+- **Open loans by asset pair** (2 new slots a loan). **Keep.** A liquidation, a default and a lender's claim each try an internal match first, with no candidate named by the caller: the settlement path asks the chain for an opposing loan, and that read scans this list. Without it the scan would run over every open loan and grow with the platform, or the paths would miss matches. It is an on-chain reader, so the list passes the test.
 - **All open loans, with each loan's place** (2 new slots a loan). **Keep.** The liquidation and default passes must find open loans from the chain alone, and three settlement paths read a loan's place as "is open".
 - **Offer to loan.** Kept for a stored offer; not written at all for a loan built in the call (#3851).
 - **The first-borrow marker.** One slot once for each borrower; the referral rule reads it. Keep.
 
-Nine new slots a loan go, about 0.2 million.
+Seven new slots a loan go, about 0.15 million.
 
 ### 4.2 The loan record
 
@@ -137,7 +137,7 @@ The loan's own id is not stored. The offer id, the two token ids, the start time
 
 ### 4.3 The fee entitlement and the working value
 
-The two priced figures share a slot and the kept fee shares one with the cap: 3 slots from 5, about 44,000 a loan. The entitlement belongs to the token's reward rules, so in the phase 1 build it is an extension point that writes nothing.
+The two priced figures are both in the numeraire on its fixed scale, so they share a slot with room to spare: 4 slots from 5, about 22,000 a loan. The kept fee stays a full-width slot: it is in the lending asset's own units, and a token of up to 36 decimals can pass half a slot at an ordinary amount, so packing it would cut a valid figure or refuse a valid loan. The entitlement belongs to the token's reward rules, so in the phase 1 build it is an extension point that writes nothing.
 
 The fee charge leaves the loan id it charged for in storage for loan creation to read and clear in the same call. Stage 1 of #3851 passes figures between hosts as arguments, so this value travels the same way and the stored slot goes: about 20,000 a fill, with no shared slot, transient or stored, left behind.
 
@@ -148,10 +148,10 @@ A two-source borrow makes 97 calls into user vaults. Many belong to the temporar
 ### 4.5 Where each lands
 
 - **Before the tag:** the tier record's point 6 (in #4184) and the working value (in #3851 stage 1).
-- **In the refactor (#4198):** the lists, the loan record and the fee entitlement, as targets its differential run and gas suite check: at most 9 new slots in a loan's record and 3 in its fee entitlement, and no wallet list, token copy or pair list written. About 16 fewer new slots a loan, about 0.35 million.
+- **In the refactor (#4198):** the lists, the loan record and the fee entitlement, as targets its differential run and gas suite check: at most 9 new slots in a loan's record and 4 in its fee entitlement, and no wallet list or token copy written. About 15 fewer new slots a loan, about 0.33 million.
 - **Measured again (#4199)** after #3851 stage 2 and #4184 are on main, for one, two and three sources, with the vault calls broken out. The source cap is restated from that.
 
-With all of it, two sources come to an estimated 7.9 million and each further source to about 2.7 million.
+With all of it, two sources come to an estimated 7.9 million and each further source to about 2.8 million.
 
 ## 5. Alternatives considered
 
@@ -162,7 +162,7 @@ With all of it, two sources come to an estimated 7.9 million and each further so
 5. **Shrink a daily row.** Refused: a first-time write costs the same whatever it holds.
 6. **Write nothing when nothing changed, and nothing where nothing is read (section 2.3).**
 7. **Pack the loan record and drop the repeated lists before the tag.** Not taken: every reader of the loan record and every dashboard read changes, which is the refactor's own work, and after #3851 and #4184 the fill is under the line with room. Carded as refactor targets (#4198).
-8. **Serve every list from the indexer.** Refused for the list of all open loans: a keeper that needs the indexer to find a loan to liquidate stops when the indexer does.
+8. **Serve every list from the indexer.** Refused for the list of all open loans: a keeper that needs the indexer to find a loan to liquidate stops when the indexer does. Refused for the list by pair: settlement reads it on-chain.
 9. **Join the fee and the principal into one vault move, or cache the vault's repeated reads.** Refused: a small gain at the most sensitive seam.
 10. **Keep the fee charge's working value in transient storage.** Works, but a value passed as an argument leaves no shared slot at all, which is the rule #3851 already set.
 
