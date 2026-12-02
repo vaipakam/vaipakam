@@ -15,6 +15,9 @@
  *   2. Basic: the simple view (rate, amount, running total), no per-source
  *      columns.
  *   3. An answer the shared parser refuses is stated, never rendered.
+ *   4. The asset view: open offers from the index with their block, the
+ *      chain's market ledger figures (or their stated failure), and the
+ *      flash-loan line as not available yet.
  *
  *  Nothing here writes to the chain; the switch lines read the local
  *  Diamond, which may have either switch on or off, so they are checked for
@@ -22,6 +25,7 @@
 import { test, expect } from '../lib/wallet-fixture';
 import { CHAIN_ID, WETH } from '../lib/chain';
 import { TLIQ, openMarketViaCustomPair } from '../lib/desk';
+import { offerTotal } from '@vaipakam/lib/assetDepthAnswer';
 import {
   AUTO_LEND_BOOK_ALLOCATION,
   AUTO_LEND_BOOK_NOTICE,
@@ -79,6 +83,7 @@ function answer() {
 
 const cors = { 'access-control-allow-origin': '*' };
 const lendBook = (url: URL) => url.pathname.endsWith('/market/lend-book');
+const assetDepth = (url: URL) => url.pathname.endsWith('/market/asset-depth');
 
 test('the market view states each source by term range, with its source and time', async ({ launchWallet }) => {
   const { page } = await launchWallet('newBorrower', { advanced: true });
@@ -151,4 +156,41 @@ test('an answer the shared parser refuses is stated, not rendered', async ({ lau
   const view = page.getByTestId('market-view');
   await expect(view.getByText(/form the app cannot check/)).toBeVisible({ timeout: 30_000 });
   await expect(view.getByTestId('market-ladder')).toHaveCount(0);
+});
+
+test('the asset view states each figure with its source, and flash loans as not available yet', async ({ launchWallet }) => {
+  const { page } = await launchWallet('newBorrower', { advanced: true });
+  await page.route(lendBook, (route) =>
+    route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(answer()) }),
+  );
+  const judgedAt = Math.floor(Date.now() / 1000);
+  await page.route(assetDepth, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        chainId: CHAIN_ID,
+        lendingAsset: WETH.toLowerCase(),
+        notice: AUTO_LEND_BOOK_NOTICE,
+        source: LEND_BOOK_SOURCE,
+        asOf: { block: 4242, chainTime: judgedAt - 30 },
+        judgedAt,
+        indexBehind: false,
+        offers: offerTotal(2, [E18, E18 / 2n], 5000),
+        signed: { state: 'too-many', cap: 5000 },
+      }),
+    }),
+  );
+  await openMarketViaCustomPair(page, 30);
+  const view = page.getByTestId('asset-depth');
+  await expect(view).toBeVisible({ timeout: 30_000 });
+  await expect(view.getByTestId('asset-depth-offers')).toContainText(/2 offers/);
+  await expect(view.getByTestId('asset-depth-offers')).toContainText('block 4242');
+  await expect(view.getByTestId('asset-depth-signed')).toContainText(/Not shown/);
+  await expect(view.getByTestId('asset-depth-flash')).toContainText('Not available yet');
+  // The chain's market ledger is read live from the local Diamond: a figure or a stated failure, never blank.
+  await expect(view.getByTestId('asset-depth-slots')).toContainText(/\d|Could not be read/);
+  await expect(view.getByTestId('asset-depth-rule-ledger')).toContainText('A borrow preview is the binding answer');
+  await expect(view.getByTestId('asset-depth-lent-instant')).toContainText(/\d|Could not be read/);
 });

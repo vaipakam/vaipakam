@@ -270,6 +270,10 @@
       "types": "./src/lendBookAnswer.ts",
       "default": "./src/lendBookAnswer.ts"
     },
+    "./assetDepthAnswer": {
+      "types": "./src/assetDepthAnswer.ts",
+      "default": "./src/assetDepthAnswer.ts"
+    },
     "./lenderOwnShareAnswer": {
       "types": "./src/lenderOwnShareAnswer.ts",
       "default": "./src/lenderOwnShareAnswer.ts"
