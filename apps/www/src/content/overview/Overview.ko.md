@@ -337,6 +337,9 @@ vault에 deposit하면 됩니다. 그게 전부입니다 — fee-discount tier�
   curve도, surprise rate spikes도 없습니다.
 - **No proxy custody.** 당신의 assets는 shared vault가 아니라 당신 자신의
   vault에 있습니다. protocol은 당신이 sign한 actions에서만 이를 move합니다.
+- **No leveraged loops by default.** 원한다면 borrowed funds를 새 lender
+  offer로 repost할 수 있지만, protocol은 automatic looping을 UX에 build하지
+  않습니다. 우리는 이것을 footgun이라고 봅니다.
 - **No surprise upgrades.** Vault upgrades는 gated됩니다. mandatory upgrades는
   app에 표시되어 당신이 explicit하게 apply합니다. 당신의 vault가 뒤에서 몰래
   rewrite되는 일은 없습니다.

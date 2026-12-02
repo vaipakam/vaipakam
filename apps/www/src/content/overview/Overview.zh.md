@@ -196,6 +196,7 @@ Vaipakam 在每条 supported chain 上都是 independent deployment：**Ethereum
 
 - **No pooled lending.** 每笔 loan 都发生在两个 specific wallets 之间，且条款由双方签署。没有 shared liquidity pool，没有 utilization curve，也没有 surprise rate spikes。
 - **No proxy custody.** 你的 assets 在你自己的 vault 中，而不是 shared vault 中。Protocol 只会在你签署的 actions 中移动它们。
+- **No leveraged loops by default.** 如果你愿意，可以把 borrowed funds 重新发布成新的 lender offer，但 protocol 不会把 automatic looping 做进 UX。我们认为那是 footgun。
 - **No surprise upgrades.** Vault upgrades 受到 gating；mandatory upgrades 会在 app 中出现，由你明确 apply。没有任何东西会在你背后 rewrite 你的 vault。
 
 ---

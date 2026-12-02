@@ -390,6 +390,10 @@ Ein paar Dinge, die andere DeFi-Plattformen tun, die wir bewusst
 - **Keine Proxy-Verwahrung.** Ihre Vermögenswerte liegen in Ihrem
   eigenen Vault, nicht in einem gemeinsamen Tresor. Das
   Protokoll bewegt sie nur bei Aktionen, die Sie unterschreiben.
+- **Keine Hebelschleifen standardmäßig.** Sie können geliehene
+  Mittel als neues Kreditgeber-Angebot erneut ausschreiben, wenn Sie
+  möchten, aber das Protokoll integriert kein automatisches Looping
+  in die UX. Wir halten das für eine leicht auslösbare Falle.
 - **Keine Überraschungs-Upgrades.** Vault-Upgrades sind
   kontrolliert; verpflichtende Upgrades erscheinen in der App,
   damit Sie sie explizit anwenden. Nichts schreibt Ihren Tresor

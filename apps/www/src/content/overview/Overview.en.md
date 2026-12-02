@@ -353,6 +353,9 @@ A few things that other DeFi platforms do that we deliberately
   utilization curve, no surprise rate spikes.
 - **No proxy custody.** Your assets sit in your own vault, not in a
   shared vault. The protocol moves them only on actions you sign.
+- **No leveraged loops by default.** You can rebroadcast borrowed
+  funds as a new lender offer if you want, but the protocol doesn't
+  build automatic looping into the UX. We think that's a footgun.
 - **No surprise upgrades.** Vault upgrades are gated; mandatory
   upgrades show up in the app for you to apply explicitly. Nothing
   rewrites your vault behind your back.
