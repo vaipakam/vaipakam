@@ -6119,7 +6119,7 @@ const copySource = {
       // #4233 — an account signature carrying the set-up call (EIP-6492)
       // from an account with no code on this network yet: the contracts
       // never read that wrapper, so the book refuses it.
-      gaslessAccountNotDeployed:
+      gaslessNotSetUpOnNetwork:
         'This account is not set up on this network yet. Set it up, then post again. Nothing was posted.',
       // #3327 — the fees the review showed are the caps the order signs,
       // so a change between review and signing stops the post.
