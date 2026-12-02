@@ -14,7 +14,7 @@ For slots in general it cannot. Whether a slot serves a request depends on that 
 1. **A standard class** is fixed by four things: the lending asset, the collateral asset, the base term (7 or 30 days) and a margin step from a short list. Everything else a slot could vary is fixed by the class (section 4.1). So every member accepts every borrow in the class, and two members differ only in how much money is free and how much room is left.
 2. **Each class keeps a line** of its members, in the order they joined.
 3. **A fill names the class and an amount, never a lender.** The contract lends from the member at the head, until that member's money or room is used, then from the next.
-4. **A member that cannot lend now is taken out of the line where it stands**, at most three in one fill.
+4. **A member that cannot lend is taken out of the line where it stands**; one that only cannot lend this request, or not yet, is passed over and keeps its place. At most three such looks in one fill.
 5. **A member joins at the back** when its slot is set, when its owner adds money, and when money returns to a balance that was out of the line.
 6. **No route that chooses a lender may name a standard slot.** An instant borrow, the keeper's match of a waiting request, a takeover and the make-room handover all take the head.
 7. **Price is not ordered by the contract.** The borrower pays it, so the borrower takes the cheapest class that has money.
@@ -61,8 +61,10 @@ A doubly linked list per class, with a head and a tail, keyed by member (owner).
 
 - **Join.** Appended at the tail. A member already in the line is not moved by a join.
 - **Leave by the owner.** Cancelling the slot or taking it out of the class unlinks the entry, in constant work.
-- **Leave at the head.** A fill that reaches a member that cannot lend now unlinks it. "Cannot lend now" is one bounded check: the slot is not live (`requireSlotLive`: inactive, terms too young, an owner who may not open a commitment or is flagged), its lending balance is below the class minimum, its room is below the class minimum, or its lend-until date does not fit the term.
-- **At most three** such removals in one fill. A fourth ends the fill with a named refusal that carries the class. A permissionless step, `clearClassLine(class, n)`, removes members that cannot lend now from the head, up to a bound per call, and is backed by a keeper pass that ships disarmed.
+- **Leave at the head.** A fill that reaches a member that cannot lend unlinks it. The grounds for removal are the lasting ones, each a single read: the slot is inactive, its owner may not open a commitment or is flagged, its lending balance is below the class minimum, its room is below the class minimum, or its lend-until date does not fit the term.
+- **Passed over, never removed.** Two grounds are passing or belong to one request only, so the member keeps its place and the walk goes to the next: the slot's terms are still inside the minimum age every slot waits before its first fill (a member that has just joined), and the member is the borrower of this very request (the self-trade rule; other borrowers still reach it). `clearClassLine` removes neither.
+- **At most three looks past the head** in one fill, removals and members passed over together. A fourth ends the fill with a named refusal that carries the class. A permissionless step, `clearClassLine(class, n)`, removes members that meet a removal ground from the head, up to a bound per call. It is backed by a keeper pass, and the standard classes are not switched on for a network while that pass is unarmed there (a row of the launch check).
+- **Leave by the owner's withdrawal.** A withdrawal that takes the lending balance below the class minimum unlinks the member from every line it stands in, in the same step (at most 8). So a member cannot join with money, take the money out and leave an empty entry behind.
 - **A fill does not move a member that still has money and room.** The head is served until it is used up, so the member that waited longest is lent in full before the next.
 - **A member used up by a fill is unlinked by that fill.**
 
@@ -85,6 +87,7 @@ One lending balance backs every slot of its owner on the asset. A fill through o
 ### 4.5 The routes
 
 - **Instant borrow.** `InstantSource` gains a kind "class", carrying the class's four parts. The executor walks the head of that class for the amount still wanted. A request's source list may mix class sources, custom slots and offers. Naming a standard slot through the slot kind is refused by name.
+- **The borrower's own entry.** A borrower who also stands in the class it borrows from is passed over, without being removed, in an instant borrow and in the keeper's match alike (4.2).
 - **Sources per request.** Each member lent from is one loan and counts against the request's source bound, as a slot does today. With a bound of 2, a request meets at most two heads, takes what they have and requests the rest again. Small heads clear quickly, because being lent from removes them.
 - **The keeper's match of a waiting borrower request** (`matchIntent`) names the class when the lender side is standard, and the contract takes the head.
 - **Takeover and the make-room handover (#3812).** A floating loan opened from a standard class is handed to the head of that same class. The head is checked as a takeover checks a slot today (it must admit the loan as if opened now). A head that cannot take it is passed over without being removed, up to three, because a member that cannot take one loan may still lend to the next borrower. Where no head can take it, nothing is forced, as today.
@@ -102,7 +105,11 @@ It is stated in the balance events and in the fill event of every slot fill, sta
 
 ### 4.7 Stalling a line
 
-A member must hold the class minimum in free money and in room to stand in line. A member at the head that can lend is lent from, which is what its owner asked for. A member that cannot lend is removed and must act again, or have money return, to rejoin. So filling a line with members that cannot lend costs a transaction per member, delays a borrower by at most one clearing step, and gains the attacker nothing. The bound of three removals per fill and the clearing step keep the gas of a fill bounded whatever the line holds.
+A member must hold the class minimum in free money and in room to join, and a withdrawal below it takes the member out (4.2). A member at the head that can lend is lent from, which is what its owner asked for. So an entry that cannot lend arises in three ways only: the member's money was lent through another class, its owner became unable to lend (flagged, locked), or its lend-until date came near. The first costs real lending; none is free to produce in bulk.
+
+**Stated residual.** There is no bound on how many members of one line can be in that state at once, so the work to clear a line grows with the line: each clearing call removes up to 16, a line with more needs more calls, and a borrower's fill is refused by name until the head can lend. The delay is the keeper's cadence times the calls needed, and whoever clears pays the gas. An attacker who wants to cause it must lend real money through another class for every entry, and gains nothing from the delay. A fill's own gas stays bounded whatever the line holds, by the three looks.
+
+A member passed over for young terms can hold a place for only the minimum age (seconds), and a borrower passed over as its own lender delays only itself.
 
 ### 4.8 Switches and limits
 
@@ -111,7 +118,7 @@ A member must hold the class minimum in free money and in room to stand in line.
 | Standard classes | follow the floating-rate switch; off where it is off | on or off |
 | Margin steps | a list per network, at most 8 | each a margin the floating-rate design admits |
 | Class minimum | per lending asset | above the asset's dust floor |
-| Removals in one fill | 3 | not a setting |
+| Looks past the head in one fill (removals and members passed over) | 3 | not a setting |
 | Standard classes per lender and lending asset | 8 | not a setting |
 | Bound of the clearing step per call | 16 | not a setting |
 
@@ -127,8 +134,10 @@ Removing a margin step from the list closes its classes to new members and new f
 
 1. Two members join in order; a fill takes the first in full before the second.
 2. A fill larger than the head takes the head and then the next, as two loans, within the source bound.
-3. A head with money but no room, a flagged owner, a locked owner, terms too young, a balance below the class minimum and a lend-until date that does not fit are each removed, and the fill proceeds to the next.
-4. Four members in a row that cannot lend: the fill is refused by name; `clearClassLine` removes them; the fill then succeeds.
+3. A head with money but no room, a flagged owner, a locked owner, a balance below the class minimum and a lend-until date that does not fit are each removed, and the fill proceeds to the next.
+3a. A head whose terms are too young is passed over and keeps its place; `clearClassLine` does not remove it; once its terms have aged it is lent from first. A borrower at the head of the class it borrows from is passed over and keeps its place, in an instant borrow and in the keeper's match, and the next borrower is lent from it.
+3b. A withdrawal that takes a balance below the class minimum unlinks the member from every line; one that leaves the minimum does not.
+4. Four members in a row that cannot lend or are passed over: the fill is refused by name. Twenty members that meet a removal ground: one `clearClassLine` call removes 16, a second the rest, and the fill then succeeds.
 5. A member in two classes is used up through the first; the second line removes it only when it reaches it.
 6. Money returning by the roll and by the re-commit rejoins a member that was out of the line at the back, and does not move one still in it.
 7. An owner's own addition sends an entry in the line to the back.
@@ -175,6 +184,6 @@ Build it as designed, in two steps: the waiting-since time first, then the class
 
 ## 10. Open items for the builder to raise, not decide silently
 
-1. Whether the head walk should count a removed member against the request's source bound. Designed: no, only a member lent from counts.
+1. Whether the head walk should count a removed or passed-over member against the request's source bound. Designed: no, only a member lent from counts.
 2. Whether a member whose balance is above the class minimum but below the amount wanted should be lent from in part. Designed: yes, always; that is the turn.
 3. The gas figures of test 15. If a join into eight classes is too heavy for the re-commit step, lower the cap before changing the rule.
