@@ -32,7 +32,6 @@ import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiT
 import {
   DIAMOND_ABI_VIEM,
   useDiamondWrite,
-  useTermsBlockNonExitWrites,
 } from '../contracts/diamond';
 import { SimulationPreview } from '../components/SimulationPreview';
 import { AmountPrecisionHint } from '../components/AmountPrecisionHint';
@@ -101,7 +100,6 @@ export function Vpfi() {
           ? copy.vpfi.depositRetired(shortAddress(funding.controller))
           : null;
   const depositReady = funding.kind === 'open';
-  const termsBlocked = useTermsBlockNonExitWrites();
   const permit2 = usePermit2Signing();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -327,18 +325,9 @@ export function Vpfi() {
           }
         }
         if (!deposited) {
-          // #1961 review round 5 P2 — refuse BEFORE the approval, not
-          // after. `useDiamondWrite` would reject the deposit anyway,
-          // but only once this allowance had been mined and paid for,
-          // leaving the user with a standing approval and no deposit.
-          const termsVerdict = await termsBlocked();
-          if (termsVerdict !== 'ok') {
-            throw new Error(
-              termsVerdict === 'unknown'
-                ? copy.errors.termsCheckUnavailable
-                : copy.errors.termsNotAccepted,
-            );
-          }
+          // #4242 — no Terms check before the approval: PLT-071 never asks
+          // for the Terms on a deposit, and the write gate lists both VPFI
+          // deposits as exits.
           await ensureAllowance({
             onPrompt: () => setPhase('approving'),
             publicClient,
