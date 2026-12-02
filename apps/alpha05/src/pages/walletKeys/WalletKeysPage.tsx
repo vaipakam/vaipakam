@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PasskeyDialog } from '../../shared/passkey/PasskeyDialog';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { RISKS_PATH } from '../../shared/risk/keyRisks';
 
@@ -14,6 +16,7 @@ const KEY_POINTS: readonly CopyKey[] = ['walletKeys.whatIs', 'walletKeys.phrase'
  */
 export function WalletKeysPage() {
   const { text } = useCopy();
+  const [passkey, setPasskey] = useState(false);
   return (
     <section aria-labelledby="wallet-keys-title" data-testid="wallet-keys-page">
       <h1 id="wallet-keys-title">{text('walletKeys.pageTitle')}</h1>
@@ -27,6 +30,13 @@ export function WalletKeysPage() {
       <p className="tier-b" data-testid="wallet-keys-connect">
         {text('walletKeys.connectComputer')} {text('walletKeys.connectPhone')}
       </p>
+      {/* #4203 — no wallet yet: a passkey account instead. */}
+      <p className="tier-b">
+        <button type="button" className="btn" onClick={() => setPasskey(true)} data-testid="wallet-keys-passkey">
+          {text('passkey.pageEntry')}
+        </button>
+      </p>
+      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
       <p className="tier-b" data-testid="wallet-keys-browse">
         {text('walletKeys.browse')}
       </p>
