@@ -32,13 +32,15 @@ export function AssetDepthView({
 }) {
   const t = copy.deskAssetDepth;
   const { readChain } = useActiveChain();
-  const { ledger, pending } = useMarketLedger(lendingAsset);
+  const { ledger, readAt, pending } = useMarketLedger(lendingAsset);
   const offers = useAssetDepthOffers(lendingAsset);
   if (lendingAsset === null) return null;
 
   const amt = (v: bigint) => amountText(v, decimals, symbol);
   const chainValue = (pick: (l: NonNullable<typeof ledger>) => bigint) =>
     ledger ? amt(pick(ledger)) : pending ? t.loading : t.chainUnknown;
+  // The time the shown chain figures were read; no figure, no time.
+  const chainSource = ledger && readAt !== null ? t.sourceChainAt(formatDateTime(readAt)) : t.sourceChain;
 
   const read = offers.data;
   const indexSource =
@@ -89,8 +91,8 @@ export function AssetDepthView({
                 {t.groupWaiting}
               </th>
             </tr>
-            {row(t.slotsAvailable, chainValue((l) => l.available), t.sourceChain, 'asset-depth-slots')}
-            {row(t.setAside, chainValue((l) => l.setAside), t.sourceChain, 'asset-depth-set-aside')}
+            {row(t.slotsAvailable, chainValue((l) => l.available), chainSource, 'asset-depth-slots')}
+            {row(t.setAside, chainValue((l) => l.setAside), chainSource, 'asset-depth-set-aside')}
             {row(t.offers, offerValue((a) => a.offers), indexSource ?? t.sourceIndex, 'asset-depth-offers')}
             {row(t.signed, offerValue((a) => a.signed), indexSource ?? t.sourceIndex, 'asset-depth-signed')}
             {row(t.flash, t.flashNotYet, '—', 'asset-depth-flash')}
@@ -99,9 +101,9 @@ export function AssetDepthView({
                 {t.groupLent}
               </th>
             </tr>
-            {row(t.lent, chainValue((l) => l.lent), t.sourceChain, 'asset-depth-lent')}
-            {row(t.lentFromSlots, chainValue((l) => l.lentFromSlots), t.sourceChain, 'asset-depth-lent-slots', true)}
-            {row(t.lentInstant, chainValue((l) => l.lentInstant), t.sourceChain, 'asset-depth-lent-instant', true)}
+            {row(t.lent, chainValue((l) => l.lent), chainSource, 'asset-depth-lent')}
+            {row(t.lentFromSlots, chainValue((l) => l.lentFromSlots), chainSource, 'asset-depth-lent-slots', true)}
+            {row(t.lentInstant, chainValue((l) => l.lentInstant), chainSource, 'asset-depth-lent-instant', true)}
           </tbody>
         </table>
       </div>

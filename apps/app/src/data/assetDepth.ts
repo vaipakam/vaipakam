@@ -77,8 +77,17 @@ export function marketLedgerOf(data: unknown): MarketLedger | null {
   return { setAside: setAside!, available: available!, lent: lent!, lentFromSlots: lentFromSlots!, lentInstant: lentInstant! };
 }
 
-/** The chain's market ledger for `lendingAsset`: the figures, or null while unread or unreadable. */
-export function useMarketLedger(lendingAsset: string | null): { ledger: MarketLedger | null; pending: boolean } {
+/**
+ * The chain's market ledger for `lendingAsset`: the figures and the time they
+ * were read, or null while unread or unreadable. A refresh that FAILS clears
+ * the figures (the query keeps its last data on an error, which would show
+ * old money as current), so the view says the chain could not be read.
+ */
+export function useMarketLedger(lendingAsset: string | null): {
+  ledger: MarketLedger | null;
+  readAt: number | null;
+  pending: boolean;
+} {
   const { readChain } = useActiveChain();
   const read = useReadContract({
     chainId: readChain.chainId,
@@ -88,5 +97,10 @@ export function useMarketLedger(lendingAsset: string | null): { ledger: MarketLe
     args: lendingAsset ? [lendingAsset as `0x${string}`] : undefined,
     query: { enabled: lendingAsset !== null, staleTime: 30_000, refetchInterval: idleAware(60_000) },
   });
-  return { ledger: marketLedgerOf(read.data), pending: read.isPending && lendingAsset !== null };
+  const ledger = read.isError ? null : marketLedgerOf(read.data);
+  return {
+    ledger,
+    readAt: ledger && read.dataUpdatedAt > 0 ? Math.floor(read.dataUpdatedAt / 1000) : null,
+    pending: read.isPending && lendingAsset !== null,
+  };
 }

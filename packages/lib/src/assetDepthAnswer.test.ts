@@ -33,6 +33,12 @@ describe('offerTotal', () => {
 });
 
 describe('parseAssetDepthAnswer', () => {
+  it('reads a sum of many uint256 orders, which no single order could state', () => {
+    const max = (1n << 256n) - 1n;
+    const a = parseAssetDepthAnswer(JSON.parse(JSON.stringify(body({ signed: offerTotal(9, Array(9).fill(max), 5000) }))));
+    expect(a.signed).toEqual({ state: 'shown', count: 9, amount: (max * 9n).toString() });
+  });
+
   it('reads a sound answer and checks it against the request', () => {
     const a = parseAssetDepthAnswer(JSON.parse(JSON.stringify(body())), { chainId: 84532, lendingAsset: A.toUpperCase().replace('0X', '0x') });
     expect(a.offers).toEqual({ state: 'shown', count: 2, amount: '12' });

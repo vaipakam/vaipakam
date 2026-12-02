@@ -20,7 +20,7 @@
  * A source with more open offers than the read takes is answered
  * `too-many`, never summed from part of it. No lender is named.
  */
-import { AUTO_LEND_BOOK_NOTICE, LEND_BOOK_SOURCE, type TooMany } from './lendBookAnswer';
+import { AUTO_LEND_BOOK_NOTICE, LEND_BOOK_SOURCE, SUM_MAX_DIGITS, type TooMany } from './lendBookAnswer';
 
 /** One offer source summed over the asset: how many, and their unfilled money. */
 export type OfferTotal = { state: 'shown'; count: number; amount: string } | TooMany;
@@ -71,7 +71,10 @@ function parseTotal(v: unknown, part: 'offers' | 'signed'): OfferTotal {
   if (v.state !== 'shown') throw new AssetDepthAnswerError(`${part}.state`);
   const c = count(v.count, `${part}.count`);
   const amount = v.amount;
-  if (typeof amount !== 'string' || !UINT.test(amount) || amount.length > 78) throw new AssetDepthAnswerError(`${part}.amount`);
+  // A sum of many orders, each of which may state any uint256 (see SUM_MAX_DIGITS).
+  if (typeof amount !== 'string' || !UINT.test(amount) || amount.length > SUM_MAX_DIGITS) {
+    throw new AssetDepthAnswerError(`${part}.amount`);
+  }
   // No offers is no money, and an open offer always has some unfilled money.
   if ((c === 0) !== (BigInt(amount) === 0n)) throw new AssetDepthAnswerError(`${part}.amount`);
   return { state: 'shown', count: c, amount };
