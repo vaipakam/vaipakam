@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "扣费后：",
         "sellerClaimCloseShort": "未全额支付"
       }
+    },
+    "lenderWait": {
+      "title": "此交易对上出借方报价的结果",
+      "notice": "过去的事实，而非预测：此交易对上发布的出借方报价后来如何。它不说明您的报价需要多久。",
+      "windowLabel": "最近 {{days}} 天",
+      "medianLabel": "已成交报价中有一半在此时间内成交",
+      "middleHalf": "中间一半在发布后 {{fast}} 至 {{slow}} 之间成交。",
+      "counts": "共发布 {{posted}} 个报价：成交 {{filled}} 个，取消 {{cancelled}} 个，过期 {{expired}} 个，仍未成交 {{open}} 个。",
+      "lenders_one": "由 {{count}} 个钱包发布。",
+      "lenders_other": "由 {{count}} 个不同钱包发布。",
+      "noneFilled": "这些报价均未成交。",
+      "withheld": "活动不足，无法显示：发布的报价少于 {{min}} 个。",
+      "notComputed": "此交易对暂无数据：尚未统计到出借方报价。",
+      "behind": "该网络的索引滞后，因此不显示数据。",
+      "unavailable": "暂时无法读取该数据。",
+      "malformed": "返回的数据格式无法由应用核验，因此不显示。",
+      "leftOut": "未计入：首笔成交由发布钱包自己接下的 {{oneAddress}} 个报价、在成交瞬间创建的报价，以及出售、抵销和再融资报价。",
+      "rule": "按期间内发布的报价统计，至少 {{min}} 个；时间按最近秩读取。",
+      "asOf": "计算于 {{when}}。",
+      "durUnderMinute": "不到一分钟",
+      "durMinutes": "{{m}} 分钟",
+      "durHours": "{{h}} 小时 {{m}} 分钟",
+      "durDays": "{{d}} 天 {{h}} 小时",
+      "lenders_zero": "由 {{count}} 个不同钱包发布。",
+      "lenders_two": "由 {{count}} 个不同钱包发布。",
+      "lenders_few": "由 {{count}} 个不同钱包发布。",
+      "lenders_many": "由 {{count}} 个不同钱包发布。"
     }
   },
   "contractError": {

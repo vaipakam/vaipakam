@@ -88,6 +88,12 @@ import {
   handleRateCurvePreflight,
   refreshRateCurve,
 } from './rateCurveRoutes';
+import {
+  LENDER_WAIT_D1_PER_CHAIN,
+  handleLenderWait,
+  handleLenderWaitPreflight,
+  refreshLenderWait,
+} from './lenderWaitRoutes';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
   resolveEnv,
@@ -410,6 +416,20 @@ const worker = {
           return refreshRateCurve(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
             // eslint-disable-next-line no-console
             console.error('[indexer] rate curve pass failed:', redactedError(err));
+          });
+        });
+        // #4145 — the lender waiting-time figure, the same hour and the same
+        // budget rule, after the curve.
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: LENDER_WAIT_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] lender wait skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshLenderWait(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[indexer] lender wait pass failed:', redactedError(err));
           });
         });
       }
@@ -851,6 +871,14 @@ const worker = {
           ? handleRateCurve(req, resolved)
           : handleRateCurveHistory(req, resolved);
       }
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /lenders/wait ──────────────────────────────────────────
+    // #4145 — how long lender offers took to fill, per pair (lenderWaitRoutes.ts).
+    if (url.pathname === '/lenders/wait') {
+      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+      if (req.method === 'GET') return handleLenderWait(req, resolved);
       return new Response('Not found', { status: 404 });
     }
 

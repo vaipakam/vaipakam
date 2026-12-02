@@ -25,6 +25,7 @@
   "intents",
   "internal",
   "issuer-powers",
+  "lenders",
   "listing",
   "loans",
   "loop-closure",
@@ -54,5 +55,6 @@
   "thresholds",
   "timeseries",
   "v1",
+  "wait",
   "ws"
 ]

@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "手数料後:",
         "sellerClaimCloseShort": "全額は支払われていません"
       }
+    },
+    "lenderWait": {
+      "title": "このペアの貸し手オファーの結果",
+      "notice": "過去の事実であり、予測ではありません：このペアに掲載された貸し手オファーがどうなったか。あなたのオファーにかかる時間を示すものではありません。",
+      "windowLabel": "過去 {{days}} 日",
+      "medianLabel": "約定したオファーの半数が約定するまでの時間",
+      "middleHalf": "中央の半数は掲載から {{fast}} ～ {{slow}} で約定しました。",
+      "counts": "掲載 {{posted}} 件：約定 {{filled}} 件、取消 {{cancelled}} 件、期限切れ {{expired}} 件、未約定 {{open}} 件。",
+      "lenders_one": "{{count}} 個のウォレットが掲載。",
+      "lenders_other": "{{count}} 個の異なるウォレットが掲載。",
+      "noneFilled": "これらのオファーはまだ約定していません。",
+      "withheld": "表示に十分な活動がありません：掲載されたオファーが {{min}} 件未満です。",
+      "notComputed": "このペアにはまだ数値がありません：貸し手オファーが集計されていません。",
+      "behind": "このネットワークのインデックスが遅れているため、数値は表示されません。",
+      "unavailable": "現在、数値を読み込めませんでした。",
+      "malformed": "アプリが確認できない形式で数値が返されたため、表示しません。",
+      "leftOut": "除外：掲載したウォレット自身が最初の約定を取った {{oneAddress}} 件、約定の瞬間に作成されたオファー、売却・相殺・借り換えのオファー。",
+      "rule": "期間内に掲載されたオファー（{{min}} 件以上）から集計。時間は最近順位法で読み取り。",
+      "asOf": "{{when}} に計算。",
+      "durUnderMinute": "1 分未満",
+      "durMinutes": "{{m}} 分",
+      "durHours": "{{h}} 時間 {{m}} 分",
+      "durDays": "{{d}} 日 {{h}} 時間",
+      "lenders_zero": "{{count}} 個の異なるウォレットが掲載。",
+      "lenders_two": "{{count}} 個の異なるウォレットが掲載。",
+      "lenders_few": "{{count}} 個の異なるウォレットが掲載。",
+      "lenders_many": "{{count}} 個の異なるウォレットが掲載。"
     }
   },
   "contractError": {

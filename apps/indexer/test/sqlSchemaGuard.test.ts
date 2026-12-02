@@ -231,7 +231,11 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // placeholder per wallet, values bound. Executed against the REAL
     // migrated schema by `test/termsStanding.test.ts` (per network, and a
     // database before migration 0133).
-    expect(skipped.length).toBeLessThanOrEqual(34);
+    // Raised 34 → 35 for #4145: the lender waiting-time pass reads the signed
+    // fill events with `kind IN (…)`, one bound placeholder per kind in
+    // `SIGNED_FILL_KINDS`; every value is bound. Executed against the REAL
+    // migrated schema by `test/lenderWait.test.ts` (the pass and the read).
+    expect(skipped.length).toBeLessThanOrEqual(35);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

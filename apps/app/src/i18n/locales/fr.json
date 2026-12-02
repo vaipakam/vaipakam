@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "après les frais :",
         "sellerClaimCloseShort": "Pas entièrement payé"
       }
+    },
+    "lenderWait": {
+      "title": "Ce qu’il est advenu des offres de prêteurs sur cette paire",
+      "notice": "Des faits passés, pas une prévision : ce qu’il est advenu des offres de prêteurs publiées sur cette paire. Cela ne dit rien du temps que prendra la vôtre.",
+      "windowLabel": "{{days}} derniers jours",
+      "medianLabel": "La moitié des offres exécutées l’a été en",
+      "middleHalf": "La moitié centrale a été exécutée entre {{fast}} et {{slow}} après publication.",
+      "counts": "{{posted}} offres publiées : {{filled}} exécutées, {{cancelled}} annulées, {{expired}} expirées, {{open}} encore ouvertes.",
+      "lenders_one": "Publiées par {{count}} portefeuille.",
+      "lenders_other": "Publiées par {{count}} portefeuilles différents.",
+      "noneFilled": "Aucune de ces offres n’a été exécutée.",
+      "withheld": "Pas assez d’activité pour l’afficher : moins de {{min}} offres ont été publiées.",
+      "notComputed": "Pas encore de chiffre pour cette paire : aucune offre de prêteur n’y a été comptée.",
+      "behind": "L’index de ce réseau est en retard, aucun chiffre n’est donc affiché.",
+      "unavailable": "Le chiffre n’a pas pu être lu pour le moment.",
+      "malformed": "Le chiffre est revenu sous une forme que l’app ne peut pas vérifier ; il n’est donc pas affiché.",
+      "leftOut": "Non comptées : {{oneAddress}} offres dont la première exécution a été prise par le portefeuille qui les avait publiées, les offres créées au moment de leur exécution, et les offres de vente, de compensation et de refinancement.",
+      "rule": "Compté à partir des offres publiées sur la période, au moins {{min}} ; temps lus au rang le plus proche.",
+      "asOf": "Calculé {{when}}.",
+      "durUnderMinute": "moins d’une minute",
+      "durMinutes": "{{m}} min",
+      "durHours": "{{h}} h {{m}} min",
+      "durDays": "{{d}} j {{h}} h",
+      "lenders_zero": "Publiées par {{count}} portefeuilles différents.",
+      "lenders_two": "Publiées par {{count}} portefeuilles différents.",
+      "lenders_few": "Publiées par {{count}} portefeuilles différents.",
+      "lenders_many": "Publiées par {{count}} portefeuilles différents."
     }
   },
   "contractError": {

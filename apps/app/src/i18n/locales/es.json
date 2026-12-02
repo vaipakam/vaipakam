@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "después de la comisión:",
         "sellerClaimCloseShort": "No pagado por completo"
       }
+    },
+    "lenderWait": {
+      "title": "Cómo les fue a las ofertas de prestamistas en este par",
+      "notice": "Hechos pasados, no una previsión: lo que ocurrió con las ofertas de prestamistas publicadas en este par. No dice nada sobre cuánto tardará la suya.",
+      "windowLabel": "Últimos {{days}} días",
+      "medianLabel": "La mitad de las ofertas cubiertas se cubrió en",
+      "middleHalf": "La mitad central se cubrió entre {{fast}} y {{slow}} después de publicarse.",
+      "counts": "{{posted}} ofertas publicadas: {{filled}} cubiertas, {{cancelled}} canceladas, {{expired}} vencidas, {{open}} aún abiertas.",
+      "lenders_one": "Publicadas por {{count}} billetera.",
+      "lenders_other": "Publicadas por {{count}} billeteras distintas.",
+      "noneFilled": "Ninguna de estas ofertas se ha cubierto.",
+      "withheld": "No hay actividad suficiente para mostrarlo: se publicaron menos de {{min}} ofertas.",
+      "notComputed": "Aún no hay cifra para este par: aquí no se ha contado ninguna oferta de prestamista.",
+      "behind": "El índice de esta red va con retraso, así que no se muestra ninguna cifra.",
+      "unavailable": "No se pudo leer la cifra en este momento.",
+      "malformed": "La cifra llegó en una forma que la app no puede comprobar, así que no se muestra.",
+      "leftOut": "No contadas: {{oneAddress}} ofertas cuya primera cobertura la tomó la misma billetera que las publicó, ofertas creadas en el momento de cubrirse, y ofertas de venta, compensación y refinanciación.",
+      "rule": "Contado a partir de las ofertas publicadas en el periodo, al menos {{min}}; tiempos leídos por rango más cercano.",
+      "asOf": "Calculado {{when}}.",
+      "durUnderMinute": "menos de un minuto",
+      "durMinutes": "{{m}} min",
+      "durHours": "{{h}} h {{m}} min",
+      "durDays": "{{d}} d {{h}} h",
+      "lenders_zero": "Publicadas por {{count}} billeteras distintas.",
+      "lenders_two": "Publicadas por {{count}} billeteras distintas.",
+      "lenders_few": "Publicadas por {{count}} billeteras distintas.",
+      "lenders_many": "Publicadas por {{count}} billeteras distintas."
     }
   },
   "contractError": {

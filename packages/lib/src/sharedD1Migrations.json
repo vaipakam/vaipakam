@@ -110,5 +110,6 @@
   "0131_service_errors.sql",
   "0132_rate_curve_daily.sql",
   "0133_terms_acceptance.sql",
-  "0134_statement_prices.sql"
+  "0134_statement_prices.sql",
+  "0136_lender_pair_wait_daily.sql"
 ]

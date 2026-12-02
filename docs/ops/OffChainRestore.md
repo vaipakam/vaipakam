@@ -1587,6 +1587,7 @@ DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
+DELETE FROM lender_pair_wait_daily; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \

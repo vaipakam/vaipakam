@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "수수료 후:",
         "sellerClaimCloseShort": "전액 지급되지 않음"
       }
+    },
+    "lenderWait": {
+      "title": "이 쌍의 대출자 오퍼 결과",
+      "notice": "과거의 사실이며 예측이 아닙니다: 이 쌍에 게시된 대출자 오퍼에 어떤 일이 있었는지입니다. 회원님의 오퍼가 얼마나 걸릴지는 알려 주지 않습니다.",
+      "windowLabel": "최근 {{days}}일",
+      "medianLabel": "체결된 오퍼의 절반이 체결된 시간",
+      "middleHalf": "가운데 절반은 게시 후 {{fast}}에서 {{slow}} 사이에 체결되었습니다.",
+      "counts": "게시 {{posted}}건: 체결 {{filled}}건, 취소 {{cancelled}}건, 만료 {{expired}}건, 미체결 {{open}}건.",
+      "lenders_one": "{{count}}개 지갑이 게시.",
+      "lenders_other": "서로 다른 {{count}}개 지갑이 게시.",
+      "noneFilled": "이 오퍼들은 아직 체결되지 않았습니다.",
+      "withheld": "표시할 활동이 부족합니다: 게시된 오퍼가 {{min}}건 미만입니다.",
+      "notComputed": "이 쌍에는 아직 수치가 없습니다: 집계된 대출자 오퍼가 없습니다.",
+      "behind": "이 네트워크의 인덱스가 뒤처져 있어 수치를 표시하지 않습니다.",
+      "unavailable": "지금은 수치를 읽을 수 없습니다.",
+      "malformed": "앱이 확인할 수 없는 형식으로 수치가 와서 표시하지 않습니다.",
+      "leftOut": "제외: 게시한 지갑이 직접 첫 체결을 가져간 {{oneAddress}}건, 체결 순간에 만들어진 오퍼, 매각·상계·재융자 오퍼.",
+      "rule": "기간 내 게시된 오퍼(최소 {{min}}건)로 집계하며, 시간은 최근접 순위로 읽습니다.",
+      "asOf": "{{when}}에 계산됨.",
+      "durUnderMinute": "1분 미만",
+      "durMinutes": "{{m}}분",
+      "durHours": "{{h}}시간 {{m}}분",
+      "durDays": "{{d}}일 {{h}}시간",
+      "lenders_zero": "서로 다른 {{count}}개 지갑이 게시.",
+      "lenders_two": "서로 다른 {{count}}개 지갑이 게시.",
+      "lenders_few": "서로 다른 {{count}}개 지갑이 게시.",
+      "lenders_many": "서로 다른 {{count}}개 지갑이 게시."
     }
   },
   "contractError": {

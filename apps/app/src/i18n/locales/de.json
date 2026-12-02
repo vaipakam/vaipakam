@@ -4560,6 +4560,33 @@
         "sellerClaimCloseNet": "nach der Gebühr:",
         "sellerClaimCloseShort": "Nicht vollständig bezahlt"
       }
+    },
+    "lenderWait": {
+      "title": "Wie es Kreditgeber-Angeboten auf diesem Paar erging",
+      "notice": "Vergangene Fakten, keine Vorhersage: was mit den auf diesem Paar eingestellten Kreditgeber-Angeboten geschah. Es sagt nichts darüber, wie lange Ihres dauern wird.",
+      "windowLabel": "Letzte {{days}} Tage",
+      "medianLabel": "Die Hälfte der ausgeführten Angebote wurde ausgeführt innerhalb von",
+      "middleHalf": "Die mittlere Hälfte wurde zwischen {{fast}} und {{slow}} nach dem Einstellen ausgeführt.",
+      "counts": "{{posted}} Angebote eingestellt: {{filled}} ausgeführt, {{cancelled}} storniert, {{expired}} abgelaufen, {{open}} noch offen.",
+      "lenders_one": "Eingestellt von {{count}} Wallet.",
+      "lenders_other": "Eingestellt von {{count}} verschiedenen Wallets.",
+      "noneFilled": "Keines dieser Angebote wurde ausgeführt.",
+      "withheld": "Zu wenig Aktivität für eine Angabe: weniger als {{min}} Angebote wurden eingestellt.",
+      "notComputed": "Noch keine Angabe für dieses Paar: hier wurde noch kein Kreditgeber-Angebot gezählt.",
+      "behind": "Der Index dieses Netzwerks hinkt hinterher, daher wird keine Zahl gezeigt.",
+      "unavailable": "Die Angabe konnte gerade nicht gelesen werden.",
+      "malformed": "Die Angabe kam in einer Form zurück, die die App nicht prüfen kann, daher wird sie nicht gezeigt.",
+      "leftOut": "Nicht gezählt: {{oneAddress}} Angebote, deren erste Ausführung die einstellende Wallet selbst übernahm, Angebote, die im Moment ihrer Ausführung entstanden, sowie Verkaufs-, Verrechnungs- und Refinanzierungsangebote.",
+      "rule": "Gezählt aus den im Zeitraum eingestellten Angeboten, mindestens {{min}}; Zeiten nach dem nächsten Rang gelesen.",
+      "asOf": "Berechnet {{when}}.",
+      "durUnderMinute": "unter einer Minute",
+      "durMinutes": "{{m}} Min.",
+      "durHours": "{{h}} Std. {{m}} Min.",
+      "durDays": "{{d}} T. {{h}} Std.",
+      "lenders_zero": "Eingestellt von {{count}} verschiedenen Wallets.",
+      "lenders_two": "Eingestellt von {{count}} verschiedenen Wallets.",
+      "lenders_few": "Eingestellt von {{count}} verschiedenen Wallets.",
+      "lenders_many": "Eingestellt von {{count}} verschiedenen Wallets."
     }
   },
   "contractError": {

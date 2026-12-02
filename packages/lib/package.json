@@ -258,6 +258,10 @@
       "types": "./src/rateCurveAnswer.ts",
       "default": "./src/rateCurveAnswer.ts"
     },
+    "./lenderWaitAnswer": {
+      "types": "./src/lenderWaitAnswer.ts",
+      "default": "./src/lenderWaitAnswer.ts"
+    },
     "./requestBody": {
       "types": "./src/requestBody.ts",
       "default": "./src/requestBody.ts"
