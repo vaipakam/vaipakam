@@ -87,12 +87,12 @@
       "reason": "standing instructions set on an open loan; measured at the first build, plus 10%"
     },
     "internal_match_three_loans": {
-      "gas": 2587000,
-      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%"
+      "gas": 2890000,
+      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; raised 2026-12-02 to 2,626,945 measured plus 10%: waves 3 and 4 had already put the match at 2,619,937, and the fallback leg's own facet (EIP-170 split) adds one self-call per fallback leg"
     },
     "internal_match_two_loans": {
-      "gas": 1610000,
-      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%"
+      "gas": 1794000,
+      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; raised 2026-12-02 to 1,630,713 measured plus 10%: waves 3 and 4 had already put the match at 1,626,183, and the fallback leg's own facet (EIP-170 split) adds one self-call per fallback leg"
     },
     "loan_accept_erc20": {
       "gas": 3405000,

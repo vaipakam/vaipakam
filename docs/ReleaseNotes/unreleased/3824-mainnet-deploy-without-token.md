@@ -1,5 +1,0 @@
-# Main-network deploy without the platform token (deploy step 4)
-
-The launch list says the platform token and its transport are not installed on any main network at launch. Until now the main-network deploy script always installed them, so it refused every main network. It now reads the launch list's row for the chain itself, once, and every phase follows that answer. There is no flag to keep in agreement with it.
-
-Where the row says not installed, the contracts phase deploys the Diamond, the timelock, the launch gate and the feed registry but no platform token and no cross-chain stack, and the wiring phase has nothing to do. Preflight and configure no longer ask for the token's, the transport's or the rewards' settings, and pricing the token is refused. Any cross-chain values left in the shared settings file are cleared, so the launch declares no pool or lane, and the verify phase reports the rate-limit check as not applicable. An artifact that records a pool anyway, or a row the list leaves unanswered, stops the run.

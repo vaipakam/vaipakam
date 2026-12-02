@@ -71,6 +71,7 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -722,7 +723,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1431,6 +1432,13 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getPositionWorthFacetSelectors()
+        });
+        // The fallback record's side of an internal match leg (EIP-170 split
+        // off RiskMatchLiquidationFacet).
+        cuts[153] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

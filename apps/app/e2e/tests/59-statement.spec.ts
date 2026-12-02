@@ -22,6 +22,12 @@
  *     totals and the rows always come from one read.
  *  7. Every "Show statement" is a fresh read, including one that switches
  *     back to a statement shown earlier.
+ *  8. (#4145 part 2b) The wallet's own share of money lent is read from
+ *     `/statements/{address}/lender-share` for the same period and shown per
+ *     asset with its days and sums and every day left out by its reason; an
+ *     answer whose share its own sums do not give is refused, not shown.
+ *     The other tests answer that read apart, so their counts of statement
+ *     reads stay the statement's.
  */
 import type { Page } from '@playwright/test';
 import { test, expect, connectWallet } from '../lib/wallet-fixture';
@@ -64,9 +70,33 @@ function row(over: Record<string, unknown>) {
   };
 }
 
+const DAY = 86_400;
+
+/** The lender-share answer for the period a request asks for, as the indexer serves it. */
+function shareAnswer(url: URL, assets: unknown[] = [], daysLeftOut: unknown[] = []) {
+  const from = Date.parse(`${url.searchParams.get('from')}T00:00:00Z`) / 1000;
+  const to = Date.parse(`${url.searchParams.get('to')}T00:00:00Z`) / 1000 + DAY;
+  return {
+    chainId: CHAIN_ID,
+    wallet: url.pathname.match(/statements\/([^/]+)\/lender-share/)?.[1],
+    from,
+    to,
+    notice: 'past-facts-not-a-forecast',
+    rule: 'daily-0000-utc-lent-over-lent-plus-waiting',
+    daysInPeriod: (to - from) / DAY,
+    daysLeftOut,
+    assets,
+  };
+}
+
+const isShareRead = (url: URL) => url.pathname.endsWith('/lender-share');
+
 async function stubStatement(page: Page, seen: URL[], failFirst = 0) {
   await page.route('**/statements/**', (route) => {
     const url = new URL(route.request().url());
+    if (isShareRead(url)) {
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(shareAnswer(url)) });
+    }
     seen.push(url);
     if (seen.length <= failFirst) return route.fulfill({ status: 503, headers: cors, body: 'unavailable' });
     const loan = url.searchParams.get('loan');
@@ -232,6 +262,9 @@ test('a reconnect does not refresh the first page behind the pages already shown
   const laterReads: URL[] = [];
   await page.route('**/statements/**', (route) => {
     const url = new URL(route.request().url());
+    if (isShareRead(url)) {
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(shareAnswer(url)) });
+    }
     const after = url.searchParams.get('after');
     (after === null ? firstReads : laterReads).push(url);
     return route.fulfill({
@@ -295,4 +328,62 @@ test('switching back to a statement shown earlier reads it again', async ({ laun
   await expect.poll(() => seen.length, { timeout: 30_000 }).toBe(3);
   expect(seen[2]!.searchParams.get('loan')).toBeNull();
   await expect(page.getByText('Principal lent')).toBeVisible({ timeout: 30_000 });
+});
+
+test('the own share of money lent is read for the same period and stated with what it left out', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  const seen: URL[] = [];
+  const shareReads: URL[] = [];
+  await stubStatement(page, seen);
+  // Registered after the statement stub, so it answers the share read first.
+  await page.route('**/statements/*/lender-share*', (route) => {
+    const url = new URL(route.request().url());
+    shareReads.push(url);
+    const bad = shareReads.length > 1;
+    return route.fulfill({
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        shareAnswer(
+          url,
+          [
+            {
+              lendingAsset: USDC,
+              daysCounted: 2,
+              lentSum: '3000000',
+              waitingSum: '1000000',
+              // The second answer states a share its own sums do not give.
+              shareBps: bad ? 9000 : 7500,
+              daysLeftOut: [{ reason: 'principal-after-match-not-read', days: 1 }],
+            },
+          ],
+          [{ reason: 'index-not-past', days: 3 }],
+        ),
+      ),
+    });
+  });
+  await page.goto('/statement', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+
+  await page.getByLabel('From').fill('2026-03-01');
+  await page.getByLabel('To (included)').fill('2026-03-31');
+  await page.getByRole('button', { name: 'Show statement' }).click();
+
+  const panel = page.getByTestId('own-share');
+  await expect(panel).toHaveAttribute('data-state', 'answer', { timeout: 30_000 });
+  const asked = shareReads[0]!;
+  expect(asked.pathname.toLowerCase()).toContain('/lender-share');
+  expect(asked.searchParams.get('from')).toBe('2026-03-01');
+  expect(asked.searchParams.get('to')).toBe('2026-03-31');
+  await expect(panel.getByText('Share lent: 75%')).toBeVisible();
+  await expect(panel.getByText('Days counted: 2', { exact: false })).toBeVisible();
+  await expect(panel.getByText('a loan’s principal after an internal match was not read', { exact: false })).toBeVisible();
+  await expect(panel.getByText('the index had not read the network that far', { exact: false })).toBeVisible();
+  await expect(panel.getByText('A day left out is never estimated.')).toBeVisible();
+
+  // Asked again: the answer's share does not match its sums, so no figure is shown.
+  await page.getByRole('button', { name: 'Show statement' }).click();
+  await expect(panel).toHaveAttribute('data-state', 'malformed', { timeout: 30_000 });
+  await expect(panel.getByText('Share lent:', { exact: false })).toHaveCount(0);
 });

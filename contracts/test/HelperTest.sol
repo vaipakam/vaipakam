@@ -147,6 +147,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1235,6 +1236,12 @@ contract HelperTest {
         selectors[5] = ReferralFacet.getReferralSettings.selector;
         selectors[6] = ReferralFacet.getReferralTotals.selector;
         selectors[7] = ReferralFacet.quoteBorrowerFee.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
+    function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
     }
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.

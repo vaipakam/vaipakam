@@ -5,8 +5,9 @@
  *
  * Before the holder confirms, it lists every setting that will act on the
  * loan, says that adding the loan moves no funds, and, when the owner's
- * protected mode governs and the borrowing carries an exit instruction, that
- * the change waits the protection delay and needs a second step. While the
+ * protected mode governs and the gather would loosen the loan's settings (a
+ * sale instruction or renewal limits, by the contract's one rule), that the
+ * change waits the protection delay and needs a second step. While the
  * loan is in no borrowing it says plainly that the loan has no standing
  * settings. A waiting change shows when it can complete and offers the
  * completion once due; a lock cancels it, and the card then offers the step
@@ -20,7 +21,7 @@
 import { useState, type ReactNode } from 'react';
 import { usePublicClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
-import { decodeEventLog, type Address, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, decodeEventLog, type Address, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -28,7 +29,13 @@ import { useDiamondWrite } from '../contracts/diamond';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDate, formatDateTime, formatExactSpan } from '../lib/format';
 import { useProtectedAccount } from '../data/protectedAccount';
-import { carryQueryKey, useRefinanceCarry, type CarriedSetting } from '../data/refinanceCarry';
+import {
+  carryQueryKey,
+  gatherLoosens,
+  useRefinanceCarry,
+  type CarriedSetting,
+  type GatherCompare,
+} from '../data/refinanceCarry';
 
 /** A 1e18-scaled health factor as two decimals. */
 export function hfText(hf: bigint): string {
@@ -59,14 +66,26 @@ export function settingLine(s: CarriedSetting): string {
 /** Whether a gather into this borrowing waits a delay, from the owner's
  *  protected record: null while unread. Mirrors `BorrowingFacet.gather`:
  *  protected mode governs (on, or retired by a replacement), a delay is set,
- *  and the borrowing carries an exit instruction. */
+ *  and the gather loosens anything for the loan by the one shared rule
+ *  (`gatherLoosens`: a sale instruction switched on, sooner, wider or at a
+ *  worse price, or renewal limits switched on or allowed a higher highest
+ *  rate). A gather that would wait is refused outright while the vault is
+ *  locked (`ProtectedVaultLocked`). */
 export function gatherWaits(
   record: { enabled: boolean; retired: boolean; delaySeconds: number; locked: boolean } | null,
-  exit: boolean,
+  compare: GatherCompare,
 ): { waits: boolean; delaySeconds: number; locked: boolean } | null {
   if (record === null) return null;
-  const waits = exit && (record.enabled || record.retired) && record.delaySeconds !== 0;
+  const waits =
+    (record.enabled || record.retired) && record.delaySeconds !== 0 && gatherLoosens(compare, record.locked);
   return { waits, delaySeconds: record.delaySeconds, locked: waits && record.locked };
+}
+
+/** Whether a failed call was the contract's lock refusal. */
+export function isLockRefusal(err: unknown): boolean {
+  if (!(err instanceof BaseError)) return false;
+  const revert = err.walk((x) => x instanceof ContractFunctionRevertedError);
+  return revert instanceof ContractFunctionRevertedError && revert.data?.errorName === 'ProtectedVaultLocked';
 }
 
 export function RefinanceCarryCard({
@@ -122,7 +141,9 @@ export function RefinanceCarryCard({
       if (functionName === 'cancelGather') setDone(c.cancelledNow);
       else setDone(queuedIn(receipt.logs, walletChain.diamondAddress) ? null : c.joinedNow);
     } catch (err) {
-      setError(captureTxError(err));
+      // A lock refuses a gather that would wait, and a completion: say what
+      // it means here rather than the bare error name.
+      setError(isLockRefusal(err) ? captureTxError(err, { message: c.locked, revertName: 'ProtectedVaultLocked' }) : captureTxError(err));
     } finally {
       setBusy(false);
       void queryClient.invalidateQueries({ queryKey: carryQueryKey(readChain.chainId, loanId) });
@@ -195,8 +216,12 @@ export function RefinanceCarryCard({
         </>
       );
     } else {
-      const wait = gatherWaits(protection.data?.record ?? null, state.exit);
-      const protectionUnread = state.exit && (protection.isError || protection.data?.recordFailed === true);
+      // A deployment without protected mode has no delay to wait.
+      const unsupported = protection.data?.supported === false;
+      const wait = unsupported
+        ? { waits: false, delaySeconds: 0, locked: false }
+        : gatherWaits(protection.data?.record ?? null, state.compare);
+      const protectionUnread = !unsupported && (protection.isError || protection.data?.recordFailed === true);
       body = (
         <>
           <p>{c.lead(state.oldLoanId.toString(), state.borrowingId.toString())}</p>
@@ -222,7 +247,7 @@ export function RefinanceCarryCard({
               type="button"
               className="btn btn-primary"
               data-testid="refi-carry-set"
-              disabled={actionsOff || wait?.locked === true || (state.exit && wait === null && !protectionUnread)}
+              disabled={actionsOff || wait?.locked === true || (wait === null && !protectionUnread)}
               onClick={() => void send('gather', [state.borrowingId, BigInt(loanId)])}
             >
               {busy ? c.setting : c.setAgain}

@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   coinGeckoAnswer,
+  collateralEnvelopeProblem,
   collateralListed,
   countsAsOff,
   holdingSources,
@@ -27,29 +28,36 @@ const pool = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+/** The join over a well-formed envelope (a null here is a test bug). */
+function joined(poolsBody: unknown, lendBorrowBody: unknown) {
+  const pools = joinCollateralPools(poolsBody, lendBorrowBody);
+  if (pools === null) throw new Error('expected a well-formed envelope');
+  return pools;
+}
+
 describe('DeFiLlama: what a collateral listing is', () => {
   it('counts a curated pool that enables the asset as collateral', () => {
-    const pools = joinCollateralPools({ data: [pool({})] }, [{ pool: 'p1', ltv: 0.8 }]);
+    const pools = joined({ data: [pool({})] }, [{ pool: 'p1', ltv: 0.8 }]);
     expect(collateralListed(pools, 'Ethereum', TOKEN, 10_000_000)).toBe(true);
   });
 
   it('a supply-only pool (LTV 0) is not a collateral listing', () => {
-    const pools = joinCollateralPools({ data: [pool({})] }, [{ pool: 'p1', ltv: 0 }]);
+    const pools = joined({ data: [pool({})] }, [{ pool: 'p1', ltv: 0 }]);
     expect(collateralListed(pools, 'Ethereum', TOKEN, 10_000_000)).toBe(false);
   });
 
   it('a pool with no lendBorrow row has no stated LTV and is dropped', () => {
-    const pools = joinCollateralPools({ data: [pool({})] }, [{ pool: 'other', ltv: 0.8 }]);
+    const pools = joined({ data: [pool({})] }, [{ pool: 'other', ltv: 0.8 }]);
     expect(pools).toEqual([]);
   });
 
   it('Morpho Blue does not count: its LLTV is above zero by construction', () => {
-    const pools = joinCollateralPools({ data: [pool({ project: 'morpho-blue' })] }, [{ pool: 'p1', ltv: 0.86 }]);
+    const pools = joined({ data: [pool({ project: 'morpho-blue' })] }, [{ pool: 'p1', ltv: 0.86 }]);
     expect(collateralListed(pools, 'Ethereum', TOKEN, 10_000_000)).toBe(false);
   });
 
   it('respects the chain and the TVL floor', () => {
-    const pools = joinCollateralPools(
+    const pools = joined(
       { data: [pool({}), pool({ pool: 'p2', chain: 'Base', tvlUsd: 5_000_000 })] },
       [
         { pool: 'p1', ltv: 0.8 },
@@ -60,9 +68,17 @@ describe('DeFiLlama: what a collateral listing is', () => {
     expect(collateralListed(pools, 'Arbitrum', TOKEN, 10_000_000)).toBe(false);
   });
 
-  it('malformed responses yield no rows (fail closed)', () => {
-    expect(joinCollateralPools(null, null)).toEqual([]);
-    expect(joinCollateralPools({ data: 'x' }, [])).toEqual([]);
+  it('a malformed envelope is missing evidence (null), never an empty list', () => {
+    expect(joinCollateralPools(null, null)).toBeNull();
+    expect(joinCollateralPools({ data: 'x' }, [])).toBeNull();
+    expect(joinCollateralPools({ status: 'error', message: 'rate limited' }, [])).toBeNull();
+    expect(joinCollateralPools({ status: 'error', data: [] }, [])).toBeNull();
+    expect(joinCollateralPools({ data: [] }, { error: 'down' })).toBeNull();
+    expect(collateralEnvelopeProblem({ status: 'error' }, [])).toBe('pools status is not success');
+    expect(collateralEnvelopeProblem({ status: 'success', data: [] }, [])).toBeNull();
+  });
+
+  it('a malformed row inside a well-formed envelope is dropped', () => {
     expect(joinCollateralPools({ data: [pool({ tvlUsd: '1' })] }, [{ pool: 'p1', ltv: 0.8 }])).toEqual([]);
   });
 });
@@ -205,6 +221,42 @@ describe('the outside reads and the market-data switches', () => {
       [true, 'none'],
     ]);
     expect(r.held).toEqual([]);
+  });
+
+  it('(S) a 200 carrying an error object is no answer, holds nothing back, and is not kept as an answer', async () => {
+    vi.resetModules();
+    const real = globalThis.fetch;
+    const realNow = Date.now;
+    let now = 1_800_000_000_000;
+    let poolsBody: unknown = { status: 'error', message: 'upstream unavailable' };
+    let poolsFetches = 0;
+    globalThis.fetch = (async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/pools')) {
+        poolsFetches += 1;
+        return new Response(JSON.stringify(poolsBody));
+      }
+      return new Response(JSON.stringify(lendBorrow));
+    }) as typeof fetch;
+    Date.now = () => now;
+    try {
+      const mod = await import('../src/outsideTierSources');
+      const env = { MARKET_DATA_DEFILLAMA_ENABLED: 'true' } as never;
+      const first = await mod.readOutsideSources(env, 1, ASSET);
+      expect(first[0]).toMatchObject({ source: 'defillama', asked: true, answer: 'none' });
+      expect(first[0].detail).toMatch(/malformed response \(pools status is not success\)/);
+      expect(mod.holdingSources(first)).toEqual([]);
+      // Well inside the hour an answer is kept, but past the failure TTL: the
+      // malformed read was not kept as an answer, so the source is asked again.
+      poolsBody = { status: 'success', data: [pool({})] };
+      now += 11 * 60 * 1000;
+      const second = await mod.readOutsideSources(env, 1, ASSET);
+      expect(poolsFetches).toBe(2);
+      expect(second[0].answer).toBe('for');
+    } finally {
+      globalThis.fetch = real;
+      Date.now = realNow;
+    }
   });
 
   it('on a mainnet keeper, refuses a source with no key and asks nothing of it', async () => {

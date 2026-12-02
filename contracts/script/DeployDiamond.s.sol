@@ -88,6 +88,7 @@ import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -684,6 +685,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         LenderAdvanceFacet lenderAdvanceFacet = LenderAdvanceFacet(ArtifactDeploy.deploy(type(LenderAdvanceFacet).name));
         LenderSideFacet lenderSideFacet = LenderSideFacet(ArtifactDeploy.deploy(type(LenderSideFacet).name));
         PositionWorthFacet positionWorthFacet = PositionWorthFacet(ArtifactDeploy.deploy(type(PositionWorthFacet).name));
+        FallbackMatchLegFacet fallbackMatchLegFacet =
+            FallbackMatchLegFacet(ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -758,7 +761,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](152);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -928,6 +931,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[150] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
         // #3667 part D — the one public read of a position's worth.
         cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
+        cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1737,6 +1741,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("lenderAdvanceFacet", address(lenderAdvanceFacet));
         Deployments.writeFacet("lenderSideFacet", address(lenderSideFacet));
         Deployments.writeFacet("positionWorthFacet", address(positionWorthFacet));
+        Deployments.writeFacet("fallbackMatchLegFacet", address(fallbackMatchLegFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -2743,6 +2748,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
         s[12] = LenderCashOutFacet.previewTakeover.selector;
         s[13] = LenderCashOutFacet.previewSellToSlot.selector;
+    }
+
+    /// @dev Selectors for `FallbackMatchLegFacet` — the fallback record's
+    ///      side of an internal match leg on a FallbackPending loan, split off
+    ///      RiskMatchLiquidationFacet for EIP-170. Diamond-internal.
+    function _getFallbackMatchLegSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
