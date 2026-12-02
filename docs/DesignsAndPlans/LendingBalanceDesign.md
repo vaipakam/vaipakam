@@ -13,7 +13,7 @@
 5. **The base term stays 7 or 30 days.** No 1-day term.
 6. **An "Available now" line** per pair, as facts the borrower reads, with no guidance to move a loan. The one-transaction move of a loan held elsewhere is a later card (section 9).
 
-Already decided and not reopened here: the opening fee and the yield fee are the same for every loan kind and term; lenders never share interest; the platform holds no funds together on or above it; no self-adjusting margin; idle funds leave a vault only in a one-transaction flash loan. Pre-selecting a margin of zero on floating slots is paused by the owner and is not in this design.
+Already decided and not reopened here: the opening fee and the yield fee are the same for every loan kind and term; lenders never share interest; the platform holds no funds together on or above it; no self-adjusting margin; idle funds leave a vault only in a one-transaction flash loan (amended 2026-12-02: and where their owner chose to hold them in an outside venue, `OutsideVenueHoldingDesign.md`). Pre-selecting a margin of zero on floating slots is paused by the owner and is not in this design.
 
 ## 2. What the code does today
 

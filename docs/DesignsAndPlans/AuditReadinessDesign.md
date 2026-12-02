@@ -49,6 +49,7 @@ There is one codebase (owner decision 2026-12-01). A second copy written for gas
 Phase 1 is everything one lender and one borrower need for a complete loan on top-tier pairs, plus the safety features. The owner decided on 2026-11-30 that phase 1 covers assets of the top tier only, and on 2026-12-01 that the token is reviewed whole, in its own round, and that phase 1 is widened, as a fixed scope, by fifteen features. Seven sit beside code already in it: six add no new kind of risk and the seventh, flash loans, is switched on at deployment with a fee that goes whole to the lenders (owner decisions 2026-12-02). Internal match joins on conditions and is deployed switched off, and the rate auction is built with the refactor. The last six, added later the same day, are standing instructions with auto-extension and auto-refinance, exit before liquidation, signed offers, aggregator adapters with none created at launch, and, both deployed switched off, limit-order intents for repay with collateral and floating rates (section 4.3):
 
 - **Phase 1: the lending core**, with NFT rentals, the discounted liquidation route, consolidation, the borrower's offset route, the listed lender sale, the direct routes of repay with collateral, flash loans, internal match deployed switched off, the rate auction, standing instructions with auto-extension and auto-refinance, exit before liquidation, signed offers, aggregator adapters, and, deployed switched off, limit-order intents for repay with collateral and floating rates.
+  Added 2026-12-02 (owner decision): waiting money held in an outside venue at the lender's own choice (`OutsideVenueHoldingDesign.md`, #4168). Phase 2 stays the token only.
 - **Phase 2: the token.** Hold discounts, recycling, fees paid in the token, and the reward programme with its cross-network accounting.
 
 There is no phase 1a and no phase 1b. Earlier drafts reviewed NFT rentals and the token's fee discounts as two additions; rentals are now inside phase 1 and the discounts are in phase 2, so phase 1 carries no token code and sends no cross-network message. Loans on collateral without a price, and every other feature, are later phases.
@@ -90,7 +91,8 @@ Lines of code on main today, by file, counted without comments and blank lines. 
 | Limit-order intents for repay with collateral, deployed switched off | 5 | 824 |
 | Rate link and floating rates, deployed switched off | 5 | 390 |
 | Aggregator adapters, none created at launch | 5 | 801 |
-| **Total** | **269** | **54,950** |
+| Waiting money held in an outside venue (#4168; not built, an estimate) | 5 | 1,300 |
+| **Total** | **274** | **56,250** |
 
 NFT rentals have no files of their own: their branches, estimated at 1,000 to 1,500 lines, are inside the rows above and are counted there.
 
@@ -137,6 +139,8 @@ Loans on collateral without a price have no files of their own: they are branche
 - *Floating rates, deployed switched off (owner decision 2026-12-01).* A loan's rate follows a published reference rate plus a margin. It stays off until a network has four real rate sources and a series with history; the rate contracts join the handover gate and the launch check; the margin field is built before it is switched on.
 
 - *Aggregator adapters, none created at launch (owner decision 2026-12-01).* An adapter lets one outside lending product lend through the platform by a standard deposit interface. It serves one party only: one authorised depositor, shares that cannot be transferred, one vault and one Auto-lend slot, so nothing is pooled inside the platform's contracts. Governance creates each adapter, so none exists at launch. Conditions before the freeze: the security thread's four open conditions, the adapter's storage-layout root, and its upgrade route under the multisig and the timelock (#3279).
+
+- *Waiting money held in an outside venue (owner decision 2026-12-02).* A lender may hold part of the amount they set aside to lend in a venue from a published list, as their own shares in their own vault, and a fill brings back exactly what the loan needs in the same transaction or skips that lender. It adds one new kind of outside call, a venue's own code, reached only through the vault's existing outcome-judged swap, so the vault's code does not change. Conditions before the freeze: the security review's conditions in `OutsideVenueHoldingDesign.md` (measured delivery, a skip on a failed or short return, no venue code in a view that feeds a decision, every venue call under the reentrancy guard, bringing back always open), the recovery routes of a secured vault settled for a holding, and a row in the launch check. A venue is admitted only through the timelock against published criteria, so the switch alone exposes nothing.
 
 Features that stay later each fail the third test or carry an open condition: collateral without a price or below the top tier (owner decision 2026-11-30, confirmed 2026-12-01) and NFTs as collateral.
 
