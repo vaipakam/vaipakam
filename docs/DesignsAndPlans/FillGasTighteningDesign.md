@@ -112,7 +112,7 @@ The trace by storage write, event and vault call (#4186, same borrow, same commi
 | Counters and totals | 11 the first time, 1 after | 220,000, then 21,000 | A first-time cost of the platform, not of a loan |
 | Collateral lien and pledged total | 3 or 4 | 65,000 to 84,000 | Needed |
 | Interest ledger | 2 | 44,000 | Needed |
-| Fee entitlement | 5 | 106,000 | Packs into 4 |
+| Fee entitlement | 5 | 106,000 | Left as it is |
 | Working value of the fee charge | 1 a fill | 20,000 | Used only inside the call |
 | Calls into user vaults | 97 calls a borrow | 438,000 and 244,000 | Falls with #3851; measure again |
 
@@ -133,11 +133,11 @@ Seven new slots a loan go, about 0.15 million.
 
 ### 4.2 The loan record
 
-The loan's own id is not stored. The offer id, the two token ids, the start time, the term, the rate, the two risk figures stamped at opening and the fee's term origin share slots. The target is at most 9 new slots for a loan of one token against another, from 16: about 0.15 million a loan. Every reader of the record is touched and no answer changes.
+The loan's own id is not stored. The offer id, the two token ids, the start time, the term, the rate, the two risk figures stamped at opening and the fee's term origin share slots. The target is at most 9 new slots for a loan of one token against another, from 16: about 0.15 million a loan. Every reader of the record is touched and no answer changes. Only a field with a bound the code already enforces is narrowed (a counter-issued id, a timestamp, a term in days, a rate or a ratio in basis points under its ceiling); the build design states each field's width beside the bound that makes it safe, and an amount is never narrowed.
 
 ### 4.3 The fee entitlement and the working value
 
-The two priced figures are both in the numeraire on its fixed scale, so they share a slot with room to spare: 4 slots from 5, about 22,000 a loan. The kept fee stays a full-width slot: it is in the lending asset's own units, and a token of up to 36 decimals can pass half a slot at an ordinary amount, so packing it would cut a valid figure or refuse a valid loan. The entitlement belongs to the token's reward rules, so in the phase 1 build it is an extension point that writes nothing.
+The entitlement's figures are kept at full width today and only the reward cap is deliberately capped. None of them has a coded ceiling: the kept fee is in the lending asset's own units, where a token of up to 36 decimals passes half a slot at an ordinary amount, and the two priced figures follow a principal that has no ceiling either. Packing any of them would cut a valid figure or refuse a valid loan, for a gain of one slot. **Left as it is.** The entitlement belongs to the token's reward rules, so in the phase 1 build it is an extension point that writes nothing.
 
 The fee charge leaves the loan id it charged for in storage for loan creation to read and clear in the same call. Stage 1 of #3851 passes figures between hosts as arguments, so this value travels the same way and the stored slot goes: about 20,000 a fill, with no shared slot, transient or stored, left behind.
 
@@ -148,10 +148,10 @@ A two-source borrow makes 97 calls into user vaults. Many belong to the temporar
 ### 4.5 Where each lands
 
 - **Before the tag:** the tier record's point 6 (in #4184) and the working value (in #3851 stage 1).
-- **In the refactor (#4198):** the lists, the loan record and the fee entitlement, as targets its differential run and gas suite check: at most 9 new slots in a loan's record and 4 in its fee entitlement, and no wallet list or token copy written. About 15 fewer new slots a loan, about 0.33 million.
+- **In the refactor (#4198):** the wallet lists, the token copy and the loan record, as targets its differential run and gas suite check: at most 9 new slots in a loan's record, and no wallet list or token copy written. About 14 fewer new slots a loan, about 0.31 million.
 - **Measured again (#4199)** after #3851 stage 2 and #4184 are on main, for one, two and three sources, with the vault calls broken out. The source cap is restated from that.
 
-With all of it, two sources come to an estimated 7.9 million and each further source to about 2.8 million.
+With all of it, two sources come to an estimated 8.0 million and each further source to about 2.8 million.
 
 ## 5. Alternatives considered
 
@@ -168,7 +168,7 @@ With all of it, two sources come to an estimated 7.9 million and each further so
 
 ## 6. Recommendation
 
-Build #4184 before the baseline tag: it is small, it changes a read only in the one sequence of point 5 and only toward the stricter result, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. The finer trace (#4186) is in and section 4 is designed from it: the repeated lists, the loan record and the fee entitlement are targets for the refactor (#4198), the fee charge's working value goes with #3851 stage 1, and the vault's call shape is left alone. Measure again once #3851 stage 2 and #4184 are merged (#4199). Build the bridging row (#4185) with the token's phase.
+Build #4184 before the baseline tag: it is small, it changes a read only in the one sequence of point 5 and only toward the stricter result, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. The finer trace (#4186) is in and section 4 is designed from it: the repeated lists and the loan record are targets for the refactor (#4198), the fee charge's working value goes with #3851 stage 1, and the vault's call shape is left alone. Measure again once #3851 stage 2 and #4184 are merged (#4199). Build the bridging row (#4185) with the token's phase.
 
 **Order and owner.** #4184 is in the token's tier facet and does not touch the fill path's own code, so it does not wait for #3851 and does not block it; the proposed owner is the builder of the price read work on the same path. #4186 is a measurement for the local testing work. #4185 waits for the token's phase.
 
