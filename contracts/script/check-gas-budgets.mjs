@@ -48,6 +48,15 @@
  * Measurements whose action starts with `_` are the suite's own probes (the
  * isolation demonstration) and are ignored.
  *
+ * The meter is pinned. Gas figures differ between forge versions (the same
+ * internal match read 1.57M on forge 1.5.1 and 2.25M on 1.8.6, every count of
+ * facet calls and slots identical), so budgets.json names the forge the
+ * budgets were measured on (`forge.version`, `forge.commit`), every file the
+ * suite writes names the forge that wrote it (`forge`, from the
+ * `getFoundryVersion` cheatcode), and a measurement taken on any other
+ * version, or naming none, is refused: never compared with a budget set on a
+ * different meter.
+ *
  * CLI: node contracts/script/check-gas-budgets.mjs [--dir out-gas-suite] [--budgets <file>] [--base <file>]
  *      node contracts/script/check-gas-budgets.mjs --raises-only --base <file> [--budgets <file>]
  *      (the raise rule alone, no measurements: CI runs it on every pull request)
@@ -204,6 +213,52 @@ export function budgetRaises(budgets, base) {
   return out;
 }
 
+/** The release and commit a `getFoundryVersion` string names. */
+export function parseForgeVersion(v) {
+  if (typeof v !== 'string') return undefined;
+  const version = v.match(/^v?(\d+\.\d+\.\d+)/)?.[1];
+  const commit = v.match(/\+([0-9a-f]{7,40})(?![0-9a-f])/i)?.[1]?.toLowerCase();
+  return version ? { version, commit } : undefined;
+}
+
+/**
+ * Refusals for a meter that is not the pinned one: a budgets file that pins
+ * no forge, and every measurement file taken on another forge or naming
+ * none (grouped by what it names, so a whole stale run is one line).
+ */
+export function forgeRefusals(budgets, measured) {
+  const pin = budgets.forge;
+  const pinCommit = typeof pin?.commit === 'string' ? pin.commit.toLowerCase() : '';
+  if (typeof pin?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(pin.version) || !/^[0-9a-f]{7,40}$/.test(pinCommit)) {
+    return ['gas-suite/budgets.json must pin the forge the budgets were measured on: "forge": { "version": "x.y.z", "commit": "<at least 7 hex>", "reason": "..." }'];
+  }
+  if (typeof pin.reason !== 'string' || pin.reason.trim().length < MIN_REASON) {
+    return [`gas-suite/budgets.json: the forge pin needs a reason of at least ${MIN_REASON} characters`];
+  }
+  const files = Object.entries(measured).map(([a, m]) => [a, m?.forge]);
+  if (measured.__instantConfig) files.push(['config/instant.json', measured.__instantConfig.forge]);
+  if (measured.__guardSuiteRead) files.push(['config/guard-suite-read.json', measured.__guardSuiteRead.forge]);
+  for (const r of measured.__guardRig?.reads ?? []) files.push([`config/guard-rig/${r.read}`, r.forge]);
+  const bad = new Map();
+  for (const [name, v] of files) {
+    const got = parseForgeVersion(v);
+    const ok = got && got.version === pin.version && got.commit
+      && (got.commit.startsWith(pinCommit) || pinCommit.startsWith(got.commit));
+    if (ok) continue;
+    const key = typeof v === 'string' ? v : '(none)';
+    if (!bad.has(key)) bad.set(key, []);
+    bad.get(key).push(name);
+  }
+  const out = [];
+  for (const [v, names] of bad) {
+    const which = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+    out.push(v === '(none)'
+      ? `${which}: measured with no forge version (an older suite run?); measure again on forge ${pin.version} (${pinCommit})`
+      : `${which}: measured on forge ${v}, but the budgets are set on forge ${pin.version} (${pinCommit}); measure again on that version`);
+  }
+  return out;
+}
+
 /**
  * Compare. Returns `{ findings, notes, refusals }`: findings warn or fail by
  * `blocking`; refusals always fail; notes never do.
@@ -211,7 +266,9 @@ export function budgetRaises(budgets, base) {
 export function compareBudgets(budgets, measured, base) {
   const findings = [];
   const notes = [];
-  const refusals = [];
+  const refusals = forgeRefusals(budgets, measured);
+  // On another meter every figure below is meaningless: refuse, compare nothing.
+  if (refusals.length) return { findings, notes, refusals };
   budgets = withGuardReadCost(budgets, measured, refusals);
   const rows = budgets.actions ?? {};
   const lowerAt = budgets.lowerAt ?? 0.8;
