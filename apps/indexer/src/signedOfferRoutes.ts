@@ -772,7 +772,7 @@ export async function handleSignedOfferPost(
         // contracts accept.
         if (verdict.via === 'chain') {
           await env.DB.prepare(
-            `UPDATE signed_offers SET signature = ?
+            `UPDATE signed_offers /* last-event: unchanged — a re-posted signature, no chain event or figure moves */ SET signature = ?
               WHERE chain_id = ? AND order_hash = ? AND status = 'active' AND signature <> ?`,
           )
             .bind(signature, chainId, orderHash, signature)
