@@ -76,8 +76,15 @@ export function passkeyConnector() {
       type: 'passkey',
       async connect(params) {
         provider = build();
-        if (params?.chainId !== undefined && params.chainId !== chainId) {
-          await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${params.chainId.toString(16)}` }] });
+        // Always through the switch, which checks the account on that
+        // network's chain (C3) before anything else: a saved record is never
+        // reported connected on its say-so, even on the current network.
+        const target = params?.chainId ?? chainId;
+        try {
+          await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${target.toString(16)}` }] });
+        } catch (e) {
+          provider = null;
+          throw e;
         }
         const accounts = (await provider.request({ method: 'eth_accounts' })) as Address[];
         return { accounts: accounts as never, chainId };

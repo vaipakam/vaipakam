@@ -217,6 +217,11 @@ describe('the provider', () => {
     await expect(provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x1' }] })).rejects.toThrow(PasskeyRefusal);
     await expect(provider().request({ method: 'eth_sign', params: [A, '0x'] })).rejects.toThrow(PasskeyRefusal);
   });
+  it('checks the account from the chain even when connecting on the current network', async () => {
+    // The connector always goes through the switch; with no readable chain
+    // the account cannot be checked, so it is not reported connected.
+    await expect(provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x14a34' }] })).rejects.toThrow(/no network/);
+  });
   it('signs nothing while no confirmation is mounted', async () => {
     // The message path asks the confirmation before anything else.
     await expect(provider().request({ method: 'personal_sign', params: ['0x6869', A] })).rejects.toThrow(NoConfirmation);
