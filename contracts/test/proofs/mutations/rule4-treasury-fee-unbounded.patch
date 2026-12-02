@@ -1,0 +1,12 @@
+# proof: FeeCeilingProof
+# breaks: setFeesConfig no longer refuses a treasury fee above the ceiling
+--- a/contracts/src/facets/ConfigFacet.sol
++++ b/contracts/src/facets/ConfigFacet.sol
+@@ -172,7 +172,6 @@
+         external
+         onlyRole(LibAccessControl.ADMIN_ROLE)
+     {
+-        if (treasuryFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(treasuryFeeBps, MAX_FEE_BPS);
+         if (loanInitiationFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(loanInitiationFeeBps, MAX_FEE_BPS);
+         LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
+         c.treasuryFeeBps = treasuryFeeBps;
