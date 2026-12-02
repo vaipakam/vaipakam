@@ -340,11 +340,17 @@ contract OfferAcceptFacet is
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
+        // What the initiation-fee charge settled is written into the fill by
+        // the accept's own charge and handed to the loan's creation with it
+        // (#3851: an argument, never stored). No builder may supply it.
+        LibCarried.Fill memory f = fill;
+        f.chargeLoanId = 0;
+        f.integrator = address(0);
         return
             _acceptOffer(
                 offerId,
                 acceptorRiskAndTermsConsent,
-                fill,
+                f,
                 /*usePermit=*/ false,
                 _emptyPermit(),
                 ""
@@ -1174,26 +1180,29 @@ contract OfferAcceptFacet is
                 // {OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver} (an
                 // `address(this).call` boundary) so NONE of its locals (the
                 // fee, matcherCut/treasuryCut, discount staticcall, net) land in
-                // this already-at-budget viaIR frame.
-                LibFacet.crossFacetCall(
-                    abi.encodeWithSelector(
-                        OfferAcceptFeeFacet
-                            .chargeBorrowerLifAndDeliver
-                            .selector,
-                        offerId,
-                        offer.lendingAsset,
-                        lender,
-                        borrowerParty,
-                        effectivePrincipal,
-                        lendingAssetLiquidity ==
-                            LibVaipakam.LiquidityStatus.Liquid,
-                        // The match-share recipient, resolved here in the
-                        // original call's context (#3851: carried, not stored).
-                        fill.isMatch
-                            ? fill.matcher
-                            : (fill.taker != address(0) ? fill.taker : msg.sender)
+                // this already-at-budget viaIR frame. It returns the loan id
+                // and integrator it settled for, which loan creation checks
+                // and records.
+                (fill.chargeLoanId, fill.integrator) = abi.decode(
+                    LibFacet.crossFacetCallReturn(
+                        abi.encodeWithSelector(
+                            OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector,
+                            offerId,
+                            offer.lendingAsset,
+                            lender,
+                            borrowerParty,
+                            effectivePrincipal,
+                            lendingAssetLiquidity == LibVaipakam.LiquidityStatus.Liquid,
+                            // The match-share recipient, resolved here in the
+                            // original call's context (#3851: carried, not stored).
+                            fill.isMatch
+                                ? fill.matcher
+                                : (fill.taker != address(0) ? fill.taker : msg.sender)
+                        ),
+                        VaultWithdrawFailed.selector
                     ),
-                    VaultWithdrawFailed.selector
+                    // The `LibCarried.Charge` it returns: loan id, integrator.
+                    (uint256, address)
                 );
             }
         } else {
@@ -1295,17 +1304,7 @@ contract OfferAcceptFacet is
         // type), which is exactly the bug PR3-B's address-resolution
         // refactor was meant to close. Legacy acceptOffer path:
         // `acceptor == msg.sender`, byte-identical to pre-refactor.
-        bytes memory result = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                LoanFacet.initiateLoan.selector,
-                offerId,
-                acceptor,
-                acceptorRiskAndTermsConsent,
-                fill
-            ),
-            LoanInitiationFailed.selector
-        );
-        loanId = abi.decode(result, (uint256));
+        loanId = _initiateLoan(offerId, acceptor, acceptorRiskAndTermsConsent, fill);
         _recordRenter(loanId);
 
         // Range Orders Phase 1 — record the matcher on the loan. On the legacy
@@ -1529,6 +1528,28 @@ contract OfferAcceptFacet is
 
 
     // Internal helpers
+
+    /// @dev Open the loan through {LoanFacet.initiateLoan} with the carried
+    ///      fill (#3851). A helper so the fill's encoding stays out of
+    ///      `_acceptOffer`'s at-budget frame.
+    function _initiateLoan(
+        uint256 offerId,
+        address acceptor,
+        bool acceptorRiskAndTermsConsent,
+        LibCarried.Fill memory fill
+    ) private returns (uint256) {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(
+                    LoanFacet.initiateLoan.selector, offerId, acceptor, acceptorRiskAndTermsConsent, fill
+                ),
+                LoanInitiationFailed.selector
+            ),
+            (uint256)
+        );
+    }
+
+
 
     // The borrower LIF charge and net delivery live in
     // {OfferAcceptFeeFacet}. They were ALREADY behind an `address(this)`

@@ -9230,16 +9230,15 @@ library LibVaipakam {
         ///      every direct accept entry and read only while
         ///      `acceptAckActive`, like the other accept-ack fields.
         address acceptAckIntegrator;
-        /// @dev #3682 / #3719 — the integrator named on the accept being
-        ///      charged, handed from the acceptance charge to the loan's
-        ///      creation in the same transaction, which records it on the loan
-        ///      and clears it.
-        address acceptIntegratorPending;
-        /// @dev #3682 / #3722 — the id of the loan an initiation-fee charge
-        ///      is for (the next loan id when the fee is charged), checked by
-        ///      the loan's creation so the integrator's and the referral's
-        ///      settlement events and the loan always name one loan.
-        uint256 acceptChargeLoanId;
+        /// @dev #3851: retired. The integrator the acceptance charge settled
+        ///      for now reaches the loan's creation as an argument
+        ///      (`LibCarried.Charge`). The slot keeps its place and is no
+        ///      longer written or read.
+        address retiredAcceptIntegratorPending;
+        /// @dev #3851: retired. The loan id the charge named now reaches the
+        ///      loan's creation as an argument (`LibCarried.Charge`). The slot
+        ///      keeps its place and is no longer written or read.
+        uint256 retiredAcceptChargeLoanId;
         /// @dev The calm-price check on a lender intent slot's fills, keyed
         ///      like `lenderIntent`: true = the slot's owner switched it OFF.
         ///      Default (false) = on. Written only by

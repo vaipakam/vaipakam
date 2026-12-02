@@ -231,7 +231,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *        illiquid-path and the default fallback behavior.
      * @param fill The fill's agreed figures, carried by the accept (#3851):
      *        a match's amount, rate, collateral, matcher and lender offer,
-     *        or the empty direct value.
+     *        or the empty direct value. Its `chargeLoanId` and `integrator`
+     *        are what the accept's initiation-fee charge settled: the loan id
+     *        its events named,
+     *        which must be this loan, and the integrator recorded on it; zero
+     *        when no fee was charged.
      * @return loanId The new loan ID.
      */
     function initiateLoan(
@@ -432,7 +436,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             // computation via staticcall (mirrors AddCollateralFacet's
             // pattern); reverts cleanly to 0 for illiquid loans without
             // failing the init.
-            _emitLoanInitiatedDetails(loanId);
+            _emitLoanInitiatedDetails(loanId, fill.chargeLoanId, fill.integrator);
         }
 
         // #407 (2026-06-12) — Vault encumbrance sub-ledger. Create
@@ -518,12 +522,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     /// @dev Emits the {LoanInitiatedDetails} companion through
     ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
     ///      acceptance charge's hand-over (the charged loan id and the
-    ///      integrator named on the accept). Moved there whole for EIP-170
-    ///      room (W6b); the event and its payload struct stay declared here,
-    ///      so the topic and this facet's ABI are unchanged.
-    function _emitLoanInitiatedDetails(uint256 loanId) internal {
+    ///      integrator named on the accept, carried here as values, #3851).
+    ///      Moved there whole for EIP-170 room (W6b); the event and its
+    ///      payload struct stay declared here, so the topic and this facet's
+    ///      ABI are unchanged.
+    function _emitLoanInitiatedDetails(uint256 loanId, uint256 chargedFor, address integrator) internal {
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId),
+            abi.encodeWithSelector(
+                OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId, chargedFor, integrator
+            ),
             OpenedLoanRecordFailed.selector
         );
     }

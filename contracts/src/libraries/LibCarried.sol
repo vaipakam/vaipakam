@@ -21,6 +21,23 @@ pragma solidity ^0.8.29;
  *           entry open to any caller.
  */
 library LibCarried {
+    /// @notice What the accept's initiation-fee charge settled, handed to the
+    ///         loan's creation in the same call (#3851: an argument, never
+    ///         stored). Zero when no fee was charged (a rental, a sale vehicle,
+    ///         a zero fee).
+    /// @dev    Built only by `OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver`
+    ///         and carried to loan creation in the fill's `chargeLoanId` and
+    ///         `integrator`.
+    ///         Replaces the stored charge loan id and the stored pending
+    ///         integrator.
+    struct Charge {
+        /// The loan id the charge's settlement events named (the next loan
+        /// id when the fee was charged). Loan creation refuses any other id.
+        uint256 loanId;
+        /// The integrator named on the accept being charged, or zero.
+        address integrator;
+    }
+
     /// @notice The agreed figures of one fill, from the step that agreed it
     ///         to the steps that open the loan. Replaces the stored match
     ///         figures and the stored lender-offer id a match used to write
@@ -57,6 +74,13 @@ library LibCarried {
         /// the Diamond; zero when the accept's own caller is the taker, and
         /// on a match.
         address taker;
+        /// The loan id the accept's initiation-fee charge named ({Charge}),
+        /// zero when no fee was charged. Written only by the accept, after
+        /// its charge; the accept clears it (and `integrator`) on entry, so
+        /// no builder can supply either.
+        uint256 chargeLoanId;
+        /// The integrator the accept's charge settled for ({Charge}), or zero.
+        address integrator;
     }
 
     /// @notice The two figures of a fill the origination rate reads

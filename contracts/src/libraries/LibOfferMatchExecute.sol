@@ -400,7 +400,9 @@ library LibOfferMatchExecute {
             counterparty: s.offers[lenderOfferId].creator,
             matcher: matcher,
             lenderOfferId: lenderOfferId,
-            taker: address(0)
+            taker: address(0),
+            chargeLoanId: 0,
+            integrator: address(0)
         });
 
         // T-407-C (#566) — decrement the lender's offer-principal lock

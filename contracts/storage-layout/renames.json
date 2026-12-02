@@ -752,6 +752,22 @@
       "from": "matchLenderAuthOfferId",
       "to": "retiredMatchLenderAuthOfferId",
       "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 751,
+      "offset": 0,
+      "from": "acceptIntegratorPending",
+      "to": "retiredAcceptIntegratorPending",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the acceptance charge now hands this value to the loan's creation as an argument (LibCarried.Charge) and never stores it. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 752,
+      "offset": 0,
+      "from": "acceptChargeLoanId",
+      "to": "retiredAcceptChargeLoanId",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the acceptance charge now hands this value to the loan's creation as an argument (LibCarried.Charge) and never stores it. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }
