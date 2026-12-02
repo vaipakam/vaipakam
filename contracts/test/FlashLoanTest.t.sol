@@ -17,6 +17,12 @@ import {LibFillLock} from "../src/libraries/LibFillLock.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
+import {LibTerms} from "../src/libraries/LibTerms.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /**
@@ -57,6 +63,10 @@ contract FlashLoanTest is InstantMarketBase {
         super.setUp();
         vm.prank(owner);
         FlashLoanFacet(address(diamond)).setFlashLendingEnabled(true);
+        // The ceiling starts at 0 (#4150). The fee tests below run at a raised
+        // ceiling; the zero-fee tests set it back to 0 themselves.
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(100);
         lender3 = _newParty("flashLender3");
         ERC20Mock(mockERC20).mint(address(this), 1_000_000 ether);
     }
@@ -504,13 +514,14 @@ contract FlashLoanTest is InstantMarketBase {
         assertEq(bal, 1_000 ether);
     }
 
-    function test_feeOutsideBounds_refused() public {
+    function test_feeAboveCeiling_refused_zeroAdmitted() public {
         vm.prank(lender2);
-        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 0, 1, 100));
-        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 0, true, type(uint64).max);
-        vm.prank(lender2);
-        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 101, 1, 100));
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 101, 0, 100));
         FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 101, true, type(uint64).max);
+        _consent(lender2, 0);
+        (bool on, uint16 fee,,) = FlashLoanFacet(address(diamond)).getFlashConsent(lender2, mockERC20);
+        assertTrue(on, "a zero fee is a valid consent");
+        assertEq(fee, 0);
     }
 
     // ─── Consent under a pause: off stays open, on waits ───────────────────
@@ -535,6 +546,194 @@ contract FlashLoanTest is InstantMarketBase {
         _consent(lender2, 30);
         (on,,,) = FlashLoanFacet(address(diamond)).getFlashConsent(lender2, mockERC20);
         assertTrue(on);
+    }
+
+    // ─── #4150: zero fee, the ceiling setting, no Terms on the caller ──────
+
+    function _zeroCeiling() internal {
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(0);
+    }
+
+    /// @dev The ceiling setter: the admin only, 0 to 100, an event with the
+    ///      old and the new value, and it starts at 0 in the contract.
+    function test_feeCeiling_setter_boundsRoleEventDefault() public {
+        _zeroCeiling();
+        (, uint16 ceiling, uint16 ceilingMax,) = FlashLoanFacet(address(diamond)).getFlashLendingConfig();
+        assertEq(ceiling, 0);
+        assertEq(ceilingMax, 100);
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("flashFeeCeilingBps"), 101, 0, 100)
+        );
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(101);
+        vm.prank(lender2);
+        vm.expectRevert();
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(10);
+        vm.expectEmit(address(diamond));
+        emit FlashLoanFacet.FlashFeeCeilingSet(0, 40);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(40);
+    }
+
+    /// @dev Test 19a: at the zero ceiling a loan returns exactly the amount,
+    ///      the treasury is unchanged, every vault figure is exact, and a
+    ///      consent asking a fee is refused. One unit lends and repays one unit.
+    function test_zeroCeiling_freeWalk_exactAmountBack_treasuryUnchanged() public {
+        _zeroCeiling();
+        vm.prank(lender2);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 30, 0, 0));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 30, true, type(uint64).max);
+        _flashSlot(lender2, 0, 10_000 ether, 0);
+        _age();
+        assertEq(FlashLoanFacet(address(diamond)).flashFee(mockERC20, 1_000 ether, _one(lender2)), 0, "free");
+        uint256 capBefore = LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20);
+        uint256 freeBefore = _vaultFree(lender2, mockERC20);
+        uint256 vaultBefore = _vaultBal(lender2, mockERC20);
+        uint256 trackedBefore = VaultFactoryFacet(address(diamond)).getTrackedHolding(lender2, mockERC20, 0);
+        uint256 treasuryBefore = ERC20(mockERC20).balanceOf(_treasury());
+        uint256 mineBefore = ERC20(mockERC20).balanceOf(address(this));
+
+        uint256 fee = _flash(1_000 ether, _one(lender2));
+        assertEq(fee, 0, "no fee");
+        assertEq(seenFee, 0, "the callback is told no fee");
+        assertEq(ERC20(mockERC20).balanceOf(address(this)), mineBefore, "the borrower paid nothing");
+        assertEq(ERC20(mockERC20).balanceOf(_treasury()), treasuryBefore, "the treasury is unchanged");
+        assertEq(_vaultBal(lender2, mockERC20), vaultBefore, "the vault holds exactly what it held");
+        assertEq(_vaultFree(lender2, mockERC20), freeBefore, "free balance exact");
+        assertEq(
+            VaultFactoryFacet(address(diamond)).getTrackedHolding(lender2, mockERC20, 0), trackedBefore, "tracked exact"
+        );
+        assertEq(LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20), capBefore);
+
+        // One unit lends and repays one unit.
+        assertEq(_flash(1, _one(lender2)), 0, "one unit, no fee");
+        assertEq(_vaultBal(lender2, mockERC20), vaultBefore);
+        _assertLockClear();
+    }
+
+    /// @dev At zero fee a repayment one unit short still reverts the loan.
+    function test_zeroCeiling_shortRepay_refused() public {
+        _zeroCeiling();
+        _flashSlot(lender2, 0, 10_000 ether, 0);
+        _age();
+        uint256 vaultBefore = _vaultBal(lender2, mockERC20);
+        mode = Mode.RepayShort;
+        vm.expectRevert();
+        _flash(1_000 ether, _one(lender2));
+        assertEq(_vaultBal(lender2, mockERC20), vaultBefore);
+        _assertLockClear();
+    }
+
+    /// @dev At zero fee a repayment that loses part of itself on the way (a
+    ///      token charging its sender on transfer) is refused.
+    function test_zeroCeiling_feeOnTransferRepay_refused() public {
+        _zeroCeiling();
+        _flashSlot(lender2, 0, 10_000 ether, 0);
+        _age();
+        FeeOnTransferERC20Mock fot = new FeeOnTransferERC20Mock("F", "F", 18);
+        vm.etch(mockERC20, address(fot).code);
+        FeeOnTransferERC20Mock(mockERC20).setFeeBps(100);
+        // Only the borrower's transfers are charged: the loan out arrives
+        // whole, the repayment arrives short.
+        FeeOnTransferERC20Mock(mockERC20).setChargedSender(address(this));
+        uint256 vaultBefore = _vaultBal(lender2, mockERC20);
+        vm.expectRevert();
+        _flash(1_000 ether, _one(lender2));
+        assertEq(_vaultBal(lender2, mockERC20), vaultBefore);
+    }
+
+    /// @dev Several free flashes in one transaction leave every vault's
+    ///      balance, lending balance (its lien) and tracked holding exact.
+    function test_zeroCeiling_severalFlashesInOneTx_everyFigureExact() public {
+        _zeroCeiling();
+        _flashSlot(lender2, 0, 3_000 ether, 0);
+        _flashSlot(lender3, 0, 2_000 ether, 0);
+        _age();
+        address[2] memory who = [lender2, lender3];
+        uint256[6] memory before;
+        for (uint256 i; i < 2; ++i) {
+            before[i * 3] = _vaultBal(who[i], mockERC20);
+            before[i * 3 + 1] = LendingBalanceFacet(address(diamond)).getLendingBalance(who[i], mockERC20);
+            before[i * 3 + 2] = VaultFactoryFacet(address(diamond)).getTrackedHolding(who[i], mockERC20, 0);
+        }
+        uint256 treasuryBefore = ERC20(mockERC20).balanceOf(_treasury());
+        uint256 mineBefore = ERC20(mockERC20).balanceOf(address(this));
+
+        this.flashSeveral(_two(lender2, lender3));
+
+        for (uint256 i; i < 2; ++i) {
+            assertEq(_vaultBal(who[i], mockERC20), before[i * 3], "vault balance exact");
+            assertEq(
+                LendingBalanceFacet(address(diamond)).getLendingBalance(who[i], mockERC20), before[i * 3 + 1], "lien exact"
+            );
+            assertEq(
+                VaultFactoryFacet(address(diamond)).getTrackedHolding(who[i], mockERC20, 0),
+                before[i * 3 + 2],
+                "tracked exact"
+            );
+        }
+        assertEq(ERC20(mockERC20).balanceOf(_treasury()), treasuryBefore, "treasury unchanged");
+        assertEq(ERC20(mockERC20).balanceOf(address(this)), mineBefore, "borrower unchanged");
+    }
+
+    /// @dev Five free loans of odd sizes inside one call (one transaction).
+    function flashSeveral(address[] calldata s) external {
+        require(msg.sender == address(this), "self only");
+        uint256[5] memory sizes = [uint256(1), 7, 2_999 ether + 3, 5_000 ether, 1 ether + 1];
+        for (uint256 i; i < sizes.length; ++i) {
+            require(FlashLoanFacet(address(diamond)).flashLoan(mockERC20, sizes[i], 0, s, "") == 0, "free");
+        }
+    }
+
+    /// @dev Test 19: a caller that never accepted the Terms is served; a
+    ///      flagged caller is refused; on a closing network the caller is
+    ///      refused. The lender's own consent keeps its Terms condition.
+    function test_caller_noTermsServed_flaggedRefused_closingRefused() public {
+        _zeroCeiling();
+        bytes32 tos = keccak256("flash ToS v1");
+        LegalFacet(address(diamond)).publishTos(1, tos);
+        // The lender must accept before consenting; the borrower never does.
+        vm.prank(lender2);
+        vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, lender2, uint32(1)));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 0, true, type(uint64).max);
+        vm.prank(lender2);
+        LegalFacet(address(diamond)).acceptTerms(1, tos);
+        _flashSlot(lender2, 0, 1_000 ether, 0);
+        _age();
+        assertFalse(LegalFacet(address(diamond)).isTermsCurrent(address(this)), "the caller never accepted");
+        assertEq(_flash(100 ether, _one(lender2)), 0, "served without the Terms");
+
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(address(this), true);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, address(this)));
+        _flash(100 ether, _one(lender2));
+        m.setFlagged(address(this), false);
+
+        LegalFacet(address(diamond)).setNetworkClosing(true);
+        (, uint64 since) = LegalFacet(address(diamond)).getNetworkClosing();
+        vm.expectRevert(abi.encodeWithSelector(LibTerms.NetworkClosing.selector, since));
+        _flash(100 ether, _one(lender2));
+    }
+
+    /// @dev After the ceiling is raised an old free consent still lends at
+    ///      zero and a new consent lends at its own fee; lowering the ceiling
+    ///      lowers what a priced consent charges.
+    function test_ceilingRaised_oldConsentStaysFree_newAtOwnFee_loweredCaps() public {
+        _zeroCeiling();
+        _flashSlot(lender2, 0, 1_000 ether, 0);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(50);
+        _flashSlot(lender3, 0, 1_000 ether, 50);
+        _age();
+        assertEq(_flash(1_000 ether, _one(lender2)), 0, "the old consent stays free");
+        assertEq(_flash(1_000 ether, _one(lender3)), 5 ether, "the new consent at its own 50 bps");
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(10);
+        assertEq(_flash(1_000 ether, _one(lender3)), 1 ether, "the lowered ceiling caps the draw");
+        _zeroCeiling();
+        assertEq(_flash(1_000 ether, _one(lender3)), 0, "at zero every draw is free");
     }
 
     // ─── The source maximum at its ceiling ─────────────────────────────────

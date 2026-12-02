@@ -108,14 +108,16 @@ contract VaultOutsideCalls {
     /**
      * @notice #3748 — lend `amount` of `asset` to `receiver`, run the
      *         Diamond's `flashContinue()`, then require this vault to hold at
-     *         least its opening balance plus `fee`.
+     *         least its opening balance plus `fee`. A `fee` of zero (#4150)
+     *         still requires the whole amount back: the vault ends holding at
+     *         least what it held.
      * @dev    The receiver must be a contract and not this vault, the Diamond
      *         or the asset, and must see its balance rise by the whole
      *         `amount` (a token that takes a fee on transfer fails here). The
      *         continuation is always this vault's own Diamond, never an
      *         address a caller supplies.
      * @return gained What this vault's balance rose by over the call (at
-     *         least `fee`).
+     *         least `fee`; zero on a free draw repaid exactly).
      */
     function flashOut(address asset, uint256 amount, uint256 fee, address receiver)
         external
@@ -124,7 +126,7 @@ contract VaultOutsideCalls {
         if (address(this) == SELF) revert NotDelegateCall();
         address diamond = IOutsideCallsVaultSelf(address(this)).vaultDiamond();
         if (
-            amount == 0 || fee == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
+            amount == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
                 || receiver == asset
         ) revert FlashOutcomeRefused();
         IERC20 token = IERC20(asset);

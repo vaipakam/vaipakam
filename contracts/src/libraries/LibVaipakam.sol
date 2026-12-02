@@ -1913,14 +1913,15 @@ library LibVaipakam {
     }
 
     /// @dev #3748 — flash lending's governed settings. `enabled` is the
-    ///      master switch (off by default). `minFeeBps` / `maxFeeBps` bound a
-    ///      lender's fee (0 = the defaults, 1 and 100). `maxSources` bounds the
-    ///      lenders one flash loan may name (0 = the instant market's fill
-    ///      bound). Written only by `FlashLoanFacet`'s ADMIN setters.
+    ///      master switch (off in the contract; the launch configuration
+    ///      switches it on, #4150). `feeCeilingBps` is the ceiling on a
+    ///      lender's fee, as stored (0, its default, means every draw is free;
+    ///      at most 100). `maxSources` bounds the lenders one flash loan may
+    ///      name (0 = the instant market's fill bound). Written only by
+    ///      `FlashLoanFacet`'s ADMIN setters.
     struct FlashLendingConfig {
         bool enabled;
-        uint16 minFeeBps;
-        uint16 maxFeeBps;
+        uint16 feeCeilingBps;
         uint8 maxSources;
     }
 

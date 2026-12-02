@@ -1773,7 +1773,7 @@ contract HelperTest {
     function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](12);
         selectors[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
-        selectors[1] = FlashLoanFacet.setFlashFeeBounds.selector;
+        selectors[1] = FlashLoanFacet.setFlashFeeCeiling.selector;
         selectors[2] = FlashLoanFacet.setFlashMaxSources.selector;
         selectors[3] = FlashLoanFacet.setFlashAssetOff.selector;
         selectors[4] = FlashLoanFacet.getFlashLendingConfig.selector;

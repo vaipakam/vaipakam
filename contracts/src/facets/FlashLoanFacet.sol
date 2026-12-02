@@ -57,9 +57,12 @@ interface IVaultFlashOut {
  *         against vaults that are out of balance. The lock and the reentrancy
  *         guard are both held to the end of {flashLoan}.
  *
- *         The fee: the platform takes the yield fee's share (at the rate in
- *         force) through the fee host, from the vault, measured; the rest is
- *         the owner's free balance (the payout rule). No reward, integrator or
+ *         The fee: the lower of the lender's own fee and the ceiling in
+ *         force, which is 0 until governance raises it (#4150), so every draw
+ *         is free for now. On a fee above zero the platform takes the yield
+ *         fee's share (at the rate in force) through the fee host, from the
+ *         vault, measured; the rest is the owner's free balance (the payout
+ *         rule). A free draw makes no fee-host call. No reward, integrator or
  *         inviter share. No slot's capital, no lien and no market-ledger
  *         figure moves.
  */
@@ -67,11 +70,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
 
     /// @notice The value the borrower's callback must return.
     bytes32 internal constant CALLBACK_SUCCESS = keccak256("ERC3156FlashBorrower.onFlashLoan");
-    /// @notice A lender fee's default bounds, and the hard ceiling of the upper
-    ///         bound governance may set.
-    uint16 internal constant DEFAULT_MIN_FEE_BPS = 1;
-    uint16 internal constant DEFAULT_MAX_FEE_BPS = 100;
-    uint16 internal constant FEE_BPS_CEILING = 1000;
+    /// @notice The highest the ceiling on a lender's fee may be set (#4150).
+    ///         The ceiling itself defaults to 0: every draw is free until a
+    ///         governed change raises it.
+    uint16 internal constant FEE_CEILING_MAX_BPS = 100;
     /// @notice The sources bound's default and its governance range.
     uint8 internal constant DEFAULT_MAX_SOURCES = 8;
     uint8 internal constant MIN_MAX_SOURCES = 2;
@@ -91,7 +93,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     /// @notice A lender set or changed its flash consent for one asset.
     event FlashConsentSet(address indexed lender, address indexed lendingAsset, bool on, uint16 feeBps);
     event FlashLendingEnabledSet(bool enabled);
-    event FlashFeeBoundsSet(uint16 minFeeBps, uint16 maxFeeBps);
+    /// @notice The ceiling on a lender's fee changed (#4150).
+    event FlashFeeCeilingSet(uint16 oldCeilingBps, uint16 newCeilingBps);
     event FlashMaxSourcesSet(uint8 maxSources);
     event FlashAssetOffSet(address indexed asset, bool off);
 
@@ -117,7 +120,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     /// @notice `flashContinue` came from a caller the open plan does not
     ///         expect, or no plan is open.
     error FlashContinueRefused();
-    /// @notice The fee is outside the governed bounds.
+    /// @notice The consent asks a fee outside the range the platform allows:
+    ///         0 up to the ceiling in force (#4150).
     error FlashFeeOutOfRange(uint16 feeBps, uint16 minFeeBps, uint16 maxFeeBps);
     /// @notice An aggregator adapter may not give the consent: its lending
     ///         balance belongs to an outside principal.
@@ -139,19 +143,19 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         emit FlashLendingEnabledSet(enabled);
     }
 
-    /// @notice Set the bounds of a lender's fee: 1 <= min <= max <= 1,000 bps.
-    ///         Existing consents keep the fee they set.
-    function setFlashFeeBounds(uint16 minFeeBps, uint16 maxFeeBps)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        if (minFeeBps == 0 || minFeeBps > maxFeeBps || maxFeeBps > FEE_BPS_CEILING) {
-            revert IVaipakamErrors.ParameterOutOfRange("flashFeeBps", maxFeeBps, 1, FEE_BPS_CEILING);
+    /// @notice Set the ceiling on a lender's fee, 0 to 100 bps (#4150). It
+    ///         starts at 0, so every draw is free. A consent keeps the fee its
+    ///         owner set, and a draw charges the lower of that fee and the
+    ///         ceiling in force, so raising the ceiling never raises an
+    ///         existing consent's price, and lowering it lowers every draw.
+    function setFlashFeeCeiling(uint16 ceilingBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        if (ceilingBps > FEE_CEILING_MAX_BPS) {
+            revert IVaipakamErrors.ParameterOutOfRange("flashFeeCeilingBps", ceilingBps, 0, FEE_CEILING_MAX_BPS);
         }
         LibVaipakam.FlashLendingConfig storage c = LibVaipakam.storageSlot().flashCfg;
-        c.minFeeBps = minFeeBps;
-        c.maxFeeBps = maxFeeBps;
-        emit FlashFeeBoundsSet(minFeeBps, maxFeeBps);
+        uint16 old = c.feeCeilingBps;
+        c.feeCeilingBps = ceilingBps;
+        emit FlashFeeCeilingSet(old, ceilingBps);
     }
 
     /// @notice Set the most sources one flash loan may name (2 to 16).
@@ -172,15 +176,17 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         emit FlashAssetOffSet(asset, off);
     }
 
-    /// @notice Flash lending's settings, defaults resolved.
+    /// @notice Flash lending's settings, defaults resolved: the master
+    ///         switch, the ceiling on a lender's fee in force (0 = every draw
+    ///         is free), the highest that ceiling may be set, and the most
+    ///         sources one loan may name.
     function getFlashLendingConfig()
         external
         view
-        returns (bool enabled, uint16 minFeeBps, uint16 maxFeeBps, uint8 maxSources)
+        returns (bool enabled, uint16 feeCeilingBps, uint16 feeCeilingMaxBps, uint8 maxSources)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        (minFeeBps, maxFeeBps) = _feeBounds(s);
-        return (s.flashCfg.enabled, minFeeBps, maxFeeBps, _maxSources(s));
+        return (s.flashCfg.enabled, s.flashCfg.feeCeilingBps, FEE_CEILING_MAX_BPS, _maxSources(s));
     }
 
     /// @notice Whether `asset` may be flash-lent now: the feature is on, the
@@ -201,8 +207,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///         Lend form's batch (`MulticallFacet.multicall` keeps the caller).
     /// @dev    Turning it on needs: flash lending on, the risk and terms
     ///         consent, an unflagged lender who may open commitments and is
-    ///         current on the Terms, a flash-eligible asset, a fee inside the
-    ///         governed bounds, and a lender that is not an aggregator
+    ///         current on the Terms, a flash-eligible asset, a fee no higher than
+    ///         the ceiling in force (#4150; 0 while the ceiling is 0), and a lender that is not an aggregator
     ///         adapter. No slot has to be active and the instant-market
     ///         consents are not needed. Turning it off is always open, a
     ///         pause included, and takes effect at once: only turning it on
@@ -230,8 +236,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             LibTerms.requireMayOpen(msg.sender);
             if (s.isAggregatorAdapter[msg.sender]) revert FlashAdapterLender();
             if (!_assetEligible(s, lendingAsset)) revert FlashAssetNotEligible(lendingAsset);
-            (uint16 lo, uint16 hi) = _feeBounds(s);
-            if (feeBps < lo || feeBps > hi) revert FlashFeeOutOfRange(feeBps, lo, hi);
+            uint16 ceiling = s.flashCfg.feeCeilingBps;
+            if (feeBps > ceiling) revert FlashFeeOutOfRange(feeBps, 0, ceiling);
         } else {
             feeBps = 0;
         }
@@ -266,8 +272,12 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
      * @dev    A lender without a usable consent, asking more than
      *         `maxFeeBps`, blocked, or with no lending balance is skipped and
      *         reported. A lender named twice, the caller named, or lenders that
-     *         together give less than `amount`, revert. Each source's fee is
-     *         rounded up, so no draw is free. While the loan is out nothing
+     *         together give less than `amount`, revert. A source's fee rate
+     *         is the lower of its consent's fee and the ceiling in force
+     *         (#4150); a rate above zero is rounded up to at least one unit,
+     *         and a zero rate charges nothing and books nothing. The caller is
+     *         screened for sanctions and the network must not be closing; it
+     *         is not asked for the Terms (#4150: a borrower is a contract). While the loan is out nothing
      *         else may enter the Diamond, so the money cannot be used on the
      *         platform in the same transaction. That includes reads: every
      *         call into the Diamond during the callback, a view included,
@@ -287,8 +297,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         if (!s.flashCfg.enabled) revert FlashLendingDisabled();
         LibFacet.requireAssetNotPaused(asset);
         LibVaipakam._assertNotSanctioned(msg.sender);
-        // The opening rule: the network is open, then the caller is current.
-        LibTerms.requireMayOpen(msg.sender);
+        // #4150 — the closing part of the opening rule only: a borrower is a
+        // contract and is not asked for the Terms. The lender's own consent
+        // keeps the Terms condition ({setFlashConsent}, {_source}).
+        LibTerms.requireNetworkOpen(s);
         if (msg.sender.code.length == 0) revert FlashReceiverNotContract();
 
         (uint256[] memory take, uint256[] memory fees, bytes4[] memory skips, uint256 got) =
@@ -426,13 +438,17 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             uint256 want = amount - got;
             uint256 t = avail < want ? avail : want;
             take[i] = t;
-            fees[i] = (t * feeBps + 9999) / 10_000;
+            // A zero rate is free; a rate above zero rounds up, so it never
+            // charges nothing (#4150).
+            fees[i] = feeBps == 0 ? 0 : (t * feeBps + 9999) / 10_000;
             got += t;
         }
     }
 
     /// @dev One lender: consented, aged, within the fee limit, may lend, and
-    ///      its lending balance.
+    ///      its lending balance. Its rate is the lower of the consent's fee
+    ///      and the ceiling in force (#4150), so lowering the ceiling lowers
+    ///      every draw and raising it never raises an old consent's price.
     function _source(LibVaipakam.Storage storage s, address asset, address lender, uint16 maxFeeBps)
         private
         view
@@ -444,6 +460,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             return (FlashSkipConsentTooFresh.selector, 0, 0);
         }
         feeBps = c.feeBps;
+        uint16 ceiling = s.flashCfg.feeCeilingBps;
+        if (feeBps > ceiling) feeBps = ceiling;
         if (feeBps > maxFeeBps) return (FlashSkipFeeAboveLimit.selector, 0, 0);
         if (
             !s.protocolCfg.lenderIntentEnabled || s.isAggregatorAdapter[lender]
@@ -491,7 +509,11 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             LibVaipakam.recordVaultDeposit(lender, asset, gained);
             uint256 platform = (fee * shareBps) / 10_000;
             emit FlashLoanSource(lender, asset, amt, fee - platform, platform);
-            LibFacet.vaultFeeToTreasury(lender, asset, platform, LibFeeFloor.interest(fee, shareBps));
+            // #4150 — a free draw makes no call to the fee host: nothing is
+            // pulled, accrued or announced for a zero fee.
+            if (fee != 0) {
+                LibFacet.vaultFeeToTreasury(lender, asset, platform, LibFeeFloor.interest(fee, shareBps));
+            }
             // The rest of the rise (the lender's part, and any surplus a
             // plain transfer added during the call) is the lender's free
             // balance, under the payout rule. The vault measured `gained`
@@ -502,11 +524,6 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
 
     function _assetEligible(LibVaipakam.Storage storage s, address asset) private view returns (bool) {
         return asset != s.vpfiToken && !s.flashAssetOff[asset] && LibRiskAccess._isBlueChip(asset);
-    }
-
-    function _feeBounds(LibVaipakam.Storage storage s) private view returns (uint16 lo, uint16 hi) {
-        lo = s.flashCfg.minFeeBps == 0 ? DEFAULT_MIN_FEE_BPS : s.flashCfg.minFeeBps;
-        hi = s.flashCfg.maxFeeBps == 0 ? DEFAULT_MAX_FEE_BPS : s.flashCfg.maxFeeBps;
     }
 
     function _maxSources(LibVaipakam.Storage storage s) private view returns (uint8) {

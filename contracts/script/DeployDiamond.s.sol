@@ -3327,7 +3327,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getFlashLoanFacetSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](12);
         s[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
-        s[1] = FlashLoanFacet.setFlashFeeBounds.selector;
+        s[1] = FlashLoanFacet.setFlashFeeCeiling.selector;
         s[2] = FlashLoanFacet.setFlashMaxSources.selector;
         s[3] = FlashLoanFacet.setFlashAssetOff.selector;
         s[4] = FlashLoanFacet.getFlashLendingConfig.selector;
