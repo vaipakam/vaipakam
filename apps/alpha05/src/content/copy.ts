@@ -846,7 +846,7 @@ export const copy = {
     ),
     notBorrower: B('Only the holder of the borrower position can add collateral to this loan.'),
     rental: B('A rental has no collateral to add to.'),
-    assetPaused: A('Governance has paused the collateral token on this network, so the protocol takes no top-up of it for now.'),
+    assetPaused: A('The collateral token is paused on this network, so the protocol takes no top-up of it for now.'),
     illiquid: A('The protocol takes a top-up only for collateral it prices, and it does not price this token now.'),
     illiquidBoth: A('The protocol takes a top-up, or lets collateral be taken back, only for collateral it prices, and it does not price this token now.'),
     formTitle: B('How much collateral to add'),

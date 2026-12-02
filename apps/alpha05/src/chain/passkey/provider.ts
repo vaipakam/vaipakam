@@ -37,7 +37,14 @@ export { PasskeyRefusal };
 export class AccountNotVerified extends PasskeyRefusal {
   readonly refusal: AccountRefusal;
   constructor(chainId: number, refusal: AccountRefusal) {
-    super(`The passkey account on this network (chain ${chainId}) did not pass the app's check (${refusal.why}), so nothing was signed.`);
+    super(
+      // No code yet: the account is created by its setup on this network
+      // (the step that also creates its vault), and nothing it signs could
+      // be checked by a contract before then (#4203).
+      refusal.why === 'no-account'
+        ? `The passkey account is not set up on this network (chain ${chainId}) yet, so nothing was signed. Finish setting up the account first: on this network, send its address a little of the network's coin, then choose “Find my account with a passkey” in the passkey sign-in to complete the setup.`
+        : `The passkey account on this network (chain ${chainId}) did not pass the app's check (${refusal.why}), so nothing was signed.`,
+    );
     this.name = 'AccountNotVerified';
     this.refusal = refusal;
   }
