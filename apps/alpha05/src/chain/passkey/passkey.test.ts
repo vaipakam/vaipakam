@@ -3,7 +3,7 @@ import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem
 import { bundlerRoutes } from './bundler';
 import { NoConfirmation } from './confirm';
 import { withOperationSlot } from './slot';
-import { createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
+import { AccountNotVerified, createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SAFE_ABI, SHARED_SIGNER_ABI } from './published';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertOperationCall, assertOwnerChangeCall, clientDataFields, operationCallData, ownerChangeCallData, RefusedOperation } from './safeOp';
@@ -371,5 +371,15 @@ describe('one operation at a time per account, across paths (#4217)', () => {
     await expect(withOperationSlot(acct, () => quiet as never, async () => 'next')).rejects.toThrow(/not on chain yet/);
     const later = { getBlock: async () => ({ number: 20n, timestamp: 300n }), getLogs: async () => [] };
     expect(await withOperationSlot(acct, () => later as never, async () => 'next')).toBe('next');
+  });
+});
+
+describe('an account not yet created on a network (#4203)', () => {
+  it('asks to finish the setup first, and names no other refusal', () => {
+    const e = new AccountNotVerified(84532, { why: 'no-account' });
+    expect(e.message).toMatch(/not set up on this network/);
+    expect(e.message).toMatch(/Finish setting up the account first/);
+    expect(e.message).not.toMatch(/no-account/);
+    expect(new AccountNotVerified(84532, { why: 'key' }).message).toMatch(/did not pass the app's check \(key\)/);
   });
 });
