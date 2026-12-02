@@ -116,7 +116,10 @@ parts, the room left in the tightest bucket is converted back to a token amount
 at the same price, rounded down, and the row keeps the rest. A price not
 answered Ok makes the movement wait, as the meter already requires; the escape
 withdrawal, which may run without a price, empties the buckets it touches as it
-saturates the meter. An ERC-20 with no price has no value bucket. Where
+saturates the meter. A treasury or incentive movement, which is counted but
+never held (section 3), is never made to wait for a price either: without an
+Ok price it completes and empties the platform bucket for that asset, so the
+line stays conservative and the payment stays unblockable. An ERC-20 with no price has no value bucket. Where
 governance sets the optional unit entry for an asset, that is one more bucket
 in the asset's base units, which needs no price and binds beside the value
 buckets. The NFT bucket counts ids and needs no price.
