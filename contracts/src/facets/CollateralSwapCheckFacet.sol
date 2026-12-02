@@ -45,7 +45,9 @@ import {RiskFacet} from "./RiskFacet.sol";
  *         asset, the new asset) with the swap-in consent on, and the loan
  *         meeting that slot's terms as if it were opened now
  *         ({LibSlotAsNew}, the rule the takeover reads). No capital leaves
- *         the slot, so its exposure is not charged.
+ *         the slot's lending balance. A loan a slot holds moves to the
+ *         consenting slot with the swap, so it must fit that slot's exposure;
+ *         a loan no slot holds stays held by none.
  */
 contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     /// @notice Why a loan is busy for a swap ({CollateralSwapLoanBusy}).
@@ -320,6 +322,13 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         (bool termFits, uint256 maturity, uint256 floorBps) = LibSlotAsNew.termAndFloor(intent, loan);
         if (!termFits) revert SwapInTermPastSlot(maturity);
         if (loan.interestRateBps < floorBps) revert SwapInRateBelowSlot(loan.interestRateBps, floorBps);
+        // A loan a slot holds joins the consenting slot on the swap, so it
+        // must fit that slot's exposure, as a takeover into it would.
+        if (
+            s.intentOrigin[loan.id].owner != address(0)
+                && s.lenderIntentLivePrincipal[lender][loan.principalAsset][newAsset][slot] + loan.principal
+                    > intent.maxExposure
+        ) revert LibIntentFill.LenderIntentExposureExceeded();
         // The calm-price check every fill of a slot runs (on unless the
         // slot's owner switched it off).
         OfferPriceGuardFacet(address(this)).requireIntentPairCalm(lender, loan.principalAsset, newAsset, slot);

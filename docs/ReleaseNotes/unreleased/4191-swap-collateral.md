@@ -15,7 +15,10 @@ lending asset and the new collateral. The loan must then meet that slot's
 terms as if it were opened now: its rate, its term, its lifecycle settings,
 the calm-price check and, after the swap, the slot's loan-to-value ceiling.
 The consent waits the same settling time as the slot's terms, and setting the
-slot again or cancelling it clears the consent. No money leaves the slot.
+slot again or cancelling it clears the consent. No money leaves the slot's
+lending balance. A loan that an Auto-lend slot holds moves to the consenting
+slot with the swap, so it counts toward that slot's amount and exposure
+limits, and it must fit them; a loan no slot holds stays held by none.
 
 After the swap the loan is checked as a new loan on the new collateral: its
 collateral stamps (the liquidation threshold, the opening cap, the

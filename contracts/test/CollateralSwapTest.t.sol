@@ -22,6 +22,35 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {PartialFillSwapAdapter} from "./mocks/PartialFillSwapAdapter.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
+import {LibAdvance} from "../src/libraries/LibAdvance.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+
+/// @dev Test-only writes for loan states no short flow reaches, cut into the
+///      test Diamond by {CollateralSwapTest._hooks}.
+contract CollateralSwapTestHooks {
+    function setCommitHash(uint256 loanId, bytes32 h) external {
+        LibVaipakam.storageSlot().intentCommits[loanId].orderHash = h;
+    }
+
+    function openAdvance(uint256 loanId) external {
+        LibVaipakam.storageSlot().advances[loanId].open = true;
+    }
+
+    function pairListHas(address principalAsset, address collateralAsset, uint256 loanId)
+        external
+        view
+        returns (bool)
+    {
+        return LibVaipakam.storageSlot().assetPairActiveLoanIdsPos[principalAsset][collateralAsset][loanId] != 0;
+    }
+}
 
 /**
  * @title  CollateralSwapTest
@@ -73,9 +102,13 @@ contract CollateralSwapTest is InstantMarketBase {
     }
 
     function _newPairSlot(address who, uint256 rateBps, bool consent) internal {
+        _newPairSlotSized(who, rateBps, PRINCIPAL, consent);
+    }
+
+    function _newPairSlotSized(address who, uint256 rateBps, uint256 maxExposure, bool consent) internal {
         vm.prank(who);
         LenderIntentFacet(address(diamond)).setLenderIntent(
-            mockERC20, newColl, 0, PRINCIPAL, rateBps, MAX_INIT_LTV_BPS,
+            mockERC20, newColl, 0, maxExposure, rateBps, MAX_INIT_LTV_BPS,
             TERM, MIN_FILL, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
         if (consent) {
@@ -92,6 +125,24 @@ contract CollateralSwapTest is InstantMarketBase {
 
     function _mockLtv(uint256 ltv) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(ltv));
+    }
+
+    CollateralSwapTestHooks internal hooksImpl;
+
+    /// @dev The test-only write facet, cut once.
+    function _hooks() internal returns (CollateralSwapTestHooks h) {
+        h = CollateralSwapTestHooks(address(diamond));
+        if (address(hooksImpl) != address(0)) return h;
+        hooksImpl = new CollateralSwapTestHooks();
+        bytes4[] memory sels = new bytes4[](3);
+        sels[0] = CollateralSwapTestHooks.setCommitHash.selector;
+        sels[1] = CollateralSwapTestHooks.openAdvance.selector;
+        sels[2] = CollateralSwapTestHooks.pairListHas.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(hooksImpl), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sels
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }
 
     function _calls() internal view returns (LibSwap.AdapterCall[] memory calls) {
@@ -353,6 +404,160 @@ contract CollateralSwapTest is InstantMarketBase {
         // below any floor.
         adapter.setOutputMultiplierBps(5_000);
         _expectSwapRevert(taker, loanId, abi.encodeWithSelector(CollateralSwapFacet.CollateralSwapAllRoutesFailed.selector));
+    }
+
+    // ─── The slot record moves with the loan ─────────────────────────
+
+    /// @dev A loan a slot holds leaves the old pair's slot and joins the
+    ///      consenting slot: the old slot's live figure falls to zero, the
+    ///      new slot's rises by the principal, the pair list and the pair
+    ///      ledger follow the loan, and the slot figure and Lent agree.
+    function test_slotHeldLoanMovesToTheConsentingSlot() public {
+        uint256 loanId = _open(true);
+        (,, uint256 oldLiveBefore) = MarketLedgerFacet(address(diamond)).getSlotLedger(lender, mockERC20, mockCollateralERC20, 0);
+        assertEq(oldLiveBefore, PRINCIPAL, "held by the old slot");
+        CollateralSwapTestHooks h = _hooks();
+        assertTrue(h.pairListHas(mockERC20, mockCollateralERC20, loanId), "listed under the old pair");
+
+        _swap(taker, loanId);
+
+        (,, uint256 oldLive) = MarketLedgerFacet(address(diamond)).getSlotLedger(lender, mockERC20, mockCollateralERC20, 0);
+        (,, uint256 newLive) = MarketLedgerFacet(address(diamond)).getSlotLedger(lender, mockERC20, newColl, 0);
+        assertEq(oldLive, 0, "the old slot no longer holds it");
+        assertEq(newLive, PRINCIPAL, "the consenting slot holds it");
+        (, uint256 fromSlots,) = MarketLedgerFacet(address(diamond)).getPairLedger(mockERC20, newColl);
+        assertEq(fromSlots, newLive, "Lent from slots on the pair matches the slot figure");
+        assertFalse(h.pairListHas(mockERC20, mockCollateralERC20, loanId), "off the old pair list");
+        assertTrue(h.pairListHas(mockERC20, newColl, loanId), "on the new pair list");
+    }
+
+    /// @dev The consenting slot's exposure limit counts the loan it takes.
+    function test_refusedWhenTheLoanDoesNotFitTheSlotsExposure() public {
+        uint256 loanId = _open(false);
+        _newPairSlotSized(lender, 500, PRINCIPAL - 1, true);
+        _ageBoth();
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibIntentFill.LenderIntentExposureExceeded.selector));
+    }
+
+    // ─── Paused assets ───────────────────────────────────────────────
+
+    function test_refusedWhenAnyAssetIsPaused() public {
+        uint256 loanId = _open(true);
+        address[3] memory assets = [newColl, mockCollateralERC20, mockERC20];
+        for (uint256 i; i < 3; i++) {
+            AdminFacet(address(diamond)).pauseAsset(assets[i]);
+            _expectSwapRevert(taker, loanId, abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, assets[i]));
+            AdminFacet(address(diamond)).unpauseAsset(assets[i]);
+        }
+        _swap(taker, loanId);
+    }
+
+    // ─── A loan already in another step ──────────────────────────────
+
+    function test_refusedForEachBusyReason() public {
+        uint256 loanId = _open(true);
+        TestMutatorFacet m = TestMutatorFacet(address(diamond));
+        CollateralSwapTestHooks h = _hooks();
+
+        m.setLoanToOffsetOfferIdRaw(loanId, 77);
+        _expectBusy(loanId, 1);
+        m.setLoanToOffsetOfferIdRaw(loanId, 0);
+
+        m.setPrepayListingOrderHash(loanId, keccak256("listing"));
+        _expectBusy(loanId, 2);
+        m.setPrepayListingOrderHash(loanId, bytes32(0));
+
+        h.setCommitHash(loanId, keccak256("commit"));
+        _expectBusy(loanId, 3);
+        h.setCommitHash(loanId, bytes32(0));
+
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RefinanceFacet.getRefinanceRequest.selector, loanId),
+            abi.encode(uint256(77), true)
+        );
+        _expectBusy(loanId, 4);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RefinanceFacet.getRefinanceRequest.selector, loanId),
+            abi.encode(uint256(0), false)
+        );
+
+        m.setLoanToSaleOfferIdRaw(loanId, 77);
+        _expectBusy(loanId, 5);
+        m.setLoanToSaleOfferIdRaw(loanId, 0);
+    }
+
+    function _expectBusy(uint256 loanId, uint8 reason) internal {
+        _expectSwapRevert(
+            taker, loanId, abi.encodeWithSelector(CollateralSwapCheckFacet.CollateralSwapLoanBusy.selector, loanId, reason)
+        );
+    }
+
+    function test_refusedWhileAnAdvanceIsOpen() public {
+        uint256 loanId = _open(true);
+        _hooks().openAdvance(loanId);
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, loanId));
+    }
+
+    // ─── Protected and flagged parties ───────────────────────────────
+
+    function test_refusedForAHolderUnderTheLock() public {
+        uint256 loanId = _open(true);
+        vm.prank(taker);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, taker));
+    }
+
+    function test_refusedForAFlaggedCallerOrLender() public {
+        uint256 loanId = _open(true);
+        MockSanctionsList list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+
+        list.setFlagged(taker, true);
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, taker));
+        list.setFlagged(taker, false);
+
+        list.setFlagged(lender, true);
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+    }
+
+    // ─── A period due ────────────────────────────────────────────────
+
+    function test_refusedWhileAPeriodIsDue() public {
+        uint256 loanId = _open(true);
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
+        l.lastPeriodicInterestSettledAt = uint64(l.startTime);
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        // The period ends with the term: at the due date itself, not past it.
+        vm.warp(l.startTime + 30 days);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectPartialRevert(CollateralSwapCheckFacet.CollateralSwapPeriodDue.selector);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+    }
+
+    // ─── The re-stamp ────────────────────────────────────────────────
+
+    /// @dev The discount tier is re-read on the new asset: a new asset with
+    ///      no close-out tier clears the old asset's stamp.
+    function test_restampClearsTheDiscountTier() public {
+        uint256 loanId = _open(true);
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.liqDiscountTierAtInit = 2;
+        l.liqDiscountBpsAtInit = 300;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, newColl),
+            abi.encode(uint8(0))
+        );
+        _swap(taker, loanId);
+        LibVaipakam.Loan memory afterLoan = _loan(loanId);
+        assertEq(afterLoan.liqDiscountTierAtInit, 0, "tier cleared");
+        assertEq(afterLoan.liqDiscountBpsAtInit, 0, "discount cleared");
     }
 
     // ─── The preview ─────────────────────────────────────────────────

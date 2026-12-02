@@ -10,6 +10,7 @@ import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -19,6 +20,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {CollateralSwapCheckFacet} from "./CollateralSwapCheckFacet.sol";
+import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 
 /**
@@ -131,7 +133,7 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         LibDelivery.pushExact(newAsset, LibFacet.getOrCreateVault(loan.borrower), out);
         LibVaipakam.recordVaultDeposit(loan.borrower, newAsset, out);
 
-        _rebase(loan, loanId, newAsset, out);
+        _rebase(loan, loanId, newAsset, out, lender, slot);
         CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);
 
         emit CollateralSwapped(
@@ -155,9 +157,9 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     ) external {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        (, uint256 slotMaxLtvBps) = _openFor(loanId, caller, newAsset, slot);
+        (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, caller, newAsset, slot);
         _releaseLien(loanId);
-        _rebase(loan, loanId, newAsset, amountOut);
+        _rebase(loan, loanId, newAsset, amountOut, lender, slot);
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
         (uint256 cap,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(newAsset);
@@ -181,13 +183,31 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     }
 
     /// @dev The loan now holds `amount` of `newAsset`: the one collateral
-    ///      writer, the lien on the new asset, and the stamps again.
-    function _rebase(LibVaipakam.Loan storage loan, uint256 loanId, address newAsset, uint256 amount) private {
+    ///      writer, the lien on the new asset, the stamps again, and, for a
+    ///      loan a slot holds, the slot: the loan leaves the slot on the old
+    ///      pair and joins the consenting slot on the new pair, so that
+    ///      slot's live principal, room and exposure count it (the takeover's
+    ///      release-then-record, with no capital moving).
+    function _rebase(
+        LibVaipakam.Loan storage loan,
+        uint256 loanId,
+        address newAsset,
+        uint256 amount,
+        address lender,
+        uint8 slot
+    ) private {
         LibLoanCollateral.replaceAsset(loan, newAsset, amount);
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)
         );
         LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.intentOrigin[loanId].owner != address(0)) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(LenderIntentFacet.releaseIntentExposure.selector, loanId), bytes4(0)
+            );
+            LibIntentFill.recordSlotLoan(s, loanId, lender, loan.principalAsset, newAsset, slot, loan.principal);
+        }
     }
 
     function _releaseLien(uint256 loanId) private {
