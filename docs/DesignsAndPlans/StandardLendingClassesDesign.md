@@ -41,6 +41,7 @@ A slot is a member of a class only if its terms are exactly the class's:
 | Slot term | In a standard class |
 | --- | --- |
 | Rate | floating: the reference rate plus the class's margin step; no typed floor above it |
+| Cap and floor | uncapped requests only (`lowestCapAccepted` zero, a slot's default) and no floor required (`FloatingRateCapFloorLevelsDesign.md` section 5). A request that carries a cap or a floor is refused for a class by name |
 | Longest term | the class's base term |
 | Loan-to-value limit | the network's limit for the collateral's tier; no own limit |
 | Smallest fill | the class minimum (a setting per lending asset) |
@@ -52,8 +53,9 @@ A slot is a member of a class only if its terms are exactly the class's:
 | Largest exposure | the member's own |
 | Lend-until date | the member's own |
 | Renewal consent | the member's own (it concerns only that member's own loans) |
+| Any other term a slot carries, now or added later | one value held by the class, the same for every member |
 
-The slot setter takes one flag, "standard", with the class's four parts. It refuses terms that differ from the table. Setting a standard slot's terms to anything else removes it from the class and its line in the same step.
+**A member cannot differ from the class in anything a request is tested against.** The setter of a standard slot takes the class's four parts and the three settings that are the member's own, and nothing else: every other term is written from the class, so there is no field through which two members of one class could accept different requests. The three own settings decide only whether a member can lend at all (4.2), never which request it accepts. A term added to slots later is fixed by the class unless this table is amended to name it as the member's own. Setting a standard slot's terms to anything else removes it from the class and its line in the same step.
 
 ### 4.2 The line
 
@@ -153,7 +155,7 @@ Removing a margin step from the list closes its classes to new members and new f
 6a. A member taken out for want of room while its balance stays above the class minimum: a takeover of one of its loans, and separately a repayment with "lend again what comes back" off, release the room and write nothing to a line; `rejoinClassLine` then puts the member at the back. The step does nothing for a member in the line, is refused for a member that still meets a removal ground and for a slot that is not standard, and anyone may call it.
 7. An owner's own addition sends an entry in the line to the back, and so does setting the slot again.
 8. A standard slot named through the slot kind is refused on every route: instant borrow, the keeper's match, a takeover, the handover and the continuation with another lender.
-9. A slot whose terms differ from the class in any row of 4.1 is refused as standard; changing a standard slot's terms removes it from its line.
+9. A standard slot's stored terms equal the class's in every row of 4.1 whatever the caller passes, apart from the three own settings; changing a standard slot's terms to its own removes it from its line. A request with a cap, and separately one with a floor, is refused for a class by name and is not passed along the line; the same request is served by a slot with its own terms that accepts the cap.
 10. A handover goes to the head; a head that cannot take the loan is passed over and keeps its place, and one that meets a removal ground is removed.
 10a. Continuation with another lender into a class, tested apart from the same-lender renewal and from the takeover: the head takes the loan at the class's margin; a class whose margin is above the ceiling of that moment or the borrower's limit is refused; a head that fails the as-new test is passed over and keeps its place; a head that is the borrower is passed over; four heads that cannot take it refuse the step by name and the due date is unchanged; the loan's own lender at the head keeps the loan with no principal moved; a loan opened from a slot with its own terms continues into a class it fits and is refused for one it does not; the same-lender renewal at the unchanged rate still runs first.
 11. A ninth standard class for one lender and asset is refused.
@@ -174,6 +176,7 @@ Removing a margin step from the list closes its classes to new members and new f
 8. **Let a borrower pass a small head to open fewer loans.** The small lender would never get a turn. Refused inside a class; a borrower who wants one large lender can take a custom slot or an offer.
 9. **Let a member change its own settings in place.** A lender who only extends its lend-until date would keep its turn. But every set restarts the minimum age, which guards a borrower against terms changed just ahead of a fill, so members at the head could stay young for as long as they liked and use up a fill's three looks. Exempting some settings from the age would need a second rule for which set counts, and raising the largest exposure in place is topping up an old place by another name. Refused: a set goes to the back.
 10. **Rejoin by itself when a slot's room is released.** No step to run and no delay. But room is released inside repayments, defaults, liquidations and claims, so the line would be written on every close-out path of a standard loan, and a fault in the line could then stand in the way of a close-out. Refused: close-outs write nothing to a line, and a bounded step anyone may run puts the member back.
+11. **A cap level as a fifth part of the class.** Capped borrowing would get a line of its own. It multiplies the classes by the cap levels and thins every line, and a cap is priced in the margin, which a class fixes. Left out: a borrower who wants a cap takes a slot with its own terms or an offer.
 
 ## 7. Recommendation
 
@@ -195,6 +198,7 @@ Build it as designed, in two steps: the waiting-since time first, then the class
 - It does not order slots with their own terms, or offers.
 - It does not order flash loans.
 - It does not move a lender's money between classes or choose a class for anyone.
+- It does not serve a request with a cap or a floor. Those go to slots with their own terms and to offers.
 - A takeover or a make-room handover does not hand a loan opened outside the classes into a class. Such a loan may still go to a slot with its own terms, and it may continue into a class at its due date (4.5).
 
 ## 10. Open items for the builder to raise, not decide silently
