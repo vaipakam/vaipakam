@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useCopy } from '../../shared/copy/useCopy';
+import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lendAgain } from '../../shared/desk/lendAgain';
 import type { LoanDetails } from '../../shared/positions/loanView';
 import type { TokenMetaMap } from '../../shared/reads/tokens';
@@ -8,6 +8,12 @@ import { useStoredValue } from '../../shared/tx/txStore';
 import { ticketKey } from '../desk/OrderTicket';
 
 type Hex = `0x${string}`;
+
+const NOT_OFFERED: Readonly<Record<'nft-collateral' | 'lifecycle' | 'other', CopyKey>> = {
+  'nft-collateral': 'privateLink.againNotOffered',
+  lifecycle: 'privateLink.againNotLifecycle',
+  other: 'privateLink.againNotOther',
+};
 
 /**
  * #4204 — on a repaid loan, either party may start a new private order with
@@ -23,8 +29,8 @@ export function LendAgainCard({ loan, repaid, viewer, meta }: { loan: LoanDetail
   if (again.kind === 'none') return null;
   if (again.kind === 'not-offered') {
     return (
-      <p className="tier-b" data-testid="position-again-not-offered">
-        {text('privateLink.againNotOffered')}
+      <p className={again.reason === 'lifecycle' ? 'tier-a' : 'tier-b'} data-testid="position-again-not-offered" data-reason={again.reason}>
+        {text(NOT_OFFERED[again.reason])}
       </p>
     );
   }

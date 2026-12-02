@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { deflateRawSync } from 'node:zlib';
 import { SIGNED_OFFER_FIELD_NAMES } from '@vaipakam/lib/signedOfferWire';
 import { signDraftFrom, signedOrderFrom } from './signNew';
-import { bookOrderFromLink, isNamedTaker, namesTaker, parsePrivateLink, privateLink, privateLinkFragment, type PrivateLinkOffer } from './privateLink';
-import { orderHashOf } from './signedOrder';
+import { privateKeyToAccount } from 'viem/accounts';
+import { bookOrderFromLink, checkMakerSignature, isNamedTaker, namesTaker, parsePrivateLink, privateLink, privateLinkFragment, type PrivateLinkOffer } from './privateLink';
+import { orderHashOf, SIGNED_OFFER_TYPES, signedOfferDomain, typedMessage } from './signedOrder';
 import { checkTicket, DEFAULT_TICKET, ticketDraft, type TicketContext, type TicketInput } from './ticket';
 
 type Hex = `0x${string}`;
@@ -90,7 +91,7 @@ describe('the private link (#4204)', () => {
     expect(back.orderHash).not.toBe(o.orderHash);
     expect(back.orderHash).toBe(orderHashOf(back.order));
     // The same values written another way are not the signed text.
-    expect(await parsePrivateLink(linkOf(pack(JSON.stringify(valuesOf(o)).replace('[', '[ '))))).toEqual({ problem: 'malformed' });
+    expect(await parsePrivateLink(linkOf(pack(` ${JSON.stringify(valuesOf(o))}`)))).toEqual({ problem: 'malformed' });
     const upper = valuesOf(o).map((v) => (v === o.order.allowedTaker ? FRIEND : v));
     expect(await parsePrivateLink(linkOf(pack(upper)))).toEqual({ problem: 'malformed' });
   });
@@ -103,3 +104,42 @@ describe('the private link (#4204)', () => {
     expect(isNamedTaker(o.order, null)).toBe(false);
   });
 });
+
+describe('the maker named in a private link (#4204)', () => {
+  // Anvil's second dev account, whose address is ME: a public test key.
+  const maker = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d');
+  const DIAMOND = '0x1111111111111111111111111111111111111111' as Hex;
+  const signed = async () => {
+    const p = offer();
+    const signature = await maker.signTypedData({ domain: signedOfferDomain(p.chainId, DIAMOND), types: SIGNED_OFFER_TYPES, primaryType: 'SignedOffer', message: typedMessage(p.order) });
+    return { ...p, signature };
+  };
+  const network = (answer: boolean | Error) => ({
+    calls: 0,
+    async verifyTypedData() {
+      this.calls++;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  });
+
+  it('reads the maker’s own signature as theirs without asking the network', async () => {
+    const n = network(new Error('not asked'));
+    expect(await checkMakerSignature(n, DIAMOND, await signed())).toBe('valid');
+    expect(n.calls).toBe(0);
+  });
+
+  it('asks the network about any other signature, and says invalid when it does not match', async () => {
+    const p = await signed();
+    // Signed for another deployment: it recovers to some other wallet.
+    expect(await checkMakerSignature(network(false), '0x2222222222222222222222222222222222222222', p)).toBe('invalid');
+    expect(await checkMakerSignature(network(false), DIAMOND, { ...p, signature: '0x00' })).toBe('invalid');
+    // A smart account's signature the network accepts.
+    expect(await checkMakerSignature(network(true), DIAMOND, { ...p, signature: '0x00' })).toBe('valid');
+  });
+
+  it('lets a failed network read surface as a failure, never as a refusal', async () => {
+    await expect(checkMakerSignature(network(new Error('rpc down')), DIAMOND, { ...(await signed()), signature: '0x00' })).rejects.toThrow('rpc down');
+  });
+});
+

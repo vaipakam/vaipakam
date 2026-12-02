@@ -15,7 +15,10 @@ import { namesTaker, type PrivateLinkOffer } from './privateLink';
 
 type Hex = `0x${string}`;
 
-const PREFIX = 'vaipakam.privateOffers.v1:';
+/** Under the app's own prefix, so Settings lists these with the app's
+ *  records and "Download the app's records" carries the orders and their
+ *  signatures (`dataRights.ts`). */
+const PREFIX = 'alpha05.privateOffers.v1:';
 const HASH = /^0x[0-9a-f]{64}$/;
 const SIGNATURE = /^0x(?:[0-9a-f]{2})+$/;
 /** The most a device keeps for one wallet on one network; the oldest go
@@ -75,21 +78,52 @@ export function keptFrom(raw: string | null, chainId: number, signer: Hex): Kept
 
 const listeners = new Set<() => void>();
 const snapshots = new Map<string, KeptPrivateOffer[]>();
+/** Lists this visit holds that the browser refused to store: the only copy. */
+const unsaved = new Set<string>();
+
+function load(chainId: number, signer: Hex): KeptPrivateOffer[] {
+  let raw: string | null = null;
+  try {
+    raw = storage()?.getItem(storeKey(chainId, signer)) ?? null;
+  } catch {
+    raw = null;
+  }
+  return keptFrom(raw, chainId, signer);
+}
 
 function read(chainId: number, signer: Hex): KeptPrivateOffer[] {
   const k = storeKey(chainId, signer);
   let v = snapshots.get(k);
   if (v === undefined) {
-    let raw: string | null = null;
-    try {
-      raw = storage()?.getItem(k) ?? null;
-    } catch {
-      raw = null;
-    }
-    v = keptFrom(raw, chainId, signer);
+    v = load(chainId, signer);
     snapshots.set(k, v);
   }
   return v;
+}
+
+/** The list as it stands now, for a change: another tab may have written
+ *  since this one read, so a change starts from storage, never from this
+ *  tab's copy (unless storage refused this visit's list). */
+function current(chainId: number, signer: Hex): KeptPrivateOffer[] {
+  const k = storeKey(chainId, signer);
+  return unsaved.has(k) ? read(chainId, signer) : load(chainId, signer);
+}
+
+/** Another tab changed a list: read it again. */
+function onStorage(e: StorageEvent): void {
+  if (e.key !== null && !e.key.startsWith(PREFIX)) return;
+  if (e.key === null) snapshots.clear();
+  else snapshots.delete(e.key);
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void): () => void {
+  if (listeners.size === 0 && typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+    if (listeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
 }
 
 function write(chainId: number, signer: Hex, list: KeptPrivateOffer[]): boolean {
@@ -99,10 +133,12 @@ function write(chainId: number, signer: Hex, list: KeptPrivateOffer[]): boolean 
   const rows: Kept[] = list.map((o) => ({ chainId, order: canonicalOrderJson(o.order), signature: o.signature, madeAt: o.madeAt }));
   try {
     const s = storage();
-    if (s === null) return false;
+    if (s === null) throw new Error('no storage');
     s.setItem(k, JSON.stringify(rows));
+    unsaved.delete(k);
     return true;
   } catch {
+    unsaved.add(k);
     return false;
   }
 }
@@ -111,7 +147,7 @@ function write(chainId: number, signer: Hex, list: KeptPrivateOffer[]): boolean 
  *  stored it (a browser that refuses storage keeps it for this visit only). */
 export function keepPrivateOffer(p: PrivateLinkOffer, madeAt: number = Date.now()): boolean {
   const signer = p.order.signer as Hex;
-  const list = read(p.chainId, signer).filter((o) => o.orderHash !== p.orderHash);
+  const list = current(p.chainId, signer).filter((o) => o.orderHash !== p.orderHash);
   return write(p.chainId, signer, [{ ...p, madeAt }, ...list].slice(0, PRIVATE_OFFERS_KEPT));
 }
 
@@ -120,19 +156,22 @@ export function forgetPrivateOffer(chainId: number, signer: Hex, orderHash: Hex)
   write(
     chainId,
     signer,
-    read(chainId, signer).filter((o) => o.orderHash !== orderHash),
+    current(chainId, signer).filter((o) => o.orderHash !== orderHash),
   );
 }
 
 const NONE: KeptPrivateOffer[] = [];
 
+/** The kept offers for one wallet on one network as this tab holds them,
+ *  newest first. */
+export function readPrivateOffers(chainId: number, signer: Hex): KeptPrivateOffer[] {
+  return read(chainId, signer);
+}
+
 /** The kept offers for one wallet on one network, newest first. */
 export function usePrivateOffers(chainId: number | null, signer: Hex | null): KeptPrivateOffer[] {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribe,
     () => (chainId === null || signer === null ? NONE : read(chainId, signer)),
   );
 }
@@ -140,4 +179,5 @@ export function usePrivateOffers(chainId: number | null, signer: Hex | null): Ke
 /** Test seam: forget what this module read. */
 export function resetPrivateOffersCache(): void {
   snapshots.clear();
+  unsaved.clear();
 }

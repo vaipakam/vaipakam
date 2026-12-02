@@ -20,6 +20,9 @@ const loan = {
   collateralAssetType: 0,
   lender: LENDER,
   borrower: BORROWER,
+  useFullTermInterest: true,
+  allowsPartialRepay: false,
+  periodicInterestCadence: 0,
 };
 
 describe('lend again on the same terms (#4204)', () => {
@@ -53,8 +56,14 @@ describe('lend again on the same terms (#4204)', () => {
     expect(lendAgain(loan, false, LENDER, meta)).toEqual({ kind: 'none' });
     expect(lendAgain(loan, true, WETH, meta)).toEqual({ kind: 'none' });
     expect(lendAgain({ ...loan, assetType: 1 }, true, LENDER, meta)).toEqual({ kind: 'none' });
-    expect(lendAgain({ ...loan, collateralAssetType: 1 }, true, LENDER, meta)).toEqual({ kind: 'not-offered' });
-    expect(lendAgain({ ...loan, borrower: LENDER }, true, LENDER, meta)).toEqual({ kind: 'not-offered' });
+    expect(lendAgain({ ...loan, collateralAssetType: 1 }, true, LENDER, meta)).toEqual({ kind: 'not-offered', reason: 'nft-collateral' });
+    expect(lendAgain({ ...loan, borrower: LENDER }, true, LENDER, meta)).toEqual({ kind: 'not-offered', reason: 'other' });
+  });
+
+  it('is not offered for a loan whose lifecycle settings the ticket cannot repeat', () => {
+    for (const changed of [{ useFullTermInterest: false }, { allowsPartialRepay: true }, { periodicInterestCadence: 1 }]) {
+      expect(lendAgain({ ...loan, ...changed }, true, LENDER, meta)).toEqual({ kind: 'not-offered', reason: 'lifecycle' });
+    }
   });
 
   it('writes a rate the ticket reads back exactly', () => {

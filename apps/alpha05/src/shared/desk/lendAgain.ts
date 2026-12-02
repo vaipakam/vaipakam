@@ -8,11 +8,19 @@
  * repaid token loan with token collateral (a private order takes token
  * collateral only). An amount whose token decimals are unknown, or that the
  * loan no longer records, is left for the person to type.
+ *
+ * "The same terms" includes how the loan ran: interest charged for the full
+ * term or by time used, whether part repayments were allowed, and whether
+ * interest was paid in periods. The ticket sends the post form's defaults for
+ * those (`DEFAULT_INPUT`: full term, no part repayment, no periods), so a loan
+ * that ran otherwise is not offered, and says why, rather than repeated on
+ * terms that only look the same.
  */
 import { formatUnits } from 'viem';
 import { ASSET_ERC20, type LoanSummary } from '../positions/model';
 import type { TokenMetaMap } from '../reads/tokens';
 import { marketKey } from './markets';
+import { DEFAULT_INPUT } from '../post/postModel';
 import { DEFAULT_TICKET, type TicketInput, type TicketMarket } from './ticket';
 
 type Hex = `0x${string}`;
@@ -26,8 +34,10 @@ export function rateText(bps: bigint): string {
 
 export type LendAgain =
   | { kind: 'offer'; market: TicketMarket; key: string; input: TicketInput }
-  /** A party of the loan, but a private order cannot repeat it. */
-  | { kind: 'not-offered' }
+  /** A party of the loan, but a private order from the ticket cannot repeat
+   *  it: NFT collateral, lifecycle settings the ticket does not set, or
+   *  another reason (an unusable counterparty or term). */
+  | { kind: 'not-offered'; reason: 'nft-collateral' | 'lifecycle' | 'other' }
   /** Not a party, or not a repaid token loan: nothing is said. */
   | { kind: 'none' };
 
@@ -35,6 +45,9 @@ export function lendAgain(
   l: Pick<LoanSummary, 'principal' | 'principalAsset' | 'assetType' | 'interestRateBps' | 'durationDays' | 'collateralAsset' | 'collateralAmount' | 'collateralAssetType'> & {
     lender: Hex;
     borrower: Hex;
+    useFullTermInterest: boolean;
+    allowsPartialRepay: boolean;
+    periodicInterestCadence: number;
   },
   repaid: boolean,
   viewer: Hex,
@@ -45,8 +58,10 @@ export function lendAgain(
   const side = l.lender.toLowerCase() === me ? 'lender' : l.borrower.toLowerCase() === me ? 'borrower' : null;
   if (side === null) return { kind: 'none' };
   const other = (side === 'lender' ? l.borrower : l.lender).toLowerCase();
-  if (l.collateralAssetType !== ASSET_ERC20 || other === me || /^0x0{40}$/.test(other) || l.durationDays <= 0n || l.durationDays > 99_999n) {
-    return { kind: 'not-offered' };
+  if (l.collateralAssetType !== ASSET_ERC20) return { kind: 'not-offered', reason: 'nft-collateral' };
+  if (other === me || /^0x0{40}$/.test(other) || l.durationDays <= 0n || l.durationDays > 99_999n) return { kind: 'not-offered', reason: 'other' };
+  if (l.useFullTermInterest !== DEFAULT_INPUT.fullTerm || l.allowsPartialRepay !== DEFAULT_INPUT.allowsPartialRepay || l.periodicInterestCadence !== 0) {
+    return { kind: 'not-offered', reason: 'lifecycle' };
   }
   const decimals = (a: Hex) => meta?.[a.toLowerCase()]?.decimals ?? null;
   const text = (v: bigint, a: Hex) => {

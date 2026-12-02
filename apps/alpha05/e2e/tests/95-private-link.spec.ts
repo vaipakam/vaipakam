@@ -30,7 +30,7 @@ import { typedMessage } from '../../src/shared/desk/signedOrder';
 import { parsePrivateLink } from '../../src/shared/desk/privateLink';
 import { ACCEPT_ERRORS } from '../../src/shared/offers/acceptErrors';
 import { scenario } from '../lib/chain';
-import { STUB_ORIGIN } from '../lib/stub';
+import { signedBookOrders } from '../lib/stub';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 
@@ -107,11 +107,9 @@ test('a private order by link: signed for one wallet, listed nowhere; another wa
   expect(await sc.read<Hex>('signedOfferOrderHash', [typedMessage(carried.order)])).toBe(carried.orderHash);
   await fitsWidth(maker.page);
 
-  // Nothing reached the offer book.
-  const book = await fetch(
-    `${STUB_ORIGIN}/signed-offers?chainId=${sc.chain.id}&lendingAsset=${WETH.toLowerCase()}&collateralAsset=${tliq.toLowerCase()}&durationDays=30&signer=${lender}`,
-  );
-  expect(((await book.json()) as { offers: unknown[] }).offers).toHaveLength(0);
+  // Nothing reached the offer book, in any market.
+  const book = await signedBookOrders();
+  expect(book.filter((o) => o.orderHash === carried.orderHash || o.signer === lender)).toEqual([]);
   // It is kept on this device under Your private orders, open on the chain.
   await made.getByTestId('desk-sign-done').click();
   const mine = maker.page.getByTestId('desk-private').locator(`[data-order-hash="${carried.orderHash}"]`);
@@ -123,6 +121,9 @@ test('a private order by link: signed for one wallet, listed nowhere; another wa
   await connectWallet(other.page);
   const page = other.page.getByTestId('private-page');
   await expect(page).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  // The maker is named as such only once the link's signature reads as theirs.
+  await expect(page).toHaveAttribute('data-signature', 'valid', { timeout: 60_000 });
+  await expect(other.page.getByTestId('private-lead')).toContainText(lender);
   await expect(other.page.getByTestId('private-maker')).toHaveText(lender);
   await expect(other.page.getByTestId('private-taker')).toHaveText(borrower.toLowerCase());
   await expect(other.page.getByTestId('private-terms')).toContainText('at 6% a year for 30 days');
@@ -164,7 +165,18 @@ test('a repaid loan: “Lend again on the same terms” fills the ticket for a p
   test.setTimeout(300_000);
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
-  const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.2', collateralTliq: '1000', rateBps: 450, days: 30 });
+  // The app's own lifecycle settings (full-term interest, no part repayment,
+  // no periods), which the ticket can repeat.
+  const { loanId } = await openLoan(sc, {
+    lender: 'lender',
+    borrower: 'borrower',
+    principalWeth: '0.2',
+    collateralTliq: '1000',
+    rateBps: 450,
+    days: 30,
+    fullTermInterest: true,
+    allowsPartialRepay: false,
+  });
   await repayInFull(sc, 'borrower', loanId);
   const borrower = accountFor('borrower').address.toLowerCase();
 

@@ -18,7 +18,8 @@
  * exactly that text, so a link reads as one order or not at all.
  */
 import { canonicalOrderJson, parseStoredOrderJson, SIGNED_OFFER_FIELD_NAMES } from '@vaipakam/lib/signedOfferWire';
-import { orderHashOf, type SignedOrderWire } from './signedOrder';
+import { recoverTypedDataAddress, type PublicClient } from 'viem';
+import { orderHashOf, SIGNED_OFFER_TYPES, signedOfferDomain, typedMessage, type SignedOrderWire } from './signedOrder';
 import type { BookSignedOrder } from './signedBook';
 
 type Hex = `0x${string}`;
@@ -167,4 +168,33 @@ export function bookOrderFromLink(p: PrivateLinkOffer): BookSignedOrder {
 /** Whether `wallet` is the one the order names. */
 export function isNamedTaker(o: SignedOrderWire, wallet: string | null | undefined): boolean {
   return wallet != null && o.allowedTaker.toLowerCase() === wallet.toLowerCase();
+}
+
+/** Whether the link's signature is the named maker's, as the network reads
+ *  it: `valid`, or `invalid` when it does not match. */
+export type MakerSignature = 'valid' | 'invalid';
+
+/**
+ * Check the link's signature against the maker it names, before the page
+ * presents that wallet as the one offering the loan: a link is just text,
+ * and anyone can write an order naming any wallet as its signer.
+ *
+ * A wallet's own (65-byte) signature is checked here first, with no network
+ * call. Otherwise the network is asked (`verifyTypedData`), which also reads
+ * a smart account's signature the way the protocol does. A failed network
+ * read throws, so the caller can say the check could not be made rather
+ * than read it as a refusal.
+ */
+export async function checkMakerSignature(client: Pick<PublicClient, 'verifyTypedData'>, diamond: Hex, p: PrivateLinkOffer): Promise<MakerSignature> {
+  const typed = { domain: signedOfferDomain(p.chainId, diamond), types: SIGNED_OFFER_TYPES, primaryType: 'SignedOffer' as const, message: typedMessage(p.order) };
+  if (p.signature.length === 132) {
+    try {
+      const by = await recoverTypedDataAddress({ ...typed, signature: p.signature });
+      if (by.toLowerCase() === p.order.signer.toLowerCase()) return 'valid';
+    } catch {
+      // Not a recoverable wallet signature: the network decides below.
+    }
+  }
+  const ok = await client.verifyTypedData({ ...typed, address: p.order.signer as Hex, signature: p.signature });
+  return ok ? 'valid' : 'invalid';
 }

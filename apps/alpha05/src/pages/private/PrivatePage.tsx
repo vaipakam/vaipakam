@@ -1,13 +1,13 @@
 import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
-import { useAccount } from 'wagmi';
-import { getSupportedChain } from '../../chain/chains';
+import { useAccount, usePublicClient } from 'wagmi';
+import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
-import { bookOrderFromLink, isNamedTaker, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { bookOrderFromLink, checkMakerSignature, isNamedTaker, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
@@ -91,13 +91,26 @@ export function PrivatePage() {
       </main>
     );
   }
-  return <PrivateOffer offer={read.data} chainName={chain.name} />;
+  return <PrivateOffer offer={read.data} chain={chain} />;
 }
 
-function PrivateOffer({ offer, chainName }: { offer: PrivateLinkOffer; chainName: string }) {
+function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: SupportedChain }) {
   const copy = useCopy();
   const { text, format } = copy;
   const o = offer.order;
+  const chainName = chain.name;
+  // A link is only text: the maker it names is presented as the one offering
+  // the loan only once the signature is read as theirs, on the link's own
+  // network (which has a read transport whether or not a wallet is there).
+  const client = usePublicClient({ chainId: offer.chainId });
+  const sigRead = useQuery({
+    queryKey: ['privateMakerSignature', offer.chainId, chain.diamondAddress, offer.orderHash, offer.signature],
+    queryFn: () => checkMakerSignature(client!, chain.diamondAddress, offer),
+    enabled: client !== undefined,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  const signature: 'checking' | 'valid' | 'invalid' | 'unread' = sigRead.data ?? (sigRead.isError || client === undefined ? 'unread' : 'checking');
   const { status, address, chainId } = useAccount();
   const own = useOwnStateClient();
   const world = useWorldRail();
@@ -132,7 +145,7 @@ function PrivateOffer({ offer, chainName }: { offer: PrivateLinkOffer; chainName
 
   const rows: { label: CopyKey; value: string; testId: string }[] = [
     { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
-    { label: 'privateLink.rowMaker', value: o.signer, testId: 'private-maker' },
+    { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: o.signer, testId: 'private-maker' },
     { label: 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
     { label: 'privateLink.rowOrder', value: orderSentence(o, amount, copy, true), testId: 'private-terms' },
     { label: 'privateLink.rowLapses', value: lapseText(o, copy), testId: 'private-lapses' },
@@ -146,11 +159,32 @@ function PrivateOffer({ offer, chainName }: { offer: PrivateLinkOffer; chainName
   ];
 
   return (
-    <main className="page private" data-testid="private-page" data-state="ready" data-order={offer.orderHash}>
+    <main className="page private" data-testid="private-page" data-state="ready" data-order={offer.orderHash} data-signature={signature}>
       <h1>{text('privateLink.pageTitle')}</h1>
-      <p className="tier-a" data-testid="private-lead">
-        {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker: o.signer, taker: o.allowedTaker })}
-      </p>
+      {signature === 'valid' && (
+        <p className="tier-a" data-testid="private-lead">
+          {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker: o.signer, taker: o.allowedTaker })}
+        </p>
+      )}
+      {signature === 'checking' && (
+        <p className="tier-b" data-testid="private-signature-checking">
+          {text('privateLink.sigChecking')}
+        </p>
+      )}
+      {signature === 'invalid' && (
+        <div data-testid="private-signature-invalid">
+          <Notice tone="danger" tier="A">
+            {text('privateLink.sigInvalid')}
+          </Notice>
+        </div>
+      )}
+      {signature === 'unread' && (
+        <div data-testid="private-signature-unread">
+          <Notice tone="warn" tier="A">
+            {text('privateLink.sigUnread')}
+          </Notice>
+        </div>
+      )}
       <dl className="facts" data-testid="private-facts">
         {rows.map((r) => (
           <Fragment key={r.testId}>
@@ -179,7 +213,7 @@ function PrivateOffer({ offer, chainName }: { offer: PrivateLinkOffer; chainName
           </Notice>
         </div>
       )}
-      {onNetwork && named && own !== null && walletChain !== null && (
+      {onNetwork && named && own !== null && walletChain !== null && signature !== 'invalid' && signature !== 'checking' && (
         <>
           {termsOpen && termsGate.session && (
             <TermsPrompt

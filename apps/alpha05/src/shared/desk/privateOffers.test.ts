@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
-import { forgetPrivateOffer, keepPrivateOffer, keptFrom, PRIVATE_OFFERS_KEPT, resetPrivateOffersCache } from './privateOffers';
+import { isAppKey } from '../dataRights/dataRights';
+import { forgetPrivateOffer, keepPrivateOffer, keptFrom, PRIVATE_OFFERS_KEPT, readPrivateOffers, resetPrivateOffersCache } from './privateOffers';
 import { signDraftFrom } from './signNew';
 import { checkTicket, DEFAULT_TICKET, ticketDraft } from './ticket';
 
@@ -58,7 +59,7 @@ describe('private orders kept on this device (#4204)', () => {
     expect(keptFrom(JSON.stringify([row]), 1, ME)).toHaveLength(0);
     expect(keptFrom(JSON.stringify([row]), 84532, FRIEND)).toHaveLength(0);
     expect(keptFrom(JSON.stringify([{ ...row, order: canonicalOrderJson(offer(2n, null).order) }]), 84532, ME)).toHaveLength(0);
-    expect(keptFrom(JSON.stringify([{ ...row, order: row.order.replace('{', '{ ') }]), 84532, ME)).toHaveLength(0);
+    expect(keptFrom(JSON.stringify([{ ...row, order: ` ${row.order}` }]), 84532, ME)).toHaveLength(0);
     expect(keptFrom(JSON.stringify([{ ...row, signature: 'nothex' }]), 84532, ME)).toHaveLength(0);
     expect(keptFrom('not json', 84532, ME)).toEqual([]);
     expect(keptFrom(null, 84532, ME)).toEqual([]);
@@ -85,5 +86,39 @@ describe('private orders kept on this device (#4204)', () => {
       },
     });
     expect(keepPrivateOffer(offer(9n))).toBe(false);
+  });
+
+  it('starts each change from what another tab stored, never from a stale copy', () => {
+    const a = offer(1n);
+    const b = offer(2n);
+    const c = offer(3n);
+    // This tab reads the list (empty) and keeps that copy.
+    keepPrivateOffer(a, 1);
+    // Another tab, sharing the browser's storage, keeps b.
+    const rows = JSON.parse([...store.values()][0]!) as unknown[];
+    store.set([...store.keys()][0]!, JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }, ...rows]));
+    // This tab keeps c, then forgets a: b stays, a does not come back.
+    keepPrivateOffer(c, 3);
+    forgetPrivateOffer(84532, ME, a.orderHash);
+    resetPrivateOffersCache();
+    expect(keptFrom([...store.values()][0] ?? null, 84532, ME).map((o) => o.orderHash)).toEqual([c.orderHash, b.orderHash]);
+  });
+
+  it('is stored under the app prefix, so it is among the app records', () => {
+    keepPrivateOffer(offer(1n));
+    expect(isAppKey([...store.keys()][0]!)).toBe(true);
+  });
+
+  it('keeps every order for this visit when the browser refuses storage', () => {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: { getItem: () => null, setItem: () => { throw new Error('quota'); } } },
+    });
+    const a = offer(1n);
+    const b = offer(2n);
+    expect(keepPrivateOffer(a, 1)).toBe(false);
+    expect(keepPrivateOffer(b, 2)).toBe(false);
+    forgetPrivateOffer(84532, ME, a.orderHash);
+    expect(readPrivateOffers(84532, ME).map((o) => o.orderHash)).toEqual([b.orderHash]);
   });
 });
