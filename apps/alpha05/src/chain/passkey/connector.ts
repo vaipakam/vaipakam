@@ -35,7 +35,10 @@ export async function injectedSecond(expected: Address): Promise<SecondSigner> {
 
 export function passkeyConnector() {
   return createConnector<PasskeyProvider>((config) => {
-    let chainId = config.chains[0].id;
+    // A reload starts on the network the account was last used on, not the
+    // app's default, where an account created elsewhere does not exist.
+    const saved = readRecord()?.chainId;
+    let chainId = saved !== undefined && config.chains.some((c) => c.id === saved) ? saved : config.chains[0].id;
     let provider: PasskeyProvider | null = null;
     const clients = new Map<number, PublicClient>();
     const chainOf = (id: number): Chain | undefined => config.chains.find((c) => c.id === id);
@@ -79,7 +82,8 @@ export function passkeyConnector() {
         // Always through the switch, which checks the account on that
         // network's chain (C3) before anything else: a saved record is never
         // reported connected on its say-so, even on the current network.
-        const target = params?.chainId ?? chainId;
+        const remembered = readRecord()?.chainId;
+        const target = params?.chainId ?? (remembered !== undefined && chainOf(remembered) ? remembered : chainId);
         try {
           await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${target.toString(16)}` }] });
         } catch (e) {

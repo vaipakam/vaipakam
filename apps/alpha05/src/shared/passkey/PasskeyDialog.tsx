@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatEther, getAddress, type EIP1193Provider, type PublicClient } from 'viem';
-import { useConnect, usePublicClient } from 'wagmi';
+import { useAccount, useConnect, useDisconnect, usePublicClient } from 'wagmi';
 import { checkAccount } from '../../chain/passkey/accountCheck';
 import { bundlerRoutes } from '../../chain/passkey/bundler';
 import { confirmer } from '../../chain/passkey/confirm';
@@ -8,8 +8,9 @@ import { injectedSecond, PASSKEY_CONNECTOR_ID } from '../../chain/passkey/connec
 import { assertPasskey, candidatePlans, createPasskey, passkeyRpId, randomSalt } from '../../chain/passkey/credential';
 import type { OperationDraft } from '../../chain/passkey/operation';
 import { accountAddress, type AccountPlan } from '../../chain/passkey/safeSetup';
-import { planOf, readPending, readRecord, recordOf, writePending, writeRecord } from '../../chain/passkey/store';
+import { planOf, readPending, readRecord, recordOf, writePending, writeRecord, type PasskeyAccountRecord } from '../../chain/passkey/store';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
+import { getSupportedChain, SUPPORTED_CHAINS } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { useScreenChain } from '../reads/chainRead';
@@ -53,17 +54,24 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const { text, format } = useCopy();
-  const chain = useScreenChain();
+  const screen = useScreenChain();
+  const known = readRecord();
+  const pending = readPending();
+  // The network every step here reads and connects on: the one this device's
+  // account was last used on, else the screen's; the menu lets the person
+  // pick another (an account exists only on the networks it was created on).
+  const [chainId, setChainId] = useState(() => (getSupportedChain(known?.chainId ?? pending?.chainId) ?? screen).chainId);
+  const chain = getSupportedChain(chainId) ?? screen;
   const client = usePublicClient({ chainId: chain.chainId }) as PublicClient | undefined;
   const { connectAsync, connectors } = useConnect();
+  const { connector: current } = useAccount();
+  const { disconnectAsync } = useDisconnect();
   const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<Step>({ kind: 'menu' });
   const [choice, setChoice] = useState<Choice | null>(null);
   const [second, setSecond] = useState<`0x${string}` | null>(null);
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const known = readRecord();
-  const pending = readPending();
   const routes = bundlerRoutes(chain.chainId, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(chain.chainId));
 
   useEffect(() => {
@@ -89,7 +97,24 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const connect = async () => {
     const c = connectors.find((x) => x.id === PASSKEY_CONNECTOR_ID);
     if (!c) throw new Error('The passkey sign-in is not available in this build.');
+    // A passkey account already connected is let go first: wagmi will not
+    // connect the same connector twice, and the record must never name one
+    // account while another is connected.
+    if (current?.id === PASSKEY_CONNECTOR_ID) await disconnectAsync({ connector: current });
     await connectAsync({ connector: c, chainId: chain.chainId });
+  };
+  /** Makes `next` this device's account and connects it; on any failure the
+   *  record goes back to what it was, so it never names an account that is
+   *  not the connected one. */
+  const adopt = async (next: PasskeyAccountRecord) => {
+    const before = readRecord();
+    writeRecord({ ...next, chainId: chain.chainId });
+    try {
+      await connect();
+    } catch (e) {
+      writeRecord(before);
+      throw e;
+    }
   };
 
   const find = () =>
@@ -112,8 +137,7 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         setStep({ kind: 'error', message: format('passkey.findNone', { chain: chain.name }) });
         return;
       }
-      writeRecord(recordOf(found.account, assertion.credentialId, found.plan));
-      await connect();
+      await adopt(recordOf(found.account, assertion.credentialId, found.plan));
       setStep({ kind: 'done', choice: null });
     });
 
@@ -140,13 +164,13 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       // Kept before the address is shown, so funding it is never lost track of.
-      writePending(recordOf(accountAddress(plan), made.credentialId, plan));
+      writePending(recordOf(accountAddress(plan), made.credentialId, plan, chain.chainId));
       await resumeFunding(plan, made.credentialId);
     });
 
   async function resumeFunding(plan: AccountPlan, credentialId: string): Promise<void> {
     if (!client) throw new Error('No network client.');
-    writePending(recordOf(accountAddress(plan), credentialId, plan));
+    writePending(recordOf(accountAddress(plan), credentialId, plan, chain.chainId));
     const draft = await deployDraft(client, chain.chainId, plan, routes);
     setStep({ kind: 'fund', plan, credentialId, draft, balance: null });
   }
@@ -163,9 +187,8 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
           setStep({ kind: 'error', message: format('passkey.refused', { why: check.refusal.why }) });
           return;
         }
-        writeRecord(pending);
+        await adopt(pending);
         writePending(null);
-        await connect();
         setStep({ kind: 'done', choice: null });
         return;
       }
@@ -220,9 +243,8 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         setStep({ kind: 'error', message: text(outcome.reason === 'expired' ? 'passkey.expired' : 'passkey.callFailed') });
         return;
       }
-      writeRecord(recordOf(accountAddress(plan), credentialId, plan));
+      await adopt(recordOf(accountAddress(plan), credentialId, plan));
       writePending(null);
-      await connect();
       setStep({ kind: 'done', choice });
     });
 
@@ -234,9 +256,19 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         <>
           <p className="tier-a">{text('passkey.lead')}</p>
           {pending && pending.account !== known?.account && <p className="tier-a">{text('passkey.pendingNote')}</p>}
+          <label className="tier-b">
+            {text('passkey.network')}{' '}
+            <select value={chainId} disabled={busy} onChange={(e) => setChainId(Number(e.target.value))} data-testid="passkey-network">
+              {SUPPORTED_CHAINS.map((c) => (
+                <option key={c.chainId} value={c.chainId}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="actions">
             {known && (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(async () => (await connect(), setStep({ kind: 'done', choice: null })))} data-testid="passkey-continue">
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(async () => (await adopt(known), setStep({ kind: 'done', choice: null })))} data-testid="passkey-continue">
                 {text('passkey.continue')}
               </button>
             )}

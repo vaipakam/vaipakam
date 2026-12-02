@@ -1181,6 +1181,7 @@ export const copy = {
     continue: B('Continue with your passkey account'),
     resume: B('Resume setting up your passkey account'),
     pendingNote: A('An account set up on this device is not created yet. Its address is kept here until it is, so coin sent to it is not lost track of.'),
+    network: B('Network for this account:'),
     find: B('Find my account with a passkey'),
     create: B('Create a new passkey account'),
     chooseTitle: B('How the account is controlled'),

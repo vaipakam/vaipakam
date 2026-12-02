@@ -18,7 +18,7 @@ import { checkAccount, type AccountRefusal } from '../../chain/passkey/accountCh
 import { candidatePlans, type PasskeyAssertion } from '../../chain/passkey/credential';
 import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from '../../chain/passkey/bundler';
 import { prepareOperation, signOperation, type OperationDraft, type OperationSigners } from '../../chain/passkey/operation';
-import { PINNED, SHARED_SIGNER_ABI } from '../../chain/passkey/published';
+import { PINNED, SHARED_SIGNER_ABI, pinnedCodeMismatches } from '../../chain/passkey/published';
 import { accountAddress, type AccountPlan, type PasskeyKey } from '../../chain/passkey/safeSetup';
 import { operationStatus } from '../../chain/passkey/tracker';
 
@@ -30,7 +30,27 @@ export type Choice = 'alone' | 'protected' | 'second';
 /** The account's first operation: the deploy, carrying one call that moves
  *  nothing (an empty deposit of zero to the EntryPoint, the one call to it
  *  an ordinary step may make). */
-export function deployDraft(c: Parameters<typeof prepareOperation>[0], chainId: number, plan: AccountPlan, routes: readonly BundlerRoute[]): Promise<OperationDraft> {
+/** Refused before any address is shown for funding, and again before the
+ *  creation is signed: a network without the published contracts the
+ *  account is built from could never create it, and coin sent to its
+ *  address would be stuck. */
+export class ContractsMissing extends Error {
+  readonly roles: readonly string[];
+  constructor(roles: readonly string[]) {
+    super(`This network does not carry the published account contracts the app expects (${roles.join(', ')}), so no account can be created here. Send nothing to it.`);
+    this.name = 'ContractsMissing';
+    this.roles = roles;
+  }
+}
+
+export async function deployDraft(
+  c: Parameters<typeof prepareOperation>[0] & Pick<PublicClient, 'getCode'>,
+  chainId: number,
+  plan: AccountPlan,
+  routes: readonly BundlerRoute[],
+): Promise<OperationDraft> {
+  const missing = await pinnedCodeMismatches(c);
+  if (missing.length > 0) throw new ContractsMissing(missing);
   const account = accountAddress(plan);
   return prepareOperation(c, { chainId, account, plan, calls: [{ to: PINNED.entryPoint.address, value: 0n, data: '0x' }], deploy: true, routes });
 }

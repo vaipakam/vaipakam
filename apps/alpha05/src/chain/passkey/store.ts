@@ -18,6 +18,9 @@ export interface PasskeyAccountRecord {
   y: string;
   salt: string;
   second: Address | null;
+  /** The network the account was created or found on, so a reconnect checks
+   *  it there first instead of on the app's default network. */
+  chainId?: number;
 }
 
 const KEY = 'vaipakam.passkey.v1';
@@ -26,15 +29,17 @@ export function planOf(r: PasskeyAccountRecord): AccountPlan {
   return { key: { x: BigInt(r.x), y: BigInt(r.y) }, salt: BigInt(r.salt), second: r.second };
 }
 
-export function recordOf(account: Address, credentialId: string, plan: AccountPlan): PasskeyAccountRecord {
-  return { account, credentialId, x: plan.key.x.toString(), y: plan.key.y.toString(), salt: plan.salt.toString(), second: plan.second };
+export function recordOf(account: Address, credentialId: string, plan: AccountPlan, chainId?: number): PasskeyAccountRecord {
+  const r: PasskeyAccountRecord = { account, credentialId, x: plan.key.x.toString(), y: plan.key.y.toString(), salt: plan.salt.toString(), second: plan.second };
+  if (chainId !== undefined) r.chainId = chainId;
+  return r;
 }
 
 function isRecord(v: unknown): v is PasskeyAccountRecord {
   const r = v as Partial<PasskeyAccountRecord> | null;
   const hex = (s: unknown): s is Hex => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s);
   const num = (s: unknown) => typeof s === 'string' && /^[0-9]+$/.test(s);
-  return !!r && hex(r.account) && typeof r.credentialId === 'string' && num(r.x) && num(r.y) && num(r.salt) && (r.second === null || hex(r.second));
+  return !!r && hex(r.account) && typeof r.credentialId === 'string' && num(r.x) && num(r.y) && num(r.salt) && (r.second === null || hex(r.second)) && (r.chainId === undefined || Number.isSafeInteger(r.chainId));
 }
 
 /**

@@ -10,7 +10,7 @@ import { readPending, readRecord, recordOf, writePending, writeRecord } from './
 import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
 import { describeCall } from '../../shared/passkey/describeCall';
-import { passkeyControls } from '../../shared/passkey/setup';
+import { ContractsMissing, deployDraft, passkeyControls } from '../../shared/passkey/setup';
 
 const A: `0x${string}` = '0x1111111111111111111111111111111111111111';
 const B: `0x${string}` = '0x2222222222222222222222222222222222222222';
@@ -127,6 +127,20 @@ describe('an address this passkey may control (C11)', () => {
     const reading = (x: bigint) => ({ getCode: async () => '0x60' as Hex, readContract: async () => ({ x, y: 2n }) });
     expect(await passkeyControls(reading(1n) as never, B, A, { x: 1n, y: 2n })).toBe('same-passkey');
     expect(await passkeyControls(reading(9n) as never, B, A, { x: 1n, y: 2n })).toBeNull();
+  });
+});
+
+describe('creating an account (before any address is shown for funding)', () => {
+  it('is refused on a network without the published contracts', async () => {
+    const empty = { getCode: async () => '0x' as Hex };
+    await expect(deployDraft(empty as never, 84532, { key: { x: 1n, y: 2n }, salt: 3n, second: null }, [])).rejects.toThrow(ContractsMissing);
+  });
+  it('keeps the network in the device record', () => {
+    const mem = new Map<string, string>();
+    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+    const r = recordOf(A, 'cred', { key: { x: 1n, y: 2n }, salt: 3n, second: null }, 421614);
+    writeRecord(r, storage);
+    expect(readRecord(storage)?.chainId).toBe(421614);
   });
 });
 
