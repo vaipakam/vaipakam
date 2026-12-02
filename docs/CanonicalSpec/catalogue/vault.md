@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-246 statements and 14 models owe 7372 obligations:
-46 abuse, 1 deploy, 5031 dimension-pair, 209 extra, 394 functional, 39 invariant, 525 pair, 23 path, 250 process, 414 refused, 107 route, 153 step, 178 unit, 2 walk.
+258 statements and 14 models owe 7423 obligations:
+49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 403 functional, 42 invariant, 525 pair, 23 path, 257 process, 414 refused, 107 route, 153 step, 193 unit, 2 walk.
 
 ## Statements
 
@@ -157,6 +157,53 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-053 functional` |  |
 | `VLT-053 process` | on at least one path |
 | `VLT-053 extra` | with a lock and with a full queue |
+| `VLT-054 unit` |  |
+| `VLT-054 functional` |  |
+| `VLT-054 process` | on at least one path |
+| `VLT-054 extra` | with a withdrawal just under and just over the threshold, a queued withdrawal that counts, and an account with protection off and on |
+| `VLT-055 unit` |  |
+| `VLT-055 functional` |  |
+| `VLT-055 process` | on at least one path |
+| `VLT-055 extra` | with each room short in turn, and a release in parts |
+| `VLT-056 invariant` | held through random walks |
+| `VLT-056 abuse VLT-T45` |  |
+| `VLT-056 extra` | with every room at nil |
+| `VLT-057 unit` |  |
+| `VLT-057 functional` |  |
+| `VLT-057 process` | on at least one path |
+| `VLT-057 extra` | with a price not vouched for, an asset with no price, and NFTs up to and past the count |
+| `VLT-058 invariant` | held through random walks |
+| `VLT-058 abuse VLT-T46` |  |
+| `VLT-058 extra` | with every room at nil |
+| `VLT-059 unit at-low` |  |
+| `VLT-059 unit past-low` |  |
+| `VLT-059 unit at-high` |  |
+| `VLT-059 unit past-high` |  |
+| `VLT-059 functional delay` |  |
+| `VLT-059 deploy value` | the deployed value is the table's |
+| `VLT-059 extra` | with each bound, a loosening cancelled, and a platform's room asked below its floor |
+| `VLT-094 unit` |  |
+| `VLT-094 functional` |  |
+| `VLT-094 process` | on at least one path |
+| `VLT-094 extra` | with each of the three made stricter and looser, a looser value cancelled, a value outside a bound, and a room asked above the platform's |
+| `VLT-095 unit` |  |
+| `VLT-095 functional` |  |
+| `VLT-095 process` | on at least one path |
+| `VLT-095 extra` | with a withdrawal to an address before and after it is trusted, a withdrawal to a trusted address past each room, a removal, and the set number reached |
+| `VLT-096 invariant` | held through random walks |
+| `VLT-096 abuse VLT-T47` |  |
+| `VLT-096 extra` | with a change asked and then the delay shortened |
+| `VLT-097 unit` |  |
+| `VLT-097 functional` |  |
+| `VLT-097 process` | on at least one path |
+| `VLT-097 extra` | with a lock set before and after the wait would end |
+| `VLT-098 unit at-low` |  |
+| `VLT-098 unit past-low` |  |
+| `VLT-098 unit at-high` |  |
+| `VLT-098 unit past-high` |  |
+| `VLT-098 functional delay` |  |
+| `VLT-098 deploy value` | the deployed value is the table's |
+| `VLT-098 extra` | with each bound, and a vault above a lowered number |
 | `VLT-060 invariant` | held through random walks |
 | `VLT-060 abuse VLT-T09` |  |
 | `VLT-061 unit` |  |
@@ -240,6 +287,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-092 invariant` | held through random walks |
 | `VLT-092 abuse VLT-T14` |  |
 | `VLT-092 extra` | with each protection setting on each side |
+| `VLT-093 unit` |  |
+| `VLT-093 functional` |  |
+| `VLT-093 process` | on at least one path |
+| `VLT-093 extra` | with an escape past the threshold and past each room |
 | `VLT-100 unit` |  |
 | `VLT-100 functional` |  |
 | `VLT-100 process` | on at least one path |
