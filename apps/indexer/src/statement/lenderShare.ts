@@ -37,8 +37,9 @@
  * own close-out vehicle, is not money waiting to lend); collection offers by
  * the loans left; signed offers from the signed book and their fill events.
  * Plus the wallet's lending balance in the asset while it had an active
- * Auto-lend slot on it (set, not cancelled, with exposure, the lend-until
- * time not passed, and Auto-lend switched on: it starts off, as the network
+ * Auto-lend slot on it (set, not cancelled, with exposure, at least a day
+ * left before its lend-until time, as a slot stops filling then, and Auto-lend
+ * switched on: it starts off, as the network
  * does, until a recorded setting turns it on). A lending balance is liened
  * for slots only, so it never backs an offer: nothing is counted twice.
  */
@@ -112,6 +113,8 @@ export interface ShareInput {
 }
 
 const OPEN_STATUSES = new Set([0, 4]);
+/** A slot stops filling this long before its lend-until time (LibIntentTerms.MIN_LEND_WINDOW). */
+const MIN_LEND_WINDOW = 86_400;
 const lc = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : null);
 
 function big(v: unknown): bigint | null {
@@ -545,7 +548,9 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
       for (const [asset, b] of balance) {
         if (b === 0n) continue;
         const active = [...(slots.get(asset)?.values() ?? [])].some(
-          (s) => s.exposure > 0n && (s.lendUntil === 0 || t < s.lendUntil),
+          // The slot fills only while a whole day is left before its
+          // lend-until time (LibIntentTerms.windowOpen: now + 1 day <= until).
+          (s) => s.exposure > 0n && (s.lendUntil === 0 || t + MIN_LEND_WINDOW <= s.lendUntil),
         );
         if (active) add(waiting, asset, b);
       }

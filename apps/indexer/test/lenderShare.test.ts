@@ -207,8 +207,18 @@ describe('lender own share: the daily samples', () => {
       ev(T0 + DAY + 1, 'LenderIntentEnabledSet', { enabled: false }),
       ev(T0 + 2 * DAY + 1, 'LenderIntentEnabledSet', { enabled: true }),
     ];
-    // Day 0 counts, day 1 off, day 2 counts, day 3 past lend-until.
+    // Day 0 counts, day 1 off, day 2 counts (a whole day left), day 3 within a day of lend-until.
     expect(checked(input({ events })).assets[0]).toMatchObject({ daysCounted: 2, waitingSum: '1600' });
+  });
+
+  it('stops counting a slot\'s balance once less than a day is left before its lend-until time', () => {
+    const events = [
+      ev(T0 - 10, 'LendingBalanceSet', { owner: ME, lendingAsset: USDC, balance: '800', openRoom: '0' }),
+      ev(T0 - 5, 'LenderIntentSet', { owner: ME, lendingAsset: USDC, collateralAsset: WETH, slot: 0, maxExposure: '1000', lendUntil: T0 + DAY + 3600 }),
+      ev(T0 - 4, 'LenderIntentEnabledSet', { enabled: true }),
+    ];
+    // Day 0 has more than a day left; day 1 has an hour.
+    expect(checked(input({ events })).assets[0]).toMatchObject({ daysCounted: 1, waitingSum: '800' });
   });
 
   it('treats Auto-lend as off until a recorded setting turns it on, as the network starts', () => {
