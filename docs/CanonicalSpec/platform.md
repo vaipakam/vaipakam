@@ -65,13 +65,9 @@ The payee is read from the position's token, and from nothing the caller supplie
 **Who:** the platform, whoever asks or authorizes it.
 **When:** a balance rests in a vault or in the treasury.
 
-The platform has no step that places such a balance with an outside venue by the platform's own
-choice.
-There are two exceptions, each from an amount set aside to lend and each chosen by its owner.
-One is a loan that returns in the same transaction, from the part not lent.
-The other is a holding in a venue from the platform's published list: the owner chose the venue
-and the amount, the shares rest in the owner's own vault, and they are the owner's alone.
-The treasury's balance is never placed.
+The platform has no step that places such a balance with an outside venue.
+The one exception is a loan that returns in the same transaction,
+from the part not lent of an amount set aside to lend, whose owner chose to allow it.
 A sale or a swap that completes in one transaction is not a placement.
 
 - **Against:** PLT-T03, PLT-T04.
