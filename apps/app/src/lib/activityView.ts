@@ -92,14 +92,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
     category: 'loan-close',
     priority: 8,
   },
-  // A part match on a loan in the fallback settled the interest it paid on
-  // the loan's own clock, so a cure does not charge it again. Book-keeping
-  // beside the match, at the same LOW priority.
-  FallbackMatchInterestSettled: {
-    label: 'Interest paid by internal match settled',
-    category: 'loan-repay',
-    priority: 8,
-  },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
@@ -125,6 +117,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentLoanRolled: { label: 'Loan rolled over', category: 'loan-modify', priority: 75 },
   CollateralAdded: { label: 'Collateral added', category: 'collateral', priority: 75 },
   InternalMatchExecuted: { label: 'Loan matched internally', category: 'loan-open', priority: 82 },
+  // #4131 — one leg of that match: the debt it cleared, the matcher fee paid
+  // on top and, where the fee is below the rate, why. A companion of the row
+  // above, so it ranks low.
+  InternalMatchLegSettled: { label: 'Internal match part settled', category: 'loan-close', priority: 9 },
   // #2625 item 3 — the match found for a loan in liquidation, default or a
   // fallback claim was skipped because a leg delivered short; the loan went
   // on to its own close-out in the same transaction.
@@ -333,6 +329,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },
+  OfferEscrowReturned: { label: 'Offer escrow returned to the vault', category: 'offer', priority: 60 },
+  OfferRefundCollected: { label: 'Held offer refund collected', category: 'offer', priority: 60 },
+  OfferRefundHeld: { label: 'Offer refund held for the token holder', category: 'offer', priority: 60 },
+  OfferFullTariffConsentBy: { label: 'Full-tariff consent given on an offer', category: 'offer', priority: 12 },
   CollateralSaleProceedsSplit: { label: 'Sale proceeds split', category: 'loan-close', priority: 75 },
   ParallelSaleLockReleased: { label: 'Collateral sale listing released', category: 'offer', priority: 45 },
   ParallelSaleReleaseConsolidationDeferred: { label: 'Collateral move deferred', category: 'collateral', priority: 40 },

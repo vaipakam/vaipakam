@@ -403,6 +403,33 @@ export const CLASSIFICATION = {
       'date) still pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
       'Terms banner still shows',
   },
+  match_availability_episode: {
+    class: 'replay-derived',
+    reason:
+      'internal match availability record (#4142), keeper-PRIVATE (keeper migration 0013); a read-only ' +
+      'measurement nothing acts on: an empty table loses only past weeks\' figures, and a forged row would ' +
+      'only skew an ops report, so it is cleared with the rest of the keeper\'s state',
+  },
+  match_availability_report: {
+    class: 'replay-derived',
+    reason:
+      'weeks whose internal match availability report was posted (#4142), cleared WITH match_availability_episode; ' +
+      'an empty table re-posts at most last week\'s report once',
+  },
+  match_availability_loan_look: {
+    class: 'replay-derived',
+    reason:
+      'when each loan was last looked at by the internal match availability record (#4142, keeper migration ' +
+      '0014), cleared WITH match_availability_episode; it only orders the look limit, so an empty table reads ' +
+      'every loan as never looked at and the rotation starts over',
+  },
+  match_availability_look_week: {
+    class: 'replay-derived',
+    reason:
+      'per-week count of what the internal match availability record\'s look limit left unread (#4144, keeper ' +
+      'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
+      'skipped count in an ops report',
+  },
   keeper_pass_run: {
     class: 'replay-derived',
     reason:

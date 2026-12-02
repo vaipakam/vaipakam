@@ -809,17 +809,18 @@
   },
   {
     "type": "error",
+    "name": "LedgerVaultMissing",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NotBackstopLoan",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "NotOfferCreator",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "NotOfferCreator",
     "inputs": []
   },
   {

@@ -23,6 +23,7 @@ import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
@@ -93,7 +94,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     uint256 internal constant FC_REVERSE_COLLATERAL = 1_200e18;
     /// @dev #3819 — the default per-leg matcher fee, taken on top of the
     ///      debt a leg clears, out of the paying loan's collateral.
-    uint256 internal constant FC_MATCH_FEE_BPS = 100;
+    uint256 internal constant FC_MATCH_FEE_BPS = LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG;
 
     /// @notice One decoded `FallbackCustodyMoved`.
     struct FcMove {
@@ -224,7 +225,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(_fcTracked(fcBorrower, vpfi), FC_COLLATERAL + d, "fixture-live: custody plus the free deposit");
 
         vm.prank(fcBorrower);
-        vm.expectRevert(abi.encodeWithSelector(VPFIDiscountFacet.VPFIEncumberedByActiveLoan.selector, d + 1, d));
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AmountExceedsFree.selector, d + 1, d));
         VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(d + 1);
 
         uint256 wallet0 = IERC20(vpfi).balanceOf(fcBorrower);
@@ -731,7 +732,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(r.movedY, m, "fixture-live: leg Y consumed m of A's row");
         assertEq(r.incentiveY, m - p, "fixture-live: the fee on top of B's debt, out of A's row");
         (,,, uint256 due1,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
-        assertEq(due1, due0 - (r.movedX - r.incentiveX), "A's lender due fell by the debt leg X cleared");
+        _fcAssertDueLeft(a, due0, r.movedX - r.incentiveX);
 
         assertEq(_fcRow(a), n, "the row dropped by exactly the consumed amount");
         assertEq(_fcLien(a), lien0 - m, "so did the lien");
@@ -741,13 +742,10 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(l2 + t2 + b2, n, "the snapshot total equals the row: no unit owned by nobody");
         uint256 lExp = Math.ceilDiv(lc * due1, due0);
         if (lExp > n) lExp = n;
-        // The treasury slice falls with the row or with the debt left,
-        // whichever fraction is lower, floored, and gives way to the lender's.
-        uint256 tExp = (tc * n) / o;
-        if ((tc * due1) / due0 < tExp) tExp = (tc * due1) / due0;
+        uint256 tExp = _fcExpTreasurySlice(tc, n, o, due1, due0);
         if (tExp > n - lExp) tExp = n - lExp;
         assertEq(l2, lExp, "the lender slice follows the due still owed, rounded up (lender first, #3819)");
-        assertEq(t2, tExp, "the treasury slice follows the lower of the row and the debt left, behind the lender's");
+        assertEq(t2, tExp, "the treasury slice: the lower of the row and debt fractions, never netted by its interest cut");
         assertEq(b2, n - l2 - t2, "the borrower slice absorbs the remainder");
 
         FcMove[] memory moves = _fcMoves(logs, a);
@@ -765,6 +763,41 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 assertEq(moves[i].counterparty, fcMatcher, "the matcher move names the matcher");
             }
         }
+    }
+
+    /// @dev The treasury slice after a part leg: it falls with the row or with
+    ///      the debt left, whichever fraction is lower, floored, and gives way
+    ///      to the lender's (the caller's cap). The treasury's cut of the
+    ///      leg's interest is not netted against it (#4127, design correction
+    ///      2026-12-01): that cut is the lender's, the slice the borrower's.
+    function _fcExpTreasurySlice(uint256 tc, uint256 n, uint256 o, uint256 due1, uint256 due0)
+        internal
+        pure
+        returns (uint256 tExp)
+    {
+        tExp = Math.min((tc * n) / o, (tc * due1) / due0);
+    }
+
+    /// @dev A part leg on a FallbackPending loan of `FC_PRINCIPAL` that
+    ///      cleared `cleared` (design ruling 2026-12-01): interest first, then
+    ///      principal, never the fallback bonus. The due left is the principal
+    ///      left, the frozen interest the leg did not pay and the bonus rescaled
+    ///      to the principal left (rounded up).
+    function _fcAssertDueLeft(uint256 a, uint256 due0, uint256 cleared) internal view {
+        LibVaipakam.Loan memory l = _fcLoan(a);
+        uint256 p1 = l.principal;
+        assertGt(p1, 0, "a part leg leaves principal");
+        uint256 bps = l.fallbackLenderBonusBpsAtInit == 0 ? 300 : l.fallbackLenderBonusBpsAtInit;
+        uint256 bonus0 = (FC_PRINCIPAL * bps) / 10_000;
+        uint256 frozen = due0 - FC_PRINCIPAL - bonus0;
+        uint256 paidInterest = cleared - (FC_PRINCIPAL - p1);
+        frozen = frozen > paidInterest ? frozen - paidInterest : 0;
+        (,,, uint256 due1,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        assertEq(
+            due1,
+            p1 + frozen + Math.ceilDiv(bonus0 * p1, FC_PRINCIPAL),
+            "A's due: principal left, unpaid frozen interest, bonus rescaled; the leg paid no bonus"
+        );
     }
 
     /// @notice F13b. Both legs FallbackPending: each PAYING row debits its own
@@ -809,14 +842,19 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     ///         returns to the pledge, and the lien is exactly the residual.
     /// @dev    Kills: the S2a rescue deposit of the residual (a double count in
     ///         the vault and the lien). #3819: a full rescue needs a
-    ///         counterparty that owes, and can pay, at least A's whole lender
-    ///         due (frozen interest and the fallback bonus included) plus the
-    ///         matcher's fee, so B here owes 1_200 against 2_400.
+    ///         counterparty that owes, and can pay, at least what a cure of A
+    ///         would charge (principal and interest; a match never pays the
+    ///         fallback bonus) plus the matcher's fee, so B here owes 1_200
+    ///         against 2_400.
     function test_F14_fullRescue_residualNeverMoves_lienIsTheResidual() public {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
         uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, 2 * FC_REVERSE_PRINCIPAL, usdc, 2 * FC_REVERSE_COLLATERAL);
         (,,, uint256 dueA,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        // What a cure would charge now: the leg clears exactly that, and the
+        // snapshot's bonus (in `dueA`) is never paid by a match.
+        uint256 cureA = RepayFacet(address(diamond)).calculateRepaymentAmount(a);
+        assertLt(cureA, dueA, "fixture-live: the snapshot due carries the bonus");
         _fcSetRisk(b, FC_HF_LIQUIDATABLE, FC_LTV_LIQUIDATABLE);
         address aVault = _fcVault(fcBorrower);
         uint256 vault0 = _fcBal(weth, aVault);
@@ -828,7 +866,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         FcMatch memory r = _fcMatch(logs, a, b);
         assertEq(uint8(_fcStatus(a)), uint8(LibVaipakam.LoanStatus.InternalMatched), "fixture-live: A fully rescued");
-        assertEq(r.movedX - r.incentiveX, dueA, "fixture-live: leg X cleared A's whole lender due");
+        assertEq(r.movedX - r.incentiveX, cureA, "leg X cleared what a cure would charge, no bonus");
         assertGt(r.movedY, 0, "fixture-live: leg Y consumed some of A's row");
 
         uint256 residual = FC_COLLATERAL - r.movedY;

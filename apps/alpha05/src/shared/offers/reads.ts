@@ -12,6 +12,7 @@ import {
   MetricsFacetABI,
   ReadyBalanceFacetABI,
   OfferCancelFacetABI,
+  OfferBookFacetABI,
   OfferPreviewFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
@@ -22,6 +23,7 @@ import {
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
+import { isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
 
 type Hex = `0x${string}`;
@@ -29,6 +31,7 @@ type Hex = `0x${string}`;
 export const METRICS = MetricsFacetABI as Abi;
 export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
+export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
@@ -106,6 +109,9 @@ export const ACCEPT_ERRORS = [
   'RateRangeEmpty',
   // #3864 — the network is closing: no new position may open on it.
   'NetworkClosing',
+  // #3744 — the wallet holding the offer's position token (the creator
+  // side, once the token moved) is flagged by the sanctions screen.
+  'SanctionedOfferHolder',
 ] as const;
 export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
 
@@ -458,4 +464,22 @@ export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendi
     args: [lendingAsset, collateralAsset, 0n, BigInt(limit)],
   })) as readonly [readonly Raw[], bigint];
   return { ids: rankings.map((r) => r.id as bigint), total };
+}
+
+/**
+ * #3744 — whether `account` may change open offer `offerId` (its terms, its
+ * set-aside amount, its guard), asked of the protocol's one rule
+ * (`requireOfferHolder`): the holder of the offer's position token, while it
+ * and the creator still manage themselves. `null` when the read did not
+ * answer; `false` when the rule refused. Never decided from `offer.creator`:
+ * the right follows the token.
+ */
+export async function mayChangeOffer(c: PublicClient, diamond: Hex, offerId: bigint, account: Hex, blockNumber: bigint): Promise<boolean | null> {
+  try {
+    await c.readContract({ address: diamond, abi: OFFER_BOOK, functionName: 'requireOfferHolder', args: [offerId, account], blockNumber });
+    return true;
+  } catch (e) {
+    if (isContractAnswer(e)) return false;
+    return null;
+  }
 }

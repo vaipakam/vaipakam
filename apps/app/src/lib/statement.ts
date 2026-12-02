@@ -437,6 +437,8 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Match incentive received': 'matchIncentiveReceived',
   'Matcher fee received': 'matcherFeeReceived',
   'Notification fee paid': 'notificationFeePaid',
+  'Offer’s set-aside amount received as its token’s holder': 'offerSetAsideReceived',
+  'Offer’s set-aside amount sent to its token’s holder': 'offerSetAsideSent',
   'Opening fee paid': 'openingFeePaid',
   'Perk paid in VPFI': 'perkPaidInVpfi',
   'Principal lent': 'principalLent',

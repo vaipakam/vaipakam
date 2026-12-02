@@ -16,7 +16,6 @@ import {
 
 type Hex = `0x${string}`;
 const ME = '0x00000000000000000000000000000000000000e1' as Hex;
-const OTHER = '0x00000000000000000000000000000000000000a6' as Hex;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
 
 const copy = {
@@ -28,7 +27,7 @@ const OFF: PriceGuard = { maxMoveBps: 0, setAt: 0, status: 'off', moveBps: 0, ca
 const ON: PriceGuard = { maxMoveBps: 500, setAt: 1_800_000_000, status: 'clear', moveBps: 120, calmMoveBps: 300 };
 
 function facts(over: Partial<GuardFacts> = {}): GuardFacts {
-  return { offerId: 7n, creator: ME, open: true, erc20Pair: true, guard: OFF, paused: false, chainNow: 1_800_000_000, readAt: 0, ...over };
+  return { offerId: 7n, creator: ME, open: true, erc20Pair: true, guard: OFF, paused: false, chainNow: 1_800_000_000, readAt: 0, mayChange: true, ...over };
 }
 function review(bps: number, over: Partial<GuardFacts> = {}, dryRun: GuardReview['dryRun'] = null): GuardReview {
   return { identity: 'me', account: ME, bps, facts: facts(over), dryRun, readAt: 0 };
@@ -60,7 +59,8 @@ describe('guardBlockers', () => {
   });
 
   it('refuses another wallet, an ended or NFT offer, a pause, a limit out of range and clearing nothing', () => {
-    expect(first(review(500, { creator: OTHER }))).toBe('priceGuard.notCreator');
+    expect(first(review(500, { mayChange: false }))).toBe('priceGuard.notHolder');
+    expect(first(review(500, { mayChange: null }))).toBe('priceGuard.holderUnread');
     expect(first(review(500, { open: false }))).toBe('priceGuard.notOpen');
     expect(first(review(500, { erc20Pair: false }))).toBe('priceGuard.notErc20');
     expect(first(review(500, { paused: true }))).toBe('priceGuard.paused');

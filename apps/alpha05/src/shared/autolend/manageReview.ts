@@ -53,8 +53,11 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
           )
         ).length;
   const blocks = manageBlocks(draft, facts);
-  // The money comes from the wallet's own vault to the wallet.
-  const route = draft.kind !== 'add' && draft.amount > 0n ? payoutRoute(facts.protection, account, account) : null;
+  // Money taken back leaves through the owner's own withdrawal door
+  // (`withdrawLendingBalance` pays through the outflow policy's owner door):
+  // the wallet for an ordinary account, queued or kept in the vault for a
+  // protected one, as any withdrawal of the owner's own funds.
+  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? payoutRoute(facts.protection, account, account) : null;
   let verdict: CreateVerdict;
   if (approvalSteps > 0) {
     // Adding pulls from the wallet, which the protocol refuses until the
@@ -155,9 +158,9 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
       consequences.push(text('autoLend.mLoseStopLoans'));
     }
     if (d.amount > 0n) {
-      // The wallet route is the only one paid at once; an unread mode stays
-      // unknown, never "your wallet, at once".
-      const where = r.route === 'wallet' ? text('autoLend.mToWallet') : r.route === null ? null : routedDestination(r.route, f.protection, copy);
+      // The plain wallet route is named here; the shared copy names only
+      // what the mode changes.
+      const where = r.route === null ? null : r.route === 'wallet' ? text('autoLend.mToWallet') : routedDestination(r.route, f.protection, copy);
       rows.push({ label: text('autoLend.mRowTakeBack'), value: amount(d.amount), binding: true });
       rows.push({
         label: text('autoLend.mRowTo'),

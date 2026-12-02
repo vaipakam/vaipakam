@@ -498,6 +498,8 @@ journalctl -u vaipakam-keeper -f
    `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
    own),
+   `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
+   availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
@@ -532,6 +534,10 @@ journalctl -u vaipakam-keeper -f
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the
    loan drifts on to the liquidation it was set to avoid, #3752),
+   `STANDING_TOPUP_ENABLED` and `STANDING_PAYMENTS_ENABLED`
+   (`standingInstructions`, every minute: runs a borrowing's top-up walk and
+   its payment walk when the contract's own plan moves something; while
+   unarmed a borrower's standing instructions run only by hand, #3681),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

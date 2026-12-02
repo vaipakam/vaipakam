@@ -6,6 +6,7 @@ import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPausable} from "./LibPausable.sol";
 
 /// @dev #3379 B2 — the vault's own protected-mode record, as the Diamond reads it.
@@ -63,7 +64,7 @@ struct ProtectionSigner {
  *
  *         - A protocol payout from the owner's vault to the owner's wallet
  *           is QUEUED, not paid: the asset stays in the vault, held back by
- *           an earmark (`pendingPayoutEarmark`, subtracted by
+ *           an earmark (the vault ledger's held figure, subtracted by
  *           `LibEncumbrance.freeBalance`), and anyone may release it once
  *           its delay has passed. A queued payout to any other address is
  *           only possible to an allowlisted one.
@@ -605,8 +606,11 @@ library LibProtectedAccount {
     ///         locked), in which case the route returns `amount` to its
     ///         caller without moving anything.
     /// @dev    Gated: a payout from a protected `account`'s vault to the
-    ///         account's own wallet, or to its controller once retired.
-    ///         A payout to anyone else (a counterparty, a vault) is the
+    ///         account's own wallet, or to its controller once retired, and
+    ///         EVERY owner payout to an address on the account's allowlist
+    ///         (`allowlisted`, the OwnerAllowlisted class) that a release has
+    ///         not bound: that one too waits the delay, or is held in a locked
+    ///         or full account's vault. A payout to anyone else (a counterparty, a vault) is the
     ///         protocol settling a position and passes untouched; so does
     ///         the one call a release has bound.
     ///         A retired account's payout to its OLD wallet is redirected:
@@ -618,12 +622,13 @@ library LibProtectedAccount {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        bool allowlisted
     ) internal returns (bool held) {
         Core memory c = core(account);
         if (!governs(c)) return false;
         if (consumeRelease(account, asset, tokenId, amount, recipient)) return false;
-        if (recipient != account && recipient != c.manager) return false;
+        if (!allowlisted && recipient != account && recipient != c.manager) return false;
         // Held, never refused: a protocol settlement must not revert because
         // the payee's account is locked or its queue is full. The asset stays
         // in the vault, tracked and credited to the depository ledger, for the
@@ -633,7 +638,9 @@ library LibProtectedAccount {
             emit PayoutHeldInVault(account, asset, tokenId, amount);
             return true;
         }
-        address to = c.retired ? c.manager : recipient;
+        // An allowlisted address keeps its own row; the owner's old wallet
+        // on a retired account is the one redirected to the controller.
+        address to = c.retired && !allowlisted ? c.manager : recipient;
         queuePayout(account, kind, asset, tokenId, amount, to);
         return true;
     }
@@ -672,7 +679,7 @@ library LibProtectedAccount {
         });
         s.pendingPayoutIds[account].add(id);
         s.openPayoutIds.add(id);
-        s.pendingPayoutEarmark[account][asset][tokenId] += amount;
+        LibVaultLedger.adjust(account, LibVaultLedger.HELD, asset, tokenId, amount, true);
         emit PayoutQueued(account, id, asset, kind, tokenId, amount, recipient, releaseAt);
     }
     /// @notice Cancel queued payout `id`, releasing its earmark. The asset
@@ -687,7 +694,7 @@ library LibProtectedAccount {
         p.state = ROW_CANCELLED;
         s.pendingPayoutIds[p.user].remove(id);
         s.openPayoutIds.remove(id);
-        s.pendingPayoutEarmark[p.user][p.asset][p.tokenId] -= p.amount;
+        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
         LibDepositoryLedger.credit(p.user, p.asset, p.tokenId, p.amount);
         emit PayoutCancelled(p.user, id, by);
     }
@@ -711,7 +718,7 @@ library LibProtectedAccount {
         p.state = ROW_RELEASED;
         s.pendingPayoutIds[p.user].remove(id);
         s.openPayoutIds.remove(id);
-        s.pendingPayoutEarmark[p.user][p.asset][p.tokenId] -= p.amount;
+        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
         bindRelease(p.user, p.asset, p.tokenId, p.amount, p.recipient);
     }
 

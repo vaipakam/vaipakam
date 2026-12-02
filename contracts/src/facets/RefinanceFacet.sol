@@ -6,7 +6,6 @@ import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibAutoRefinanceCheck} from "../libraries/LibAutoRefinanceCheck.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -469,8 +468,12 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // claims (released path-agnostically in ClaimFacet). `oldLoan.lender`
         // is fixed for the now-terminal old loan. No-op for non-VPFI principal.
         if (oldLoan.principalAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(
-                oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderDue
+            LibFacet.crossFacetCall(
+                abi.encodeCall(
+                    CollateralLienFacet.encumberLenderProceeds,
+                    (oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderDue)
+                ),
+                bytes4(0)
             );
         }
         // #998 S10 (#1006 / #1132) F2 — refinance terminally closes the OLD loan
@@ -559,8 +562,14 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             // empty vault (the carry-over offer pledged no fresh collateral).
             // Reject the stale carry-over instead — fail closed.
             if (
-                !LibEncumbrance.rekeyCollateralLienOnRefinance(
-                    oldLoanId, newLoanId, newLoan
+                !abi.decode(
+                    LibFacet.crossFacetCallReturn(
+                        abi.encodeCall(
+                            CollateralLienFacet.rekeyCollateralLienOnRefinance, (oldLoanId, newLoanId)
+                        ),
+                        bytes4(0)
+                    ),
+                    (bool)
                 )
             ) {
                 revert InvalidRefinanceOffer();

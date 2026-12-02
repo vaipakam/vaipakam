@@ -19,7 +19,9 @@
  * affirmatively shows the match: the call succeeds and the Diamond emits
  * `InternalMatchExecuted` with this loan as its first leg, which is how the
  * auto-dispatch reports it. A preview the node cannot run, a revert, or a
- * success without that event sends nothing. The match kill-switch
+ * success without that event sends nothing. Inside the priority window a call
+ * the auto-dispatch found no match for reverts `InternalMatchOnlyBand`, which
+ * the preview reads as no match (#4142); every other revert is unknown. The match kill-switch
  * (`internalMatchEnabled`) defaults off, and while it is off the preview
  * reverts and this costs one simulation per no-quote loan.
  *
@@ -28,7 +30,7 @@
  * broadcast whose answer was lost is reported as unconfirmed, by hash.
  */
 
-import { encodeFunctionData, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { encodeFunctionData, toFunctionSelector, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { RiskFacetABI } from '@vaipakam/contracts/abis';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { INTERNAL_MATCH_EXECUTED_TOPIC } from '@vaipakam/lib/routeBuilder';
@@ -42,10 +44,16 @@ const RISK_ABI: Abi = RiskFacetABI as Abi;
 export type MatchPreview =
   /** It succeeds, and the Diamond reports a match with this loan as leg A. */
   | 'match'
-  /** It succeeds without that report: not an ending this pass may send. */
+  /** It succeeds without that report, or the priority window refuses it
+   *  (`InternalMatchOnlyBand`), which the contract raises only after its
+   *  auto-dispatch found no match: not an ending this pass may send. */
   | 'no-match'
-  /** It reverts, the node cannot simulate, or it reports no logs. */
+  /** Any other revert, the node cannot simulate, or it reports no logs. */
   | 'unknown';
+
+/** `LibInternalMatchPriority.InternalMatchOnlyBand(uint256,uint256)`: the
+ *  loan is inside the priority window and the auto-dispatch found no match. */
+export const INTERNAL_MATCH_ONLY_BAND_SELECTOR = toFunctionSelector('InternalMatchOnlyBand(uint256,uint256)');
 
 /** The empty-list `triggerLiquidation` this pass sends, encoded once. */
 function emptyListLiquidation(loanId: bigint): Hex {
@@ -72,7 +80,15 @@ export async function previewMatchLiquidation(deps: {
     return 'unknown';
   }
   const result = results[0];
-  if (!result || result.status !== 'success') return 'unknown';
+  if (!result) return 'unknown';
+  if (result.status !== 'success') {
+    // The one refusal that proves there was no match; every other failure
+    // says nothing about one.
+    const data = (result as { data?: Hex }).data;
+    return typeof data === 'string' && data.slice(0, 10).toLowerCase() === INTERNAL_MATCH_ONLY_BAND_SELECTOR
+      ? 'no-match'
+      : 'unknown';
+  }
   // A node that ran the call without reporting events has not shown the
   // match, which is not the same as having shown there was none.
   if (result.logs === undefined) return 'unknown';

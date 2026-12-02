@@ -81,6 +81,7 @@ import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
+import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -110,7 +111,6 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
@@ -118,6 +118,7 @@ import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
+import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
@@ -414,7 +415,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // EarlyWithdrawalFacet) and RewardStagingViewFacet (the staging reads,
     // off RewardStagingDomainFacet). Their selectors move hosts by Replace;
     // none is new.
-    uint256 public constant EXPECTED_FACETS = 147;
+    // 147 -> 148: AutoExtendChargeFacet - the in-place extension's charge,
+    // split off AutoLifecycleFacet when it passed EIP-170. Its one selector,
+    // `chargeExtension`, is new (an Add); the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 148;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1603,6 +1607,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "rewardStagingViewFacet",
             ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
             _getRewardStagingViewSelectors()
+        );
+        // The in-place extension's charge, split off AutoLifecycleFacet.
+        items[147] = Item(
+            "autoExtendChargeFacet",
+            ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
+            _getAutoExtendChargeSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

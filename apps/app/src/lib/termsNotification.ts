@@ -132,6 +132,19 @@ const INT_KEYS = [
   'role',
 ] as const;
 
+/**
+ * #3744 — the side a `loan_matched` row tells its wallet about as the loan
+ * record's party, not as the side's holder: an offer token changed hands
+ * before the fill, so this wallet's vault funded the principal (lender) or
+ * holds the collateral (borrower) while another wallet holds the side. Null
+ * on a row for the side's holder.
+ */
+export function recordPartyOf(row: Pick<IndexedNotification, 'kind' | 'data'>): 'lender' | 'borrower' | null {
+  if (row.kind !== 'loan_matched') return null;
+  const v = row.data && typeof row.data === 'object' ? row.data.recordParty : undefined;
+  return v === 'lender' || v === 'borrower' ? v : null;
+}
+
 /** The row's bag, keeping only well-formed values; null when it has none. */
 export function termsBagOf(row: Pick<IndexedNotification, 'data'>): TermsBag | null {
   const d = row.data;

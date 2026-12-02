@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
@@ -34,7 +35,7 @@ import {LibLendingBalance} from "./LibLendingBalance.sol";
  *
  *         Both categories share one storage shape (`LibVaipakam.
  *         Encumbrance`) and one aggregate
- *         (`s.encumbered[user][asset][tokenId]`). The withdraw guard
+ *         (the liened figure of the owner's vault record, #3379 B3). The withdraw guard
  *         in `VaultFactoryFacet.vaultWithdrawERC20` reads the aggregate
  *         and never has to distinguish kinds — it just asks "is this
  *         amount free?".
@@ -139,7 +140,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        s.encumbered[loan.borrower][asset][tokenId] += amount;
+        _lien(loan.borrower, asset, tokenId, amount);
         _pledge(asset, loan.collateralAssetType, amount);
     }
 
@@ -245,10 +246,10 @@ library LibEncumbrance {
                 assetType: loan.collateralAssetType,
                 released: false
             });
-            s.encumbered[loan.borrower][asset][tokenId] += added;
+            _lien(loan.borrower, asset, tokenId, added);
             _pledge(asset, loan.collateralAssetType, added);
         } else {
-            s.encumbered[lien.user][lien.asset][lien.tokenId] += added;
+            _lien(lien.user, lien.asset, lien.tokenId, added);
             lien.amount += added;
             _pledge(lien.asset, lien.assetType, added);
         }
@@ -298,7 +299,7 @@ library LibEncumbrance {
         } else {
             assert(s.lenderProceedsEncumberedAsset[loanId] == asset);
         }
-        s.encumbered[lender][asset][0] += amount;
+        _lien(lender, asset, 0, amount);
         s.lenderProceedsEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, true);
     }
@@ -371,7 +372,7 @@ library LibEncumbrance {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.sellerInterestHeld[loanId][seller][asset] += amount;
-        s.encumbered[seller][asset][0] += amount;
+        _lien(seller, asset, 0, amount);
     }
 
     /// @notice Release the whole of `seller`'s waiting seller-claim interest on
@@ -386,6 +387,42 @@ library LibEncumbrance {
         if (amount == 0) return 0;
         s.sellerInterestHeld[loanId][seller][asset] = 0;
         _decrementAggregate(seller, asset, 0, amount);
+    }
+
+    // ─── #3744 — an offer's escrow held for its position token ─────────────
+
+    /// @notice Keep `amount` of `asset` / `tokenId` in `creator`'s vault,
+    ///         reserved for whoever holds offer position token
+    ///         `positionToken`, because a step someone else triggered could
+    ///         not pay that holder. Neither the creator's withdrawal nor any
+    ///         other spend reaches it; the holder collects it.
+    function holdForOfferToken(
+        address creator,
+        uint256 positionToken,
+        address asset,
+        uint256 tokenId,
+        uint256 amount
+    ) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.offerTokenHeld[positionToken][asset][tokenId] += amount;
+        s.offerTokenHeldFrom[positionToken] = creator;
+        _lien(creator, asset, tokenId, amount);
+    }
+
+    /// @notice Release the whole of what is held for `positionToken` in
+    ///         `asset` / `tokenId`, for its collection. Returns the creator
+    ///         whose vault holds it and the amount (zero when nothing is held).
+    function releaseOfferTokenHold(uint256 positionToken, address asset, uint256 tokenId)
+        internal
+        returns (address creator, uint256 amount)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        amount = s.offerTokenHeld[positionToken][asset][tokenId];
+        creator = s.offerTokenHeldFrom[positionToken];
+        if (amount == 0) return (creator, 0);
+        s.offerTokenHeld[positionToken][asset][tokenId] = 0;
+        _decrementAggregate(creator, asset, tokenId, amount);
     }
 
     // ─── #2814 / #3681 / Borrowing A — the borrowing reserve ───────────
@@ -415,7 +452,7 @@ library LibEncumbrance {
         reserved = row[holder] + amount;
         if (amount == 0) return reserved;
         row[holder] = reserved;
-        LibVaipakam.storageSlot().encumbered[holder][asset][0] += amount;
+        _lien(holder, asset, 0, amount);
     }
 
     /// @notice Release `amount` of `holder`'s reserve of `kind` for
@@ -482,7 +519,7 @@ library LibEncumbrance {
         } else {
             assert(s.heldForLenderEncumberedAsset[loanId] == asset);
         }
-        s.encumbered[lender][asset][0] += amount;
+        _lien(lender, asset, 0, amount);
         s.heldForLenderEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, true);
     }
@@ -570,7 +607,7 @@ library LibEncumbrance {
         if (newUser == oldLender) return;
         address asset = s.heldForLenderEncumberedAsset[loanId];
         _decrementAggregate(oldLender, asset, 0, reserved);
-        s.encumbered[newUser][asset][0] += reserved;
+        _lien(newUser, asset, 0, reserved);
         notifyTierExclusion(loanId, true);
     }
 
@@ -606,7 +643,7 @@ library LibEncumbrance {
         } else {
             assert(s.borrowerProceedsEncumberedAsset[loanId] == asset);
         }
-        s.encumbered[borrower][asset][0] += amount;
+        _lien(borrower, asset, 0, amount);
         s.borrowerProceedsEncumbered[loanId] += amount;
         notifyTierExclusion(loanId, false);
     }
@@ -628,7 +665,7 @@ library LibEncumbrance {
         if (newUser == oldBorrower) return;
         address asset = s.borrowerProceedsEncumberedAsset[loanId];
         _decrementAggregate(oldBorrower, asset, 0, reserved);
-        s.encumbered[newUser][asset][0] += reserved;
+        _lien(newUser, asset, 0, reserved);
         notifyTierExclusion(loanId, false);
     }
 
@@ -679,7 +716,7 @@ library LibEncumbrance {
     ///         this filled.
     function encumberParkedLeg(address payer, address asset, uint256 amount) internal {
         if (amount == 0) return;
-        LibVaipakam.storageSlot().encumbered[payer][asset][0] += amount;
+        _lien(payer, asset, 0, amount);
     }
 
     /// @notice Release a parked leg's lien (see {encumberParkedLeg}) just
@@ -707,7 +744,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.lendingBalance[owner][lendingAsset] += amount;
         s.setAsideByAsset[lendingAsset] += amount;
-        s.encumbered[owner][lendingAsset][0] += amount;
+        _lien(owner, lendingAsset, 0, amount);
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
@@ -764,7 +801,7 @@ library LibEncumbrance {
             assetType: loan.collateralAssetType,
             released: false
         });
-        s.encumbered[loan.borrower][asset][tokenId] += amount;
+        _lien(loan.borrower, asset, tokenId, amount);
         _pledge(asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
@@ -881,7 +918,7 @@ library LibEncumbrance {
             assetType: LibVaipakam.AssetType.ERC20,
             released: false
         });
-        s.encumbered[creator][lendingAsset][0] += amount;
+        _lien(creator, lendingAsset, 0, amount);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` — used
@@ -930,7 +967,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Encumbrance storage lien = s.offerPrincipalLien[offerId];
         if (lien.released || lien.user == address(0)) return;
-        s.encumbered[lien.user][lien.asset][lien.tokenId] += added;
+        _lien(lien.user, lien.asset, lien.tokenId, added);
         lien.amount += added;
     }
 
@@ -955,7 +992,7 @@ library LibEncumbrance {
     ///         payoff in this transaction ({LibRefinanceNetting.parkedOf},
     ///         #3042: promised to an old lender, so not free), and minus
     ///         what protected account mode holds back for the owner's queued
-    ///         payouts (`pendingPayoutEarmark`, same key). Used by every vault
+    ///         payouts (the vault ledger's held figure, same key). Used by every vault
     ///         withdraw guard on `VaultFactoryFacet` and by every free-balance
     ///         read, so an earmarked amount can be neither paid twice, lent,
     ///         nor pledged.
@@ -965,9 +1002,9 @@ library LibEncumbrance {
         uint256 tokenId,
         uint256 rawBalance
     ) internal view returns (uint256) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 enc = s.encumbered[user][asset][tokenId]
-            + s.pendingPayoutEarmark[user][asset][tokenId];
+        // Liens and the queued-payout hold, both read from the vault's own
+        // record (#3379 B3).
+        uint256 enc = LibVaultLedger.bound(user, asset, tokenId);
         if (tokenId == 0) enc += LibRefinanceNetting.parkedOf(user, asset);
         return rawBalance > enc ? rawBalance - enc : 0;
     }
@@ -984,16 +1021,32 @@ library LibEncumbrance {
     ///         under its lien, so capping an NFT at the vault's raw balance
     ///         would subtract that lot twice. Liens are subtracted once.
     function vaultFree(address user, bool erc20, address asset, uint256 tokenId) internal view returns (uint256) {
-        uint256 held = LibVaipakam.trackedHolding(user, asset, tokenId);
+        address proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (proxy == address(0)) return 0;
+        // One read of the vault's record gives all three figures (#3379 B3).
+        (uint256 holding, uint256 liened, uint256 heldBack) = LibVaultLedger.figures(user, asset, tokenId);
         if (erc20) {
-            address proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
-            uint256 raw = proxy == address(0) ? 0 : IERC20(asset).balanceOf(proxy);
-            if (raw < held) held = raw;
+            uint256 raw = IERC20(asset).balanceOf(proxy);
+            if (raw < holding) holding = raw;
         }
-        return freeBalance(user, asset, tokenId, held);
+        uint256 enc = liened + heldBack;
+        if (tokenId == 0) enc += LibRefinanceNetting.parkedOf(user, asset);
+        return holding > enc ? holding - enc : 0;
     }
 
     // ─── Internal ──────────────────────────────────────────────────────
+
+    /// @dev #3379 B3 — raise the liened figure of `user`'s vault record. One
+    ///      call site for every lien this library books, so the vault call is
+    ///      compiled once per facet, not once per lien family.
+    function _lien(address user, address asset, uint256 tokenId, uint256 amount) private {
+        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+    }
+
+    /// @dev #3379 B3 — lower the liened figure (see {_lien}).
+    function _unlien(address user, address asset, uint256 tokenId, uint256 amount) private {
+        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, false);
+    }
 
     /// @dev Encodes the lien's `(asset, tokenId, amount)` from an
     ///      ERC-20 LOAN's collateral. NFT-rental loans never reach here
@@ -1050,14 +1103,9 @@ library LibEncumbrance {
         uint256 tokenId,
         uint256 amount
     ) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 cur = s.encumbered[user][asset][tokenId];
-        if (amount > cur) {
-            revert EncumbranceUnderflow(user, asset, tokenId, amount, cur);
-        }
-        unchecked {
-            s.encumbered[user][asset][tokenId] = cur - amount;
-        }
+        // #3379 B3 — the aggregate lives in the vault's own balance record,
+        // which refuses a decrement past the figure (`LedgerUnderflow`).
+        _unlien(user, asset, tokenId, amount);
     }
 
     // ─── #594 — consolidation lien re-key (cross-user) ──────────────────
@@ -1105,7 +1153,7 @@ library LibEncumbrance {
             // `releaseLenderProceeds(loanId, loan.lender)` (now the holder)
             // decrements the right bucket.
             _decrementAggregate(oldLender, asset, 0, reserved);
-            s.encumbered[newUser][asset][0] += reserved;
+            _lien(newUser, asset, 0, reserved);
             notifyTierExclusion(loanId, true);
             return;
         }
@@ -1119,7 +1167,7 @@ library LibEncumbrance {
         address from = lien.user;
         if (from == newUser) return;
         _decrementAggregate(from, lien.asset, lien.tokenId, lien.amount);
-        s.encumbered[newUser][lien.asset][lien.tokenId] += lien.amount;
+        _lien(newUser, lien.asset, lien.tokenId, lien.amount);
         lien.user = newUser;
         notifyTierExclusion(loanId, false);
     }

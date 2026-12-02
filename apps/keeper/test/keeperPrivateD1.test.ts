@@ -61,6 +61,10 @@ const EXPECTED_PRIVATE = [
   'keeper_switch_history',
   'keeper_work_cursor',
   'keeper_work_open',
+  'match_availability_episode',
+  'match_availability_loan_look',
+  'match_availability_look_week',
+  'match_availability_report',
   'terms_alert_sent',
 ];
 

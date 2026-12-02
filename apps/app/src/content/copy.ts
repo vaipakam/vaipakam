@@ -1020,6 +1020,11 @@ const copySource = {
     // already carries the tap affordance, so this says only the two
     // things the reference cannot.
     correctionNote: 'We found this by checking — we can’t tell when it happened.',
+    // #3744 — a loan's opening told to the loan record's party when another
+    // wallet holds the side (an offer token that changed hands before the
+    // fill): what that wallet's vault did, and that it does not hold the side.
+    openedRecordLender: 'A loan opened from your offer, lent from your vault. Another wallet holds the lender side.',
+    openedRecordBorrower: 'A loan opened from your offer, with its collateral locked in your vault. Another wallet holds the borrower side and received the principal.',
     // The row's headline, by outcome kind. Each row deep-links to the
     // position, which re-verifies the exact state on chain.
     line: {
@@ -2291,7 +2296,7 @@ const copySource = {
       'The offer’s replacement term can no longer finish before this loan’s due date, so no one can accept it any more. Cancel it to get your lending money back.',
     // #3205 — the borrower position moved since the offset was posted.
     pendingMoved:
-      'This offset can no longer complete: your borrower position NFT moved (to another wallet, or away and back) after the offset was posted, and an offset completes only while the position has not moved since. No one can accept it any more. Anyone can cancel its offer to close it out; the lending money it holds goes back to the wallet that posted it.',
+      'This offset can no longer complete: your borrower position NFT moved (to another wallet, or away and back) after the offset was posted, and an offset completes only while the position has not moved since. No one can accept it any more. Anyone can cancel its offer to close it out; the lending money it holds then goes to the vault of whoever holds the offer’s position token, or is held for that holder to collect if it cannot be paid there at that moment.',
     movedUnknown:
       'The app can’t tell whether your borrower position NFT has moved since this offset was posted. If it has, the offset can no longer complete and only a cancel closes it out.',
     pendingOffer: tmpl('Linked offer: #{{offerId}}.', ['offerId']),
@@ -2317,9 +2322,9 @@ const copySource = {
     cancelCooldown:
       'Cancelling opens a few minutes after posting.',
     cancelled:
-      'Offset offer cancelled. Your position is unlocked and your lending money is back in your wallet.',
+      'Offset offer cancelled. Your position is unlocked and your lending money is back in your vault as free balance; withdraw it from your vault to move it to your wallet.',
     cancelledApprovalKept:
-      'Offset offer cancelled — your lending money is back in your wallet. The spending approval you granted for the payoff is left in place, because other activity of yours may rely on the same approval; you can review or remove it from your wallet’s approvals view.',
+      'Offset offer cancelled — your lending money is back in your vault as free balance. The spending approval you granted for the payoff is left in place, because other activity of yours may rely on the same approval; you can review or remove it from your wallet’s approvals view.',
     blockedOtherPaths:
       'While this offset is open, repaying or closing another way would strand the linked offer — cancel it first.',
     alreadyLive:
@@ -3980,7 +3985,7 @@ const copySource = {
     // the lender later claims. Saying "nothing moves to your wallet"
     // was wrong in both directions at once.
     // Round 50 P2 — the incentive sentences moved OUT of this string,
-    // into the three `matcherIncentive*` strings below, because whether
+    // into their own strings (`matcherFeeParty` below since #4131), because whether
     // the incentive is paid at all depends on the submitting wallet and
     // this note does not. They are separate ELEMENTS rather than a
     // composed sentence: `_executeTwoWayMatch` zeroes `incentiveBps` for
@@ -3999,35 +4004,23 @@ const copySource = {
     // inside `triggerDefault` runs for one with the fee at zero.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
-    // The three eligibility cases for the matcher incentive. Full
-    // sentences, one per case, never assembled at runtime — the same
-    // rule the match-race paragraph follows, and for the same reason
-    // (a join character that is wrong in Japanese and Chinese).
-    matcherIncentiveYours:
-      'One part is different: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. On a small amount, or a token with few decimal places, it can round down to nothing. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims.',
-    // Deliberately precise about WHERE the money goes instead (#3819): a
-    // sanctioned matcher's fee is zero, so it is never taken and stays
-    // with the collateral that would have paid it, on the borrower's side;
-    // no lender's payment changes either way.
-    matcherIncentiveNotPaid:
-      'One part works differently for your wallet. The protocol normally pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs. The fee is then not taken at all: it stays with the collateral that would have paid it, on the borrower\'s side, and what each lender receives is unchanged.',
-    // #2463 round 11 — the same incentive, on the rows where a match is
-    // only a possibility (`matchMayAppear`). `triggerDefault` dispatches
-    // the match before any other branch and pays the matcher straight to
-    // the submitting wallet, so a row whose claim note says nothing moves
-    // to the wallet by itself states this exception beside it. One
-    // sentence per eligibility case, for the reasons above. #3819: the fee
-    // is paid on top of each lender's payment, out of the collateral that
-    // pays each side, so no lender's claim shrinks; for a flagged submitter
-    // the auto-dispatched match runs with the fee at zero.
-    matchRaceIncentiveYours:
-      'If it is settled against an opposing position instead, there is one more difference: the protocol pays whoever submits this transaction a small matcher fee, sent straight to the submitting wallet. The fee is paid on top of what each lender receives, out of the collateral that pays each side, so it does not reduce what a lender claims. On a small amount it can round down to nothing.',
-    matchRaceIncentiveNotPaid:
-      'If it is settled against an opposing position instead, the protocol normally pays whoever submits this transaction a small matcher fee, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The fee is then not taken at all: it stays with the collateral that would have paid it, and what each lender receives is unchanged.',
-    matchRaceIncentiveUnknown:
-      'If it is settled against an opposing position instead, the protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet. The check on yours has not come back, so we cannot yet tell you which of those applies. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
-    matcherIncentiveUnknown:
-      'One part is not settled yet. The protocol pays whoever submits this transaction a small matcher fee, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet, and the check on yours has not come back. Until it does, we cannot tell you which of those applies to you. Either way the fee is paid on top of what each lender receives, out of the collateral that pays each side, and on a small amount it can round down to nothing.',
+    // #4131 — the internal match pays the submitter a fee at a governed
+    // rate (150 bps by default, bounded 0-3%), out of the paying side's
+    // collateral and on top of each lender's payment, but never to a party
+    // to the match: the stored lender or borrower of any matched loan, or
+    // the current holder of any of their position tokens. This card is
+    // shown only to the holder of the loan's lender position, so its
+    // reader is always a party and is never paid the fee, flagged or not:
+    // one statement per context, with no sanctions read behind it. The
+    // rate is a setting, so the copy names the default and says it can
+    // change rather than stating it as fixed.
+    matcherFeeParty:
+      'One part is different: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken and it stays with that collateral. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
+    // The same fee, on the rows where a match is only a possibility
+    // (`matchRace`): `triggerDefault` may settle the loan by a match
+    // instead, with the same party rule.
+    matchRaceFeeParty:
+      'If it is settled against an opposing position instead, there is one more difference: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
     // Round 40 P2 — the shared note names a collateral valuation, and
     // neither of these two routes has one. A rental makes the FIXED
     // prepaid rent claimable after the treasury split; an internal match
@@ -4455,7 +4448,7 @@ const copySource = {
     action: 'Review exit',
     confirm: 'Confirm — sell my position',
     done:
-      'Position sold — the payout is already in your wallet, and this loan now belongs to the new lender. The interest you earned stays yours as a claim on the loan: Claims shows it, and you withdraw there whatever reaches your vault.',
+      'Position sold — the payout is already in your vault, and this loan now belongs to the new lender. The interest you earned stays yours as a claim on the loan: Claims shows it, and you collect there whatever reaches your vault.',
     loadingOffers: 'Looking for matching lending offers…',
     figureMoved:
       'The payout figure moved with time, so the review closed — open it again to confirm against the current number.',
@@ -4611,7 +4604,7 @@ const copySource = {
       'When a listing is made, it records the least you can come out with and how much is already set aside for the lender. If the loan changes before a buyer takes it so that a sale would break either figure — for example, the borrower repays part of the loan — buyers’ attempts are refused, and you can cancel and list again at the new terms. The app can’t read the figures recorded for this listing yet, so it can’t tell you whether that has happened. (Listings made before this protection existed recorded no figures and sell as before.)',
     // #3205 — the lender position moved since the listing was posted.
     movedEnded:
-      'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted, and a sale completes only while the position has not moved since its listing. No buyer can take it. Anyone can cancel it to close it out; anything it holds goes back to the wallet that posted it.',
+      'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted, and a sale completes only while the position has not moved since its listing. No buyer can take it. Anyone can cancel it to close it out; anything it holds then goes to the vault of whoever holds the offer’s position token, or is held for that holder to collect if it cannot be paid there at that moment.',
     movedEndedNoId:
       'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted. No buyer can take it. Anyone can cancel it to close it out, but the app couldn’t identify the listing’s offer, so it can’t offer the cancel here.',
     movedUnknown:
@@ -4624,7 +4617,7 @@ const copySource = {
     loanSettledWhileListed:
       'This loan has settled, so the sale listing can never complete — cancel it to close it out.',
     ended:
-      'Your sale listing is no longer active. If a buyer accepted it, your payout (their payment, less the settlement) is already in your wallet, and the interest you earned is your claim on the loan, shown in Claims.',
+      'Your sale listing is no longer active. If a buyer accepted it, your payout (their payment, less the settlement) is already in your vault, and the interest you earned is your claim on the loan, shown in Claims.',
     // Issue #951 — the on-chain listing entry point is broken; the
     // form is feature-gated off until the contract fix lands.
     listingUnavailable:
@@ -4767,7 +4760,7 @@ const copySource = {
         rentalClosed: 'Rental closed. Any refundable buffer is ready — claim it from the Claim Center.',
         repaid: 'Repayment confirmed. Your collateral is ready — claim it below or from the Claim Center.',
         collateralAdded: 'Collateral added — the loan is safer now.',
-        collateralWithdrawn: 'Collateral taken back — it’s in your wallet now.',
+        collateralWithdrawn: 'Collateral taken back — it’s in your vault now as free balance.',
         partialRepaid: 'Partial repayment confirmed — you now owe less.',
       },
       // UX3-004 — the claim's exact payout, stated above the claim button.
@@ -4830,7 +4823,7 @@ const copySource = {
       withdrawCollateral: {
         title: 'Take back extra collateral',
         blurb: tmpl(
-          'If your {{symbol}} collateral is worth more than this loan needs, you can take the extra back to your wallet. The loan stays open, but it becomes riskier: with less collateral, a price drop brings liquidation closer.',
+          'If your {{symbol}} collateral is worth more than this loan needs, you can take the extra back into your vault as free balance. The loan stays open, but it becomes riskier: with less collateral, a price drop brings liquidation closer.',
           ['symbol'],
         ),
         available: tmpl('You can take back up to {{amount}} right now.', ['amount']),
@@ -4852,7 +4845,7 @@ const copySource = {
         button: 'Take back',
         overMax: tmpl('That is more than you can take back right now (up to {{amount}}).', ['amount']),
         confirm: 'Confirm — take back collateral',
-        receive: tmpl('{{amount}} back in your wallet.', ['amount']),
+        receive: tmpl('{{amount}} back in your vault as free balance.', ['amount']),
         lockNothing: 'Nothing new.',
         oweNothingMore: 'Nothing more — what you owe doesn’t change.',
         lose: 'The loan has less collateral behind it, so a price drop reaches liquidation sooner. If the loan defaults, the collateral that is left is at stake.',
@@ -4918,7 +4911,8 @@ const copySource = {
       yourLendingOffer: 'Your lending offer',
       yourBorrowRequest: 'Your borrow request',
       yourNftListing: 'Your NFT listing',
-      held: 'Held — managed by its creator',
+      held: 'Managed by the holder of its position',
+      holderUnread: 'Who may change it could not be read',
       cancel: 'Cancel offer',
       keep: 'Keep the offer',
       confirmCancel: 'Confirm — cancel & unlock my assets',
@@ -5099,11 +5093,11 @@ const copySource = {
   sellerClaims: {
     // The sale reviews' statement of the claim, with today's figure.
     saleNote: tmpl(
-      'The interest you have earned on this position, about {{claim}} so far before the protocol’s cut, is not part of this payout and is not given up: it stays yours as a claim on the loan. Each time the borrower pays interest, open seller claims are paid first, oldest first, into your vault, and you withdraw from Claims. If the borrower defaults and the recovery falls short, the buyer’s loan amount is paid first, so your claim can be paid in part or not at all.',
+      'The interest you have earned on this position, about {{claim}} so far before the protocol’s cut, is not part of this payout and is not given up: it stays yours as a claim on the loan. Each time the borrower pays interest, open seller claims are paid first, oldest first, into your vault, and you collect them from Claims into your vault’s free balance. If the borrower defaults and the recovery falls short, the buyer’s loan amount is paid first, so your claim can be paid in part or not at all.',
       ['claim'],
     ),
     title: 'Interest from positions you sold',
-    lede: 'When you sold a lender position, the interest you had earned on it stayed yours as a claim on the loan. As the borrower pays interest, open claims are paid first, oldest first, into your vault, less the protocol’s usual cut of interest. You withdraw from here to your wallet.',
+    lede: 'When you sold a lender position, the interest you had earned on it stayed yours as a claim on the loan. As the borrower pays interest, open claims are paid first, oldest first, into your vault, less the protocol’s usual cut of interest. Collecting it here makes it part of your vault’s free balance, which you can then withdraw to your wallet from your vault.',
     rowTitle: tmpl('Loan #{{id}}', ['id']),
     held: tmpl('{{amount}} is waiting in your vault for you.', ['amount']),
     owedOpen: tmpl(
@@ -5118,12 +5112,12 @@ const copySource = {
       'About {{amount}} was still owed to you, before the protocol’s cut, when this loan ended. Withdrawing settles it from what the loan recovered: the current lender’s loan amount is paid first, then sellers, oldest first. Whatever the recovery does not cover is unpaid, and nothing on the loan owes it.',
       ['amount'],
     ),
-    nothingYet: 'Nothing is waiting to be withdrawn yet.',
-    refused: tmpl('It can’t be withdrawn right now: {{reason}}', ['reason']),
-    checkFailed: 'We couldn’t check whether it can be withdrawn right now. Try again shortly.',
-    withdraw: 'Withdraw to wallet',
-    withdrawing: 'Withdrawing…',
-    withdrawn: 'Withdrawn to your wallet.',
+    nothingYet: 'Nothing is waiting to be collected yet.',
+    refused: tmpl('It can’t be collected right now: {{reason}}', ['reason']),
+    checkFailed: 'We couldn’t check whether it can be collected right now. Try again shortly.',
+    withdraw: 'Collect into vault',
+    withdrawing: 'Collecting…',
+    withdrawn: 'Collected. It is now part of your vault’s free balance; withdraw it from your vault to move it to your wallet.',
     unavailable:
       'We couldn’t check for interest owed to you from positions you sold, because the activity index is unavailable right now. Try again shortly.',
     unread: tmpl('We couldn’t read your claim on loan #{{id}} right now.', ['id']),
@@ -5309,7 +5303,12 @@ const copySource = {
       added: 'Added to your reserve.',
       withdraw: 'Withdraw unused reserve',
       withdrawing: 'Withdrawing…',
-      withdrawn: 'Your unused reserve was withdrawn.',
+      withdrawn: tmpl(
+        '{{amount}} of unused reserve is now free balance in your vault. Withdraw it from your vault to move it to your wallet.',
+        ['amount'],
+      ),
+      withdrawnUnread:
+        'The withdrawal went through, but its receipt did not say how much was released. Check your vault’s free balance.',
       nothingLeft: 'Nothing is reserved any more: an extension may have just drawn it.',
       fundClosed: 'A reserve can be added only while this loan could be extended.',
       fundUnknown:
@@ -5338,7 +5337,7 @@ const copySource = {
       reviewWithdraw: 'Review withdrawal',
       receiptWithdraw: {
         youReceive: tmpl(
-          'Your whole unused reserve for this borrowing, read again just before signing. At the last read it was {{amount}}. Where the payment goes is stated above.',
+          'Your whole unused reserve for this borrowing, read again just before signing, released as free balance in your own vault, not to your wallet. At the last read it was {{amount}}. Withdraw it from your vault to move it to your wallet.',
           ['amount'],
         ),
         youLock: 'Nothing.',
@@ -6195,7 +6194,8 @@ const copySource = {
       ),
       filledTooltip: tmpl('{{pct}} taken', ['pct']),
       unavailable: 'We couldn’t load your open offers right now.',
-      heldNotCreated: 'Held — managed by its creator',
+      heldNotCreated: 'Managed by the holder of its position',
+      holderUnread: 'Who may change it could not be read',
       cancel: 'Cancel',
       cancelling: 'Cancelling…',
       cancelCooldown: tmpl(
@@ -6568,6 +6568,8 @@ const copySource = {
         'Your wallet is compliance-flagged, so new positions are blocked. Existing loans can still be repaid or closed.',
       flaggedCreator:
         'The wallet that created this offer is compliance-flagged, so it can’t be taken. Nothing was sent.',
+      flaggedHolder:
+        'The wallet that holds this offer’s position token is compliance-flagged, so it can’t be taken. Nothing was sent.',
       assetPaused:
         'One of this offer’s assets is paused by the protocol right now, so the transaction would be rejected. Nothing was sent.',
       // Shown only on deploys with country-pair trading rules enabled
@@ -7098,7 +7100,6 @@ const copySource = {
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
       FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
-      FallbackMatchInterestSettled: 'Interest paid by internal match settled',
       BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
@@ -7115,6 +7116,7 @@ const copySource = {
       IntentLoanRolled: 'Loan rolled over',
       CollateralAdded: 'Collateral added',
       InternalMatchExecuted: 'Loan matched internally',
+      InternalMatchLegSettled: 'Internal match part settled',
       InternalMatchRefusedShortDelivery: 'Internal match skipped',
       PrepayListingPosted: 'Collateral listed for sale',
       PrepayListingMatched: 'Collateral sale matched',
@@ -7248,6 +7250,10 @@ const copySource = {
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
+      OfferEscrowReturned: 'Offer escrow returned to the vault',
+      OfferRefundCollected: 'Held offer refund collected',
+      OfferRefundHeld: 'Offer refund held for the token holder',
+      OfferFullTariffConsentBy: 'Full-tariff consent given on an offer',
       CollateralSaleProceedsSplit: 'Sale proceeds split',
       ParallelSaleLockReleased: 'Collateral sale listing released',
       ParallelSaleReleaseConsolidationDeferred: 'Collateral move deferred',
@@ -8691,6 +8697,8 @@ const copySource = {
       matchIncentiveReceived: 'Match incentive received',
       matcherFeeReceived: 'Matcher fee received',
       notificationFeePaid: 'Notification fee paid',
+      offerSetAsideReceived: 'Offer’s set-aside amount received as its token’s holder',
+      offerSetAsideSent: 'Offer’s set-aside amount sent to its token’s holder',
       openingFeePaid: 'Opening fee paid',
       perkPaidInVpfi: 'Perk paid in VPFI',
       principalLent: 'Principal lent',

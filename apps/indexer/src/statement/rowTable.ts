@@ -72,7 +72,11 @@ export type PartyRef =
    */
   | {
       namedBy: ReadonlyArray<{ event: string; arg: string }>;
-      holder: LoanSide;
+      /**
+       * Absent where no loan side stands behind the move (an offer's
+       * set-aside amount): with no companion naming the party, no row.
+       */
+      holder?: LoanSide;
       /**
        * Read the name only from the event that ends this event's own payment
        * (a transaction may carry several payments, each paid by its own
@@ -213,6 +217,15 @@ export interface RowRule {
    */
   lessOwnInterest?: true;
   /**
+   * The event's figure also holds the interest and late fee an internal
+   * match's leg cleared on this rule's loan, which the leg books, with its
+   * treasury share, in an InterestPaymentBooked of the match's source before
+   * the match states itself. That part is taken off this rule's amount, so
+   * the match's row and the interest row describe one payment, each its own
+   * part of it (see `matchInterestOf`).
+   */
+  lessMatchInterest?: true;
+  /**
    * The event states what was due after the fee (`net`, a field or a
    * difference of fields) and what the recipient's vault received
    * (`received`): a shortfall between them (a token that charges on
@@ -310,6 +323,7 @@ const OUTFLOW_OWNER_ALLOWLISTED = 1;
 const OUTFLOW_LIQUIDATION_BUYER = 9;
 const OUTFLOW_CLAIM_CUSTODY = 13;
 const OUTFLOW_RECOVERY = 16;
+const OUTFLOW_OFFER_HOLDER = 20;
 
 const lower = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
 
@@ -324,6 +338,38 @@ const outflowToAnotherWallet = (a: Args): boolean => {
   const to = lower(a.to);
   if (c === OUTFLOW_RECOVERY) return true;
   return (c === OUTFLOW_OWNER || c === OUTFLOW_OWNER_ALLOWLISTED) && to !== '' && to !== lower(a.owner);
+};
+
+/** The offer events that state a set-aside amount reaching its token's holder's vault. */
+const OFFER_REFUND_PAID = ['OfferEscrowReturned', 'OfferRefundCollected'] as const;
+
+/**
+ * The offer refund event a VaultOutflow of the offer-holder class belongs to:
+ * the first OfferEscrowReturned or OfferRefundCollected after it and before
+ * the next VaultOutflow, when the two agree on asset and amount (the contract
+ * emits the move and then its event, one pair per refund). Null otherwise.
+ */
+function offerRefundOf(tx: TxScope, at: number): Args | null {
+  const outflow = tx.events[at]!.args;
+  for (let j = at + 1; j < tx.events.length; j++) {
+    const e = tx.events[j]!;
+    if (e.name === 'VaultOutflow') return null;
+    if (!(OFFER_REFUND_PAID as readonly string[]).includes(e.name)) continue;
+    return lower(e.args.asset) === lower(outflow.asset) && num(e.args.amount) === num(outflow.amount) ? e.args : null;
+  }
+  return null;
+}
+
+/**
+ * Whether a VaultOutflow moved an offer's set-aside amount from its creator's
+ * vault into the vault of a DIFFERENT wallet, the holder of the offer's
+ * position token. A return inside the creator's own vault (the creator still
+ * holds the token) moves nothing between wallets.
+ */
+const offerEscrowToAnotherWallet = (a: Args, tx: TxScope): boolean => {
+  if (Number(a.class_) !== OUTFLOW_OFFER_HOLDER || tx.self === undefined || tx.self < 0) return false;
+  const refund = offerRefundOf(tx, tx.self);
+  return refund !== null && lower(refund.holder) !== '' && lower(refund.holder) !== lower(a.owner);
 };
 
 /**
@@ -635,6 +681,32 @@ export function ownInterestOf(tx: TxScope): bigint | null {
   return own.length === 1 ? num(own[0]!.args.gross) : 0n;
 }
 
+/** The source an internal match books its legs' interest under (`LibInterestPayment.SOURCE_INTERNAL_MATCH`). */
+export const INTEREST_SOURCE_INTERNAL_MATCH = 3n;
+
+/**
+ * The interest (with its late fee) the internal match at `self` booked on the
+ * scope's loan: the `recovered` of the InterestPaymentBooked of the match's
+ * source that its leg emitted, after any earlier match in the transaction and
+ * before this one. 0 when the leg cleared none (a booking of nothing emits
+ * none); null when more than one is there, so no figure is guessed.
+ */
+export function matchInterestOf(tx: TxScope): bigint | null {
+  if (tx.self === undefined || tx.self < 0) return null;
+  let from = 0;
+  for (let j = tx.self - 1; j >= 0; j--) {
+    if (tx.events[j]!.name === 'InternalMatchExecuted') {
+      from = j + 1;
+      break;
+    }
+  }
+  const own = tx.events
+    .slice(from, tx.self)
+    .filter((e) => e.name === 'InterestPaymentBooked' && num(e.args.source) === INTEREST_SOURCE_INTERNAL_MATCH);
+  if (own.length > 1) return null;
+  return own.length === 1 ? num(own[0]!.args.recovered) : 0n;
+}
+
 /** The events that state a sale of a loan's lender position. */
 const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
 
@@ -670,18 +742,23 @@ export function parkedReleaseAtSale(tx: TxScope): boolean {
 const CONSOLIDATION_NOTE =
   'The figure is what the new holder’s vault received; for a token that charges on transfer, more left the previous holder’s vault.';
 
-const PROCEEDS_NOTE = 'Principal and interest in one figure: the events of this route do not state them apart.';
+const PROCEEDS_NOTE = 'The principal part of the match’s payment; the interest and late fee it cleared are stated in their own row, with the treasury share.';
 
 // ─── The table ─────────────────────────────────────────────────────────────
 
 /**
  * An internal match settles two or three loans in one event. Each loan's own
- * leg (its notional, less the matcher's incentive) is paid to its lender side
- * and clears that much of its debt; each loan's collateral pays the NEXT
- * loan's leg (two-way: A pays B's leg and B pays A's; three-way: A pays C's,
- * B pays A's, C pays B's), in that loan's principal asset. The incentive goes
- * to the matcher. Every figure is the event's own; the match takes no
- * treasury share.
+ * leg (its notional, less the matcher's incentive) clears that much of its
+ * debt; each loan's collateral pays the NEXT loan's leg (two-way: A pays B's
+ * leg and B pays A's; three-way: A pays C's, B pays A's, C pays B's), in that
+ * loan's principal asset. The incentive goes to the matcher.
+ *
+ * A leg pays the loan's unpaid interest and late fee first, and books that
+ * part through the one interest booking (an InterestPaymentBooked of the
+ * match's source, with its treasury share and its seller claims), which
+ * states it as interest paid and received. The match's own rows therefore
+ * state only the rest, the principal part (`lessMatchInterest`): one payment,
+ * each part in one row, never the interest twice.
  */
 function internalMatchRules(): RowRule[] {
   const twoWay = (a: Args) => num(a.loanIdC) === 0n;
@@ -696,6 +773,7 @@ function internalMatchRules(): RowRule[] {
         event: 'InternalMatchExecuted',
         loanArg,
         amount: { diff: { from: `notional${x}`, less: `incentivePaid${x}` } },
+        lessMatchInterest: true,
         asset: { loan: 'principal' },
         erc20Only: true,
         when,
@@ -715,6 +793,7 @@ function internalMatchRules(): RowRule[] {
         event: 'InternalMatchExecuted',
         loanArg,
         amount: { arg: `notional${x}` },
+        lessMatchInterest: true,
         asset: { loan: 'principal' },
         erc20Only: true,
         when,
@@ -724,7 +803,7 @@ function internalMatchRules(): RowRule[] {
             direction: 'out',
             kind: 'Debt settled by internal match',
             side: 'borrower',
-            note: 'Paid with this loan’s collateral, stated in its own row.',
+            note: 'Paid with this loan’s collateral, stated in its own row. The interest and late fee the match cleared are stated in their own row.',
           },
         ],
       },
@@ -773,8 +852,12 @@ export const ROW_RULES: readonly RowRule[] = [
     erc20Only: true,
     legs: [
       { party: { arg: 'lender' }, direction: 'out', kind: 'Principal lent', side: 'lender' },
+      // The principal leaves the record lender's vault (the wallet that
+      // funded it) and arrives in the borrower position holder's vault as the
+      // loan opens, who differs from the record borrower when the offer's
+      // token changed hands before the fill (#3744): the event names both.
       {
-        party: { arg: 'borrower' },
+        party: { arg: 'borrowerHolder' },
         direction: 'in',
         kind: 'Principal received',
         side: 'borrower',
@@ -789,7 +872,8 @@ export const ROW_RULES: readonly RowRule[] = [
     amount: { unstated: 'The events do not state the opening fee charged on this loan.' },
     asset: { loan: 'principal' },
     erc20Only: true,
-    legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Opening fee paid', side: 'borrower' }],
+    // The borrower position holder pays it, out of the principal it receives.
+    legs: [{ party: { arg: 'borrowerHolder' }, direction: 'out', kind: 'Opening fee paid', side: 'borrower' }],
   },
 
   // A repayment or a direct close, stated in full by its breakdown.
@@ -1719,9 +1803,9 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [{ party: { arg: 'lender' }, direction: 'out', kind: 'Treasury fee paid in VPFI', side: 'lender' }],
   },
-  // The Full tariff an accept charges each opted-in party in VPFI. The stamp
-  // names no party, so each leg takes the party the same transaction's
-  // LoanInitiated names.
+  // The Full tariff an accept charges each opted-in side in VPFI, paid by
+  // that side's position holder as the loan opens. The stamp names no party,
+  // so each leg takes the holder the same transaction's LoanInitiated names.
   {
     id: 'FeeEntitlementStamped.borrowerTariff',
     event: 'FeeEntitlementStamped',
@@ -1729,7 +1813,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [
       {
-        party: { namedBy: [{ event: 'LoanInitiated', arg: 'borrower' }], holder: 'borrower' },
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'borrowerHolder' }], holder: 'borrower' },
         direction: 'out',
         kind: 'Fee tariff paid in VPFI',
         side: 'borrower',
@@ -1743,7 +1827,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [
       {
-        party: { namedBy: [{ event: 'LoanInitiated', arg: 'lender' }], holder: 'lender' },
+        party: { namedBy: [{ event: 'LoanInitiated', arg: 'lenderHolder' }], holder: 'lender' },
         direction: 'out',
         kind: 'Fee tariff paid in VPFI',
         side: 'lender',
@@ -1818,6 +1902,34 @@ export const ROW_RULES: readonly RowRule[] = [
       return j >= 0 && outflowToAnotherWallet(tx.events[j]!.args);
     },
     legs: [{ party: { arg: 'account' }, direction: 'in', kind: 'Received from another wallet’s vault', side: null }],
+  },
+  // An offer's set-aside amount follows the offer's position token: when the
+  // token has a holder other than the offer's creator, a return (or the
+  // holder collecting what was held for it) moves the amount from the
+  // creator's vault into the holder's. The move states what left and what
+  // arrived; the offer event after it names the holder.
+  {
+    id: 'VaultOutflow.offerEscrowSent',
+    event: 'VaultOutflow',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a, tx) => offerEscrowToAnotherWallet(a, tx),
+    legs: [{ party: { arg: 'owner' }, direction: 'out', kind: 'Offer’s set-aside amount sent to its token’s holder', side: null }],
+  },
+  {
+    id: 'VaultOutflow.offerEscrowReceived',
+    event: 'VaultOutflow',
+    amount: { arg: 'delivered' },
+    asset: { arg: 'asset' },
+    when: (a, tx) => offerEscrowToAnotherWallet(a, tx),
+    legs: [
+      {
+        party: { namedBy: OFFER_REFUND_PAID.map((event) => ({ event, arg: 'holder' })), following: true },
+        direction: 'in',
+        kind: 'Offer’s set-aside amount received as its token’s holder',
+        side: null,
+      },
+    ],
   },
   // A position token that changed hands takes its backing with it: the
   // previous holder's vault sends it to the new holder's. The event states
@@ -1925,9 +2037,10 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RepayPartialPeriodAdvanced: 'A period checkpoint; moves nothing.',
   ForcedSaleFallbackDeferred: 'A sale that did not happen; moves nothing.',
   OwedAtDefaultRecorded: 'What the loan owed at default, not a payment; the per-loan view shows it.',
+  InternalMatchLegSettled:
+    'One leg of a match restated with its fee reason; the debt cleared and the matcher fee it names are stated by InternalMatchExecuted, which carries the same figures.',
   OwedAtInternalMatchRecorded: 'A closed loan’s running total of its match steps; each step is stated by InternalMatchExecuted.',
   FallbackShortfallAtInternalMatch: 'What a match left unpaid, not a payment; each step is stated by InternalMatchExecuted.',
-  FallbackMatchInterestSettled: 'Book-keeping of interest a match already paid, which InternalMatchExecuted states; nothing moves.',
   LoanExtended: 'New terms; the fee is stated by ExtensionFeeCharged.',
   ExtendChargeDrawn: 'Where an extension fee came from inside the holder’s own vault; the fee is ExtensionFeeCharged.',
   LoanRefinanced: 'The old loan’s close; the payoff is stated by RefinancePayoffSettled.',
@@ -2068,6 +2181,12 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   OfferCanceled: 'An offer cancelled; its assets stay in the creator’s own vault.',
   OfferCanceledDetails: 'An offer cancelled; its assets stay in the creator’s own vault.',
   OfferConsumedBySale: 'An offer used by a sale whose events state the amounts.',
+  OfferEscrowReturned:
+    'An offer’s set-aside amount returned to its token’s holder; a move from the creator’s vault to another wallet’s is stated by its VaultOutflow, and a return inside the creator’s own vault moves nothing.',
+  OfferRefundCollected:
+    'A held set-aside amount collected by the offer token’s holder; the move from the creator’s vault to another wallet’s is stated by its VaultOutflow.',
+  OfferRefundHeld: 'The amount stays in the creator’s vault, held for the offer token; it is stated when its holder collects it.',
+  OfferFullTariffConsentBy: 'A consent setting; moves nothing.',
   OfferKeeperEnabled: 'A setting; moves nothing.',
   OfferPriceGuardSet: 'A setting; moves nothing.',
   CollectionOfferCreated: 'An offer; moves nothing until filled.',

@@ -47,6 +47,7 @@ import {
   fundingCover,
   keeperVerdict,
   queuedRaiseAt,
+  reserveReleased,
   readAutoExtendState,
   readBorrowingReserve,
   readReserveRows,
@@ -414,5 +415,37 @@ describe('#3808 — which loans the borrower limits reach (#4096 r8)', () => {
     expect(extendScopeOf(0n, [])).toEqual({ kind: 'loan' });
     expect(extendScopeOf(4n, [7n])).toEqual({ kind: 'loan' });
     expect(extendScopeOf(4n, [7n, 9n, 12n])).toEqual({ kind: 'borrowing', borrowingId: 4n, loans: [7n, 9n, 12n] });
+  });
+});
+
+describe('reserveReleased', () => {
+  const event = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string }[]).find(
+    (e) => e.type === 'event' && e.name === 'BorrowingReserveWithdrawn',
+  ) as AbiEvent;
+  const me = ME.toLowerCase() as Address;
+  const asset = '0x00000000000000000000000000000000000000bb' as Address;
+  const log = (borrowingId: bigint, holder: Address, kind: number, amount: bigint, address: Address = DIAMOND) =>
+    ({
+      address,
+      topics: encodeEventTopics({ abi: [event], eventName: event.name, args: { borrowingId, holder } }),
+      data: encodeAbiParameters(event.inputs.filter((i) => !i.indexed), [kind, asset, amount, 0n]),
+      blockNumber: 1n,
+      blockHash: `0x${'1'.repeat(64)}`,
+      transactionHash: `0x${'2'.repeat(64)}`,
+      transactionIndex: 0,
+      logIndex: 0,
+      removed: false,
+    }) as unknown as Log;
+
+  it('reads the amount the protocol released into the vault', () => {
+    expect(reserveReleased([log(8n, me, 0, 500n)], DIAMOND, 8n, 0, me)).toBe(500n);
+  });
+
+  it('is null when the receipt records no release for this borrowing, kind, account or contract', () => {
+    expect(reserveReleased([], DIAMOND, 8n, 0, me)).toBeNull();
+    expect(reserveReleased([log(9n, me, 0, 500n)], DIAMOND, 8n, 0, me)).toBeNull();
+    expect(reserveReleased([log(8n, me, 1, 500n)], DIAMOND, 8n, 0, me)).toBeNull();
+    expect(reserveReleased([log(8n, asset, 0, 500n)], DIAMOND, 8n, 0, me)).toBeNull();
+    expect(reserveReleased([log(8n, me, 0, 500n, asset)], DIAMOND, 8n, 0, me)).toBeNull();
   });
 });

@@ -238,20 +238,24 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
             reason: format('autoLend.mReleasedOther', { amount: exact(lending, released), expected: exact(lending, d.amount) }),
           });
         }
+        // Paid through the owner's withdrawal door: to the wallet, or queued
+        // or kept in the vault for a protected account. Measured from the
+        // token's own transfer to the wallet and the protocol's routing
+        // records, as the vault's own Withdraw is.
         const outcomes = payoutOutcomes(receipt.logs, diamond, account, lending);
-        const routed = outcomes.reduce((t, o) => t + o.amount, 0n);
-        // An unread vault leaves what reached the wallet unknown, never zero,
-        // unless the protocol's own routed payouts already account for it all.
-        if (vault === null && routed !== d.amount) {
+        const routedTotal = outcomes.reduce((t, o) => t + o.amount, 0n);
+        // Without the vault's address the wallet part cannot be measured, so
+        // unless the routing records account for the whole amount the
+        // payment stays unknown rather than read as nothing received.
+        if (vault === null && routedTotal !== d.amount) {
           legs.push({ status: 'unknown', label: format('autoLend.mLegReceived', { what: amt(d.amount) }), reason: text('accept.vaultUnknown') });
           return legs;
         }
-        const wallet = vault === null ? 0n : moved(receipt.logs, lending, vault, account);
         legs.push(
           ...payoutLegs(
             {
               outcomes,
-              wallet,
+              wallet: vault === null ? 0n : moved(receipt.logs, lending, vault, account),
               expected: d.amount,
               protection: review.facts.protection,
               what: amt,

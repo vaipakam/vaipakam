@@ -861,9 +861,10 @@
       "why": "the signer cancels its own signed offers below a floor"
     },
     "StandingInstructionFacet.runCollateralTopUp(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "walks the borrowing's loans lowest health factor first and moves the owner's own collateral reserve into each loan at or below the owner's trigger, at most once per loan per configured interval; anyone may call it once a loan is due, and each skipped loan says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "STANDING_TOPUP_ENABLED",
+      "evidence": "apps/keeper/src/standingInstructions.ts"
     },
     "SwapToRepayIntentFacet.cancelExpiredIntent(uint256)": {
       "class": "keeper",
@@ -977,6 +978,10 @@
       "class": "gated",
       "gate": "runs only the vault's fixed VaultProtection code, whose every write is authorized by its key (a direct call from the key, or the key's EIP-712 / ERC-1271 signature bound to the chain, the vault, a per-purpose nonce and an expiry); its four finalizers are the permissionless steps recorded under VaultProtection"
     },
+    "VaipakamVaultImplementation.ledger(bytes)": {
+      "class": "gated",
+      "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
+    },
     "VaultBeacon.cancelPin(address,bytes)": {
       "class": "gated",
       "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce) verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
@@ -1012,6 +1017,14 @@
     "VaultDepositoryFacet.disownUntracked(uint8,address,uint256)": {
       "class": "user",
       "why": "the vault owner disowns its own untracked asset"
+    },
+    "VaultDepositoryFacet.withdrawCredited(uint8,address,uint256)": {
+      "class": "user",
+      "why": "the account withdraws, to its own wallet, what its own batch credited to its free balance (the one Withdraw, for msg.sender only)"
+    },
+    "VaultDepositoryFacet.withdrawFromVault(address,uint8,address,uint256,uint256,address)": {
+      "class": "user",
+      "why": "the one Withdraw: the account's manager (LibVaultWithdraw, requireManager) withdraws the account's own free balance"
     },
     "VaultFactoryFacet.getOrCreateUserVault(address)": {
       "class": "user",
@@ -1119,6 +1132,46 @@
       "class": "gated",
       "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only moves Ready back to the Protected balance (#3344)"
     },
+    "BackstopFacet.setOfferBackstopEligible(uint256,uint64)": {
+      "class": "user",
+      "why": "the holder of a borrower offer's position token opts its own offer into backstop eligibility. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "CollectionOfferFacet.reduceCollectionLoans(uint256,uint16)": {
+      "class": "user",
+      "why": "the holder of a collection offer's position token reduces its own offer's loan count. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferMutateFacet.modifyOffer(uint256,struct:LibVaipakam.OfferModifyParams,uint64)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token changes its own offer. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferMutateFacet.setOfferAmount(uint256,uint256,uint256,uint64)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token changes its own offer's amount. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferMutateFacet.setOfferCollateral(uint256,uint256,uint256,uint64)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token changes its own offer's collateral. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferMutateFacet.setOfferRate(uint256,uint256,uint256,uint8,int16,bool,uint64)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token changes its own offer's rate. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferParallelSaleFacet.postParallelSaleListing(uint96,uint256,bytes32,struct:FeeLeg[])": {
+      "class": "user",
+      "why": "the holder of an open offer's position token posts its own parallel sale listing. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "OfferPriceGuardFacet.setOfferPriceGuard(uint256,uint16)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token sets its own offer's price-move guard. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "ProfileFacet.setOfferCreatorFullTariff(uint256,bool,uint256,bool)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token gives or withdraws its own full-tariff consent, recorded with its address. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
+    "ProfileFacet.setOfferKeeperEnabled(uint256,address,bool)": {
+      "class": "user",
+      "why": "the holder of an open offer's position token chooses the keepers that may act on its own offer. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
+    },
     "RateReference.update(address)": {
       "class": "keeper",
       "pass": "rateReferenceUpdate",
@@ -1132,12 +1185,13 @@
     "BorrowingFacet.prune(uint256)": {
       "class": "gap",
       "issue": "#3808",
-      "why": "drops from a borrowing's stored list the loans that no longer count in it (closed, token moved, added elsewhere); it changes no loan, setting or balance, and every add prunes first, so an unpruned list only holds room until the owner's next add. A keeper pass is optional upkeep, to ship disarmed with the borrowing keeper follow-up"
+      "why": "drops from a borrowing's stored list the loans that no longer count in it (closed, token moved, added elsewhere); it changes no loan, setting or balance, and every add prunes first, so an unpruned list only holds room until the owner's next add. The standing-instructions keeper pass does not run it: every walk skips a loan that no longer counts, so a keeper prune would buy nothing a later add does not"
     },
     "StandingInstructionFacet.runPayments(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "one walk over the borrowing's payments in the order they fell due: ended periods' interest and, inside the owner's lead window, whole repayments, from the owner's own payment reserve through the shared interest booking and the ordinary repayment; anyone may call it once a payment is due, and each skipped payment says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "STANDING_PAYMENTS_ENABLED",
+      "evidence": "apps/keeper/src/standingInstructions.ts"
     },
     "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": {
       "class": "gap",

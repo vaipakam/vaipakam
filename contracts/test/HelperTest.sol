@@ -18,6 +18,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
+import {LibTestAutoExtendChargeCut} from "./helpers/LibTestAutoExtendChargeCut.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -766,7 +767,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](10);
         selectors[0] = OfferCancelFacet.cancelOffer.selector;
         selectors[1] = OfferCancelFacet.getCompatibleOffers.selector;
         selectors[2] = OfferCancelFacet.getOffer.selector;
@@ -777,6 +778,10 @@ contract HelperTest {
         selectors[5] = OfferCancelFacet.teardownStaleSaleListing.selector;
         // #3336 — the dead-vehicle read the keeper's teardown sweep uses.
         selectors[6] = OfferCancelFacet.isOfferRouteDead.selector;
+        // #3744 — the offer escrow refund host, the holder's collection, its read.
+        selectors[7] = OfferCancelFacet.refundOfferEscrow.selector;
+        selectors[8] = OfferCancelFacet.collectOfferRefund.selector;
+        selectors[9] = OfferCancelFacet.getOfferRefundHeld.selector;
         return selectors;
     }
 
@@ -1262,11 +1267,13 @@ contract HelperTest {
     /// @dev #3685 — the collateral-lien entries, split off
     ///      EncumbranceMutateFacet. Mirrors `DeployDiamond._getCollateralLienSelectors`.
     function getCollateralLienFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](6);
         selectors[0] = CollateralLienFacet.releaseCollateralLien.selector;
         selectors[1] = CollateralLienFacet.decrementCollateralLien.selector;
         selectors[2] = CollateralLienFacet.incrementCollateralLien.selector;
         selectors[3] = CollateralLienFacet.recreateCollateralLien.selector;
+        selectors[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
+        selectors[5] = CollateralLienFacet.encumberLenderProceeds.selector;
     }
 
     function getRepayFacetSelectors()
@@ -1847,11 +1854,12 @@ contract HelperTest {
 
     /// @dev Selectors for `OfferBookFacet` (#3242).
     function getOfferBookFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = OfferBookFacet.openOfferOnBook.selector;
         selectors[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         selectors[2] = OfferBookFacet.getOfferBookBounds.selector;
         selectors[3] = OfferBookFacet.getMinOfferAmount.selector;
+        selectors[4] = OfferBookFacet.requireOfferHolder.selector;
     }
 
     function getClaimFacetSelectors()
@@ -2874,7 +2882,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](39);
+        selectors = new bytes4[](38);
         selectors[0] = RewardCustodyFacet.bindRewardCustodyHolder.selector;
         selectors[1] = RewardCustodyFacet.replaceRewardCustodyHolder.selector;
         selectors[2] = RewardCustodyFacet.rewardCustodyHolder.selector;
@@ -2903,7 +2911,7 @@ contract HelperTest {
         selectors[23] = RewardCustodyFacet.custodyMove.selector;
         selectors[25] = RewardCustodyFacet.custodyUnclassifiedQuarantine.selector;
         selectors[26] = RewardCustodyFacet.custodyReleaseFromRow.selector;
-        selectors[27] = RewardCustodyFacet.custodyPayoutToWallet.selector;
+        selectors[27] = RewardCustodyFacet.custodyReleaseUnclassifiedForReturn.selector;
         selectors[28] = RewardCustodyFacet.custodyDrawForTransport.selector;
         // #1566 slice 4 PR B (Codex #2186 r1) — restitution dispositions + the versioned snapshot.
         selectors[29] = RewardCustodyFacet.releaseRestitutionAsPaidCorrection.selector;
@@ -2918,7 +2926,6 @@ contract HelperTest {
         // Diamond-internal entry points (the quarantine one took slot 25).
         selectors[35] = RewardCustodyFacet.custodyRecordIngressPacket.selector;
         selectors[36] = RewardCustodyFacet.custodyUnclassifiedIngress.selector;
-        selectors[38] = RewardCustodyFacet.custodyReleaseUnclassifiedForReturn.selector;
         // #1566 sanctions rule (owner 2026-10-14) — reward set apart / released.
         selectors[37] = RewardCustodyFacet.custodySetApartReward.selector;
         selectors[24] = RewardCustodyFacet.custodyReleaseSanctionsHeld.selector;
@@ -3205,6 +3212,12 @@ contract HelperTest {
         selectors[5] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
         selectors[6] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
         selectors[7] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+    }
+
+    /// The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+    /// Mirrors `DeployDiamond._getAutoExtendChargeSelectors`.
+    function getAutoExtendChargeFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        return LibTestAutoExtendChargeCut.selectors();
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

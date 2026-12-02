@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
+import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
@@ -219,7 +221,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](50);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](51);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -481,7 +483,15 @@ contract InvariantBase is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
         });
+        // Borrowing A — a borrower's loans on one pair as one record, which
+        // holds the borrower's renewal limits; the authority suite reads it.
+        cuts[50] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBorrowingFacetSelectors()
+        });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
+        cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         IDiamondCut(address(diamond)).diamondCut(
             LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts)))), address(0), ""
         ); // #3734

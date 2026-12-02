@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -321,8 +322,10 @@ contract InternalMatchAutoDispatchTest is SetupTest {
     ///         either way, and a zero fee leaves its collateral with the
     ///         paying borrower) and no value reaches the flagged wallet.
     function test_attemptAutoDispatch_sanctionedMatcher_settlesWithoutBonus() public {
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1000);
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1000);
+        // #4131 — collateral above the debt plus the whole fee, so only the
+        // flag can explain a zero fee.
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1100);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1100);
         _mockLtv(LOAN_A, 9_000);
         _mockLtv(LOAN_B, 9_000);
 
@@ -337,11 +340,26 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         m.setFlagged(matcher, true);
 
         LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
+        vm.recordLogs();
         vm.prank(address(diamond));
         bool dispatched = RiskMatchLiquidationFacet(address(diamond))
             .attemptInternalMatchAutoDispatch(LOAN_A, matcher);
         LibTestGuard.release(address(diamond));
         assertTrue(dispatched, "match must still execute for a sanctioned matcher");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 legs;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != RiskMatchLiquidationFacet.InternalMatchLegSettled.selector) continue;
+            (, uint256 fee, RiskMatchLiquidationFacet.MatchFeeReason r) =
+                abi.decode(logs[i].data, (uint256, uint256, RiskMatchLiquidationFacet.MatchFeeReason));
+            assertEq(fee, 0, "no fee to a flagged matcher");
+            assertEq(uint8(r), uint8(RiskMatchLiquidationFacet.MatchFeeReason.FlaggedMatcher), "the event says why");
+            ++legs;
+        }
+        assertEq(legs, 2, "one event per leg");
+        // The fee was never taken: it stays with each paying borrower.
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN_A).collateralAmount, 100, "A keeps the fee");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN_B).collateralAmount, 100, "B keeps the fee");
 
         // Both legs settled.
         assertEq(
@@ -492,7 +510,6 @@ contract InternalMatchAutoDispatchTest is SetupTest {
             LibTestGuard.release(address(diamond));
             return;
         }
-        (,, uint256 cfgFee) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         uint256[2] memory ids = [LOAN_A, LOAN_B];
         for (uint256 i; i < 2; ++i) {
             LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(ids[i]);
@@ -500,7 +517,12 @@ contract InternalMatchAutoDispatchTest is SetupTest {
             uint256 value = l.collateralAmount == 0
                 ? 0
                 : NumeraireValueFacet(address(diamond)).getNumeraireValue(l.collateralAsset, l.collateralAmount, false);
-            assertGt((value * 10_000) / (10_000 + cfgFee), 0, "an open loan keeps collateral a match can size");
+            // A later match sizes debt as the amount this value buys back,
+            // rounded down: an open loan keeps collateral that sizes a unit.
+            uint256 sizable = value == 0
+                ? 0
+                : NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(l.collateralAsset, value, false);
+            assertGt(sizable, 0, "an open loan keeps collateral a match can size debt from");
         }
     }
 }

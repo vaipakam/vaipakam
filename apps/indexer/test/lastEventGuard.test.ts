@@ -80,6 +80,8 @@ const CLASSIFICATION: Record<string, Classification> = {
   position_side_moves: OWN_EVENT,
   recycle_series_events: OWN_EVENT,
   reward_loop_events: OWN_EVENT,
+  terms_change: OWN_EVENT,
+  terms_acceptance: not('one row per acceptance event, carrying its block and log position; a repeat keeps the first row, which never changes'),
   pending_activity_events: not('events above the safe block, each keyed by its block and position, replaced every caught-up pass'),
   prepay_listing_match_breadcrumbs: not('one row per PrepayListingMatched, keyed by its transaction'),
   notifications: not('one notice per event, carrying the event\'s block and log position'),
@@ -96,6 +98,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   asset_ranking_run: not('a run of the outside rankings fetch'),
   rate_curve_daily: not('a daily aggregate of loan rows and their events under the published rule; a figure is traced through the loans and events it counts, which name their own'),
   market_summary: not('an aggregate of offer rows; a figure is traced through the offer rows it sums, which name their events'),
+  rate_curve_daily: not('an aggregate of loan rows, recomputed by the rate-curve pass; a figure is traced through the loan rows it reads, which name their events'),
 
   // The indexer's own progress and bookkeeping.
   indexer_cursor: PRODUCER_STATE,

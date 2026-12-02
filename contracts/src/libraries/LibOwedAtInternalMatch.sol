@@ -67,14 +67,14 @@ library LibOwedAtInternalMatch {
     );
 
     /// @notice #3819 — a match closed `loanId` out of `FallbackPending` with
-    ///         its custody row used up and part of the snapshot's lender due
-    ///         unpaid. The record above does not cover a loan matched under
-    ///         the fallback (it settles on the snapshot's basis), so the
-    ///         shortfall is stated here, in `asset`.
-    /// @dev    `lenderDueUnpaid` is the snapshot's lender due left (frozen
-    ///         interest, principal and the fallback bonus); `principalUnpaid`
-    ///         is the principal alone. The match pays the bonus last, so a
-    ///         bonus left unpaid never counts as principal.
+    ///         its custody row used up and part of what the loan owes its
+    ///         lender unpaid. The record above does not cover a loan matched
+    ///         under the fallback, so the shortfall is stated here, in `asset`.
+    /// @dev    `lenderDueUnpaid` is what a cure would still have charged:
+    ///         the principal left, the interest unpaid on the loan's clock and
+    ///         any late fee on that principal; `principalUnpaid` is the
+    ///         principal alone. No fallback bonus: a match leg pays none and
+    ///         a close by match owes none (design ruling 2026-12-01).
     /// @custom:event-category informational/settlement
     event FallbackShortfallAtInternalMatch(
         uint256 indexed loanId,
@@ -104,7 +104,8 @@ library LibOwedAtInternalMatch {
     ) internal {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
         LibVaipakam.OwedAtInternalMatch storage r = s.owedAtInternalMatch[loan.id];
-        // A step under the fallback settles on the fallback's own basis; and
+        // A step under the fallback follows an episode the record does not
+        // cover (its shortfall is stated apart); and
         // lender proceeds already held when the FIRST recorded step runs mean
         // the lender was paid in part before the match saw the loan, so the
         // sum here could not be the whole of it.

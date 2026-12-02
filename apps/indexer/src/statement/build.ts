@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, matchInterestOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -848,6 +848,11 @@ function rowsOf(
     baseAmount = own === null ? null : baseAmount - own;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
+  if (baseAmount !== null && rule.lessMatchInterest) {
+    const booked = matchInterestOf(tx);
+    baseAmount = booked === null ? null : baseAmount - booked;
+    if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
+  }
   const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? NO_MARKS, ev, rule.parkedTreasuryShare) : 0n;
   if (baseAmount !== null) baseAmount += parked;
   if (baseAmount === 0n) return out;
@@ -871,11 +876,14 @@ function rowsOf(
       // The loan record's borrower, from the events that set it: the wallet
       // whose vault paid, whoever held the borrower token.
       if (recordBorrowerAt(input.events, opening, loanId, ev) !== me) continue;
+    } else if ('namedBy' in leg.party && leg.party.holder === undefined) {
+      // Only a companion names this party; with none, no row is placed.
+      continue;
     } else {
       if (loanId === null) continue;
       // A record borrower the index cannot establish (no opening names it) is
       // placed with the borrower position's holder, marked as such.
-      const role: LoanSide = 'recordBorrower' in leg.party ? 'borrower' : leg.party.holder;
+      const role: LoanSide = 'recordBorrower' in leg.party ? 'borrower' : (leg.party.holder ?? 'borrower');
       const at = 'beforeTx' in leg.party && leg.party.beforeTx ? txStartOf(input.events, ev) : ev;
       const h = holderAt(input.acquisitions, loanId, role, at);
       if (!h) continue;

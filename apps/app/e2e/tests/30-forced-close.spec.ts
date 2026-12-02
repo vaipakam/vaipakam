@@ -333,7 +333,7 @@ test('the close-out card tracks the grace boundary for the lender', async ({
     address: DIAMOND,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getInternalMatchConfigBundle',
-  })) as readonly [boolean, bigint, bigint];
+  })) as readonly [boolean, bigint, bigint, boolean];
   const shown = matchingOn ? 'forced-close-match-may-appear' : 'forced-close-matching-off';
   const hidden = matchingOn ? 'forced-close-matching-off' : 'forced-close-match-may-appear';
   await expect(cardAfter.getByTestId(shown)).toBeVisible({ timeout: 30_000 });
@@ -342,6 +342,13 @@ test('the close-out card tracks the grace boundary for the lender', async ({
   await expect(cardAfter.getByTestId('forced-close-match-race-incentive')).toHaveCount(
     matchingOn ? 1 : 0,
   );
+  // #4131 — the reader holds the lender position, so it is a party to any
+  // match and the line says the fee is never theirs; it never promises it.
+  if (matchingOn) {
+    await expect(cardAfter.getByTestId('forced-close-match-race-incentive')).toContainText(
+      'never paid to a party to the match',
+    );
+  }
 
   // ---- The lender closes it out, with a route the app built ----
   //
