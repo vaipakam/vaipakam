@@ -2368,7 +2368,7 @@ const copySource = {
       ['id'],
     ),
     willWait: tmpl(
-      'Your account is protected and this borrowing carries an exit instruction, so the change waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.',
+      'Your account is protected and this change gives the loan a sale instruction or renewal limits it doesn’t have now, or looser ones, so it waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.',
       ['delay'],
     ),
     locked: 'Your protected vault is locked, so this can’t be set now. Once it is unlocked, set it again here.',
