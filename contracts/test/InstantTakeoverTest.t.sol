@@ -28,6 +28,7 @@ import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
 
 /**
@@ -338,6 +339,28 @@ contract InstantTakeoverTest is InstantMarketBase {
         assertEq(_loan(loanId).lender, lender2, "position moved");
         (LibVaipakam.SaleInstruction memory ins, , ) = LenderCashOutFacet(address(diamond)).getSaleInstruction(loanId);
         assertEq(uint8(ins.kind), 0, "spent");
+    }
+
+    /// @dev W4 review — the face value an instruction promises is measured
+    ///      where it lands: a payout leg that delivers less than the
+    ///      principal (a fee on the transfer, here a transfer that moves
+    ///      nothing) refuses the takeover, and the position stays put.
+    function test_faceValueInstructionRefusesAShortArrival() public {
+        uint256 loanId = _openAndOffer(500, TERM, true);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.FaceValue, 0, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        address holderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        vm.mockCall(
+            mockERC20, abi.encodeWithSelector(ERC20.transfer.selector, holderVault, PRINCIPAL), abi.encode(true)
+        );
+        vm.expectRevert(abi.encodeWithSelector(InstantTakeoverFacet.SlotSaleBelowLeast.selector, 0, PRINCIPAL));
+        _takeover(makeAddr("anyone"), loanId, lender2);
+        vm.clearMockedCalls();
+        assertEq(_loan(loanId).lender, lender, "position stays with the holder");
     }
 
     /// @dev #3790 K2 — the FaceValue instruction obeys its earliest time and

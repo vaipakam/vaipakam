@@ -274,7 +274,8 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @dev The one body of both slot routes. `caller` is who started it;
     ///      `buy` selects the sale at a price (else the face-value takeover);
-    ///      `least` is the seller's least (the sale only).
+    ///      `least` is the seller's least on a sale, 0 on the holder's own
+    ///      takeover; under an instruction it becomes the holder's price.
     function _takeover(address caller, uint256 loanId, address incoming, uint8 slot, bool buy, uint256 least)
         private
         returns (uint256 paid)
@@ -300,9 +301,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         LibEncumbrance.unlienLendingBalance(incoming, loan.principalAsset, price);
         LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, price, loanId, OutflowReason.SALE);
         paid = LibFacet.creditOwnVault(loan.principalAsset, holder, price);
-        if (buy) {
-            if (paid < least) revert SlotSaleBelowLeast(paid, least);
-        }
+        // One measured floor for every route: the seller's least on a sale,
+        // the holder's price under an instruction (face value on a takeover,
+        // so a fee on the payout leg cannot deliver less than the holder
+        // agreed to), and none on the holder's own takeover (least is 0).
+        if (paid < least) revert SlotSaleBelowLeast(paid, least);
         // The holder's instruction is spent with the position.
         delete s.saleInstruction[loanId];
 
