@@ -9413,6 +9413,16 @@ library LibVaipakam {
         ///      `clearSaleInstruction`; deleted by any slot sale or takeover
         ///      of the loan (`InstantTakeoverFacet`).
         mapping(uint256 => SaleInstruction) saleInstruction;
+        /// @dev #4163 step 1 — per owner and lending asset, the time the
+        ///      owner's lending balance ({lendingBalance}) has been waiting
+        ///      to lend, in unix seconds (0 = never funded). Written only by
+        ///      `LibEncumbrance.lienLendingBalance`: money that arrives moves
+        ///      it forward in proportion to the share it adds (the weighted
+        ///      average of the waiting money's times, rounded up so a wait
+        ///      is never overstated); a draw or a withdrawal leaves it as it
+        ///      is, so a part fill keeps the remaining money's place.
+        ///      Appended — append-only.
+        mapping(address => mapping(address => uint64)) lendingWaitingSince;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

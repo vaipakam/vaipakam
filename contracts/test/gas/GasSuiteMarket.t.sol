@@ -95,16 +95,21 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
     }
 
     /// @dev One skipped source, then one fill. The skip refuses LATE: the
-    ///      slot's owner fails the Terms rule, which loan creation asks after
-    ///      the fill has sized the loan and materialized both offers. A skip
-    ///      costs what was spent before its refusal, so this is the dearer
-    ///      kind.
+    ///      slot's owner fails the opening rule (`requireMayOpen`, #3864),
+    ///      which loan creation asks after the fill has sized the loan and
+    ///      materialized both offers. A skip costs what was spent before its
+    ///      refusal, so this is the dearer kind. The mock names the rule loan
+    ///      creation asks today: when #3864 moved it from
+    ///      `requireCurrentTerms`, a mock left on the old name refused
+    ///      nothing, the "skipped" slot filled the whole request and this
+    ///      figure measured one plain fill. The asserts after the
+    ///      measurement keep that from passing silently again.
     function test_gas_instant_borrow_1_skip_late() public {
         address skipped = _newParty("gasSkipLate");
         _slot(skipped, 500, SLOT_SIZE, true);
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSignature("requireCurrentTerms(address)", skipped),
+            abi.encodeWithSignature("requireMayOpen(address)", skipped),
             abi.encodeWithSignature("TermsNotAccepted(address,uint32)", skipped, uint32(1))
         );
         _borrowAfterSkip("instant_borrow_1_skip_late", skipped);
@@ -123,6 +128,11 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
             abi.encodeCall(InstantMarketFacet.borrowInstant, (_req(SLOT_SIZE, SLOT_SIZE * 2, 510, SLOT_SIZE), srcs))
         );
         assertGt(m.gas, 0, "measured");
+        // The first source was skipped and the second filled: the skipped
+        // slot's money is untouched and the filler's is drawn.
+        LendingBalanceFacet lb = LendingBalanceFacet(address(diamond));
+        assertEq(lb.getLendingBalance(skipped, mockERC20), SLOT_SIZE, "the first source was skipped");
+        assertEq(lb.getLendingBalance(filler, mockERC20), 0, "the second source filled");
     }
 
     /// @dev The instant market's fill bound as the code holds it: the default
