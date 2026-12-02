@@ -136,7 +136,12 @@ export function useGraceLabel(durationDays: number): {
  *  failure — the ADVISORY surfaces treat that as "switch unknown → show
  *  nothing" (fail closed: rendering a matchable band while the switch might
  *  be OFF is worse than briefly hiding a real one). */
-export function usePartialFillEnabled(): { data: boolean | undefined } {
+export function usePartialFillEnabled(opts?: {
+  /** Poll the switch while this caller is mounted (#4147: a market view that
+   *  refreshes its figures must not state a stale posture beside them). The
+   *  query is shared, so the poll refreshes every reader of it. */
+  refetchInterval?: number | false | (() => number | false);
+}): { data: boolean | undefined } {
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const { data } = useQuery({
@@ -146,6 +151,7 @@ export function usePartialFillEnabled(): { data: boolean | undefined } {
     // just-flipped switch keeps the band visible (the Execute write
     // would revert harmlessly inside it).
     staleTime: 10 * 60_000,
+    refetchInterval: opts?.refetchInterval,
     // RPC read-diet PR B — snapshot-first: a governance flip emits a
     // config event, so the snapshot updates within ~one ingest scan —
     // typically FRESHER than this hook's own 10-min staleTime window.

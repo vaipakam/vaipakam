@@ -276,10 +276,11 @@
         "namespace_id": "2004",
         "simple": { "limit": 120, "period": 60 },
       },
-      // #4145 — per-IP cap on the public lender waiting-time read
-      // (`GET /lenders/wait`). One stored-row query, cached five minutes;
-      // 120 a minute covers a lender page that reads several pairs. Fails
-      // closed like every limiter here.
+      // #4145 — per-IP cap on the public lender market reads
+      // (`GET /lenders/wait`, `/lenders/auto-lend-share`, and #4147's
+      // `/market/lend-book`). Indexed reads, cached; 120 a minute covers
+      // a lender page that reads several pairs. Fails closed like every
+      // limiter here.
       {
         "name": "LENDER_WAIT_RATELIMIT",
         "type": "ratelimit",

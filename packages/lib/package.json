@@ -266,6 +266,10 @@
       "types": "./src/autoLendShareAnswer.ts",
       "default": "./src/autoLendShareAnswer.ts"
     },
+    "./lendBookAnswer": {
+      "types": "./src/lendBookAnswer.ts",
+      "default": "./src/lendBookAnswer.ts"
+    },
     "./lenderOwnShareAnswer": {
       "types": "./src/lenderOwnShareAnswer.ts",
       "default": "./src/lenderOwnShareAnswer.ts"
