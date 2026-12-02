@@ -128,7 +128,7 @@ Stage 1 changes no behaviour, so it can be reviewed as a pure move, and stages 2
 
 **Expected after stage 2 (an estimate until measured).** One source about 6.8 million on a fork. Two sources about 12.3 million with today's held margin, and about 10.6 million once the open price work on #3987 lands. Two fit on the tightest networks with about 2.8 million to spare for what the fill path gains before the tag. Three do not fit there. On the 32 million networks the bound rises, by the measured figure. The gas suite's two constants and the per-network bound are restated from the measured figures, as the source rule of 2026-11-22 requires.
 
-**What is left in a fill after this.** Loan creation at about 2.1 million is the largest frame. The loan record itself is already packed. The parties' loan lists and the metrics counters (about 0.35 million together) are the next lever; whether they move from stored lists to events is a separate decision with its own readers to change, and is taken on the figures measured after stage 2.
+**What is left in a fill after this.** Loan creation at about 2.1 million is the largest frame. The loan record is 27 storage words and is not fully packed (_corrected 2026-12-02; the first text said it was_). Packing it, the running totals and lists, and the fee and delivery legs are weighed in `FillGasTighteningDesign.md` on a finer measurement (#4186), with the tier record, which is the largest step this design does not touch (#4184).
 
 ## 7. Acceptance
 
