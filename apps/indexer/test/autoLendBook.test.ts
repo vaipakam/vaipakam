@@ -548,6 +548,30 @@ describe('GET /market/lend-book', () => {
     expect(after.signed.state === 'shown' && after.signed.count).toBe(2);
   });
 
+  it('holds the answer back while a signed order carries a fill read past the scan cursor', async () => {
+    const t = setup();
+    const now = Math.floor(Date.now() / 1000);
+    const lc = (a: string) => a.toLowerCase();
+    // Posted after a fill: the POST read the fill at block 1_100, beyond the
+    // cursor (1_000), and names that block (signedOfferRoutes' pinned gate).
+    t.h.db
+      .prepare(
+        `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
+           lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
+           interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
+           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
+           last_event_block)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100)`,
+      )
+      .run(CHAIN, '0x' + '04'.repeat(32), OWNER, lc(USDC), lc(WETH), now, now);
+    const held = await handleLendBook(new Request(url()), t.env);
+    expect(held.status).toBe(503);
+    expect(((await held.json()) as { error: string }).error).toBe('lend-book-catching-up');
+    t.h.db.prepare('UPDATE indexer_cursor SET last_block = ? WHERE chain_id = ? AND kind = ?').run(1_100, CHAIN, CURSOR_KIND);
+    const a = parseLendBookAnswer(await (await handleLendBook(new Request(url()), t.env)).json());
+    expect(a.signed.state === 'shown' && a.signed.count).toBe(1);
+  });
+
   it('refuses a malformed pair and a spent caller budget', async () => {
     const t = setup();
     expect((await handleLendBook(new Request(url('0x12')), t.env)).status).toBe(400);
