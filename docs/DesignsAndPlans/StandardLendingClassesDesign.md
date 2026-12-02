@@ -99,7 +99,8 @@ One lending balance backs every slot of its owner on the asset. A fill through o
 One time per lender and lending asset, stored beside the lending balance and written only by the balance's increase writer:
 
 - money that arrives moves the time forward in proportion to the amount (`new = (old × balanceBefore + now × added) / (balanceBefore + added)`, rounded toward later); into an empty balance it is `now`;
-- a draw and a withdrawal do not move it.
+- a draw and a withdrawal do not move it;
+- money that left the balance and comes back without having been lent (a released bid of a rate auction) returns with the time it left with, not as money that has just arrived.
 
 It is stated in the balance events and in the fill event of every slot fill, standard or not. For slots outside the classes it is the order the app and the keeper follow and the figure the fairness report measures against (#4160). Inside a class the line decides, and the time is a fact shown to the lender.
 
