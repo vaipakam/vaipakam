@@ -2517,5 +2517,25 @@ export default [
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "voidAcceptNonce",
+    "inputs": [
+      {
+        "name": "nonce",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "voidAdoptionNonce",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   }
 ] as const;
