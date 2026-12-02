@@ -21,9 +21,6 @@ type Hex = `0x${string}`;
 const PREFIX = 'alpha05.privateOffers.v1:';
 const HASH = /^0x[0-9a-f]{64}$/;
 const SIGNATURE = /^0x(?:[0-9a-f]{2})+$/;
-/** The most a device keeps for one wallet on one network; the oldest go
- *  first. */
-export const PRIVATE_OFFERS_KEPT = 50;
 
 function storeKey(chainId: number, signer: Hex): string {
   return `${PREFIX}${chainId}:${signer.toLowerCase()}`;
@@ -148,7 +145,11 @@ function write(chainId: number, signer: Hex, list: KeptPrivateOffer[]): boolean 
 export function keepPrivateOffer(p: PrivateLinkOffer, madeAt: number = Date.now()): boolean {
   const signer = p.order.signer as Hex;
   const list = current(p.chainId, signer).filter((o) => o.orderHash !== p.orderHash);
-  return write(p.chainId, signer, [{ ...p, madeAt }, ...list].slice(0, PRIVATE_OFFERS_KEPT));
+  // No count limit: an order stays executable until it expires, is filled or
+  // is cancelled, so the device never drops one on its own. Only the maker's
+  // Forget removes a record. A full browser store refuses the write, which
+  // the caller states as "kept for this visit only".
+  return write(p.chainId, signer, [{ ...p, madeAt }, ...list]);
 }
 
 /** Drop a kept offer from this device. It changes nothing on the chain. */

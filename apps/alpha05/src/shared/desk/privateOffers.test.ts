@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { isAppKey } from '../dataRights/dataRights';
-import { forgetPrivateOffer, keepPrivateOffer, keptFrom, PRIVATE_OFFERS_KEPT, readPrivateOffers, resetPrivateOffersCache } from './privateOffers';
+import { forgetPrivateOffer, keepPrivateOffer, keptFrom, readPrivateOffers, resetPrivateOffersCache } from './privateOffers';
 import { signDraftFrom } from './signNew';
 import { checkTicket, DEFAULT_TICKET, ticketDraft } from './ticket';
 
@@ -65,12 +65,14 @@ describe('private orders kept on this device (#4204)', () => {
     expect(keptFrom(null, 84532, ME)).toEqual([]);
   });
 
-  it('keeps a bounded number, the oldest dropped first', () => {
-    for (let i = 0; i < PRIVATE_OFFERS_KEPT + 3; i++) keepPrivateOffer(offer(BigInt(i + 1)), i);
+  it('never drops an order on its own, however many are kept', () => {
+    const n = 120;
+    for (let i = 0; i < n; i++) expect(keepPrivateOffer(offer(BigInt(i + 1)), i)).toBe(true);
     resetPrivateOffersCache();
     const back = keptFrom([...store.values()][0] ?? null, 84532, ME);
-    expect(back).toHaveLength(PRIVATE_OFFERS_KEPT);
-    expect(back[0]!.madeAt).toBe(PRIVATE_OFFERS_KEPT + 2);
+    expect(back).toHaveLength(n);
+    expect(back[0]!.madeAt).toBe(n - 1);
+    expect(back[n - 1]!.madeAt).toBe(0);
   });
 
   it('says when the browser would not store it', () => {
