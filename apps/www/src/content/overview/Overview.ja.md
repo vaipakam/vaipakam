@@ -344,9 +344,6 @@ VPFIをvaultへdepositします。それだけです — fee-discount tierはそ
 - **No proxy custody.** あなたのassetsはshared vaultではなく、自分
   のvaultに置かれます。Protocolは、あなたがsignしたactionsでのみ
   それらをmoveします。
-- **No leveraged loops by default.** 望むならborrowed fundsを新しい
-  lender offerとしてrepostできますが、protocolはautomatic loopingを
-  UXに組み込みません。これはfootgunだと考えています。
 - **No surprise upgrades.** Vault upgradesはgatedです。mandatory
   upgradesはappに表示され、あなたが明示的にapplyします。あなたの
   vaultが背後で勝手に書き換えられることはありません。

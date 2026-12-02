@@ -374,10 +374,6 @@ deliberadamente **no**:
 - **Sin custodia por proxy.** Tus activos están en tu propio vault,
   no en una bóveda compartida. El protocolo solo los mueve con las
   acciones que firmas.
-- **Sin bucles de apalancamiento por defecto.** Puedes volver a publicar
-  los fondos prestados como nueva oferta de prestamista si quieres,
-  pero el protocolo no integra el bucle automático en la UX.
-  Creemos que es una trampa demasiado fácil de activar.
 - **Sin actualizaciones sorpresa.** Las actualizaciones del vault
   están limitadas; las actualizaciones obligatorias aparecen en la
   app para que las apliques explícitamente. Nada reescribe tu

@@ -360,10 +360,6 @@ fee-discount tier उसी moment से automatically लागू हो ज�
 - **No proxy custody.** आपके assets आपके अपने vault में रहते हैं,
   shared vault में नहीं। Protocol उन्हें सिर्फ उन actions पर move
   करता है जिन्हें आप sign करते हैं।
-- **No leveraged loops by default.** अगर आप चाहें तो borrowed funds
-  को नई lender offer के रूप में repost कर सकते हैं, लेकिन protocol
-  automatic looping को UX में build नहीं करता। हमें लगता है कि यह
-  footgun है।
 - **No surprise upgrades.** Vault upgrades gated हैं; mandatory
   upgrades app में दिखते हैं ताकि आप उन्हें explicitly apply करें।
   आपके vault को आपके पीछे से rewrite नहीं किया जाता।
