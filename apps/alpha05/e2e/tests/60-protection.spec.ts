@@ -10,12 +10,14 @@
  * exchange deposit address is saved unverified only after its three risks are
  * acknowledged, and a request for it is cancelled. The suite reverts the
  * chain after every test. Runs on the desktop and the phone.
+ * Every wallet here is not current on the Terms in force (PLT-071, #4242).
  */
 import type { Locator, Page } from '@playwright/test';
 import { anvilRpc } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
-import { connectWallet, expect, test } from '../lib/wallet';
+import { connectNotCurrent, expect, test } from '../lib/wallet';
+import { publishTermsNoneAccepted } from '../lib/terms';
 import { allowlistOf, enableProtection } from '../lib/protection';
 
 type Hex = `0x${string}`;
@@ -53,6 +55,13 @@ async function fillAdd(book: Locator, label: string, address: string): Promise<v
   await entry.getByTestId('address-book-entry-input-checked').check();
 }
 
+// PLT-071 (#4242): the account safety settings are never asked for the
+// Terms. Every test here runs with a Terms version in force that its wallets
+// have not accepted, each having chosen to use the app without accepting.
+test.beforeEach(async () => {
+  await publishTermsNoneAccepted();
+});
+
 test('a wallet joins the book by its signature, is asked, waits the delay, is made active and removed', async ({ launchWallet }) => {
   test.setTimeout(360_000);
   const sc = scenario({ lender: 'freshLender' });
@@ -62,7 +71,7 @@ test('a wallet joins the book by its signature, is asked, waits the delay, is ma
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const dests = page.getByTestId('destinations');
   await expect(dests.getByTestId('destinations-none')).toBeVisible({ timeout: 60_000 });
   await expect(dests).toContainText('Save an address above first');
@@ -99,7 +108,7 @@ test('a wallet joins the book by its signature, is asked, waits the delay, is ma
   // Opened in the wrong wallet, nothing can be signed.
   const sent = flags.sentTransactions;
   await page.goto(link);
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const prove = page.getByTestId('prove-control');
   await expect(prove).toContainText('The wallet connected now is a different one', { timeout: 60_000 });
   await expect(prove.getByTestId('prove-sign')).toBeDisabled();
@@ -107,7 +116,7 @@ test('a wallet joins the book by its signature, is asked, waits the delay, is ma
   // Opened in the wallet that holds the address, it signs and shows a code.
   const second = await launchWallet('visitor');
   await second.page.goto(link);
-  await connectWallet(second.page);
+  await connectNotCurrent(second.page);
   const answer = second.page.getByTestId('prove-control');
   await expect(answer.getByTestId('prove-destination')).toHaveText(other, { timeout: 60_000 });
   await answer.getByTestId('prove-sign').click();
@@ -118,7 +127,7 @@ test('a wallet joins the book by its signature, is asked, waits the delay, is ma
 
   // Back in the first wallet, the pasted code saves a verified wallet.
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   await book.getByTestId('address-book-proof').fill(code);
   await book.getByTestId('address-book-check').click();
   const saved = book.getByTestId('address-book-entry');
@@ -144,7 +153,7 @@ test('a wallet joins the book by its signature, is asked, waits the delay, is ma
   await anvilRpc('evm_increaseTime', [2 * DAY + 60]);
   await anvilRpc('evm_mine');
   await page.reload();
-  await connectWallet(page);
+  await connectNotCurrent(page);
   await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
   await expect(row).toContainText('Ready: apply it by');
   await row.getByTestId('destination-apply').click();
@@ -171,14 +180,14 @@ test('without protected mode destinations do not apply; an exchange address is s
 
   const { page, flags } = await launchWallet('freshBorrower');
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const dests = page.getByTestId('destinations');
   await expect(dests.getByTestId('destinations-mode-off')).toContainText('Protected mode is off', { timeout: 60_000 });
   await expect(dests.getByTestId('destination-add')).toHaveCount(0);
 
   await enableProtection(sc, 'borrower', 2 * DAY);
   await page.reload();
-  await connectWallet(page);
+  await connectNotCurrent(page);
   await expect(dests.getByTestId('destinations-none')).toBeVisible({ timeout: 60_000 });
 
   // A damaged proof code is refused and saves nothing.
