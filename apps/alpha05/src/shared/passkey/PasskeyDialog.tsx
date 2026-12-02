@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatEther, getAddress, type EIP1193Provider, type PublicClient } from 'viem';
 import { useConnect, usePublicClient } from 'wagmi';
+import { checkAccount } from '../../chain/passkey/accountCheck';
 import { bundlerRoutes } from '../../chain/passkey/bundler';
 import { confirmer } from '../../chain/passkey/confirm';
 import { injectedSecond, PASSKEY_CONNECTOR_ID } from '../../chain/passkey/connector';
-import { assertPasskey, createPasskey, passkeyRpId, randomSalt } from '../../chain/passkey/credential';
+import { assertPasskey, candidatePlans, createPasskey, passkeyRpId, randomSalt } from '../../chain/passkey/credential';
 import type { OperationDraft } from '../../chain/passkey/operation';
 import { accountAddress, type AccountPlan } from '../../chain/passkey/safeSetup';
-import { readRecord, recordOf, writeRecord } from '../../chain/passkey/store';
+import { planOf, readPending, readRecord, recordOf, writePending, writeRecord } from '../../chain/passkey/store';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -62,6 +63,7 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const known = readRecord();
+  const pending = readPending();
   const routes = bundlerRoutes(chain.chainId, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(chain.chainId));
 
   useEffect(() => {
@@ -96,6 +98,17 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       const assertion = await assertPasskey(`0x${crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}`, null);
       const found = await findAccount(client, assertion);
       if (!found) {
+        // Not created yet: an address of this passkey that holds coin and has
+        // no code is a setup to resume (the other candidate's address is
+        // empty). It is resumed, never taken as an account.
+        for (const plan of candidatePlans(assertion)) {
+          const address = accountAddress(plan);
+          const [code, balance] = await Promise.all([client.getCode({ address }), client.getBalance({ address })]);
+          if ((code === undefined || code === '0x') && balance > 0n) {
+            await resumeFunding(plan, assertion.credentialId);
+            return;
+          }
+        }
         setStep({ kind: 'error', message: format('passkey.findNone', { chain: chain.name }) });
         return;
       }
@@ -126,8 +139,37 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         setStep({ kind: 'error', message: text('passkey.secondRefused') });
         return;
       }
-      const draft = await deployDraft(client, chain.chainId, plan, routes);
-      setStep({ kind: 'fund', plan, credentialId: made.credentialId, draft, balance: null });
+      // Kept before the address is shown, so funding it is never lost track of.
+      writePending(recordOf(accountAddress(plan), made.credentialId, plan));
+      await resumeFunding(plan, made.credentialId);
+    });
+
+  async function resumeFunding(plan: AccountPlan, credentialId: string): Promise<void> {
+    if (!client) throw new Error('No network client.');
+    writePending(recordOf(accountAddress(plan), credentialId, plan));
+    const draft = await deployDraft(client, chain.chainId, plan, routes);
+    setStep({ kind: 'fund', plan, credentialId, draft, balance: null });
+  }
+  const resume = () =>
+    run(async () => {
+      if (pending === null) return;
+      if (!client) throw new Error('No network client.');
+      const plan = planOf(pending);
+      const code = await client.getCode({ address: pending.account });
+      // Already created (on this network): the account check decides, as for Find.
+      if (code !== undefined && code !== '0x') {
+        const check = await checkAccount(client, pending.account, plan);
+        if (!check.ok) {
+          setStep({ kind: 'error', message: format('passkey.refused', { why: check.refusal.why }) });
+          return;
+        }
+        writeRecord(pending);
+        writePending(null);
+        await connect();
+        setStep({ kind: 'done', choice: null });
+        return;
+      }
+      await resumeFunding(plan, pending.credentialId);
     });
 
   // While funding: read the balance until it covers the most creation can cost.
@@ -179,6 +221,7 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       writeRecord(recordOf(accountAddress(plan), credentialId, plan));
+      writePending(null);
       await connect();
       setStep({ kind: 'done', choice });
     });
@@ -190,10 +233,16 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       {step.kind === 'menu' && (
         <>
           <p className="tier-a">{text('passkey.lead')}</p>
+          {pending && pending.account !== known?.account && <p className="tier-a">{text('passkey.pendingNote')}</p>}
           <p className="actions">
             {known && (
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(async () => (await connect(), setStep({ kind: 'done', choice: null })))} data-testid="passkey-continue">
                 {text('passkey.continue')}
+              </button>
+            )}
+            {pending && pending.account !== known?.account && (
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void resume()} data-testid="passkey-resume">
+                {text('passkey.resume')}
               </button>
             )}
             <button type="button" className="btn" disabled={busy} onClick={() => void find()} data-testid="passkey-find">

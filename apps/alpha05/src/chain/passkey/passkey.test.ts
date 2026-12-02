@@ -6,7 +6,8 @@ import { createPasskeyProvider, PasskeyRefusal, readableText } from './provider'
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SHARED_SIGNER_ABI } from './published';
 import { assertOperationCall, clientDataFields, operationCallData, RefusedOperation } from './safeOp';
 import { decodeUserHandle, encodeUserHandle, packMultiSend } from './safeSetup';
-import { readRecord, recordOf, writeRecord } from './store';
+import { readPending, readRecord, recordOf, writePending, writeRecord } from './store';
+import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
 import { describeCall } from '../../shared/passkey/describeCall';
 
@@ -101,6 +102,27 @@ describe('the device’s record', () => {
     expect(readRecord(storage)).toBeNull();
     writeRecord(null, storage);
     expect(readRecord(storage)).toBeNull();
+  });
+});
+
+describe('a setup not created yet', () => {
+  it('is kept apart from the account record, and cleared on its own', () => {
+    const mem = new Map<string, string>();
+    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+    const r = recordOf(A, 'cred', { key: { x: 1n, y: 2n }, salt: 3n, second: null });
+    writePending(r, storage);
+    expect(readPending(storage)).toEqual(r);
+    expect(readRecord(storage)).toBeNull();
+    writePending(null, storage);
+    expect(readPending(storage)).toBeNull();
+  });
+});
+
+describe('the signed execution limit', () => {
+  it('is never below the step’s own margined gas', () => {
+    expect(callGasLimitFor(undefined)).toBe(DEFAULT_GAS.call);
+    expect(callGasLimitFor(100_000n)).toBe(DEFAULT_GAS.call);
+    expect(callGasLimitFor(7_000_000n)).toBe(7_000_000n + CALL_OVERHEAD);
   });
 });
 

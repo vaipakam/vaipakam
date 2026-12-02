@@ -58,6 +58,18 @@ export const DEFAULT_GAS = {
   preVerification: 120_000n,
 } as const;
 
+/** What the module and the account add around the call itself, on top of
+ *  the call's own (already margined) gas. */
+export const CALL_OVERHEAD = 60_000n;
+
+/** The execution limit for calls whose own gas is `callGas` (the caller's
+ *  margined estimate); never below the default. */
+export function callGasLimitFor(callGas: bigint | undefined): bigint {
+  if (callGas === undefined) return DEFAULT_GAS.call;
+  const need = callGas + CALL_OVERHEAD;
+  return need > DEFAULT_GAS.call ? need : DEFAULT_GAS.call;
+}
+
 /** A margin on a relay's estimate, in percent. */
 const GAS_MARGIN_PCT = 20n;
 const withMargin = (g: bigint) => g + (g * GAS_MARGIN_PCT) / 100n;
@@ -84,7 +96,18 @@ type Reader = Pick<PublicClient, 'readContract' | 'estimateFeesPerGas' | 'getBlo
  *  account (its first operation). */
 export async function prepareOperation(
   c: Reader,
-  args: { chainId: number; account: Address; plan: AccountPlan; calls: readonly AccountCall[]; deploy: boolean; routes: readonly BundlerRoute[] },
+  args: {
+    chainId: number;
+    account: Address;
+    plan: AccountPlan;
+    calls: readonly AccountCall[];
+    deploy: boolean;
+    routes: readonly BundlerRoute[];
+    /** The calls' own gas, margined (the app's estimate for the step). The
+     *  signed execution limit is never below it: a limit under the call's
+     *  need would run the call out of gas inside a mined operation. */
+    callGas?: bigint;
+  },
 ): Promise<OperationDraft> {
   const [nonce, fees, block] = await Promise.all([
     args.deploy
@@ -103,7 +126,7 @@ export async function prepareOperation(
     factory,
     factoryData,
     callData,
-    callGasLimit: DEFAULT_GAS.call,
+    callGasLimit: callGasLimitFor(args.callGas),
     verificationGasLimit: args.deploy ? DEFAULT_GAS.verificationWithDeploy : DEFAULT_GAS.verification,
     preVerificationGas: DEFAULT_GAS.preVerification,
     maxFeePerGas: fees.maxFeePerGas,
@@ -114,7 +137,8 @@ export async function prepareOperation(
   if (args.routes.length > 0) {
     try {
       const g = await estimateOperation(args.routes, op);
-      op.callGasLimit = withMargin(g.callGasLimit);
+      const relayCall = withMargin(g.callGasLimit);
+      op.callGasLimit = relayCall > op.callGasLimit ? relayCall : op.callGasLimit;
       op.verificationGasLimit = withMargin(g.verificationGasLimit);
       op.preVerificationGas = withMargin(g.preVerificationGas);
       gasSource = 'relay';

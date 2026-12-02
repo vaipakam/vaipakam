@@ -65,3 +65,30 @@ function safeStorage(): Storage | null {
     return null;
   }
 }
+
+const PENDING_KEY = 'vaipakam.passkey.pending.v1';
+
+/**
+ * An account set up on this device but not created yet: its passkey exists
+ * and its address has been shown for funding. Kept apart from the account
+ * record, so it is never taken for a verified account; it lets setup resume
+ * the same address after a reload, and is cleared once the account is
+ * created and checked.
+ */
+export function readPending(storage: Pick<Storage, 'getItem'> | null = safeStorage()): PasskeyAccountRecord | null {
+  try {
+    const v: unknown = JSON.parse(storage?.getItem(PENDING_KEY) ?? 'null');
+    return isRecord(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePending(r: PasskeyAccountRecord | null, storage: Pick<Storage, 'setItem' | 'removeItem'> | null = safeStorage()): void {
+  try {
+    if (r === null) storage?.removeItem(PENDING_KEY);
+    else storage?.setItem(PENDING_KEY, JSON.stringify(r));
+  } catch {
+    // Storage refused: setup still works in this tab, and says nothing is kept.
+  }
+}

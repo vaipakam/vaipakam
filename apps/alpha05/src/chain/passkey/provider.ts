@@ -16,6 +16,7 @@
  */
 import { hashMessage, hashTypedData, hexToBytes, isAddress, isHex, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
 import { safeMessageHash } from '@vaipakam/lib/accountSignature';
+import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { checkAccount, type AccountRefusal } from './accountCheck';
 import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from './bundler';
 import { DeclinedInApp, confirmer } from './confirm';
@@ -101,7 +102,7 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     };
   }
 
-  async function sendTransaction(tx: { from?: string; to?: string; value?: string; data?: string }): Promise<Hex> {
+  async function sendTransaction(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
     if (tx.from !== undefined && !same(tx.from, account)) throw new PasskeyRefusal('That step is from another account.');
     if (tx.to === undefined || !isAddress(tx.to)) throw new PasskeyRefusal('A passkey account cannot create a contract.');
     const chainId = d.chainId();
@@ -109,14 +110,11 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     const c = d.client(chainId);
     const routes = d.routes(chainId);
     const fromBlock = await c.getBlockNumber();
-    const draft = await prepareOperation(c, {
-      chainId,
-      account,
-      plan,
-      calls: [{ to: tx.to as Address, value: tx.value ? BigInt(tx.value) : 0n, data: (tx.data ?? '0x') as Hex }],
-      deploy: false,
-      routes,
-    });
+    const call = { to: tx.to as Address, value: tx.value ? BigInt(tx.value) : 0n, data: (tx.data ?? '0x') as Hex };
+    // The step's own gas: the app's margined limit when it sent one, else an
+    // estimate made here as the account, with the same margin.
+    const callGas = tx.gas !== undefined ? BigInt(tx.gas) : gasLimitFromEstimate(await c.estimateGas({ account, ...call }));
+    const draft = await prepareOperation(c, { chainId, account, plan, calls: [call], deploy: false, routes, callGas });
     const ui = confirmer();
     if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: plan.second }))) throw new DeclinedInApp();
     const signed = await signOperation(draft, await signers());
