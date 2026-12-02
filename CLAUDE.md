@@ -144,7 +144,13 @@ below carries one behaviour across a self-call or a fill, so refreshing a subset
 runs half of it on old code:
 
 - **FallbackCustodyFacet + RiskFacet + DefaultedFacet + ClaimFacet +
-  AddCollateralFacet + RepayFacet + RiskMatchLiquidationFacet.** From S2a, Risk,
+  AddCollateralFacet + RepayFacet + RiskMatchLiquidationFacet +
+  FallbackMatchLegFacet.** The match facet self-calls
+  `FallbackMatchLegFacet.settleMatchLeg` for every leg on a FallbackPending
+  loan (the fallback record's side of the leg, split off for EIP-170), so a
+  match facet refreshed without it reverts `FunctionDoesNotExist` there;
+  `RedeployFacets` refuses a Diamond that does not route it
+  (`PredatesFallbackMatchLegHost`). From S2a, Risk,
   Defaulted and Claim self-call selectors only FallbackCustodyFacet carries, so a
   caller refreshed without the host reverts `FunctionDoesNotExist` on every
   fallback entry, retry and in-kind claim (a hard revert, not a split Diamond).
