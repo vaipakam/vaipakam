@@ -482,6 +482,9 @@ const MIGRATION_0033 =
   '\n' +
   readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8') +
   '\n' +
+  // #3921 B2: the last-event columns the POST names for a seeded fill.
+  readFileSync(new URL('../migrations/0129_signed_offers_last_event.sql', import.meta.url), 'utf8') +
+  '\n' +
   // #3734: the Terms record the book reads each maker's standing from.
   readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -795,6 +798,8 @@ describe('GET /signed-offers — truncation flag + signer scope (#1247 PAG-011)'
 // through GET.
 
 const RPC_MOCK = 'http://rpc.mock';
+/** The head block the stub names; the gate pins its reads there. */
+const STUB_HEAD = 4_321n;
 
 const SEL_NONCE_USED = toFunctionSelector(
   getAbiItem({
@@ -861,8 +866,15 @@ function stubRpc(state: {
           : await new Request(url, init).text();
       const parsed = JSON.parse(raw) as RpcReq | RpcReq[];
       const answer = (r: RpcReq) => {
+        if (r.method === 'eth_blockNumber') {
+          return { jsonrpc: '2.0', id: r.id, result: `0x${STUB_HEAD.toString(16)}` };
+        }
         if (r.method !== 'eth_call') {
           throw new Error(`unexpected RPC method ${r.method}`);
+        }
+        // #4147 — every gate read is pinned at the head block it named.
+        if (r.params[1] !== `0x${STUB_HEAD.toString(16)}`) {
+          throw new Error(`eth_call not pinned at the named block: ${String(r.params[1])}`);
         }
         const data = (r.params[0] as { data: string }).data;
         let result: string;
@@ -1061,10 +1073,18 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block, last_event_tx_index, last_event_log_index
+           FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '300' });
+      .get(orderHashOf(order));
+    // #4147 — the seeded fill names the block it was read at.
+    expect(row).toEqual({
+      status: 'active',
+      filled_amount: '300',
+      last_event_block: Number(STUB_HEAD),
+      last_event_tx_index: null,
+      last_event_log_index: null,
+    });
   });
 
   it('a ledger AT the ceiling stays 409 order-consumed (filled or cancel-poisoned)', async () => {
@@ -1110,10 +1130,18 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block, last_event_tx_index, last_event_log_index
+           FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '300' });
+      .get(orderHashOf(order));
+    // #4147 — the seeded fill names the block it was read at.
+    expect(row).toEqual({
+      status: 'active',
+      filled_amount: '300',
+      last_event_block: Number(STUB_HEAD),
+      last_event_tx_index: null,
+      last_event_log_index: null,
+    });
   });
 
   it('a burned nonce stays 409 nonce-used (batch invalidation is terminal)', async () => {
@@ -1147,10 +1175,11 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '0' });
+      .get(orderHashOf(order));
+    // A zero fill names no block: the order's whole range holds at every block.
+    expect(row).toEqual({ status: 'active', filled_amount: '0', last_event_block: null });
   });
 
   it('GET serves the partially-filled row as active depth with the seeded filledAmount', async () => {
