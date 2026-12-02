@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { isAppKey } from '../dataRights/dataRights';
-import { forgetPrivateOffer, keepPrivateOffer, keptFrom, readPrivateOffers, resetPrivateOffersCache } from './privateOffers';
+import { forgetPrivateOffer, keepPrivateOffer, keptFrom, readPrivateOffers, resetPrivateOffersCache, subscribePrivateOffers } from './privateOffers';
 import { signDraftFrom } from './signNew';
 import { checkTicket, DEFAULT_TICKET, ticketDraft } from './ticket';
 
@@ -109,6 +109,43 @@ describe('private orders kept on this device (#4204)', () => {
   it('is stored under the app prefix, so it is among the app records', () => {
     keepPrivateOffer(offer(1n));
     expect(isAppKey([...store.keys()][0]!)).toBe(true);
+  });
+
+  it('keeps an order the browser refused through another tab\'s write, and stores it once room returns', () => {
+    let full = true;
+    let onStorage: ((e: { key: string | null }) => void) | null = null;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            if (full) throw new Error('quota');
+            store.set(k, v);
+          },
+        },
+        addEventListener: (_: string, h: (e: { key: string | null }) => void) => void (onStorage = h),
+        removeEventListener: () => {},
+      },
+    });
+    const stop = subscribePrivateOffers(() => {});
+    const a = offer(1n);
+    const b = offer(2n);
+    const c = offer(3n);
+    // Stored earlier, by this or another tab.
+    store.set('alpha05.privateOffers.v1:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(a.order), signature: SIG, madeAt: 1 }, { chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
+    // The store is full: c is kept for this visit only.
+    expect(keepPrivateOffer(c, 3)).toBe(false);
+    // Another tab forgets a and its write lands.
+    store.set('alpha05.privateOffers.v1:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
+    onStorage!({ key: 'alpha05.privateOffers.v1:84532:' + ME.toLowerCase() });
+    expect(readPrivateOffers(84532, ME).map((o) => o.orderHash)).toEqual([c.orderHash, b.orderHash]);
+    // Room returns: the next change stores c with the rest.
+    full = false;
+    forgetPrivateOffer(84532, ME, b.orderHash);
+    resetPrivateOffersCache();
+    expect(keptFrom([...store.values()][0] ?? null, 84532, ME).map((o) => o.orderHash)).toEqual([c.orderHash]);
+    stop();
   });
 
   it('keeps every order for this visit when the browser refuses storage', () => {

@@ -74,9 +74,17 @@ export function keptFrom(raw: string | null, chainId: number, signer: Hex): Kept
 }
 
 const listeners = new Set<() => void>();
+/** What this tab shows, rebuilt after every change and every other tab's
+ *  write: storage merged with this visit's own records. */
 const snapshots = new Map<string, KeptPrivateOffer[]>();
-/** Lists this visit holds that the browser refused to store: the only copy. */
-const unsaved = new Set<string>();
+/** Orders this visit kept that the browser refused to store: their only
+ *  copy. They are held apart from storage, so another tab's write (which
+ *  only drops the cached view) can never erase them; every later change
+ *  tries to store them again. */
+const visitOnly = new Map<string, KeptPrivateOffer[]>();
+/** Orders the maker forgot during this visit while the browser refused the
+ *  write, so the stored copy could not be removed: hidden for the visit. */
+const forgotten = new Map<string, Set<string>>();
 
 function load(chainId: number, signer: Hex): KeptPrivateOffer[] {
   let raw: string | null = null;
@@ -88,25 +96,31 @@ function load(chainId: number, signer: Hex): KeptPrivateOffer[] {
   return keptFrom(raw, chainId, signer);
 }
 
+/** One list, one row per order, newest first. */
+function merged(...lists: KeptPrivateOffer[][]): KeptPrivateOffer[] {
+  const seen = new Set<string>();
+  const out: KeptPrivateOffer[] = [];
+  for (const o of lists.flat()) {
+    if (seen.has(o.orderHash)) continue;
+    seen.add(o.orderHash);
+    out.push(o);
+  }
+  return out.sort((x, y) => y.madeAt - x.madeAt);
+}
+
 function read(chainId: number, signer: Hex): KeptPrivateOffer[] {
   const k = storeKey(chainId, signer);
   let v = snapshots.get(k);
   if (v === undefined) {
-    v = load(chainId, signer);
+    const hidden = forgotten.get(k);
+    v = merged(visitOnly.get(k) ?? [], load(chainId, signer)).filter((o) => !hidden?.has(o.orderHash));
     snapshots.set(k, v);
   }
   return v;
 }
 
-/** The list as it stands now, for a change: another tab may have written
- *  since this one read, so a change starts from storage, never from this
- *  tab's copy (unless storage refused this visit's list). */
-function current(chainId: number, signer: Hex): KeptPrivateOffer[] {
-  const k = storeKey(chainId, signer);
-  return unsaved.has(k) ? read(chainId, signer) : load(chainId, signer);
-}
-
-/** Another tab changed a list: read it again. */
+/** Another tab changed a list: rebuild the view from storage and this
+ *  visit's own records. Nothing this visit holds alone is dropped. */
 function onStorage(e: StorageEvent): void {
   if (e.key !== null && !e.key.startsWith(PREFIX)) return;
   if (e.key === null) snapshots.clear();
@@ -114,7 +128,8 @@ function onStorage(e: StorageEvent): void {
   listeners.forEach((l) => l());
 }
 
-function subscribe(l: () => void): () => void {
+/** Listen for changes to the kept orders, this tab's and other tabs'. */
+export function subscribePrivateOffers(l: () => void): () => void {
   if (listeners.size === 0 && typeof window !== 'undefined') window.addEventListener('storage', onStorage);
   listeners.add(l);
   return () => {
@@ -123,42 +138,56 @@ function subscribe(l: () => void): () => void {
   };
 }
 
-function write(chainId: number, signer: Hex, list: KeptPrivateOffer[]): boolean {
+/** Apply one change. It starts from what storage holds NOW (another tab may
+ *  have written since this one read) plus this visit's unstored records,
+ *  and tries to store the whole result. Answers whether storage took it;
+ *  when it did not, the records storage lacks stay with this visit. */
+function change(chainId: number, signer: Hex, add: KeptPrivateOffer | null, drop: Hex | null): boolean {
   const k = storeKey(chainId, signer);
-  snapshots.set(k, list);
-  listeners.forEach((l) => l());
-  const rows: Kept[] = list.map((o) => ({ chainId, order: canonicalOrderJson(o.order), signature: o.signature, madeAt: o.madeAt }));
+  const stored = load(chainId, signer);
+  const next = merged(add ? [add] : [], visitOnly.get(k) ?? [], stored).filter((o) => o.orderHash !== drop);
+  const rows: Kept[] = next.map((o) => ({ chainId, order: canonicalOrderJson(o.order), signature: o.signature, madeAt: o.madeAt }));
+  let ok = false;
   try {
     const s = storage();
     if (s === null) throw new Error('no storage');
     s.setItem(k, JSON.stringify(rows));
-    unsaved.delete(k);
-    return true;
+    ok = true;
   } catch {
-    unsaved.add(k);
-    return false;
+    ok = false;
   }
+  if (ok) {
+    visitOnly.delete(k);
+    forgotten.delete(k);
+  } else {
+    const inStore = new Set(stored.map((o) => o.orderHash));
+    const alone = next.filter((o) => !inStore.has(o.orderHash));
+    if (alone.length > 0) visitOnly.set(k, alone);
+    else visitOnly.delete(k);
+    if (drop !== null && inStore.has(drop)) {
+      const hidden = forgotten.get(k) ?? new Set<string>();
+      hidden.add(drop);
+      forgotten.set(k, hidden);
+    }
+  }
+  if (add) forgotten.get(k)?.delete(add.orderHash);
+  snapshots.delete(k);
+  listeners.forEach((l) => l());
+  return ok;
 }
 
 /** Keep a signed private offer on this device. Answers whether the device
- *  stored it (a browser that refuses storage keeps it for this visit only). */
+ *  stored it (a browser that refuses storage keeps it for this visit only).
+ *  No count limit: an order stays executable until it expires, is filled or
+ *  is cancelled, so the device never drops one on its own; only the maker's
+ *  Forget removes a record. */
 export function keepPrivateOffer(p: PrivateLinkOffer, madeAt: number = Date.now()): boolean {
-  const signer = p.order.signer as Hex;
-  const list = current(p.chainId, signer).filter((o) => o.orderHash !== p.orderHash);
-  // No count limit: an order stays executable until it expires, is filled or
-  // is cancelled, so the device never drops one on its own. Only the maker's
-  // Forget removes a record. A full browser store refuses the write, which
-  // the caller states as "kept for this visit only".
-  return write(p.chainId, signer, [{ ...p, madeAt }, ...list]);
+  return change(p.chainId, p.order.signer as Hex, { ...p, madeAt }, null);
 }
 
 /** Drop a kept offer from this device. It changes nothing on the chain. */
 export function forgetPrivateOffer(chainId: number, signer: Hex, orderHash: Hex): void {
-  write(
-    chainId,
-    signer,
-    current(chainId, signer).filter((o) => o.orderHash !== orderHash),
-  );
+  change(chainId, signer, null, orderHash);
 }
 
 const NONE: KeptPrivateOffer[] = [];
@@ -172,7 +201,7 @@ export function readPrivateOffers(chainId: number, signer: Hex): KeptPrivateOffe
 /** The kept offers for one wallet on one network, newest first. */
 export function usePrivateOffers(chainId: number | null, signer: Hex | null): KeptPrivateOffer[] {
   return useSyncExternalStore(
-    subscribe,
+    subscribePrivateOffers,
     () => (chainId === null || signer === null ? NONE : read(chainId, signer)),
   );
 }
@@ -180,5 +209,6 @@ export function usePrivateOffers(chainId: number | null, signer: Hex | null): Ke
 /** Test seam: forget what this module read. */
 export function resetPrivateOffersCache(): void {
   snapshots.clear();
-  unsaved.clear();
+  visitOnly.clear();
+  forgotten.clear();
 }
