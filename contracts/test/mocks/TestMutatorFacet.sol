@@ -513,9 +513,9 @@ contract TestMutatorFacet {
 
     /// @notice #3649 stage 3 — write the treasury floors directly, for a test
     ///         Diamond that does not cut `FeeLevelsFacet`. Zero ⇒ default.
-    function setFeeFloorsRaw(uint16 initiationBps, uint16 interestBps) external {
+    function setFeeFloorsRaw(uint16 remainderTreasuryBps, uint16 interestBps) external {
         LibVaipakam.FeeFloorConfig storage c = LibVaipakam.storageSlot().feeFloorCfg;
-        c.initiationBps = initiationBps;
+        c.remainderTreasuryBps = remainderTreasuryBps;
         c.interestBps = interestBps;
     }
 

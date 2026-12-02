@@ -19,8 +19,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *
  *         A front end the platform has registered as an integrator may be
  *         named by a borrower's own action. When that loan opens, the
- *         integrator receives a bounded part of the initiation fee's part
- *         above the treasury floor, into the vault of its payout account. The
+ *         integrator receives a fixed slice of the initiation fee charged
+ *         (#4226, default 20%), into the vault of its payout account. The
  *         borrower's fee is the same with or without an integrator.
  *
  *         - Adding or changing an entry, restoring a suspended one and
@@ -30,8 +30,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *           never a statement that an integrator is approved, verified or
  *           safe.
  *         - An integrator's status never blocks a user: an unknown, removed,
- *           suspended or flagged integrator is paid nothing and its share
- *           goes to the reserve.
+ *           suspended or flagged integrator is paid nothing and its slice
+ *           stays in the remainder.
  *         - Nothing is held for an integrator in the Diamond at any time.
  * @dev    The share is sized in the acceptance charge
  *         (`OfferAcceptFeeFacet`) through {LibIntegrator} and
@@ -62,8 +62,10 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         uint8 slot,
         address integrator
     );
-    /// @notice The default rate changed (0 restores the built-in default).
-    event IntegratorDefaultRateSet(uint256 rateBps);
+    /// @notice #4226 — the integrator slice changed, in basis points of the
+    ///         initiation fee charged, from the old rate in force to the new.
+    /// @custom:event-category informational/config
+    event IntegratorDefaultRateSet(address indexed by, uint256 oldRateBps, uint256 newRateBps);
 
     error IntegratorInvalid(address integrator);
     error IntegratorNameInvalid();
@@ -95,8 +97,10 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
      *         restores a suspended one.
      * @param integrator The id a borrower names.
      * @param payout     The account whose platform vault receives the share.
-     * @param rateBps    Its rate, in basis points of the fee's above-floor
-     *                   part; 0 = the default. At most 50%.
+     * @param rateBps    Its rate, in basis points of the initiation fee
+     *                   charged; 0 = the integrator slice. At most the slice
+     *                   in force (#4226), and paid at no more than the slice
+     *                   in force at each loan.
      * @param name       1 to 32 printable ASCII characters, unique without
      *                   regard to letter case.
      * @param declared   The contracts it operates. A loan whose borrower is
@@ -114,7 +118,7 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         {
             revert IntegratorInvalid(integrator);
         }
-        if (rateBps > LibVaipakam.INTEGRATOR_SHARE_BPS_MAX) revert IntegratorRateInvalid(rateBps);
+        if (rateBps > LibIntegrator.sliceBps()) revert IntegratorRateInvalid(rateBps);
         bytes32 nameKey = _nameKey(name);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.IntegratorEntry storage e = s.integrators[integrator];
@@ -184,12 +188,21 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         emit IntegratorRestored(integrator);
     }
 
-    /// @notice Set the default rate for entries carrying none (0 restores
-    ///         10%). At most 50%. Applies to loans opened after it.
+    /// @notice #4226 — set the integrator slice: the rate, in basis points
+    ///         of the initiation fee charged, an entry with no rate of its own
+    ///         is paid at, and the most any entry is paid at. 0 to 30%; zero
+    ///         is a rate (no slice). Refused with
+    ///         `LibFeeShares.SlicesAboveLimit` when the matcher's, integrator's
+    ///         and inviter's slices together would pass 50%. Applies to loans
+    ///         opened after it.
     function setIntegratorDefaultRate(uint16 rateBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (rateBps > LibVaipakam.INTEGRATOR_SHARE_BPS_MAX) revert IntegratorRateInvalid(rateBps);
-        LibVaipakam.storageSlot().feeShareCfg.integratorDefaultBps = rateBps;
-        emit IntegratorDefaultRateSet(rateBps);
+        LibFeeShares.requireSliceInLimit(rateBps);
+        uint256 oldBps = LibIntegrator.sliceBps();
+        LibVaipakam.FeeShareConfig storage c = LibVaipakam.storageSlot().feeShareCfg;
+        c.integratorBps = rateBps;
+        c.integratorSet = true;
+        LibFeeShares.requireSlicesFit();
+        emit IntegratorDefaultRateSet(msg.sender, oldBps, rateBps);
     }
 
     // ── Attribution ──────────────────────────────────────────────────────
@@ -273,18 +286,18 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         return (address(this), s.vaultBeacon, address(LibPositionNFT.core()), s.protocolRegistry);
     }
 
-    /// @notice The share rules in force: the default integrator rate and the
-    ///         per-loan ceiling on the parts taken from the fee's above-floor
-    ///         part, in basis points.
-    function getIntegratorShareSettings() external view returns (uint256 defaultRateBps, uint256 ceilingBps) {
-        return (LibIntegrator.defaultRateBps(), LibFeeShares.ceilingBps());
+    /// @notice The integrator slice in force and its limit, in basis points
+    ///         of the initiation fee charged (#4226). Every fee setting is in
+    ///         `FeeLevelsFacet.getFeeSettings`.
+    function getIntegratorShareSettings() external view returns (uint256 sliceBps, uint256 maxSliceBps) {
+        return (LibIntegrator.sliceBps(), LibVaipakam.FEE_SLICE_BPS_MAX);
     }
 
     /// @notice The rate integrator `integrator` would be paid at on a loan
     ///         borrowed by `borrower` now, and 0 with the reason it is not
     ///         paid (an unregistered, suspended or flagged integrator, or a
-    ///         borrower that is one of its addresses). The ceiling is applied
-    ///         per loan, at acceptance.
+    ///         borrower that is one of its addresses), in basis points of the
+    ///         initiation fee charged, never above the integrator slice.
     function integratorRateFor(address integrator, address borrower)
         external
         view

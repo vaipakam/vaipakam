@@ -2669,7 +2669,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         // #1352 — diamond-internal (`address(this)`-only) borrower LIF charge,
         // invoked by `_acceptOffer` via `crossFacetCall` so the HoldOnly-LIF
         // work runs in a fresh stack frame (viaIR budget). Must be routed for
@@ -2678,6 +2678,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // W6b — diamond-internal: LoanFacet.initiateLoan self-calls it to
         // emit LoanInitiatedDetails and settle the charge's hand-over.
         s[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
+        // #4226 — the matcher slice's isolated delivery, self-called by the
+        // charge so a refused delivery leaves the slice in the remainder.
+        s[2] = OfferAcceptFeeFacet.deliverMatcherSlice.selector;
     }
 
     /// @dev #980 — `OfferPreviewFacet.previewAccept`, split out of
@@ -2819,21 +2822,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[1] = LoanClockFacet.getSequencerOutageWindow.selector;
     }
 
-    /// @dev Selectors for `FeeLevelsFacet` (#3649) — the initiation fee's
-    ///      term schedule (its bounded setter, its getter and the quotes) and the
-    ///      treasury floors' bounded setter and getter (stage 3), the per-loan
-    ///      ceiling, and the matcher's rate setter (#3722).
+    /// @dev Selectors for `FeeLevelsFacet` (#3649, #4226) — the opening fee's
+    ///      settings (its bounded setter, its getter and the quotes), the
+    ///      split between the treasury and the reserve (setter and getter),
+    ///      the one read of every fee setting, and the matcher's slice setter.
     function _getFeeLevelsSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
-        s[0] = FeeLevelsFacet.setLoanInitiationFeeTerms.selector;
-        s[1] = FeeLevelsFacet.getLoanInitiationFeeTerms.selector;
+        s = new bytes4[](8);
+        s[0] = FeeLevelsFacet.setLoanInitiationFee.selector;
+        s[1] = FeeLevelsFacet.getLoanInitiationFee.selector;
         s[2] = FeeLevelsFacet.quoteLoanInitiationFee.selector;
         s[3] = FeeLevelsFacet.quoteExtensionFee.selector;
-        s[4] = FeeLevelsFacet.setTreasuryFeeFloors.selector;
-        s[5] = FeeLevelsFacet.getTreasuryFeeFloors.selector;
-        s[6] = FeeLevelsFacet.setFeeShareCeiling.selector;
-        s[7] = FeeLevelsFacet.getFeeShareCeiling.selector;
-        s[8] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
+        s[4] = FeeLevelsFacet.setTreasuryFeeSplit.selector;
+        s[5] = FeeLevelsFacet.getTreasuryFeeSplit.selector;
+        s[6] = FeeLevelsFacet.getFeeSettings.selector;
+        s[7] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
     }
 
     /// @dev Selectors for `IntegratorFacet` (#3682) — the integrator registry
@@ -4532,7 +4534,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getConfigSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](87);
         // Setters
-        s[0] = ConfigFacet.setFeesConfig.selector;
+        s[0] = ConfigFacet.setTreasuryFeeBps.selector;
         s[1] = ConfigFacet.setLiquidationConfig.selector;
         s[2] = ConfigFacet.setRiskConfig.selector;
         // #687-B: setStakingApr (was s[3]) / getStakingAprBps (was s[10])

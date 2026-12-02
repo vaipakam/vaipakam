@@ -155,8 +155,8 @@ contract ConfigHandler is Test {
         diamond = _diamond;
     }
 
-    function setFeesConfig(uint16 treasury, uint16 init) external {
-        try ConfigFacet(diamond).setFeesConfig(treasury, init) {} catch {}
+    function setTreasuryFeeBps(uint16 treasury) external {
+        try ConfigFacet(diamond).setTreasuryFeeBps(treasury) {} catch {}
     }
 
     function setLiquidationConfig(

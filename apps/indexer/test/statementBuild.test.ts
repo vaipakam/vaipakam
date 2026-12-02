@@ -112,6 +112,7 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
   'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
   'IntegratorShareSettled.amount': { delivered: true, integrator: INTEGRATOR_ID },
+  'MatcherSliceSettled.amount': { delivered: true },
   'CollateralConsolidated.lenderSide': { isLenderSide: true },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
@@ -813,10 +814,12 @@ describe('statement rows: review round 4 (#4106)', () => {
     }
   });
 
-  it('shows no matcher fee figure, since a match states only the list-fee estimate', () => {
-    const rows = buildStatement(input(BUYER, [ev('OfferMatched', { matcher: BUYER, lifMatcherFee: '20' })])).rows;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: 'Matcher fee received', amount: null, valueReason: 'amount not stated' });
+  it('shows the matcher slice paid, and nothing for one that stayed in the remainder', () => {
+    const paid = buildStatement(input(BUYER, [ev('MatcherSliceSettled', { matcher: BUYER, asset: USDC, offerId: '5', amount: '4', delivered: true })])).rows;
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({ kind: 'Matcher fee received', amount: '4', asset: USDC });
+    const kept = buildStatement(input(BUYER, [ev('MatcherSliceSettled', { matcher: BUYER, asset: USDC, offerId: '5', amount: '4', delivered: false })])).rows;
+    expect(kept).toHaveLength(0);
   });
 
   it('shows the rent and late fee of a rental repayment and direct close', () => {

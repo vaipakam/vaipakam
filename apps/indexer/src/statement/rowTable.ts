@@ -1957,13 +1957,13 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { arg: 'payer' }, direction: 'out', kind: 'Notification fee paid', side: null }],
   },
   {
-    id: 'OfferMatched.lifMatcherFee',
-    event: 'OfferMatched',
-    // The event's figure is the list-fee estimate; the matcher is paid a
-    // share of the fee above the treasury floor, after any discount, and no
-    // event states that payment.
-    amount: { unstated: 'A match states an estimate from the list fee, not the matcher fee paid.' },
-    asset: { loan: 'principal' },
+    id: 'MatcherSliceSettled.amount',
+    event: 'MatcherSliceSettled',
+    // #4226 — the matcher's slice of the opening fee charged, as paid; a
+    // slice that could not be delivered stayed in the remainder.
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => a.delivered === true || a.delivered === 'true',
     legs: [{ party: { arg: 'matcher' }, direction: 'in', kind: 'Matcher fee received', side: null }],
   },
   {
@@ -2141,6 +2141,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferMatched: 'Opens the loan whose LoanInitiated states the amounts.',
+  OfferMatched: 'Opens the loan whose LoanInitiated states the amounts; its matcher figure is an estimate from the list fee, and the slice paid is MatcherSliceSettled’s.',
   SignedCollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   CollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   IntentMatched: 'Opens the loan whose LoanInitiated states the amounts.',

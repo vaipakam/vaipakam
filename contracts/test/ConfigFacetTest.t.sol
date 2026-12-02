@@ -98,36 +98,32 @@ contract ConfigFacetTest is Test {
         assertEq(d4, LibVaipakam.VPFI_TIER4_DISCOUNT_BPS);
     }
 
-    // ─── setFeesConfig ───────────────────────────────────────────────────
+    // ─── setTreasuryFeeBps (#4226) ───────────────────────────────────────
 
-    function testSetFeesConfigUpdatesEffectiveValues() public {
-        ConfigFacet(address(diamond)).setFeesConfig(250, 50);
+    function testSetTreasuryFeeBpsUpdatesEffectiveValue() public {
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfigFacet.TreasuryFeeBpsSet(address(this), DEFAULT_TREASURY_FEE_BPS, 250);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
         (uint256 t, uint256 l) = ConfigFacet(address(diamond)).getFeesConfig();
         assertEq(t, 250);
-        assertEq(l, 50);
+        assertEq(l, DEFAULT_LOAN_INIT_FEE_BPS, "the opening fee is not set here");
     }
 
-    function testSetFeesConfigZeroResetsToDefault() public {
-        ConfigFacet(address(diamond)).setFeesConfig(250, 50);
-        ConfigFacet(address(diamond)).setFeesConfig(0, 0);
-        (uint256 t, uint256 l) = ConfigFacet(address(diamond)).getFeesConfig();
+    function testSetTreasuryFeeBpsZeroResetsToDefault() public {
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(0);
+        (uint256 t,) = ConfigFacet(address(diamond)).getFeesConfig();
         assertEq(t, DEFAULT_TREASURY_FEE_BPS);
-        assertEq(l, DEFAULT_LOAN_INIT_FEE_BPS);
     }
 
-    function testSetFeesConfigRevertsAboveFeeCap() public {
+    function testSetTreasuryFeeBpsRevertsAboveFeeCap() public {
         vm.expectRevert(
             abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, 5001, 5000)
         );
-        ConfigFacet(address(diamond)).setFeesConfig(5001, 0);
-
-        vm.expectRevert(
-            abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, 5001, 5000)
-        );
-        ConfigFacet(address(diamond)).setFeesConfig(0, 5001);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(5001);
     }
 
-    function testSetFeesConfigRevertsNonAdmin() public {
+    function testSetTreasuryFeeBpsRevertsNonAdmin() public {
         vm.prank(attacker);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -136,7 +132,7 @@ contract ConfigFacetTest is Test {
                 LibAccessControl.ADMIN_ROLE
             )
         );
-        ConfigFacet(address(diamond)).setFeesConfig(100, 10);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(100);
     }
 
     // ─── setLiquidationConfig ────────────────────────────────────────────
@@ -330,7 +326,7 @@ contract ConfigFacetTest is Test {
     // ─── Bundle getter ───────────────────────────────────────────────────
 
     function testGetProtocolConfigBundleReturnsEffectiveValues() public {
-        ConfigFacet(address(diamond)).setFeesConfig(250, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
 
         (
             uint256 tFee,

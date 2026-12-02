@@ -7650,14 +7650,11 @@ contract EarlyWithdrawalFacetTest is Test {
 
     // ─── Inherited FEE snapshot (#1918, design item 18) ────────────────────
 
-    /// @dev Set the live treasury fee, leaving the initiation fee as it is.
-    ///      `setFeesConfig` takes both, so a test that only means to move one
-    ///      still has to restate the other; reading it back rather than
-    ///      hardcoding keeps this from silently re-pricing initiation.
+    /// @dev Set the live treasury fee (#4226: its own setter, so the
+    ///      initiation fee is untouched).
     function _setLiveTreasuryFeeBps(uint16 bps) internal {
-        (, uint256 initFee) = ConfigFacet(address(diamond)).getFeesConfig();
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setFeesConfig(bps, uint16(initFee));
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(bps);
     }
 
     /// @dev A loan keeps the treasury-fee rate it was originated under, and

@@ -7,32 +7,35 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 /**
  * @title  LibFeeFloor
  * @author Vaipakam Developer Team
- * @notice #3649 stage 3 — the treasury floor of the two fees that feed the
- *         reserve (`docs/DesignsAndPlans/ShortfallReserveDesign.md` section
- *         8): the treasury keeps the part of a fee up to its floor, and the
- *         part above it is the reserve's.
- *         - Initiation fee: the floor is a share of the loan's principal
- *           (default 0.1%), taken once, at acceptance.
- *         - Treasury share of an ERC-20 loan's interest: the floor is a share
- *           of the interest it was taken from (default 1%), capped at half
- *           of the share the loan was opened with.
- *         - An extension's added initiation fee takes no floor: the reserve's
- *           whole, so a term reached in one step or in many sends the same
- *           totals to each side.
+ * @notice #3649 stage 3 / #4226 — how the fees that feed the reserve are
+ *         divided between the treasury and the reserve
+ *         (`docs/DesignsAndPlans/ShortfallReserveDesign.md` section 8).
+ *         - Initiation fee: what is left of the fee charged after the paid
+ *           slices (the remainder, never under half of the fee charged) is
+ *           split at the treasury's part of the remainder (default 50%, a
+ *           setting bounded 25% to 75%).
+ *         - An extension's added initiation fee: the same split. It carries
+ *           no slices, so the whole added fee is a remainder.
+ *         - Treasury share of an ERC-20 loan's interest: the treasury keeps
+ *           the part up to its floor, a share of the interest it was taken
+ *           from (default 1%), capped at half of the share the loan was
+ *           opened with; the part above is the reserve's.
+ *         - A parked share released later keeps the treasury part fixed when
+ *           it was parked.
  *         - Every other fee is the treasury's whole.
- *         A fee discount therefore comes out of the reserve's part first and
- *         never out of the floor.
- * @dev    The split itself runs once, in `TreasuryFeeFacet`; the one other
- *         reader is the acceptance charge, which sizes the matcher's share
- *         on the part above the floor ({aboveFloor}). Floors round UP, so the
- *         treasury is never short of its floor by rounding.
+ * @dev    The split itself runs once, in `TreasuryFeeFacet`, on what
+ *         arrived. The treasury's part rounds UP, so the treasury is never
+ *         short by rounding. The one other reader is the settlement leg that
+ *         parks a refused treasury share ({treasuryPartOf}).
  */
 library LibFeeFloor {
-    /// @notice The two floors in force, defaults resolved, in basis points.
-    function floorsBps() internal view returns (uint256 initiationBps, uint256 interestBps) {
+    /// @notice The settings in force, defaults resolved, in basis points:
+    ///         the treasury's part of a remainder, and the interest floor.
+    function settings() internal view returns (uint256 remainderTreasuryBps, uint256 interestFloorBps) {
         LibVaipakam.FeeFloorConfig storage c = LibVaipakam.storageSlot().feeFloorCfg;
-        initiationBps = c.initiationBps == 0 ? LibVaipakam.FEE_FLOOR_INITIATION_BPS_DEFAULT : c.initiationBps;
-        interestBps = c.interestBps == 0 ? LibVaipakam.FEE_FLOOR_INTEREST_BPS_DEFAULT : c.interestBps;
+        remainderTreasuryBps =
+            c.remainderTreasuryBps == 0 ? LibVaipakam.FEE_REMAINDER_TREASURY_BPS_DEFAULT : c.remainderTreasuryBps;
+        interestFloorBps = c.interestBps == 0 ? LibVaipakam.FEE_FLOOR_INTEREST_BPS_DEFAULT : c.interestBps;
     }
 
     // ── Fee bases ────────────────────────────────────────────────────────
@@ -42,10 +45,9 @@ library LibFeeFloor {
         return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0);
     }
 
-    /// @notice An initiation fee on `principal`, charged at acceptance under
-    ///         the settings in force (so the setters' half rule holds it).
-    function initiation(uint256 principal) internal pure returns (ITreasuryFeeHost.FeeBasis memory) {
-        return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Initiation, principal, 0);
+    /// @notice An initiation fee's remainder, after the paid slices.
+    function initiation() internal pure returns (ITreasuryFeeHost.FeeBasis memory) {
+        return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Initiation, 0, 0);
     }
 
     /// @notice A treasury share of `interestAmount`, on a loan opened with
@@ -59,7 +61,7 @@ library LibFeeFloor {
         return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Interest, interestAmount, shareBps);
     }
 
-    /// @notice An extension's added initiation fee: the reserve's whole.
+    /// @notice An extension's added initiation fee: split like a remainder.
     function extension() internal pure returns (ITreasuryFeeHost.FeeBasis memory) {
         return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Extension, 0, 0);
     }
@@ -72,49 +74,44 @@ library LibFeeFloor {
 
     // ── The split ────────────────────────────────────────────────────────
 
-    /// @notice The treasury's floor on a fee with basis `basis`.
-    ///         `type(uint256).max` for a fee the treasury keeps whole, 0 for
-    ///         an extension's added fee, the floor fixed at parking for a
-    ///         released share.
-    /// @dev    An interest floor is the lesser of the floor in force on the
+    /// @notice The treasury's part of `amount` of a fee with basis `basis`.
+    /// @dev    An initiation remainder or an extension's added fee: the
+    ///         treasury's part of the remainder in force, rounded up. An
+    ///         interest share: the lesser of the floor in force on the
     ///         interest (rounded up) and half of the share the loan was
     ///         opened with on the interest (rounded down). A loan keeps its
-    ///         opening share, so the setters' half rule alone would not hold
-    ///         for an older loan: one opened at a 2% share would send its
-    ///         whole fee to the treasury once the floor is raised past 1%.
-    ///         The cap holds the rule per loan, before any discount, and is
-    ///         rounded so the reserve's half is never short.
-    function floorOf(ITreasuryFeeHost.FeeBasis memory basis) internal view returns (uint256) {
+    ///         opening share, so a floor raised later can never send an older
+    ///         loan's whole share to the treasury; the cap holds the rule per
+    ///         loan, before any discount. A released share: the part fixed at
+    ///         parking. Any other fee: all of it. Never more than `amount`.
+    function treasuryPartOf(ITreasuryFeeHost.FeeBasis memory basis, uint256 amount) internal view returns (uint256) {
         ITreasuryFeeHost.FeeKind kind = basis.kind;
-        if (kind == ITreasuryFeeHost.FeeKind.Other) return type(uint256).max;
-        if (kind == ITreasuryFeeHost.FeeKind.Extension) return 0;
-        if (kind == ITreasuryFeeHost.FeeKind.Released) return basis.base;
-        (uint256 initiationBps, uint256 interestBps) = floorsBps();
-        uint256 bps = kind == ITreasuryFeeHost.FeeKind.Initiation ? initiationBps : interestBps;
-        uint256 floor = (basis.base * bps + LibVaipakam.BASIS_POINTS - 1) / LibVaipakam.BASIS_POINTS;
-        if (kind == ITreasuryFeeHost.FeeKind.Interest) {
+        uint256 part;
+        if (kind == ITreasuryFeeHost.FeeKind.Other) {
+            return amount;
+        } else if (kind == ITreasuryFeeHost.FeeKind.Released) {
+            part = basis.base;
+        } else if (kind == ITreasuryFeeHost.FeeKind.Interest) {
+            (, uint256 interestBps) = settings();
+            part = (basis.base * interestBps + LibVaipakam.BASIS_POINTS - 1) / LibVaipakam.BASIS_POINTS;
             uint256 halfShare = (basis.base * basis.shareBps) / (2 * LibVaipakam.BASIS_POINTS);
-            if (halfShare < floor) floor = halfShare;
+            if (halfShare < part) part = halfShare;
+        } else {
+            // Initiation remainder or extension.
+            (uint256 remainderTreasuryBps,) = settings();
+            part = (amount * remainderTreasuryBps + LibVaipakam.BASIS_POINTS - 1) / LibVaipakam.BASIS_POINTS;
         }
-        return floor;
+        return part < amount ? part : amount;
     }
 
     /// @notice Split `amount` of a fee with basis `basis` into the
-    ///         treasury's part, up to the floor, and the reserve's part above.
+    ///         treasury's part and the reserve's part.
     function split(ITreasuryFeeHost.FeeBasis memory basis, uint256 amount)
         internal
         view
         returns (uint256 treasuryPart, uint256 reservePart)
     {
-        uint256 floor = floorOf(basis);
-        treasuryPart = amount < floor ? amount : floor;
+        treasuryPart = treasuryPartOf(basis, amount);
         reservePart = amount - treasuryPart;
-    }
-
-    /// @notice The part of an initiation fee `fee` on `principal` above the
-    ///         treasury floor: the base the matcher's share is sized on.
-    function aboveFloor(uint256 fee, uint256 principal) internal view returns (uint256) {
-        uint256 floor = floorOf(initiation(principal));
-        return fee > floor ? fee - floor : 0;
     }
 }

@@ -386,10 +386,9 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
         <Row label={text('analytics.loanStartFee')}>
           {rates
             ? format('analytics.loanStartFeeRule', {
-                base: formatBps(rates.loanStartFee.baseBps),
-                baseDays: rates.loanStartFee.baseTermDays.toString(),
+                first: formatBps(rates.loanStartFee.firstPeriodBps),
+                firstDays: rates.loanStartFee.firstPeriodDays.toString(),
                 year: formatBps(rates.loanStartFee.yearlyBps),
-                yearDays: rates.loanStartFee.yearDays.toString(),
               })
             : unread(f.feeRates)}
         </Row>

@@ -574,12 +574,10 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 baseLif = (principal * LibVaipakam.LOAN_INITIATION_FEE_BPS) /
             10_000;
         uint256 discountedLif = (baseLif * (10_000 - dBorrower)) / 10_000;
-        // #3649 stage 3 — the matcher's share is sized above the treasury
-        // floor (0.1% of the principal, rounded up).
-        uint256 floorLif = (principal * LibVaipakam.FEE_FLOOR_INITIATION_BPS_DEFAULT + 9_999) / 10_000;
-        uint256 matcherCut = ((discountedLif > floorLif ? discountedLif - floorLif : 0) *
-            LibVaipakam.LIF_MATCHER_FEE_BPS) / 10_000;
-        uint256 expectedTreasuryLif = discountedLif - matcherCut;
+        // #4226 — the borrower accepts, so it made the fill: a party to the
+        // loan is paid no matcher slice and the treasury leg is the whole
+        // discounted fee.
+        uint256 expectedTreasuryLif = discountedLif;
 
         uint256 treasuryVpfiBefore = vpfiToken.balanceOf(treasuryRecipient);
         uint256 treasuryErc20Before = IERC20(mockERC20).balanceOf(
@@ -603,11 +601,11 @@ contract VPFIDiscountFacetTest is SetupTest {
             "lender vault debited by principal (fee sourced from principal)"
         );
         // HoldOnly retirement: the treasury GETS the discounted lending-asset
-        // LIF (99% after the 1% matcher kickback) — NOT zero, and NOT in VPFI.
+        // LIF — NOT zero, and NOT in VPFI.
         assertEq(
             IERC20(mockERC20).balanceOf(treasuryRecipient) - treasuryErc20Before,
             expectedTreasuryLif,
-            "treasury credited 99% of the discounted lending-asset LIF"
+            "treasury credited the discounted lending-asset LIF"
         );
         // No VPFI leaves the borrower vault, none enters the Diamond, none
         // reaches treasury.
@@ -647,24 +645,21 @@ contract VPFIDiscountFacetTest is SetupTest {
 
         _signAndAcceptOffer(borrower, borrowerPk, offerId);
 
-        // Fee = 0.2% of principal (rev-8 freeze, #1352) flows into treasury
-        // in the lending asset, MINUS the 1% Range Orders Phase 1 matcher
-        // kickback that goes to msg.sender (the borrower in this test).
+        // Fee = 0.2% of principal for a 30-day loan flows into treasury in
+        // the lending asset. The borrower accepts, so it made the fill and
+        // no matcher slice is paid (#4226: nothing goes to a party).
         uint256 expectedFee = (principal * 20) / 10_000;
-        uint256 expectedMatcherCut = ((expectedFee - (principal * LibVaipakam.FEE_FLOOR_INITIATION_BPS_DEFAULT + 9_999) / 10_000)
-            * LibVaipakam.LIF_MATCHER_FEE_BPS) / 10_000; // #3649 stage 3: above the floor
-        uint256 expectedTreasuryCut = expectedFee - expectedMatcherCut;
         assertEq(
             IERC20(mockERC20).balanceOf(treasuryRecipient) - treasuryErc20Before,
-            expectedTreasuryCut,
-            "treasury credited the LIF less the matcher's share"
+            expectedFee,
+            "treasury credited the whole LIF"
         );
-        // #3649 stage 3 — the treasury keeps the floor (0.1% of the
-        // principal); the rest of what it received is the reserve's part,
-        // counted as held by the treasury until a reserve is named.
+        // #4226 — the remainder splits half to the treasury (rounded up) and
+        // half to the reserve, whose part is counted as held by the treasury
+        // until a reserve is named.
         assertEq(
             TreasuryFeeFacet(address(diamond)).getReservePartHeldByTreasury(mockERC20),
-            expectedTreasuryCut - (principal * LibVaipakam.FEE_FLOOR_INITIATION_BPS_DEFAULT + 9_999) / 10_000,
+            expectedFee / 2,
             "the reserve's part of the initiation fee is counted"
         );
         // No VPFI moved when fallback fires.

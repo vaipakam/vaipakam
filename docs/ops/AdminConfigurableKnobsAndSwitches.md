@@ -60,26 +60,26 @@ initiation**, and a loan opened before the freeze keeps the legacy 1%
 ### Loan-initiation fee
 
 Charged once when the offer is accepted, at a rate set by the loan's
-agreed term (#3649). This knob is the **base rate**: default 0.2% of
-principal (also the rev-8 freeze, #1352; it was 0.1%). Range: 0% –
-`MAX_FEE_BPS` (50%), the same cap as the treasury fee.
+agreed term (#4226, replacing the #3649 rule). Three settings, set
+together through one knob,
+`FeeLevelsFacet.setLoanInitiationFee(firstPeriodBps, firstPeriodDays,
+yearlyBps)` (`ADMIN_ROLE`, so the Timelock after handover), which emits
+`LoanInitiationFeeSet` with the caller and the old and new values.
+`getLoanInitiationFee` reads the three in force and their limits. Until
+the first write the defaults apply:
 
-The base rate applies to a term up to the **base term**; from there
-the rate rises in a straight line to the **yearly rate** at the
-**one-year point**, and a longer term pays the yearly rate pro rata
-(yearly rate × term ÷ one-year point). There is no step at either
-boundary, and the amount is rounded down. The other three settings
-are one knob, `FeeLevelsFacet.setLoanInitiationFeeTerms(baseTermDays,
-yearlyBps, yearDays)` (`ADMIN_ROLE`, so the Timelock after handover);
-a stored 0 means the default, and `getLoanInitiationFeeTerms` reads
-all four in force:
+- first-period rate — default 0.2% of principal, bounded 0% – 0.5%;
+- first period — default 30 days, bounded 7 – 90;
+- yearly rate — default 0.8%, bounded 0% – 2%.
 
-- base term — default 30 days, bounded 1 – 90;
-- yearly rate — default 1%, never below the base rate, and capped
-  so the fee at the longest term the platform admits
-  (`MAX_OFFER_DURATION_DAYS_CEIL`, 4,385 days) stays within
-  `MAX_FEE_BPS`;
-- one-year point — default 365 days, bounded 180 – 730.
+Zero is a valid rate for either rate. A term up to the first period
+pays the first-period rate by the day (rate × term ÷ first period); a
+longer term pays the first-period rate plus the yearly rate by the day
+for each day past the first period (yearly rate × days past ÷ 365).
+There is no step at the boundary, and the amount is rounded down. At
+the widest settings the fee at the longest term the platform admits
+(`MAX_OFFER_DURATION_DAYS_CEIL`, 4,385 days) is about 24.5%, inside
+the 50% fee ceiling.
 
 A loan stamps its rate at origination, so a write re-prices no open
 loan. The one later charge is an **extension**: it pays the fee at
@@ -87,7 +87,7 @@ the new total term less the fee already paid for, on the principal
 outstanding, under the settings in force at the extension (after the
 borrower's hold-tier discount; `quoteExtensionFee` reads it). A
 signed order's initiation-fee cap is compared with the rate at its
-term rounded up, so raising any of the four can make a standing
+term rounded up, so raising any of the three can make a standing
 signed order unfillable until the fee comes back down.
 
 **It is charged in the LENDING ASSET, not in VPFI.** #1352 moved the
@@ -114,26 +114,50 @@ peg-held path; the up-front VPFI charge, the rebate at proper
 close and the forfeit on default are gone from the code (#1980).
 No knob turns them back on.
 
-### LIF matcher kickback
+### Slices of the opening fee (#4226)
 
-The matcher (the bot or wallet whose call created the loan —
-`matchOffers`, `acceptOffer`, the preclose-offset or refinance
-route) takes 1% of the loan-initiation fee. Range: 0% –
-`MAX_FEE_BPS` (50%); zero disables the kickback entirely.
+The fee the borrower is charged, `C` (after the holder's discount and
+the invited reduction), is divided in fixed slices. No slice depends on
+another, and each is a rate of `C`, rounded down:
 
-**The kickback is denominated in whatever the fee itself was
-charged in** — since #1352 that is the lending asset for new loans,
-paid synchronously at match out of the lender's vault, with the
-remainder going to treasury. No loan pays it in VPFI, and none of
-it is deferred to terminal settlement.
+| Slice | Default | Range | Knob |
+|---|---|---|---|
+| Matcher (a third party that made the fill) | 20% | 0 – 30% | `FeeLevelsFacet.setLifMatcherFeeBps` (`LifMatcherFeeBpsSet`) |
+| Named integrator (an entry's own rate stays inside it) | 20% | 0 – 30% | `IntegratorFacet.setIntegratorDefaultRate` (`IntegratorDefaultRateSet`) |
+| Inviter, during the referral period | 10% | 0 – 30% | `ReferralFacet.setReferralRates` (second value; `ReferralRatesSet`) |
+| Invited borrower's reduction (not a slice: what is not charged) | 10% | 0 – 30% | `ReferralFacet.setReferralRates` (first value) |
+| Referral period | 180 days | 30 – 365 days | `ReferralFacet.setReferralPeriodDays` (`ReferralPeriodSet`) |
+| Treasury's part of the remainder (the reserve takes the rest) | 50% | 25 – 75% | `FeeLevelsFacet.setTreasuryFeeSplit` (`TreasuryFeeSplitSet`, with the interest floor) |
 
-One reconciliation trap worth knowing before an operator matches an
-event against a transfer: the `OfferMatched` event reports the
-matcher slice at the **gross list rate**, deliberately ignoring the
-borrower's hold-tier discount (folding it in pushed the match facet
-past the EIP-170 runtime-size limit). On a discounted fill the real
-transfer is smaller. Treat that field as a display-only upper bound;
-the on-chain transfer is the authoritative amount.
+The matcher, integrator and inviter slices together are **at most
+50%**, and every one of the three setters refuses a value that would
+break it (`SlicesAboveLimit`), so the remainder is never under half of
+`C`. Zero is a valid value for each slice: every setting carries an
+explicit set mark, so zero no longer means "use the default". Each
+setter emits the caller and the old and new values, and
+`FeeLevelsFacet.getFeeSettings` returns every value in force with its
+limits. A change applies to loans opened afterwards; a loan's fee is
+fixed when it opens.
+
+A slice that has no payee, is refused or cannot be delivered stays in
+the remainder, and the loan opens either way. Nothing is paid to a
+party to the loan or to a flagged wallet, so **a direct accept pays no
+matcher slice** (its caller is the borrower or the lender); only a
+third party's `matchOffers` does. The matcher slice is paid from the
+lender's vault to the matcher's wallet in one isolated step and stated
+by `MatcherSliceSettled` (amount and whether it was delivered). An
+extension's added fee carries no slices: it is split between the
+treasury and the reserve like a remainder.
+
+Worked example, $10,000 for 30 days through a third-party match naming
+an integrator: not invited, charged $20: matcher $4, integrator $4,
+treasury $6, reserve $6. Invited, charged $18: matcher $3.60,
+integrator $3.60, inviter $1.80, treasury $4.50, reserve $4.50.
+
+All of these are charged in the lending asset. The `OfferMatched`
+event's `lifMatcherFee` field is an estimate at the list fee; the slice
+actually paid is `MatcherSliceSettled`'s, and is lower on a discounted
+or invited fill.
 
 ### VPFI tier discount thresholds + tier discount BPS
 
@@ -1490,10 +1514,12 @@ no treasury pointer in the protocol registry. `AdminFacet.getTreasury()`
 reads the `TREASURY` of the CURRENT vault code (zero when no beacon is
 installed).
 
-The treasury is the destination for all interest-fee and loan-initiation-fee
-flows that don't go to the matcher kickback or the VPFI tier discount
-(a direct reduction of the fee charged, not a rebate — see the
-Loan Initiation Fee section above).
+The treasury is the destination for all interest-fee flows and for the
+treasury's part of the opening fee's remainder (the reserve's part is
+counted as held by the treasury until a reserve is named). The matcher,
+integrator and inviter slices, the invited reduction and the VPFI tier
+discount (a direct reduction of the fee charged, not a rebate) never
+reach it; see the opening-fee sections above.
 
 **How it is set.** `DeployDiamond` builds the vault code with
 `TREASURY_ADDRESS`, refuses a zero treasury, and after the beacon is set
