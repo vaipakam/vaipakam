@@ -161,6 +161,7 @@ export const CLASSIFICATION = {
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
   lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
   loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
+  offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
   auto_lend_share_daily: { class: 'replay-derived', reason: 'daily reading of live market-ledger state per lending asset (#4145 part 2a); re-captured by the scheduled pass, the history restarting from the next capture, and a restored copy would republish old readings as current' },
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },

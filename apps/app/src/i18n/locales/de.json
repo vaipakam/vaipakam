@@ -4444,7 +4444,7 @@
           "indexNotPast": "{{days}} Tage: Der Index hatte das Netzwerk noch nicht so weit gelesen.",
           "loanAssetUnknown": "{{days}} Tage: Ein von Ihnen gehaltener Kredit hat keine lesbare Eröffnung, daher ist sein Asset unbekannt.",
           "principalAfterMatchNotRead": "{{days}} Tage: Der Kapitalbetrag eines Kredits nach einem internen Abgleich wurde nicht gelesen.",
-          "holderNotPlaced": "{{days}} Tage: Zwei Wallets übernahmen die Kreditgeberseite eines Kredits in derselben Sekunde, daher ist unbekannt, wer sie hielt.",
+          "holderNotPlaced": "{{days}} Tage: Wer zu diesem Zeitpunkt die Kreditgeberseite eines Kredits oder ein offenes Angebot hielt, ist nicht genau bekannt.",
           "loanPrincipalUnknown": "{{days}} Tage: Der Kapitalbetrag eines Kredits geht aus den Ereignissen im Index nicht hervor.",
           "offerAmountUnknown": "{{days}} Tage: Der Betrag eines offenen Angebots oder sein Ende konnte nicht gelesen werden."
         },

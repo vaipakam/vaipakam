@@ -47,7 +47,8 @@ function input(over: Partial<ShareInput>): ShareInput {
     events: [],
     pinned: new Map(),
     loanLenderTokens: new Map(),
-    offerTokens: new Map(),
+    // Offers 3, 4 and 5 carry recorded tokens no transfer moves.
+    offerTokens: new Map([[3, '1003'], [4, '1004'], [5, '1005']]),
     signedOffers: [],
     ...over,
   };
@@ -229,6 +230,21 @@ describe('lender own share: the daily samples', () => {
     const a = checked(input({ events: [opened(T0 + 1), m, liq, liq2], acquisitions: [held], loanAssets: usdcLoan, pinned, to: T0 + 3 * DAY }));
     // Day 1: 500 (not 400). Day 2: 450.
     expect(a.assets[0]).toMatchObject({ daysCounted: 2, lentSum: '950' });
+  });
+
+  it('leaves an offer\'s days out when its token id is not recorded', () => {
+    const fields = { offerType: 0, assetType: 0, amount: '100', amountMax: '0', expiresAt: T0 + DAY };
+    const events = [ev(T0 - 10, 'OfferCreatedDetails', { offerId: '3', creator: ME, lendingAsset: USDC, fields })];
+    expect(checked(input({ events, offerTokens: new Map() })).assets[0]).toMatchObject({
+      daysCounted: 0,
+      daysLeftOut: [{ reason: 'holder-not-placed', days: 1 }],
+    });
+  });
+
+  it('counts a signed offer during its signature deadline\'s own second', () => {
+    const so = { orderHash: '0x' + '11'.repeat(32), lendingAsset: USDC, amount: '100', amountMax: '0', createdAt: T0 - 10, endedAt: null, endKnown: true, expiresAt: 0, deadline: T0 + DAY };
+    // Day 0 and day 1 (the deadline second itself) count; day 2 is past it.
+    expect(checked(input({ signedOffers: [so], to: T0 + 3 * DAY })).assets[0]).toMatchObject({ daysCounted: 2, waitingSum: '200' });
   });
 
   it('counts an offer for whoever held its position token, from its transfers', () => {
@@ -430,6 +446,7 @@ describe('lender own share: the route', () => {
     insert('loan_principal_at_match', { chain_id: CHAIN, loan_id: 7, block_number: 2, log_index: mi, principal: '600' });
     // ME's lender offer of 400 DAI, filed under its offer.
     event({ block: 0, at: T0 - DAY, kind: 'OfferCreatedDetails', offerId: 3, args: { offerId: '3', creator: ME, lendingAsset: DAI, fields: { offerType: 0, assetType: 0, amount: '400', amountMax: '0', expiresAt: 0 } }, wallets: [ME] });
+    insert('offer_position_token', { chain_id: CHAIN, offer_id: 3, token_id: '33' });
     event({ block: 3, at: T0 + DAY + 1, kind: 'OfferCanceled', offerId: 3, args: { offerId: '3' } });
     // The answer: days 0..3 of a four-day period; the index has read to day 2.
     const r = await get(env, `chainId=${CHAIN}&from=${T0}&to=${T0 + 4 * DAY}`);
@@ -446,13 +463,8 @@ describe('lender own share: the route', () => {
 
   it('finds an offer the wallet received by its token, and counts it only from the transfer', async () => {
     const { env, event, insert } = setup();
-    const offerRow = (offerId: number, creator: string, token: string) => ({
-      chain_id: CHAIN, offer_id: offerId, creator, offer_type: 0, lending_asset: DAI, collateral_asset: WETH,
-      asset_type: 0, collateral_asset_type: 0, amount: '300', interest_rate_bps: 500, collateral_amount: '1',
-      duration_days: 30, position_token_id: token, first_seen_block: 0, first_seen_at: T0 - DAY, updated_at: T0 - DAY,
-    });
     // OTHER's offer 5 of 300 DAI (token 55), sent to ME after day 1's moment.
-    insert('offers', offerRow(5, OTHER, '55'));
+    insert('offer_position_token', { chain_id: CHAIN, offer_id: 5, token_id: '55' });
     event({ block: 0, at: T0 - DAY, kind: 'OfferCreatedDetails', args: { offerId: '5', creator: OTHER, lendingAsset: DAI, fields: { offerType: 0, assetType: 0, amount: '300', amountMax: '0', expiresAt: 0 } }, wallets: [OTHER] });
     event({ block: 0, at: T0 - DAY, kind: 'Transfer', args: { from: '0x' + '0'.repeat(40), to: OTHER, tokenId: '55' }, wallets: [OTHER] });
     event({ block: 4, at: T0 + DAY + 1, kind: 'Transfer', args: { from: OTHER, to: ME, tokenId: '55' }, wallets: [OTHER, ME] });

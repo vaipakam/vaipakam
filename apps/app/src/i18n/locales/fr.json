@@ -4444,7 +4444,7 @@
           "indexNotPast": "{{days}} jours : l’index n’avait pas encore lu le réseau jusque-là.",
           "loanAssetUnknown": "{{days}} jours : un prêt que vous déteniez n’a pas d’ouverture lisible, son actif n’est donc pas connu.",
           "principalAfterMatchNotRead": "{{days}} jours : le principal d’un prêt après une compensation interne n’a pas été lu.",
-          "holderNotPlaced": "{{days}} jours : deux wallets ont pris le côté prêteur d’un prêt dans la même seconde, on ne sait donc pas qui le détenait.",
+          "holderNotPlaced": "{{days}} jours : on ne sait pas exactement qui détenait à ce moment le côté prêteur d’un prêt ou une offre ouverte.",
           "loanPrincipalUnknown": "{{days}} jours : les événements que l’index détient n’indiquent pas le principal d’un prêt.",
           "offerAmountUnknown": "{{days}} jours : le montant d’une offre ouverte, ou sa date de fin, n’a pas pu être lu."
         },

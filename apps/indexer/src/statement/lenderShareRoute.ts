@@ -16,7 +16,8 @@
  *    (`loan_principal_at_match`);
  *  - the lender offers the wallet created or whose position token it received
  *    (their creation details, every event filed under them and every
- *    transfer of their token), its lending balance and Auto-lend slot events,
+ *    transfer of their token, the token id from `offer_position_token`, which
+ *    outlives the pruned offer rows), its lending balance and Auto-lend slot events,
  *    and the network's Auto-lend switch;
  *  - every transfer of the held loans' lender tokens, which orders a lender
  *    side taken by more than one wallet in one second;
@@ -225,12 +226,12 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
     const loansJson = JSON.stringify(loanIds);
     const hashesJson = JSON.stringify(signed.map((s) => s.orderHash));
 
-    // Each lender offer's position token (created or received), and each held loan's lender token.
+    // Each offer's position token (created or received), from the record kept
+    // after an offer's row is pruned, and each held loan's lender token.
     const [offerTokRes, loanTokRes] = await db.batch([
       db.prepare(
-        `SELECT offer_id, position_token_id FROM offers
-          WHERE chain_id = ?1 AND offer_type = 0
-            AND (offer_id IN ${inList(2)} OR position_token_id IN ${textList(3)})`,
+        `SELECT offer_id, token_id AS position_token_id FROM offer_position_token
+          WHERE chain_id = ?1 AND (offer_id IN ${inList(2)} OR token_id IN ${textList(3)})`,
       ).bind(p.chainId, JSON.stringify([...createdIds]), JSON.stringify([...receivedTokens])),
       db.prepare(`SELECT loan_id, lender_token_id FROM loans WHERE chain_id = ?1 AND loan_id IN ${inList(2)}`).bind(
         p.chainId,

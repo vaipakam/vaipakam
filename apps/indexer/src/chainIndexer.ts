@@ -3745,6 +3745,7 @@ async function processOfferLogs(
         )
         .run();
       if ((result.meta?.changes ?? 0) > 0) newOffers++;
+      await recordOfferPositionToken(env, chainId, Number(o.offerId), od.positionTokenId);
       continue;
     }
 
@@ -4718,6 +4719,7 @@ async function refreshOfferDetails(
   // holder's `/offers/by-owner`. So an unanswered read keeps what is stored,
   // and only a row with NOTHING stored (a stub's empty seed) falls back to
   // the creator, the old no-transfer default.
+  await recordOfferPositionToken(env, chainId, offerId, o.positionTokenId);
   let observedOwner: string | null = null;
   if (o.positionTokenId > 0n) {
     try {
@@ -5641,6 +5643,21 @@ function participantWallet(wallet: string | null | undefined): string | null {
   if (!/^0x[0-9a-f]{40}$/.test(w)) return null;
   if (w === '0x0000000000000000000000000000000000000000') return null;
   return w;
+}
+
+/**
+ * #4145 part 2b — an offer's position token id, kept after the offer's row is
+ * pruned (`offer_position_token`): the statement's lender share follows the
+ * token's transfers to say who held the offer's money. Fixed at creation, so
+ * written once; an unknown id (0) writes nothing.
+ */
+async function recordOfferPositionToken(env: Env, chainId: number, offerId: number, tokenId: bigint): Promise<void> {
+  if (tokenId <= 0n) return;
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO offer_position_token (chain_id, offer_id, token_id) VALUES (?, ?, ?)`,
+  )
+    .bind(chainId, offerId, tokenId.toString())
+    .run();
 }
 
 async function recordLoanParticipant(

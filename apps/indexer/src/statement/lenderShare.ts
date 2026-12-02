@@ -30,8 +30,9 @@
  * the moment, in the lending asset. An on-chain offer's position token
  * carries its money (the token's holder takes the refund on cancellation), so
  * an offer counts for whoever held its token then, from the token's
- * transfers, and for its creator while no transfer of it is recorded. On-chain
- * offers from their creation details, edits, fills,
+ * transfers, and for its creator while no transfer of it is recorded. An
+ * offer whose token id is not recorded cannot be placed: its days are left
+ * out for its asset. On-chain offers from their creation details, edits, fills,
  * matches, cancellation, closing and expiry (an offset offer, a borrower's
  * own close-out vehicle, is not money waiting to lend); collection offers by
  * the loans left; signed offers from the signed book and their fill events.
@@ -492,7 +493,12 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
       if (offsetOffers.has(id) || !o.open) continue;
       // Whoever held its token then; its creator while no transfer is recorded.
       const token = input.offerTokens.get(id);
-      const last = token ? tokenLast.get(token) : undefined;
+      if (token === undefined) {
+        // With no token id its transfers cannot be read, so its holder is not known.
+        if (!o.unreadable && (o.expiresAt === 0 || t < o.expiresAt)) assetOut.set(o.asset, 'holder-not-placed');
+        continue;
+      }
+      const last = tokenLast.get(token);
       const holder = last ? last.to : o.creator;
       if (holder !== me) continue;
       if (o.expiresAt !== 0 && t >= o.expiresAt) continue;
@@ -506,7 +512,9 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
     for (const so of input.signedOffers) {
       if (so.createdAt > t) continue;
       if (so.endedAt !== null && t >= so.endedAt) continue;
-      if ((so.expiresAt !== 0 && t >= so.expiresAt) || (so.deadline !== 0 && t >= so.deadline)) continue;
+      // The offer's expiry ends it at its second; the signature's deadline is
+      // still valid during its second (LibTiming.deadlinePassed: now > deadline).
+      if ((so.expiresAt !== 0 && t >= so.expiresAt) || (so.deadline !== 0 && t > so.deadline)) continue;
       const asset = so.lendingAsset.toLowerCase();
       if (!so.endKnown) {
         assetOut.set(asset, 'offer-amount-unknown');

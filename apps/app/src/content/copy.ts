@@ -8711,7 +8711,7 @@ const copySource = {
         indexNotPast: tmpl('{{days}} days: the index had not read the network that far.', ['days']),
         loanAssetUnknown: tmpl('{{days}} days: a loan you held has no readable opening, so its asset is not known.', ['days']),
         principalAfterMatchNotRead: tmpl('{{days}} days: a loan’s principal after an internal match was not read.', ['days']),
-        holderNotPlaced: tmpl('{{days}} days: two wallets took a loan’s lender side in the same second, so who held it is not known.', ['days']),
+        holderNotPlaced: tmpl('{{days}} days: who held a loan’s lender side or an open offer at that moment is not known exactly.', ['days']),
         loanPrincipalUnknown: tmpl('{{days}} days: a loan’s principal is not stated by the events the index holds.', ['days']),
         offerAmountUnknown: tmpl('{{days}} days: an open offer’s amount, or when it ended, could not be read.', ['days']),
       },

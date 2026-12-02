@@ -35,8 +35,10 @@ export const LENDER_OWN_SHARE_RULE = 'daily-0000-utc-lent-over-lent-plus-waiting
  *    to) is unknown; the day is left out for every asset.
  *  - `principal-after-match-not-read`: a loan's principal after an internal
  *    match was not read, so that asset's lent amount is unknown that day.
- *  - `holder-not-placed`: who held a loan's lender side at that moment is
- *    not known exactly (two wallets took it in the same second).
+ *  - `holder-not-placed`: who held a loan's lender side or an open offer's
+ *    position token at that moment is not known exactly (more than one wallet
+ *    took a lender side in the same second and its token's transfers do not
+ *    settle it, or an offer's token id is not recorded).
  *  - `loan-principal-unknown`: a held loan's principal is not stated by the
  *    events the index holds (its opening was not read).
  *  - `offer-amount-unknown`: an open offer's amount could not be read.

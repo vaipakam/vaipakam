@@ -4444,7 +4444,7 @@
           "indexNotPast": "{{days}} 日: インデックスがそこまでネットワークを読み取っていませんでした。",
           "loanAssetUnknown": "{{days}} 日: 保有していたローンの開始が読み取れず、その資産が分かりません。",
           "principalAfterMatchNotRead": "{{days}} 日: 内部マッチング後のローンの元本が読み取られていません。",
-          "holderNotPlaced": "{{days}} 日: 2 つのウォレットが同じ秒にローンの貸し手側を取得したため、誰が保有していたか分かりません。",
+          "holderNotPlaced": "{{days}} 日: その時点でローンの貸し手側または未約定オファーを誰が保有していたか、正確には分かりません。",
           "loanPrincipalUnknown": "{{days}} 日: インデックスが保持するイベントにローンの元本が示されていません。",
           "offerAmountUnknown": "{{days}} 日: 未約定オファーの額、または終了時刻を読み取れませんでした。"
         },

@@ -4444,7 +4444,7 @@
           "indexNotPast": "{{days}} días: el índice aún no había leído la red hasta ese punto.",
           "loanAssetUnknown": "{{days}} días: un préstamo que tenía no tiene una apertura legible, así que su activo no se conoce.",
           "principalAfterMatchNotRead": "{{days}} días: no se leyó el principal de un préstamo después de una compensación interna.",
-          "holderNotPlaced": "{{days}} días: dos wallets tomaron el lado prestamista de un préstamo en el mismo segundo, así que no se sabe quién lo tenía.",
+          "holderNotPlaced": "{{days}} días: no se sabe con exactitud quién tenía en ese momento el lado prestamista de un préstamo o una oferta abierta.",
           "loanPrincipalUnknown": "{{days}} días: los eventos que guarda el índice no indican el principal de un préstamo.",
           "offerAmountUnknown": "{{days}} días: no se pudo leer el importe de una oferta abierta, o cuándo terminó."
         },
