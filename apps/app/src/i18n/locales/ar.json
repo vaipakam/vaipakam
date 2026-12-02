@@ -2922,6 +2922,7 @@
         "AdvancePaidOut": "دُفعت السلفة",
         "AdvancePayoutDeferred": "تأجّل دفع السلفة",
         "AdvanceClosed": "أُغلقت السلفة",
+        "AdvanceShortfallRaised": "زاد عجز السلفة",
         "AdvanceInKindSplit": "قُسّم الضمان مع السلفة",
         "AdvanceSlotSet": "تم تحديث الموافقة على السلف",
         "BuyingSlotSet": "تم تحديث الموافقة على شراء القروض",

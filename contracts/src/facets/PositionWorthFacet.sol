@@ -66,8 +66,12 @@ contract PositionWorthFacet {
     /// @param graceEnd         The effective grace end.
     /// @param pastDue          Active and past its due date.
     /// @param claimableNow     The holder's part of a recorded, unclaimed
-    ///                         terminal claim (lender: after past sellers).
-    ///                         Valid only with `claimKnown`.
+    ///                         terminal claim (lender: after past sellers),
+    ///                         with what it is in ({ClaimNow}): the lending
+    ///                         asset after a repayment or a retry that sold,
+    ///                         the collateral after an in-kind end. All zero
+    ///                         when nothing is recorded. Valid only with
+    ///                         `claimKnown`.
     /// @param claimKnown       False while an open advance has not yet taken
     ///                         its share of a recorded lender claim.
     /// @param heldForPosition  Lender: money held for the position (paid to
@@ -77,7 +81,9 @@ contract PositionWorthFacet {
     ///                         position are owed out of its interest, paid
     ///                         before the holder: their share of a recorded
     ///                         terminal claim, else the gross interest their
-    ///                         open claims are owed now.
+    ///                         open claims are owed now. In
+    ///                         `claimableNow.asset` while a terminal claim
+    ///                         is recorded, else in the lending asset.
     /// @param advanceOpen      Lender: an advance against the position is
     ///                         open (#3760). The token cannot move while it is.
     /// @param advanceOwed      What the advance is owed now, paid ahead of the
@@ -111,7 +117,7 @@ contract PositionWorthFacet {
         uint64 dueAt;
         uint64 graceEnd;
         bool pastDue;
-        uint256 claimableNow;
+        ClaimNow claimableNow;
         bool claimKnown;
         uint256 heldForPosition;
         uint256 sellerClaimsAhead;
@@ -192,7 +198,7 @@ contract PositionWorthFacet {
         w.claimKnown = true;
         if (!w.isLender) {
             LibVaipakam.ClaimInfo storage b = s.borrowerClaims[w.loanId];
-            if (b.asset != address(0) && !b.claimed) w.claimableNow = b.amount;
+            if (b.asset != address(0) && !b.claimed) w.claimableNow = _claimNow(b, b.amount);
             LibVaipakam.ClaimInfo storage sc = s.borrowerSurplusClaims[w.loanId];
             if (!sc.claimed) w.heldForPosition = sc.amount;
             return;
@@ -201,8 +207,9 @@ contract PositionWorthFacet {
         LibVaipakam.ClaimInfo storage row = s.lenderClaims[w.loanId];
         bool recorded = row.asset != address(0) && !row.claimed;
         if (recorded) {
-            w.claimableNow = LibInterestLedger.holderClaimAmount(s, w.loanId);
-            w.sellerClaimsAhead = row.amount - w.claimableNow;
+            uint256 holderPart = LibInterestLedger.holderClaimAmount(s, w.loanId);
+            w.claimableNow = _claimNow(row, holderPart);
+            w.sellerClaimsAhead = row.amount - holderPart;
         } else {
             // Before a terminal row: the open seller claims as they stand,
             // which every later interest payment pays before the holder.
@@ -215,17 +222,25 @@ contract PositionWorthFacet {
             // The advance has not taken its share of the recorded row yet,
             // so the holder's part is not known until it does (#3760).
             if (recorded) {
-                w.claimableNow = 0;
+                // What it is in stays stated; how much is not known yet.
+                (w.claimableNow.amount, w.claimableNow.quantity) = (0, 0);
                 w.claimKnown = false;
             }
         }
+    }
+
+    /// @dev `row` as owed now, with `amount` in place of the row's own.
+    function _claimNow(LibVaipakam.ClaimInfo storage row, uint256 amount) private view returns (ClaimNow memory c) {
+        c = ClaimNow({
+            asset: row.asset, assetType: row.assetType, tokenId: row.tokenId, amount: amount, quantity: row.quantity
+        });
     }
 
     /// @dev Every reason the token cannot move now, as the transfer check
     ///      raises it: the wait after value left it, its holder's lock, an
     ///      advance against the position, a flagged holder.
     function _blocks(uint256 tokenId, PositionWorth memory w) private view returns (bytes[] memory out) {
-        out = new bytes[](4);
+        out = new bytes[](5);
         uint256 n;
         (, uint64 valueOutBlock, uint64 readyAt) = LibPositionNFT.stateOf(tokenId);
         if (valueOutBlock != 0 && (block.number <= valueOutBlock || block.timestamp < readyAt)) {
@@ -239,6 +254,13 @@ contract PositionWorthFacet {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (w.loanId != 0 && w.isLender && s.loans[w.loanId].lenderTokenId == tokenId && LibAdvance.locked(s, w.loanId)) {
             out[n++] = abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, w.loanId);
+            // Stated apart: a set-aside waiting for a flagged slot owner keeps
+            // the lock with no end date until the flag clears.
+            if (LibAdvance.waitsOnFlaggedPayee(s, w.loanId)) {
+                out[n++] = abi.encodeWithSelector(
+                    LibAdvance.AdvancePayeeFlagged.selector, w.loanId, s.advances[w.loanId].slotOwner
+                );
+            }
         }
         if (LibVaipakam.isSanctionedAddress(w.holder)) {
             out[n++] = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, w.holder);
@@ -247,4 +269,18 @@ contract PositionWorthFacet {
             mstore(out, n)
         }
     }
-}
+}    /// @notice A recorded claim as it is owed: what it is in and how much.
+    /// @param asset     The token the claim is paid in (zero: none recorded).
+    /// @param assetType ERC-20, ERC-721 or ERC-1155.
+    /// @param tokenId   The token id (ERC-721 / ERC-1155; zero for ERC-20).
+    /// @param amount    The ERC-20 amount owed to the holder.
+    /// @param quantity  The ERC-1155 units owed (the row's own figure).
+    struct ClaimNow {
+        address asset;
+        LibVaipakam.AssetType assetType;
+        uint256 tokenId;
+        uint256 amount;
+        uint256 quantity;
+    }
+
+

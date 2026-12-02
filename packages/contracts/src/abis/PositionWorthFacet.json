@@ -127,8 +127,35 @@
           },
           {
             "name": "claimableNow",
-            "type": "uint256",
-            "internalType": "uint256"
+            "type": "tuple",
+            "internalType": "struct ClaimNow",
+            "components": [
+              {
+                "name": "asset",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "assetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
+              },
+              {
+                "name": "tokenId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "quantity",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
           },
           {
             "name": "claimKnown",

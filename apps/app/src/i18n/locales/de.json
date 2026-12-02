@@ -2922,6 +2922,7 @@
         "AdvancePaidOut": "Vorschuss ausgezahlt",
         "AdvancePayoutDeferred": "Vorschussauszahlung verschoben",
         "AdvanceClosed": "Vorschuss abgeschlossen",
+        "AdvanceShortfallRaised": "Fehlbetrag des Vorschusses gestiegen",
         "AdvanceInKindSplit": "Sicherheit mit Vorschuss geteilt",
         "AdvanceSlotSet": "Vorschuss-Zustimmung aktualisiert",
         "BuyingSlotSet": "Zustimmung zum Kauf von Krediten aktualisiert",

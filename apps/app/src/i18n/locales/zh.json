@@ -2922,6 +2922,7 @@
         "AdvancePaidOut": "预支已支付",
         "AdvancePayoutDeferred": "预支付款已推迟",
         "AdvanceClosed": "预支已结束",
+        "AdvanceShortfallRaised": "预支缺口增加",
         "AdvanceInKindSplit": "抵押品已与预支分割",
         "AdvanceSlotSet": "预支同意已更新",
         "BuyingSlotSet": "购买贷款的同意已更新",
