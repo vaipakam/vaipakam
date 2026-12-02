@@ -1,0 +1,288 @@
+/**
+ * #4147 — the Auto-lend book (migration 0140): each slot's terms, market
+ * link, live principal and instant consent, and each lender's lending
+ * balance, as the market ledger last stated them.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { createSqliteD1 } from './helpers/sqliteD1';
+import {
+  BOOK_SEED_CURSOR_KIND,
+  BOOK_SEED_PASS_COST,
+  BOOK_SEED_PROGRESS_KIND,
+  bookRows,
+  instantConsentLive,
+  recordAutoLendBook,
+  seedAutoLendBook,
+  type BookDb,
+  type BookLog,
+} from '../src/autoLendBook';
+
+const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+  .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
+
+const CHAIN = 84532;
+const NOW = 1_800_000_000;
+const OWNER = '0x' + 'Aa'.repeat(20);
+const USDC = '0x' + 'Bb'.repeat(20);
+const WETH = '0x' + 'Cc'.repeat(20);
+
+const slotArgs = (slot = 0) => ({ owner: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: BigInt(slot) });
+
+function log(eventName: string, args: Record<string, unknown>, block: number, logIndex = 0): BookLog {
+  return { eventName, args, blockNumber: BigInt(block), logIndex };
+}
+const terms = (block: number, o: { slot?: number; minRateBps?: number; log?: number } = {}) =>
+  log(
+    'LenderIntentSet',
+    {
+      ...slotArgs(o.slot),
+      maxExposure: 5_000_000n,
+      minRateBps: BigInt(o.minRateBps ?? 800),
+      maxInitLtvBps: 7_000n,
+      maxDurationDays: 90n,
+      minFillAmount: 100n,
+      requiresKeeperAuth: false,
+      lendUntil: BigInt(NOW + 30 * 86_400),
+      acceptsProRata: true,
+    },
+    block,
+    o.log,
+  );
+const cancelled = (block: number, slot = 0) => log('LenderIntentCancelled', slotArgs(slot), block);
+const link = (block: number, linkKind: number, margin: number) =>
+  log('LenderIntentRateTermsSet', { ...slotArgs(), linkKind, linkMarginBps: margin, warnings: 0n }, block);
+const live = (block: number, amount: bigint, logIndex = 0) =>
+  log('SlotLedgerSet', { ...slotArgs(), loanId: 1n, live: amount }, block, logIndex);
+const instant = (block: number, fills: boolean, logIndex = 0) =>
+  log('InstantSlotSet', { ...slotArgs(), fills, renewal: false, takeover: false }, block, logIndex);
+const balance = (block: number, bal: bigint, room: bigint) =>
+  log('LendingBalanceSet', { owner: OWNER, lendingAsset: USDC, balance: bal, openRoom: room }, block);
+
+function db() {
+  const h = createSqliteD1(MIGRATIONS);
+  const slots = () =>
+    h.db.prepare('SELECT * FROM auto_lend_slot ORDER BY slot').all() as Array<Record<string, number | string | null>>;
+  const balances = () => h.db.prepare('SELECT * FROM lending_balance').all() as Array<Record<string, number | string | null>>;
+  return { h, slots, balances, d1: h.d1 as unknown as BookDb };
+}
+
+describe('bookRows', () => {
+  it('maps each event to its group, lower-cases addresses, and keeps chain order', () => {
+    const rows = bookRows([
+      balance(9, 10n, 4n),
+      live(7, 250n),
+      terms(5),
+      cancelled(8),
+      link(6, 1, 150),
+      instant(6, true, 1),
+      log('LoanRepaid', { loanId: 1n }, 5),
+    ]);
+    expect(rows.terms.map((r) => [r.blockNumber, r.active, r.minRateBps])).toEqual([
+      [5, 1, 800],
+      [8, 0, null],
+    ]);
+    expect(rows.terms[0]).toMatchObject({
+      owner: OWNER.toLowerCase(),
+      lendingAsset: USDC.toLowerCase(),
+      collateralAsset: WETH.toLowerCase(),
+      maxExposure: '5000000',
+      maxDurationDays: 90,
+      minFill: '100',
+      lendUntil: NOW + 30 * 86_400,
+    });
+    expect(rows.terms[1]).toMatchObject({ maxExposure: null, maxDurationDays: null, lendUntil: null });
+    expect(rows.link).toMatchObject([{ linkKind: 1, linkMarginBps: 150 }]);
+    expect(rows.live).toMatchObject([{ live: '250' }]);
+    expect(rows.instant).toMatchObject([{ fills: 1, logIndex: 1 }]);
+    expect(rows.balance).toMatchObject([{ balance: '10', openRoom: '4' }]);
+  });
+
+  it('holds a lend-until past the largest exact JS number at that number', () => {
+    const big = terms(5);
+    big.args.lendUntil = 2n ** 64n - 1n;
+    expect(bookRows([big]).terms[0].lendUntil).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('reads the JSON shape activity_events stores (decimal strings, booleans)', () => {
+    const rows = bookRows([
+      log('InstantSlotSet', { owner: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: '2', fills: true }, 3),
+      log('SlotLedgerSet', { owner: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: '2', loanId: '4', live: '77' }, 3, 1),
+    ]);
+    expect(rows.instant).toMatchObject([{ slot: 2, fills: 1 }]);
+    expect(rows.live).toMatchObject([{ slot: 2, live: '77' }]);
+  });
+});
+
+describe('instantConsentLive', () => {
+  const r = (fills: number | null, ib: number | null, il: number | null, tb: number | null, tl: number | null) => ({
+    instant_fills: fills,
+    instant_block: ib,
+    instant_log: il,
+    terms_block: tb,
+    terms_log: tl,
+  });
+  it('stands only when given after the current terms', () => {
+    expect(instantConsentLive(r(1, 10, 0, 9, 5))).toBe(true);
+    expect(instantConsentLive(r(1, 10, 3, 10, 2))).toBe(true);
+    expect(instantConsentLive(r(1, 10, 2, 10, 3))).toBe(false);
+    expect(instantConsentLive(r(1, 9, 0, 10, 0))).toBe(false);
+    expect(instantConsentLive(r(0, 10, 0, 9, 0))).toBe(false);
+    expect(instantConsentLive(r(null, null, null, 9, 0))).toBe(false);
+    expect(instantConsentLive(r(1, 10, 0, null, null))).toBe(true);
+  });
+});
+
+describe('recordAutoLendBook', () => {
+  it('folds a scan into one slot row and one balance row', async () => {
+    const t = db();
+    const n = await recordAutoLendBook(
+      t.d1,
+      CHAIN,
+      [terms(5), link(6, 1, 150), live(7, 250n), instant(8, true), balance(9, 1_000n, 600n)],
+      NOW,
+    );
+    expect(n).toBe(5);
+    const [s] = t.slots();
+    expect(s).toMatchObject({
+      chain_id: CHAIN,
+      owner: OWNER.toLowerCase(),
+      active: 1,
+      max_exposure: '5000000',
+      min_rate_bps: 800,
+      link_kind: 1,
+      link_margin_bps: 150,
+      live: '250',
+      instant_fills: 1,
+      terms_block: 5,
+      instant_block: 8,
+      last_event_block: 8,
+    });
+    expect(instantConsentLive(s as never)).toBe(true);
+    expect(t.balances()).toMatchObject([{ balance: '1000', open_room: '600', block_number: 9 }]);
+  });
+
+  it('writes nothing for a scan with no book events', async () => {
+    const t = db();
+    expect(await recordAutoLendBook(t.d1, CHAIN, [log('LoanRepaid', {}, 4)], NOW)).toBe(0);
+    expect(t.slots()).toHaveLength(0);
+  });
+
+  it('never puts an older state back: each group keeps its own latest event', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(10, { minRateBps: 900 }), live(12, 300n), balance(12, 50n, 20n)], NOW);
+    // A re-scan delivers older events of every group, and a newer link.
+    await recordAutoLendBook(t.d1, CHAIN, [terms(8, { minRateBps: 500 }), live(11, 100n), link(13, 2, 25), balance(11, 1n, 1n)], NOW);
+    const [s] = t.slots();
+    expect(s).toMatchObject({ min_rate_bps: 900, terms_block: 10, live: '300', live_block: 12, link_kind: 2, link_block: 13 });
+    expect(t.balances()).toMatchObject([{ balance: '50', block_number: 12 }]);
+    // Same block: the later log index wins, the earlier does not.
+    await recordAutoLendBook(t.d1, CHAIN, [live(12, 999n, 3)], NOW);
+    await recordAutoLendBook(t.d1, CHAIN, [live(12, 1n, 1)], NOW);
+    expect(t.slots()[0]).toMatchObject({ live: '999', live_log: 3 });
+  });
+
+  it('a cancel ends the slot and keeps its last live figure; new terms clear the instant consent', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(5), instant(6, true), live(6, 40n, 1)], NOW);
+    expect(instantConsentLive(t.slots()[0] as never)).toBe(true);
+    await recordAutoLendBook(t.d1, CHAIN, [terms(7, { minRateBps: 1_000 })], NOW);
+    expect(instantConsentLive(t.slots()[0] as never)).toBe(false);
+    await recordAutoLendBook(t.d1, CHAIN, [cancelled(9)], NOW);
+    expect(t.slots()[0]).toMatchObject({ active: 0, max_exposure: null, min_rate_bps: null, live: '40' });
+  });
+
+  it('keeps slots of one owner and pair apart', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(5, { slot: 0 }), terms(5, { slot: 1, log: 1, minRateBps: 1_200 })], NOW);
+    expect(t.slots().map((s) => [s.slot, s.min_rate_bps])).toEqual([
+      [0, 800],
+      [1, 1_200],
+    ]);
+  });
+});
+
+describe('seedAutoLendBook', () => {
+  const record = (t: ReturnType<typeof db>, rows: Array<[block: number, logIndex: number, kind: string, args: object]>) => {
+    const act = t.h.db.prepare(
+      `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const [block, logIndex, kind, args] of rows) {
+      act.run(CHAIN, block, logIndex, `0x${block.toString(16)}${logIndex}`, kind, JSON.stringify(args), NOW);
+    }
+  };
+  const asJson = (a: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(a).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v]));
+  const seedDb = (t: ReturnType<typeof db>) => t.h.d1 as unknown as Parameters<typeof seedAutoLendBook>[0];
+  const mark = (t: ReturnType<typeof db>, kind: string) =>
+    (t.h.db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').get(CHAIN, kind) as
+      | { last_block: number }
+      | undefined)?.last_block;
+
+  it('replays the recorded history up to the cursor once, under the same write rule', async () => {
+    const t = db();
+    record(t, [
+      [5, 0, 'LenderIntentSet', asJson(terms(5).args)],
+      [6, 0, 'InstantSlotSet', asJson(instant(6, true).args)],
+      [7, 0, 'SlotLedgerSet', asJson(live(7, 80n).args)],
+      [8, 0, 'LendingBalanceSet', asJson(balance(8, 500n, 300n).args)],
+      [8, 1, 'LoanRepaid', { loanId: '1' }],
+      [2_000, 0, 'SlotLedgerSet', asJson(live(2_000, 1n).args)],
+    ]);
+    // The live hook already wrote a LATER live figure: the seed never puts the older back.
+    await recordAutoLendBook(t.d1, CHAIN, [live(1_500, 120n)], NOW);
+    expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 4 });
+    expect(mark(t, BOOK_SEED_CURSOR_KIND)).toBe(1_000);
+    expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'seeded' });
+    const [s] = t.slots();
+    expect(s).toMatchObject({ active: 1, min_rate_bps: 800, live: '120', live_block: 1_500, instant_fills: 1 });
+    expect(instantConsentLive(s as never)).toBe(true);
+    expect(t.balances()).toMatchObject([{ balance: '500', open_room: '300' }]);
+  });
+
+  it('runs in bounded steps that give back a block a page ends inside, and marks only at the end', async () => {
+    const t = db();
+    const rows: Array<[number, number, string, object]> = [];
+    for (let b = 1; b <= 499; b++) rows.push([b, 0, 'SlotLedgerSet', asJson(live(b, BigInt(b)).args)]);
+    rows.push([500, 0, 'SlotLedgerSet', asJson(live(500, 500n).args)], [500, 1, 'SlotLedgerSet', asJson(live(500, 501n, 1).args)]);
+    record(t, rows);
+    let prepared = 0;
+    const d1 = new Proxy(t.h.d1, {
+      get(target, prop, recv) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            prepared++;
+            return (target as unknown as { prepare: (q: string) => unknown }).prepare(sql);
+          };
+        }
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    }) as unknown as Parameters<typeof seedAutoLendBook>[0];
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 499, through: 499 });
+    expect(prepared).toBeLessThanOrEqual(BOOK_SEED_PASS_COST.d1Queries);
+    expect(mark(t, BOOK_SEED_PROGRESS_KIND)).toBe(499);
+    expect(mark(t, BOOK_SEED_CURSOR_KIND)).toBeUndefined();
+    expect(t.slots()[0]).toMatchObject({ live: '499' });
+    prepared = 0;
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 2 });
+    expect(prepared).toBeLessThanOrEqual(BOOK_SEED_PASS_COST.d1Queries);
+    expect(mark(t, BOOK_SEED_PROGRESS_KIND)).toBeUndefined();
+    expect(t.slots()[0]).toMatchObject({ live: '501', live_log: 1 });
+  });
+
+  it('reads a page lying wholly inside one block in full', async () => {
+    const t = db();
+    const rows: Array<[number, number, string, object]> = [];
+    for (let l = 0; l < 501; l++) rows.push([5, l, 'SlotLedgerSet', asJson(live(5, BigInt(l), l).args)]);
+    rows.push([6, 0, 'LendingBalanceSet', asJson(balance(6, 9n, 9n).args)]);
+    record(t, rows);
+    expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 501, through: 5 });
+    expect(t.slots()[0]).toMatchObject({ live: '500' });
+    expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 1 });
+  });
+});

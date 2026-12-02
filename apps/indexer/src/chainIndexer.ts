@@ -64,6 +64,7 @@ import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
 import { RENTAL_SEED_PASS_COST, recordRentalRights, seedRentalRights } from './rentalRights';
+import { BOOK_SEED_PASS_COST, recordAutoLendBook, seedAutoLendBook } from './autoLendBook';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -2373,6 +2374,15 @@ async function runChainPass(
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: rental seed failed`, redactedError(err));
   }
+  // #4147 — the same bounded seed for the Auto-lend book (autoLendBook.ts):
+  // until its mark is written the book's reads say it is not ready.
+  try {
+    if (affords(budget, plus(BOOK_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+      await seedAutoLendBook(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000));
+    }
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: Auto-lend book seed failed`, redactedError(err));
+  }
 
   // #2201 — no settled head: hold the scan (see above). Said every tick,
   // with the provider's own bounded reason, because a hold that repeats is a
@@ -2899,6 +2909,11 @@ async function runChainPass(
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
+    // #4147 — the Auto-lend book: each slot's terms, live principal and
+    // instant consent, and each lender's balance and open room, folded from
+    // the market ledger's own events. Its two tables only; a later event
+    // replaces a group of columns, an older one never.
+    await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
