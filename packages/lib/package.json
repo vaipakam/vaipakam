@@ -250,6 +250,14 @@
       "types": "./src/signedOfferWire.d.mts",
       "default": "./src/signedOfferWire.mjs"
     },
+    "./safetyStep": {
+      "types": "./src/safetyStep.ts",
+      "default": "./src/safetyStep.ts"
+    },
+    "./safetyStepAdmission": {
+      "types": "./src/safetyStepAdmission.ts",
+      "default": "./src/safetyStepAdmission.ts"
+    },
     "./rateLimit": {
       "types": "./src/rateLimit.ts",
       "default": "./src/rateLimit.ts"

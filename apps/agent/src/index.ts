@@ -115,6 +115,7 @@
  * chain.
  */
 
+import { handleSafetyRelayerStatus, handleSafetyStepPost, handleSafetyStepRead } from './safetyStepIntake';
 import { getChainConfigs, getRpcChains, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
 import {
   hasD1Binding,
@@ -512,6 +513,16 @@ const worker = {
     // Aggregator proxies (#2755): behind the Origin gate like every other
     // route the app calls, since only the app calls them. The worker
     // injects the operator-held key server-side.
+    // #4201 — signed safety steps: the relayer's intake and its status.
+    if (url.pathname === '/safety-step' && req.method === 'POST') {
+      return handleSafetyStepPost(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/safety-step/status' && req.method === 'GET') {
+      return handleSafetyRelayerStatus(resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname.startsWith('/safety-step/') && req.method === 'GET') {
+      return handleSafetyStepRead(resolved, url.pathname.slice('/safety-step/'.length), resolveAllowedOrigin(req, resolved));
+    }
     if (url.pathname === '/quote/1inch' && req.method === 'POST') {
       return handle1inchQuote(req, resolved, resolveAllowedOrigin(req, resolved));
     }
@@ -698,7 +709,8 @@ type CallerBudget =
   | 'OPENSEA_LISTING_RATELIMIT'
   | 'OPENSEA_COLLECTION_RATELIMIT'
   | 'OPENSEA_OFFERS_RATELIMIT'
-  | 'OPENSEA_SIGNED_OFFER_RATELIMIT';
+  | 'OPENSEA_SIGNED_OFFER_RATELIMIT'
+  | 'SAFETY_STEP_RATELIMIT';
 
 /**
  * The caller budget that meters a route behind the Origin gate, or `null`
@@ -735,6 +747,7 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
   if (method === 'GET' && path.startsWith('/opensea/collection/')) return 'OPENSEA_COLLECTION_RATELIMIT';
   if (method === 'GET' && path.startsWith('/opensea/offers/')) return 'OPENSEA_OFFERS_RATELIMIT';
   if (method === 'GET' && path.startsWith('/opensea/signed-offer/')) return 'OPENSEA_SIGNED_OFFER_RATELIMIT';
+  if (method === 'POST' && path === '/safety-step') return 'SAFETY_STEP_RATELIMIT';
   return null;
 }
 

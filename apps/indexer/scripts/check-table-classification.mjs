@@ -295,6 +295,15 @@ export const CLASSIFICATION = {
   alert_channel_changes: { class: 'replay-derived', reason: 'pending removals of a Telegram alert chat under protected mode (#3246); clearing one only cancels a pending change and so keeps the chat linked now, the safe direction, and the owner asks again' },
   protected_lock_requests: { class: 'replay-derived', reason: 'Telegram LOCK requests (#3088), each acted on within an hour and dropped after a day; an archived copy is always expired, and the keeper keeps its progress on the row, so a cleared table loses nothing it would act on' },
   signed_request_use: { class: 'replay-derived', reason: 'one-time-use marks for signed alert requests, each kept ~11 minutes; an archived copy is always expired' },
+  safety_step_queue: {
+    class: 'replay-derived',
+    reason:
+      'signed safety steps queued for the fee relayer (#4201); each message carries a deadline at most an hour ahead, so an archived copy is always expired, and the holder can sign again or send it directly',
+  },
+  safety_relayer_status: {
+    class: 'replay-derived',
+    reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
+  },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },
   recycle_series_state: { class: 'replay-derived', reason: 'one-time activity_events backfill marker; meaningless without the projection it guards' },

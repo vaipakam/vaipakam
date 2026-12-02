@@ -1634,6 +1634,8 @@ DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
+DELETE FROM safety_step_queue; \
+DELETE FROM safety_relayer_status; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
 DELETE FROM alert_channel_changes; \
@@ -1678,6 +1680,15 @@ has one stated cost: a request a wallet signed in the last eleven minutes
 before the clear could be presented once more until its signature ages out.
 Every such request is one its wallet did sign, for the action it names, and
 the agent's per-IP write limit still applies.
+
+`safety_step_queue` (#4201) holds the signed safety steps the agent queued
+for the fee relayer, and `safety_relayer_status` the relayer's display copy.
+A queued message carries a deadline at most an hour ahead, so an archived copy
+is always expired, and the relayer rewrites its display copy on every run.
+Clearing them has one stated cost: a message queued in the hour before the
+clear and not yet sent is dropped, and the app reads it back as not queued.
+The holder can sign it again or send the step directly; the relayer's limits
+and spend ledger are in the keeper's private database and are not touched.
 
 `protected_lock_requests` (#3088) holds the Telegram `LOCK` requests the
 agent recorded for the keeper. The keeper acts on a request within an hour
