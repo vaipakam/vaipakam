@@ -57,6 +57,17 @@ The list is closed. A fifth builder is a design change with its own security rev
 
 **Who may pass a value.** Every entry that accepts a value is callable only by the platform's main address on itself, with no exception. No entry open to a user takes one. A check in the pre-deploy gate lists those entries from the compiler's output and fails when a value-typed parameter appears on any external function that lacks the gate, so a later entry cannot join the set unnoticed.
 
+**How the value crosses a call between hosts (ruled 2026-12-02).** The value is passed as an argument. It is never left in a shared slot, stored or transient, for a later step to pick up.
+
+- **The whole offer value crosses only where the callee runs a rule on the whole offer:** the builder to the match core or the accept, and the accept to loan creation. A stored offer is loaded into the value once, at the entry, and is not read from storage again in that fill.
+- **Every other callee takes only the figures it reads** (the fee charge and delivery, the tariff, the rate link, the refund rule), as a named struct. The caller holds the value and reads them out. A callee is never handed the whole offer for convenience: the record has 47 fields, and each host that decodes it pays for that in code size and in gas.
+- **The fill's figures are one struct** (amount, rate, whether the rate came from the link, collateral, counterparty, matcher, the lender's tariff authority). "This is a match" is a parameter. No step may ask a shared flag whether a fill is in progress.
+- **The carried types are declared in one file.** The offer value as a parameter, the fill's figures and each named struct of figures drawn from them are the "value types" of the pre-deploy check above. A figure a user must not be able to supply (a party, an amount, a rate, a term) does not cross a call as a loose argument on an entry that lacks the gate.
+- **The stored match figures are retired in stage 1,** with their last reader. Two carriers never exist together.
+- **Room.** Reads move from storage to memory, which frees code in the hosts that read the most. Each host is measured after the change, and only a host still over the limit is split, on a seam, as a pure move in its own pull request ahead of the carrier.
+
+_Alternatives considered._ (a) A transient slot written by the builders and read through one accessor: refused. It is the stored match figures again under another keyword. Any step in the same transaction can read it, an instant borrow runs several fills in one transaction and each must see only its own, and the rule on who may pass a value would have to be proved over every writer of a slot instead of over a list of entries. (b) Pass an offer id for a stored side and a value for a built side, and let each callee branch: refused, two read paths in every callee. (c) The whole offer value on every call: refused for size and gas, as above. (d) Arguments, the whole value only where a rule runs on it (this ruling).
+
 ## 4. What a same-call fill writes, and what it no longer writes
 
 **Writes (all of it outlives the call):**
