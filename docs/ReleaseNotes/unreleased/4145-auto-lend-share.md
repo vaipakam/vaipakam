@@ -1,4 +1,4 @@
-## Lender panel: the share of Auto-lend money lent, per lending asset (PR #<n>)
+## Lender panel: the share of Auto-lend money lent, per lending asset (PR #4149)
 
 The lender panel now also states, for the lending asset, how much of the money in Auto-lend slots was lent over the last 30 days, across all pairs. It is per lending asset and never per pair, because one lending balance serves every pair with a slot: a per-pair figure would count the same money several times. Money in offers on the book is not in it; the time-to-fill figure above covers that.
 
