@@ -138,6 +138,9 @@ export function bookAnswer(status: number, body: unknown, expected: Hex): BookAn
     return { kind: 'unknown', reason: `the offer book answered ${status} without naming this order` };
   }
   if (status === 408 || status === 429) return { kind: 'unknown', reason: `the offer book did not take the request now (${status})` };
+  // A contract account's signature is checked with a read call to the chain;
+  // when that call cannot run, nothing is known about the signature yet.
+  if (status === 503 && b.error === 'signature-check-unavailable') return { kind: 'unknown', reason: 'the offer book could not check the signature against the chain now (503)' };
   if (status >= 400 && status < 500 && typeof b.error === 'string' && b.error !== '') return { kind: 'refused', code: b.error };
   return { kind: 'unknown', reason: `the offer book answered ${status}` };
 }
