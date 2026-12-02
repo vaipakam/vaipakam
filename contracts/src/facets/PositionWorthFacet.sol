@@ -269,7 +269,8 @@ contract PositionWorthFacet {
             mstore(out, n)
         }
     }
-}    /// @notice A recorded claim as it is owed: what it is in and how much.
+
+    /// @notice A recorded claim as it is owed: what it is in and how much.
     /// @param asset     The token the claim is paid in (zero: none recorded).
     /// @param assetType ERC-20, ERC-721 or ERC-1155.
     /// @param tokenId   The token id (ERC-721 / ERC-1155; zero for ERC-20).
@@ -282,5 +283,4 @@ contract PositionWorthFacet {
         uint256 amount;
         uint256 quantity;
     }
-
-
+}
