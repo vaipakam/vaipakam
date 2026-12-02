@@ -1085,7 +1085,7 @@
       "reserves": "Les réserves du groupe paient ces exécutions. Ajouter le prêt ne déplace aucun fonds.",
       "gap": "Tant qu’il n’est pas ajouté, ce prêt n’a aucun réglage permanent : pas de complément de garantie, pas d’instruction de sortie et pas de plan pour l’échéance.",
       "leaves": "Ce prêt compte maintenant dans le groupe de prêts n° {{id}}. L’ajouter ici le retire de ce groupe, dont les réserves restent où elles sont.",
-      "willWait": "Votre compte est protégé et ce groupe porte une instruction de sortie : la modification attend donc votre délai de protection ({{delay}}), puis demande encore une étape de votre part. Si votre coffre protégé est verrouillé d’ici là, la modification est annulée et vous pouvez la refaire ici.",
+      "willWait": "Votre compte est protégé et cette modification donne au prêt une instruction de vente ou des limites de prolongation qu’il n’a pas aujourd’hui, ou plus larges que les actuelles : elle attend donc votre délai de protection ({{delay}}), puis demande encore une étape de votre part. Si votre coffre protégé est verrouillé d’ici là, la modification est annulée et vous pouvez la refaire ici.",
       "locked": "Votre coffre protégé est verrouillé, ce n’est donc pas possible maintenant. Une fois déverrouillé, refaites-le ici.",
       "protectionUnread": "Nous n’avons pas pu lire vos réglages de protection, nous ne pouvons donc pas encore dire si cette modification attendrait un délai.",
       "setAgain": "Les appliquer à nouveau à ce prêt",

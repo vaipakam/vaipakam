@@ -1085,7 +1085,7 @@
       "reserves": "Die Reserven der Gruppe bezahlen diese Ausführungen. Das Hinzufügen des Kredits bewegt keine Mittel.",
       "gap": "Bis er hinzugefügt ist, hat dieser Kredit keine Daueraufträge: keinen Sicherheiten-Nachschuss, keinen Ausstiegsauftrag und keinen Plan für die Fälligkeit.",
       "leaves": "Dieser Kredit zählt jetzt zur Kreditgruppe #{{id}}. Wenn Sie ihn hier hinzufügen, verlässt er jene Gruppe, deren Reserven bleiben, wo sie sind.",
-      "willWait": "Ihr Konto ist geschützt und diese Gruppe hat einen Ausstiegsauftrag, daher wartet die Änderung Ihre Schutzfrist ({{delay}}) ab und braucht danach noch einen Schritt von Ihnen. Wird Ihr geschützter Tresor vorher gesperrt, wird die Änderung storniert und Sie können sie hier erneut vornehmen.",
+      "willWait": "Ihr Konto ist geschützt und diese Änderung gibt dem Kredit einen Verkaufsauftrag oder Verlängerungsgrenzen, die er jetzt nicht hat, oder lockerere als jetzt, daher wartet die Änderung Ihre Schutzfrist ({{delay}}) ab und braucht danach noch einen Schritt von Ihnen. Wird Ihr geschützter Tresor vorher gesperrt, wird die Änderung storniert und Sie können sie hier erneut vornehmen.",
       "locked": "Ihr geschützter Tresor ist gesperrt, daher geht das jetzt nicht. Sobald er entsperrt ist, nehmen Sie es hier erneut vor.",
       "protectionUnread": "Wir konnten Ihre Schutzeinstellungen nicht lesen und können daher noch nicht sagen, ob diese Änderung eine Frist abwarten würde.",
       "setAgain": "Für diesen Kredit erneut festlegen",

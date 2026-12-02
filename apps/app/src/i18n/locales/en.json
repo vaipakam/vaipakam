@@ -1224,7 +1224,7 @@
       "reserves": "The borrowing’s reserves pay for these runs. Adding the loan moves no funds.",
       "gap": "Until it is added, this loan has no standing settings: no collateral top-up, no exit instruction and no due-date plan.",
       "leaves": "This loan counts in borrowing #{{id}} now. Adding it here takes it out of that one, whose reserves stay where they are.",
-      "willWait": "Your account is protected and this borrowing carries an exit instruction, so the change waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.",
+      "willWait": "Your account is protected and this change gives the loan a sale instruction or renewal limits it doesn’t have now, or looser ones, so it waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.",
       "locked": "Your protected vault is locked, so this can’t be set now. Once it is unlocked, set it again here.",
       "protectionUnread": "We couldn’t read your protection settings, so we can’t say yet whether this change would wait a delay.",
       "setAgain": "Set these again on this loan",

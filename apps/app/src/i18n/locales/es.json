@@ -1085,7 +1085,7 @@
       "reserves": "Las reservas del grupo pagan estas ejecuciones. Añadir el préstamo no mueve fondos.",
       "gap": "Hasta que se añada, este préstamo no tiene ajustes permanentes: ni aporte de garantía, ni instrucción de salida, ni plan para el vencimiento.",
       "leaves": "Este préstamo cuenta ahora en el grupo de préstamos #{{id}}. Añadirlo aquí lo saca de ese grupo, cuyas reservas se quedan donde están.",
-      "willWait": "Tu cuenta está protegida y este grupo tiene una instrucción de salida, así que el cambio espera tu plazo de protección ({{delay}}) y después necesita un paso más tuyo para completarse. Si tu bóveda protegida se bloquea antes, el cambio se cancela y puedes volver a hacerlo aquí.",
+      "willWait": "Tu cuenta está protegida y este cambio da al préstamo una instrucción de venta o unos límites de prórroga que ahora no tiene, o más amplios que los actuales, así que el cambio espera tu plazo de protección ({{delay}}) y después necesita un paso más tuyo para completarse. Si tu bóveda protegida se bloquea antes, el cambio se cancela y puedes volver a hacerlo aquí.",
       "locked": "Tu bóveda protegida está bloqueada, así que ahora no se puede hacer. Cuando se desbloquee, vuelve a hacerlo aquí.",
       "protectionUnread": "No pudimos leer tus ajustes de protección, así que aún no podemos decir si este cambio esperaría un plazo.",
       "setAgain": "Volver a aplicarlos a este préstamo",
