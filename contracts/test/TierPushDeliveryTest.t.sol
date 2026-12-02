@@ -15,6 +15,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {CcipMessenger} from "../src/crosschain/CcipMessenger.sol";
 import {VaipakamRewardMessenger} from "../src/crosschain/VaipakamRewardMessenger.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
+import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 
 /// @dev A messenger stand-in whose quote burns every unit of gas it is
 ///      given: a lane that fails on its own, however much gas it gets.
@@ -79,6 +80,82 @@ contract FirstLaneBurnsTierMessenger {
         ++sentToB;
         return bytes32(sentToB);
     }
+}
+
+/// @dev #3970 — a messenger stand-in that returns part of its fee to the
+///      refund address by a plain transfer, and can (a) have another address
+///      try a plain transfer to the Diamond during the call, and (b) force
+///      coin into the Diamond during the call.
+contract RefundingTierMessenger {
+    uint256 internal constant LANE_A = 11_155_111;
+    uint256 internal constant LANE_B = 421_614;
+    address internal constant HEVM = address(uint160(uint256(keccak256("hevm cheat code"))));
+    uint256 public constant QUOTE = 1 gwei;
+    uint256 public refund;
+    address public intruder;
+    uint256 public forced;
+    bool public intruderRefused;
+    bytes public intruderRevert;
+    uint256 public sent;
+
+    function configure(uint256 refund_, address intruder_, uint256 forced_) external {
+        refund = refund_;
+        intruder = intruder_;
+        forced = forced_;
+    }
+
+    function getBroadcastDestinations() external pure returns (uint256[] memory d) {
+        d = new uint256[](2);
+        d[0] = LANE_A;
+        d[1] = LANE_B;
+    }
+
+    function quoteSendTierUpdateTo(uint256, address, uint8, uint16, uint40, uint256, uint40, uint16)
+        external
+        pure
+        returns (uint256)
+    {
+        return QUOTE;
+    }
+
+    function sendTierUpdateTo(uint256, address, uint8, uint16, uint40, uint256, uint40, uint16, address payable to)
+        external
+        payable
+        returns (bytes32)
+    {
+        ++sent;
+        if (intruder != address(0)) {
+            (bool ok, bytes memory ret) = CoinIntruder(payable(intruder)).poke(to);
+            intruderRefused = !ok;
+            intruderRevert = ret;
+        }
+        if (forced != 0) {
+            (bool okDeal,) = HEVM.call(abi.encodeWithSignature("deal(address,uint256)", to, to.balance + forced));
+            require(okDeal, "deal");
+        }
+        if (refund != 0) {
+            (bool ok,) = to.call{value: refund}("");
+            require(ok, "refund refused");
+        }
+        return bytes32(sent);
+    }
+
+    /// @dev A plain transfer to `to` after the step has ended.
+    function lateTransfer(address payable to) external returns (bool ok, bytes memory ret) {
+        (ok, ret) = to.call{value: 1 wei}("");
+    }
+
+    receive() external payable {}
+}
+
+/// @dev Another address trying a plain transfer while the Diamond expects
+///      coin from the messenger only.
+contract CoinIntruder {
+    function poke(address payable to) external returns (bool ok, bytes memory ret) {
+        (ok, ret) = to.call{value: 1 wei}("");
+    }
+
+    receive() external payable {}
 }
 
 /// @title TierPushDeliveryTest
@@ -664,4 +741,62 @@ contract TierPushDeliveryTest is SetupTest {
 
     // Accept withdrawBudget's payout.
     receive() external payable {}
+
+    // ─── #3970: the one plain coin transfer the Diamond takes ────────────
+
+    function _refundingStand(uint256 refund, address intruder, uint256 forced)
+        internal
+        returns (RefundingTierMessenger stand)
+    {
+        _reachTierOne();
+        stand = new RefundingTierMessenger();
+        vm.deal(address(stand), 1 ether);
+        stand.configure(refund, intruder, forced);
+        RewardReporterFacet(address(diamond)).setRewardMessenger(address(stand));
+    }
+
+    /// @dev The messenger's remainder comes back and the push books the fee
+    ///      less the remainder; after the step, the same messenger's plain
+    ///      transfer is refused.
+    function test_3970_remainderAdmittedFromTheMessenger_lateTransferRefused() public {
+        uint256 back = 0.4 gwei;
+        RefundingTierMessenger stand = _refundingStand(back, address(0), 0);
+        uint256 budgetBefore = pb.getProtocolBroadcastBudget();
+        _unstakeAll();
+        assertEq(stand.sent(), 2, "both lanes sent");
+        assertEq(
+            pb.getProtocolBroadcastBudget(),
+            budgetBefore - 2 * (stand.QUOTE() - back),
+            "each lane booked its fee less the remainder"
+        );
+        (bool ok, bytes memory ret) = stand.lateTransfer(payable(address(diamond)));
+        assertFalse(ok, "late transfer refused");
+        assertEq(ret, abi.encodeWithSelector(VaipakamDiamond.NativeCoinRefused.selector, address(stand), 1 wei));
+    }
+
+    /// @dev While the mark names the messenger, a plain transfer from any
+    ///      other address is refused, naming it.
+    function test_3970_otherSenderRefusedWhileTheMarkIsOpen() public {
+        CoinIntruder intruder = new CoinIntruder();
+        vm.deal(address(intruder), 1 ether);
+        RefundingTierMessenger stand = _refundingStand(0, address(intruder), 0);
+        _unstakeAll();
+        assertEq(stand.sent(), 2, "both lanes sent");
+        assertTrue(stand.intruderRefused(), "intruder refused");
+        assertEq(
+            stand.intruderRevert(),
+            abi.encodeWithSelector(VaipakamDiamond.NativeCoinRefused.selector, address(intruder), 1 wei)
+        );
+    }
+
+    /// @dev Coin forced in during the call never reverts a delivered push:
+    ///      the booked cost saturates at zero.
+    function test_3970_forcedCoinDuringTheCall_costSaturatesAtZero() public {
+        RefundingTierMessenger stand = _refundingStand(0, address(0), 1 ether);
+        uint256 budgetBefore = pb.getProtocolBroadcastBudget();
+        _unstakeAll();
+        assertEq(stand.sent(), 2, "both lanes delivered");
+        assertEq(pb.getProtocolBroadcastBudget(), budgetBefore, "nothing booked against the budget");
+        assertEq(IERC20(address(vpfiToken)).balanceOf(user), STAKE + 1, "the action landed");
+    }
 }

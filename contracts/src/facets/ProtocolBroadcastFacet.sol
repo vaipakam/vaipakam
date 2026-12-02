@@ -529,8 +529,12 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
         ) {
             LibNativeIn.close();
             // What actually left the Diamond: the fee less any refund the
-            // messenger returned in the same call.
-            uint256 cost = before - address(this).balance;
+            // messenger returned in the same call. Saturates at zero (#3970):
+            // coin forced in during the call (which no contract can refuse)
+            // never turns a delivered push into a reverted action; that coin
+            // is the sender's loss.
+            uint256 afterBal = address(this).balance;
+            uint256 cost = before > afterBal ? before - afterBal : 0;
             if (callerPays) callerFunds -= cost;
             else s.protocolBroadcastBudget -= cost;
             lane.nonce = p.nonce;

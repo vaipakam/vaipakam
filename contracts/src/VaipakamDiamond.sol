@@ -107,6 +107,10 @@ contract VaipakamDiamond {
      * @notice A plain transfer of the network's coin (no calldata). Refused unless a step is
      *         expecting coin from this sender now (#3970, PLT-100; `LibNativeIn`). A payable
      *         entry takes coin with its call through the fallback, and is not affected.
+     *         One rule whatever the amount, zero included.
+     * @dev    The balance can still rise by force (a `selfdestruct`, a block reward), which no
+     *         contract can refuse. No accounting reads the raw balance: the one read, the tier
+     *         push's fee cost, compares its own call's before and after and saturates at zero.
      */
     receive() external payable {
         if (msg.sender != LibNativeIn.expected()) {
