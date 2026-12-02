@@ -2760,7 +2760,7 @@ contract RepayFacetTest is Test {
         // The loan opened at a 2% share; since then the share is the 10%
         // default and the interest floor is raised to 5%.
         TestMutatorFacet(address(diamond)).setTreasuryFeeBpsAtInitRaw(loanId, 200);
-        TestMutatorFacet(address(diamond)).setFeeFloorsRaw(10, 500);
+        TestMutatorFacet(address(diamond)).setFeeFloorsRaw(0, 500);
 
         vm.warp(block.timestamp + 365 days);
         vm.recordLogs();

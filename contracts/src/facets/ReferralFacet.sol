@@ -18,12 +18,12 @@ import {OracleFacet} from "./OracleFacet.sol";
  *         has never been a loan's borrower binds, once and by its own call,
  *         the address that invited it. For the period fixed then (180 days by
  *         default), every loan it opens as borrower pays a lower initiation
- *         fee (the cut), and its inviter is paid a share of what is collected,
- *         straight to the inviter's wallet when the loan opens. Both come out
- *         of that loan's own fee, above the treasury floor, under the per-loan
- *         ceiling the matcher's and integrator's shares share
- *         ({LibFeeShares}). Nothing is held for an inviter: a share that
- *         cannot be paid goes to the reserve in the same transaction.
+ *         fee (the invited reduction, the cut), and its inviter is paid a
+ *         fixed slice of the fee charged (#4226), straight to the inviter's
+ *         wallet when the loan opens. The slice does not depend on the
+ *         matcher's or integrator's ({LibFeeShares}). Nothing is held for an
+ *         inviter: a slice that cannot be paid stays in the remainder in the
+ *         same transaction.
  * @dev    Part of the Diamond Standard (EIP-2535). Its own small facet
  *         because the accept facets are near EIP-170: it holds the binding,
  *         the settings, the views, the one fee quote the previews read
@@ -35,11 +35,18 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     ///         for this wallet; a later change to the period setting never
     ///         moves it).
     event InviterBound(address indexed newUser, address indexed inviter, uint64 endsAt);
-    /// @notice The two rates changed, in basis points of the fee's part above
-    ///         the treasury floor. They apply to loans opened after.
-    event ReferralRatesSet(uint16 cutBps, uint16 shareBps);
-    /// @notice The period given to new bindings changed (0 = the default).
-    event ReferralPeriodSet(uint16 periodDays);
+    /// @notice #4226 — the two rates changed, from the old rates in force to
+    ///         the new: the invited reduction (basis points of the fee after
+    ///         the hold discount) and the inviter's slice (basis points of the
+    ///         fee charged). They apply to loans opened after.
+    /// @custom:event-category informational/config
+    event ReferralRatesSet(
+        address indexed by, uint16 oldCutBps, uint16 oldShareBps, uint16 newCutBps, uint16 newShareBps
+    );
+    /// @notice #4226 — the period given to new bindings changed, from the old
+    ///         period in force to the new (defaults resolved).
+    /// @custom:event-category informational/config
+    event ReferralPeriodSet(address indexed by, uint16 oldPeriodDays, uint16 newPeriodDays);
 
     /// @notice The caller has already bound an inviter.
     error ReferralAlreadyBound(address inviter);
@@ -70,9 +77,7 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     /// @param fee     What the borrower pays, after the hold discount and the
     ///                cut.
     /// @param cut     The amount not charged because of the referral.
-    /// @param share   The inviter's share before the per-loan ceiling (the
-    ///                ceiling depends on the matcher and integrator the loan
-    ///                names, which a borrow preview may not know yet).
+    /// @param share   The inviter's slice of the fee charged.
     /// @param inviter The inviter in force (address(0) when none).
     struct FeeQuote {
         uint256 fee;
@@ -108,25 +113,26 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     // ── Settings ─────────────────────────────────────────────────────────
 
     /**
-     * @notice Set the new user's cut and the inviter's share, each in basis
-     *         points of the fee's part above the treasury floor, 0 to 30%.
-     *         Zero is a rate (nothing taken off, or nothing paid).
+     * @notice #4226 — set the invited borrower's reduction (the cut, in basis
+     *         points of the fee after the hold discount) and the inviter's
+     *         slice (in basis points of the fee charged), each 0 to 30%. Zero
+     *         is a rate (nothing taken off, or nothing paid).
      * @dev    ADMIN_ROLE (the Timelock after handover). Applies to loans
-     *         opened after it; nothing already collected is touched.
-     *         Refused with `LibFeeShares.MatcherAndCutAboveCeiling` when the
-     *         cut rate plus the matcher's rate would pass the per-loan
-     *         ceiling.
+     *         opened after it; nothing already collected is touched. Refused
+     *         with `LibFeeShares.SlicesAboveLimit` when the matcher's,
+     *         integrator's and inviter's slices together would pass 50%.
      */
     function setReferralRates(uint16 cutBps, uint16 shareBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
         if (cutBps > LibVaipakam.REFERRAL_RATE_BPS_MAX || shareBps > LibVaipakam.REFERRAL_RATE_BPS_MAX) {
             revert InvalidReferralRates(cutBps, shareBps);
         }
+        (uint256 oldCut, uint256 oldShare) = LibReferral.rates();
         LibVaipakam.ReferralConfig storage c = LibVaipakam.storageSlot().referralCfg;
         c.cutBps = cutBps;
         c.shareBps = shareBps;
         c.ratesSet = true;
-        LibFeeShares.requireMatcherAndCutFit();
-        emit ReferralRatesSet(cutBps, shareBps);
+        LibFeeShares.requireSlicesFit();
+        emit ReferralRatesSet(msg.sender, uint16(oldCut), uint16(oldShare), cutBps, shareBps);
     }
 
     /**
@@ -140,8 +146,9 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
             periodDays != 0
                 && (periodDays < LibVaipakam.REFERRAL_PERIOD_DAYS_MIN || periodDays > LibVaipakam.REFERRAL_PERIOD_DAYS_MAX)
         ) revert InvalidReferralPeriod(periodDays);
+        uint256 oldDays = LibReferral.periodDays();
         LibVaipakam.storageSlot().referralCfg.periodDays = periodDays;
-        emit ReferralPeriodSet(periodDays);
+        emit ReferralPeriodSet(msg.sender, uint16(oldDays), uint16(LibReferral.periodDays()));
     }
 
     // ── The payment ──────────────────────────────────────────────────────
@@ -177,17 +184,20 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
         v.hasBorrowed = s.hasBorrowed[wallet];
     }
 
-    /// @notice The settings in force, defaults resolved: the two rates and
-    ///         the per-loan ceiling in basis points of the fee's part above the
-    ///         treasury floor, and the period a binding made now is given.
+    /// @notice The settings in force, defaults resolved: the invited
+    ///         reduction (basis points of the fee after the hold discount),
+    ///         the inviter's slice (basis points of the fee charged), the
+    ///         period a binding made now is given, and the limit on the three
+    ///         paid slices together (#4226). Every fee setting is in
+    ///         `FeeLevelsFacet.getFeeSettings`.
     function getReferralSettings()
         external
         view
-        returns (uint256 cutBps, uint256 shareBps, uint256 periodDays, uint256 ceilingBps)
+        returns (uint256 cutBps, uint256 shareBps, uint256 periodDays, uint256 maxSlicesSumBps)
     {
         (cutBps, shareBps) = LibReferral.rates();
         periodDays = LibReferral.periodDays();
-        ceilingBps = LibFeeShares.ceilingBps();
+        maxSlicesSumBps = LibVaipakam.FEE_SLICES_SUM_BPS_MAX;
     }
 
     /// @notice The public counters for loans in `asset`: the cut not charged,

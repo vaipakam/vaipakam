@@ -230,11 +230,9 @@ Deux frais, tous les deux modestes :
   prêteur gagne ~6,58 USDC d'intérêts, dont ~0,132 USDC sont la
   Commission de Rendement au taux par défaut.
 - **Frais d'Initiation du Prêt** — une part du montant prêté qui
-  dépend de la durée du prêt, payée par l'emprunteur à l'origination :
-  `{liveValue:loanInitiationFeeBps}` % pour une durée jusqu'à `{liveValue:lifBaseTermDays}` jours,
-  en hausse régulière jusqu'à `{liveValue:lifYearlyBps}` % à `{liveValue:lifYearDays}` jours,
-  puis `{liveValue:lifYearlyBps}` % par tranche de `{liveValue:lifYearDays}` jours de durée,
-  au prorata. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
+  se compte par jour de durée du prêt, payée par l'emprunteur à l'origination :
+  `{liveValue:loanInitiationFeeBps}` % sur les `{liveValue:lifFirstPeriodDays}` premiers jours, au jour,
+  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
   `{liveValue:exampleInitiationFee}` USDC.
 
 Les deux frais peuvent bénéficier d'une **remise allant jusqu'à

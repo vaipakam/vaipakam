@@ -81,8 +81,8 @@ interface AcceptOfferProps {
  * anything stops it after an approval, the approval is put back (best
  * effort, stated either way). The outcome is measured from the
  * transaction's own logs: the loan it opened, and for a borrower what
- * arrived in the wallet and what moved into the vault, for a lender what
- * left the wallet and the fee share that came back.
+ * the vault was credited and the collateral locked in it, for a lender what
+ * left the wallet.
  */
 export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose, integrator = null }: AcceptOfferProps) {
   const copy = useCopy();
@@ -292,9 +292,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
   });
 
   /** A borrower's acceptance: the loan, the net principal credited to the
-   *  vault, the fee share paid back, and the collateral locked in the vault. */
+   *  vault, and the collateral locked in the vault. */
   const measureBorrower = async (r: AcceptReview, offerId: bigint | null, logs: readonly Log[], at: AnchoredReader): Promise<LegOutcome[]> => {
-    const f = acceptFigures(r.preview, r.offer.durationDays, r.matcher);
+    const f = acceptFigures(r.preview, r.offer.durationDays);
     const legs: LegOutcome[] = [];
     const opened = offerId === null ? null : openedLoan(logs, diamond, offerId, account);
     legs.push(loanLeg(r, opened, 'accept.legLoan'));
@@ -304,9 +304,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
     } catch {
       vault = null;
     }
-    // The net principal credited to the vault, the fee share paid back and
-    // what else left the lender's vault must add up to the principal the
-    // loan recorded, or the split is not substantiated. A figure other than
+    // The net principal credited to the vault, anything else that reached
+    // the borrower and what else left the lender's vault must add up to the
+    // principal the loan recorded, or the split is not substantiated. A figure other than
     // the preview's (the discount tier is read again as the loan opens) is
     // named beside it.
     const lending = r.offer.lendingAsset;
@@ -331,18 +331,6 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         label: shownLabel,
         reason: format('accept.receivedOther', { amount: exact(lending, split.credited), expected: exact(lending, f.toVault) }),
       });
-    }
-    // The fee share paid to the sender: to the wallet, or into the vault
-    // under protected mode (a vault that could not be read is not counted).
-    const back = split?.back ?? moved(logs, lending, null, account);
-    if (f.feeBack > 0n || back > 0n) {
-      const backLabel = format('accept.legFeeBack', { amount: amt(lending, f.feeBack) });
-      const bv = legVerdict(back, f.feeBack);
-      legs.push(
-        bv === 'done'
-          ? { status: 'done', label: backLabel }
-          : { status: bv, label: backLabel, reason: format('accept.feeBackOther', { amount: exact(lending, back), expected: exact(lending, f.feeBack) }) },
-      );
     }
     const collateral = r.offer.collateralAsset;
     const lockLabel = format('accept.legLocked', {
@@ -374,11 +362,10 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
   };
 
   /** A lender's acceptance: the loan (recorded for the request's creator as
-   *  borrower), what left the wallet, and the fee share that came back. A
-   *  fee share other than the preview's (the borrower's discount or Full
-   *  tariff is settled as the loan opens) is named, never assumed. */
+   *  borrower) and what left the wallet. No part of the borrower's fee comes
+   *  back to the lender (#4226), so nothing else is measured as arriving. */
   const measureLender = (r: AcceptReview, offerId: bigint | null, logs: readonly Log[]): LegOutcome[] => {
-    const f = lenderFigures(r.preview, r.offer.durationDays, r.matcher, 0n);
+    const f = lenderFigures(r.preview, r.offer.durationDays, 0n);
     const lending = r.offer.lendingAsset;
     const legs: LegOutcome[] = [loanLeg(r, offerId === null ? null : openedLoan(logs, diamond, offerId, r.offer.creator), 'lendAccept.legLoan')];
     const lent = moved(logs, lending, account, null);
@@ -393,19 +380,6 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, f.principal) }),
           },
     );
-    const back = moved(logs, lending, null, account);
-    if (f.feeBack > 0n || back > 0n) {
-      const backLabel = format('lendAccept.legFeeBack', { amount: amt(lending, f.feeBack) });
-      legs.push(
-        back === f.feeBack
-          ? { status: 'done', label: backLabel }
-          : {
-              status: back === 0n ? 'not-done' : 'unknown',
-              label: backLabel,
-              reason: format('lendAccept.feeBackOther', { amount: exact(lending, back), expected: exact(lending, f.feeBack) }),
-            },
-      );
-    }
     return legs;
   };
 

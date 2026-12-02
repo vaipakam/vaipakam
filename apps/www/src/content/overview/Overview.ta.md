@@ -199,11 +199,10 @@ path-ஐ விளக்குகிறது. Consent box tick செய்ய�
   **interest**-ல் (principal-ல் அல்ல). 1,000 USDC-க்கு 30-day 8% APR loan எடுத்தால்,
   lender சுமார் 6.58 USDC interest பெறுகிறார்; அதில் default rate-ல் சுமார் 0.132
   USDC வட்டிக் கட்டணம்.
-- **Loan Initiation Fee** — loan காலத்தைப் பொறுத்த lending amount-ன் ஒரு பங்கு,
-  origination நேரத்தில் borrower செலுத்துவார்: `{liveValue:lifBaseTermDays}` நாட்கள் வரையிலான
-  காலத்துக்கு `{liveValue:loanInitiationFeeBps}`%, பின்னர் `{liveValue:lifYearDays}` நாட்களில் `{liveValue:lifYearlyBps}`%
-  வரை சீராக உயர்கிறது, அதற்கு மேல் காலத்தின் ஒவ்வொரு `{liveValue:lifYearDays}`
-  நாட்களுக்கும் `{liveValue:lifYearlyBps}`%, விகிதாசாரமாக. மேலே உள்ள 30-நாள் 1,000 USDC
+- **Loan Initiation Fee** — loan காலத்தின் ஒவ்வொரு நாளுக்கும் கணக்கிடப்படும் lending amount-ன் ஒரு பங்கு,
+  origination நேரத்தில் borrower செலுத்துவார்: முதல் `{liveValue:lifFirstPeriodDays}` நாட்களுக்கு
+  `{liveValue:loanInitiationFeeBps}`%, நாள் கணக்கில், பின்னர் அதற்குப் பிந்தைய ஒவ்வொரு நாளுக்கும்
+  ஆண்டுக்கு `{liveValue:lifYearlyBps}`%, நாள் கணக்கில். மேலே உள்ள 30-நாள் 1,000 USDC
   loan-க்கு இது `{liveValue:exampleInitiationFee}` USDC.
 
 இரண்டு fees-மும் vault-ல் VPFI hold செய்வதன் மூலம் **`{liveValue:tier4DiscountBps}`%

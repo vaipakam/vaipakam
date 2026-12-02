@@ -16,7 +16,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { isContractAnswer } from '../reads/answer';
 import { readTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { readVpfiToken, type VpfiRead } from './vpfiToken';
-import type { LifTerms } from '../offers/initiationFee';
+import { lifTermsOf, type LifTerms } from '../offers/initiationFee';
 
 type Hex = `0x${string}`;
 
@@ -212,10 +212,10 @@ export async function readProtocolFigures(c: PublicClient, chain: SupportedChain
     read<Hex>(ADMIN, 'getTreasury').then((t) => custodyOf(t, diamond)),
     Promise.all([
       read<bigint>(CONFIG, 'getTreasuryFeeBps'),
-      read<readonly [bigint, bigint, bigint, bigint]>(FEE_LEVELS, 'getLoanInitiationFeeTerms'),
-    ]).then(([treasuryShareBps, [baseBps, baseTermDays, yearlyBps, yearDays]]) => ({
+      read<readonly bigint[]>(FEE_LEVELS, 'getLoanInitiationFee'),
+    ]).then(([treasuryShareBps, lif]) => ({
       treasuryShareBps,
-      loanStartFee: { baseBps, baseTermDays, yearlyBps, yearDays },
+      loanStartFee: lifTermsOf(lif),
     })),
     read<readonly bigint[]>(METRICS, 'getTreasuryMetrics').then(([held, total, day, week]) => ({
       heldOnOpenLoanAssets: held!,

@@ -231,11 +231,10 @@ Zwei Gebühren, beide klein:
   Kreditgeber ~6,58 USDC Zinsen, davon sind ~0,132 USDC die
   Zinsgebühr beim Standard-Satz.
 - **Kreditinitiierungsgebühr** — ein Anteil des Verleihbetrags, der
-  von der Laufzeit des Kredits abhängt, vom Kreditnehmer bei der
-  Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % für eine Laufzeit bis
-  `{liveValue:lifBaseTermDays}` Tage, gleichmäßig steigend auf `{liveValue:lifYearlyBps}` % bei
-  `{liveValue:lifYearDays}` Tagen, darüber hinaus `{liveValue:lifYearlyBps}` % je
-  `{liveValue:lifYearDays}` Tage Laufzeit, anteilig. Beim 30-Tage-Kredit über
+  pro Tag der Laufzeit des Kredits berechnet wird, vom Kreditnehmer bei der
+  Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % über die ersten
+  `{liveValue:lifFirstPeriodDays}` Tage, tageweise, danach `{liveValue:lifYearlyBps}` % pro Jahr,
+  tageweise, für jeden weiteren Tag. Beim 30-Tage-Kredit über
   1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %

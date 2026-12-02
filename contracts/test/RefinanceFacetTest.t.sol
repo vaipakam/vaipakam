@@ -133,19 +133,14 @@ contract RefinanceFacetTest is SetupTest {
     uint256 internal constant COLLATERAL = 1800 ether;
     uint256 internal constant OLD_RATE_BPS = 500;
     uint256 internal constant NEW_RATE_BPS = 400;
-    /// @dev The fee constants the fixture loan is born under (#1352 freeze):
-    ///      2% treasury cut on interest, 0.2% initiation fee, of which the
-    ///      matcher (on a direct accept, the accepting lender) takes 1%.
+    /// @dev The fee constants the fixture loan is born under: the treasury's
+    ///      cut on interest and a 0.2% opening fee for a 30-day loan. A
+    ///      third-party matcher takes a 20% slice of the fee charged; on a
+    ///      direct accept the accepting party made the fill and, being a party
+    ///      to the loan, is paid no slice (#4226).
     uint256 internal constant TREASURY_FEE_BPS = 1000; // #3649
     uint256 internal constant LIF_BPS = 20;
-    uint256 internal constant MATCHER_BPS = 100;
-
-    /// @dev #3649 stage 3 — the matcher's share is sized on the part of the
-    ///      initiation fee above the treasury floor (0.1% of P, rounded up).
-    function _aboveFloor(uint256 lif) internal pure returns (uint256) {
-        uint256 floor = (P * 10 + 9_999) / 10_000;
-        return lif > floor ? lif - floor : 0;
-    }
+    uint256 internal constant MATCHER_BPS = 2000;
 
     address internal newLender;
     uint256 internal newLenderPk;
@@ -300,7 +295,6 @@ contract RefinanceFacetTest is SetupTest {
         vm.warp(block.timestamp + 15 days);
         (uint256 interest, uint256 treasuryFee, uint256 lenderDue) = _expectedSettlement(15 days);
         uint256 lif = (P * LIF_BPS) / 10_000;
-        uint256 matcherCut = (_aboveFloor(lif) * MATCHER_BPS) / 10_000;
         uint256 net = P - lif;
 
         uint256 oldLenderVaultBefore = _bal(_vault(lender));
@@ -324,8 +318,8 @@ contract RefinanceFacetTest is SetupTest {
         assertEq(_bal(_vault(newLender)), newLenderVaultBefore, "new lender's vault holds nothing afterwards");
         assertEq(
             newLenderWalletBefore - _bal(newLender),
-            P - matcherCut,
-            "new lender's wallet funds the principal and takes back the matcher share"
+            P,
+            "new lender's wallet funds the principal (no matcher slice to a party)"
         );
         assertEq(
             borrowerWalletBefore - _bal(borrower),
@@ -334,7 +328,7 @@ contract RefinanceFacetTest is SetupTest {
         );
         assertEq(
             _treasury() - treasuryBefore,
-            treasuryFee + lif - matcherCut,
+            treasuryFee + lif,
             "treasury accrues the interest cut and its share of the initiation fee"
         );
         // Treasury is the Diamond in this fixture: the Diamond's balance moves
@@ -630,7 +624,7 @@ contract RefinanceFacetTest is SetupTest {
 
         assertEq(_bal(_vault(lender)) - oldLenderVaultBefore, lenderDue, "old lender paid the due");
         assertEq(borrowerWalletBefore - _bal(borrower), interest + lif, "borrower pays only the difference");
-        assertEq(_bal(address(this)) - matcherBefore, (_aboveFloor(lif) * MATCHER_BPS) / 10_000, "matcher share");
+        assertEq(_bal(address(this)) - matcherBefore, (lif * MATCHER_BPS) / 10_000, "matcher share");
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
             uint8(LibVaipakam.LoanStatus.Repaid),

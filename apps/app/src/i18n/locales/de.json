@@ -2706,7 +2706,7 @@
       "lenderRentalFee": "Vaipakam behält {{pct}} der von Ihnen verdienten Mietgebühren.",
       "lateFee": "Bei verspäteter Rückzahlung kommen nach dem ersten Tag 1% des ausstehenden Betrags hinzu; der Aufschlag wächst um 0.5% pro Tag und ist bei 5% gedeckelt.",
       "faqQuestion": "Welche Gebühren erhebt Vaipakam?",
-      "faqAnswer": "Vaipakam berechnet auf den geliehenen Betrag eine Kreditinitialisierungsgebühr, die von der Laufzeit des Kredits abhängt: {{basePct}} für eine Laufzeit bis {{baseDays}} Tage, gleichmäßig steigend auf {{yearPct}} bei {{yearDays}} Tagen, und über {{yearDays}} Tage hinaus {{yearPct}} je {{yearDays}} Tage Laufzeit, anteilig. Vaipakam behält {{yieldPct}} der von Ihnen verdienten Zinsen. Verspätete Rückzahlung fügt nach dem ersten Tag 1 % des ausstehenden Betrags hinzu, danach 0,5 % pro Tag, gedeckelt bei 5 %. Netzwerk-Gas ist separat und geht an die Blockchain, nicht an Vaipakam.",
+      "faqAnswer": "Vaipakam berechnet auf den geliehenen Betrag eine Kreditinitialisierungsgebühr, die von der Laufzeit des Kredits abhängt: {{firstPct}} für eine Laufzeit von {{firstDays}} Tagen, bei kürzerer Laufzeit nach Tagen, und über {{firstDays}} Tage hinaus {{firstPct}} plus {{yearPct}} pro Jahr für die weiteren Tage, anteilig. Vaipakam behält {{yieldPct}} der von Ihnen verdienten Zinsen. Verspätete Rückzahlung fügt nach dem ersten Tag 1 % des ausstehenden Betrags hinzu, danach 0,5 % pro Tag, gedeckelt bei 5 %. Netzwerk-Gas ist separat und geht an die Blockchain, nicht an Vaipakam.",
       "faqAnswerGeneric": "Vaipakam erhebt eine Kreditinitiierungsgebühr auf den geliehenen Betrag, die mit der Laufzeit des Kredits steigt, und behält einen Anteil der Zinsen, die ein Kreditgeber verdient. Bei verspäteter Rückzahlung kommen nach dem ersten Tag 1% des ausstehenden Betrags hinzu; der Aufschlag wächst um 0.5% pro Tag und ist bei 5% gedeckelt. Netzwerk-Gas ist separat und geht an die Blockchain, nicht an Vaipakam. Verbinden Sie Ihre Wallet, um die genauen aktuellen Sätze zu sehen."
     },
     "faucet": {
@@ -3076,6 +3076,7 @@
         "LenderIntentIntegratorNamed": "Auto-lend-Integrator benannt",
         "LenderIntentRateTermsSet": "Auto-lend-Zinsbindung festgelegt",
         "IntegratorShareSettled": "Gebührenanteil des Integrators abgerechnet",
+        "MatcherSliceSettled": "Gebührenanteil des Matchers abgerechnet",
         "ReferralShareSettled": "Empfehlungs-Gebührenanteil abgerechnet",
         "InviterBound": "Einladung angenommen",
         "AccountClawedBack": "Guthaben an die Wiederherstellungsadresse übertragen",
@@ -3662,17 +3663,15 @@
       "feesHeading": "Gebühren",
       "treasuryFee": "Treasury-Gebühr",
       "treasuryFeeHint": "Anteil an den Zinsen bei der Abwicklung.",
-      "loanInitiationFee": "Darlehenseröffnungsgebühr, Basissatz",
-      "loanInitiationFeeHint": "Einmalig bei Annahme fällig, für die kürzesten Laufzeiten; bei längerer Laufzeit steigt der Satz.",
-      "lifBaseTerm": "Kreditbereitstellungsgebühr, Basislaufzeit",
-      "lifBaseTermHint": "Die längste Laufzeit, für die der Basissatz gilt.",
-      "lifYearlyRate": "Kreditbereitstellungsgebühr, Jahressatz",
-      "lifYearlyRateHint": "Der Satz am Einjahrespunkt; eine längere Laufzeit zahlt diesen Satz pro Jahr, anteilig. Zwischen Basislaufzeit und Einjahrespunkt steigt der Satz linear.",
-      "lifYearPoint": "Kreditbereitstellungsgebühr, Einjahrespunkt",
-      "lifYearPointHint": "Die Laufzeit, bei der der Jahressatz erreicht wird.",
+      "loanInitiationFee": "Darlehenseröffnungsgebühr, Satz der ersten Periode",
+      "loanInitiationFeeHint": "Einmalig bei Annahme fällig: der Satz für ein Darlehen über die ganze erste Periode. Ein kürzeres Darlehen zahlt ihn tageweise.",
+      "lifFirstPeriod": "Darlehenseröffnungsgebühr, erste Periode",
+      "lifFirstPeriodHint": "Die Tage, die der Satz der ersten Periode abdeckt; ein Darlehen bis zu dieser Laufzeit zahlt ihn tageweise.",
+      "lifYearlyRate": "Darlehenseröffnungsgebühr, Jahressatz",
+      "lifYearlyRateHint": "Nach der ersten Periode tageweise hinzugerechnet: ein längeres Darlehen zahlt den Satz der ersten Periode plus diesen Satz für jedes Jahr nach der ersten Periode, anteilig.",
       "liquidationHandlingFee": "Bearbeitungsgebühr für Liquidation",
       "matcherFee": "Matcher-Gebühr",
-      "matcherFeeHint": "Wird an die Person gezahlt, die einen Abgleich einreicht: dieser Satz auf den Teil der Eröffnungsgebühr über der Treasury-Untergrenze, berechnet auf die Gebühr vor jedem Empfehlungsnachlass. Die eigene Sofortleihe eines Kreditnehmers zahlt nichts.",
+      "matcherFeeHint": "Wird nur an einen Dritten gezahlt, der einen Abgleich einreicht, nie an den Kreditnehmer oder den Kreditgeber des Kredits: dieser Anteil an der Eröffnungsgebühr, die dem Kreditnehmer berechnet wird. Wer ein Angebot selbst annimmt, erhält nichts, ebenso wenig bei der eigenen Sofortleihe eines Kreditnehmers.",
       "riskHeading": "Risiko",
       "maxSlippage": "Maximale Liquidations-Slippage",
       "maxIncentive": "Maximaler Liquidator-Anreiz",
@@ -5374,6 +5373,10 @@
     "VaultOwnBalanceShort": "Ihr eigener Vault-Bestand dieses Assets reicht für diese Zahlung nicht aus. Geld, das für einen Kredit, ein Angebot, eine Reserve oder eine andere Partei gehalten wird, kann nicht zahlen. Fügen Sie Ihrem Vault etwas hinzu oder zahlen Sie aus Ihrer Wallet.",
     "CrossCheckReadingNeeded": "Der Preis dieses Assets hat sich seit einiger Zeit nicht geändert und seine Gegenprüfungsquelle hat keine aktuelle Ablesung zur Bestätigung veröffentlicht, daher gilt der Preis für diesen Schritt nicht als verlässlich. Ein neuer Kredit oder eine Auszahlung wartet auf eine Ablesung; eine Liquidation oder ein Ausfall kann erfolgen, sobald die Stille on-chain angekündigt wurde und eine volle Wartezeit verstrichen ist. Versuchen Sie es in Kürze erneut.",
     "VaultRepayNeedsErc20Loan": "Nur ein Kredit in einem ERC-20-Asset kann aus Ihrem Vault zurückgezahlt werden. Zahlen Sie diesen Kredit aus Ihrer Wallet zurück.",
-    "ExternalUrlBaseInvalid": "Die Link-Basis für Positionstoken wurde abgelehnt. Sie darf nur der App-Ursprung sein: mit https:// beginnen, nur einfache druckbare Zeichen ohne Anführungszeichen, Backslash oder Leerzeichen verwenden und nicht mit einem Schrägstrich enden. Die angezeigte Position ist das erste fehlerhafte Zeichen. Es wurde nichts geändert."
+    "ExternalUrlBaseInvalid": "Die Link-Basis für Positionstoken wurde abgelehnt. Sie darf nur der App-Ursprung sein: mit https:// beginnen, nur einfache druckbare Zeichen ohne Anführungszeichen, Backslash oder Leerzeichen verwenden und nicht mit einem Schrägstrich enden. Die angezeigte Position ist das erste fehlerhafte Zeichen. Es wurde nichts geändert.",
+    "InvalidTreasuryFeeSplit": "Der Anteil des Treasury am Rest der Eröffnungsgebühr muss 25 % bis 75 % betragen, und die Untergrenze des Treasury am Zinsanteil höchstens 5 % und höchstens die Hälfte des geltenden Zinsanteils. Nichts wurde geändert.",
+    "SlicesAboveLimit": "Die Anteile von Vermittler, Integrator und Einladendem an der Eröffnungsgebühr dürfen zusammen höchstens 50 % der berechneten Gebühr betragen, damit der Rest nie unter der Hälfte liegt. Senken Sie zuerst einen anderen Anteil. Nichts wurde geändert.",
+    "InvalidLoanInitiationFee": "Eine Einstellung der Eröffnungsgebühr liegt außerhalb ihrer Grenzen: Der Satz der ersten Periode darf 0 % bis 0,5 % betragen, die erste Periode 7 bis 90 Tage und der Jahressatz danach 0 % bis 2 %. Nichts wurde geändert.",
+    "SliceAboveLimit": "Ein Anteil an der Eröffnungsgebühr darf höchstens 30 % der berechneten Gebühr betragen. Nichts wurde geändert."
   }
 }

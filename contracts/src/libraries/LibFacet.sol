@@ -85,9 +85,9 @@ library LibFacet {
     }
 
     /// @dev #3649 stage 3 — {transferToTreasury} for a fee that feeds the
-    ///      reserve: `basis` names it and its floor's base (built with
-    ///      {LibFeeFloor.initiation}, {LibFeeFloor.interest} or
-    ///      {LibFeeFloor.extension}). The host splits what arrived at the floor
+    ///      reserve: `basis` names it (built with {LibFeeFloor.initiation},
+    ///      {LibFeeFloor.interest} or {LibFeeFloor.extension}). The host
+    ///      splits what arrived between the treasury and the reserve
     ///      ({LibFeeFloor}).
     function transferToTreasury(
         address asset,

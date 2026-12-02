@@ -208,11 +208,10 @@ Two fees, both tiny:
   never from the principal. On a 30-day 8% APR
   loan of 1,000 USDC, the lender receives ~6.58 USDC of interest, of
   which ~0.132 USDC is the Interest Fee at the default rate.
-- **Loan Initiation Fee** — a share of the lending amount set by
-  the loan's term, paid by the borrower at origination:
-  `{liveValue:loanInitiationFeeBps}`% for a term of up to `{liveValue:lifBaseTermDays}` days, rising
-  evenly to `{liveValue:lifYearlyBps}`% at `{liveValue:lifYearDays}` days, and beyond that
-  `{liveValue:lifYearlyBps}`% for every `{liveValue:lifYearDays}` days of term, pro rata.
+- **Loan Initiation Fee** — a share of the lending amount counted per
+  day of the loan's term, paid by the borrower at origination:
+  `{liveValue:loanInitiationFeeBps}`% over the first `{liveValue:lifFirstPeriodDays}` days, by the day,
+  then `{liveValue:lifYearlyBps}`% a year, by the day, for each day after that.
   On the 30-day 1,000 USDC loan above, that's `{liveValue:exampleInitiationFee}` USDC.
 
 Both fees can be **discounted up to `{liveValue:tier4DiscountBps}`%** by holding VPFI in the vault

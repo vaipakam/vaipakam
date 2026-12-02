@@ -71,16 +71,16 @@ export interface MarketingProtocolConfig {
   /** Per-tier discount, BPS, T1..T4. Bundle index 8. */
   tierDiscountBps: [number, number, number, number];
   /**
-   * #3649 — the initiation fee's term rule beyond the base rate, from the
-   * snapshot's LABELLED `values` (`lifBaseTermDays`, `lifYearlyBps`,
-   * `lifYearDays`), which the indexer publishes only when the code that
-   * answered is the facet its deployment records. `null` when the snapshot
-   * does not carry all three (a Diamond that predates the rule, a binding
+   * #4226 — the opening fee's rule beyond the first-period rate, from the
+   * snapshot's LABELLED `values` (`lifFirstPeriodDays`, `lifYearlyBps`),
+   * which the indexer publishes only when the code that answered is the
+   * facet its deployment records. `null` when the snapshot does not carry
+   * both (a Diamond that predates the rule, a binding
    * the indexer could not show, a malformed value): the site then renders
    * the bundled defaults and badges them as such, never the base rate's
    * `published` status.
    */
-  lifTerms: { baseTermDays: number; yearlyBps: number; yearDays: number } | null;
+  lifTerms: { firstPeriodDays: number; yearlyBps: number } | null;
 }
 
 /**
@@ -152,22 +152,21 @@ function asTokenQuad(value: unknown): [number, number, number, number] | null {
 }
 
 /**
- * The three term-rule settings from the snapshot's labelled `values`, or
- * `null` unless all three are present and exact. All three or none: the fee
- * for a term needs every one of them, so one live setting beside two
- * defaults would be a figure no deployment charges.
+ * The rule's two settings from the snapshot's labelled `values`, or `null`
+ * unless both are present and exact. Both or none: the fee for a term needs
+ * each of them, so one live setting beside a default would be a figure no
+ * deployment charges.
  */
 export function decodeLifTerms(values: unknown): MarketingProtocolConfig['lifTerms'] {
   if (typeof values !== 'object' || values === null) return null;
   const v = values as Record<string, unknown>;
-  const baseTermDays = toSafeNumber(asBigInt(v.lifBaseTermDays));
+  const firstPeriodDays = toSafeNumber(asBigInt(v.lifFirstPeriodDays));
   const yearlyBps = toSafeNumber(asBigInt(v.lifYearlyBps));
-  const yearDays = toSafeNumber(asBigInt(v.lifYearDays));
-  if (baseTermDays === null || yearlyBps === null || yearDays === null) return null;
-  // The rule is only defined with the base term before the one-year point;
-  // the contract refuses any other setting, so another shape is malformed.
-  if (baseTermDays < 1 || yearDays <= baseTermDays) return null;
-  return { baseTermDays, yearlyBps, yearDays };
+  if (firstPeriodDays === null || yearlyBps === null) return null;
+  // The rule divides by the first period; the contract refuses a period
+  // under seven days, so a zero is malformed.
+  if (firstPeriodDays < 1) return null;
+  return { firstPeriodDays, yearlyBps };
 }
 
 /** Map a display bundle onto the knobs the docs quote, or `null` if any

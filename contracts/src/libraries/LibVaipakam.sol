@@ -527,43 +527,50 @@ library LibVaipakam {
     uint256 constant MAX_OPEN_OFFERS_PER_WALLET_FLOOR = 5;
     uint256 constant MAX_OPEN_OFFERS_PER_WALLET_CEIL = 1_000;
     uint256 constant LOAN_INITIATION_FEE_BPS = 20; // 0.2% fee deducted from ERC-20 principal at loan initiation (rev-8 fee freeze, #1352; was 10 = 0.1%). Charged once at accept — no post-init reader, so the bump affects new originations only (open loans already paid their LIF)
-    /// @dev #3649 — the loan initiation fee by term (`FeeLevelsDesign.md` §3).
-    ///      A loan of up to {LIF_BASE_TERM_DAYS_DEFAULT} days pays the base
-    ///      rate ({LOAN_INITIATION_FEE_BPS}); from there the rate rises in a
-    ///      straight line to {LIF_YEARLY_BPS_DEFAULT} at {LIF_YEAR_DAYS_DEFAULT}
-    ///      days; a longer loan pays {LIF_YEARLY_BPS_DEFAULT} per year of term,
-    ///      in proportion to its days. Each is a bounded setting
-    ///      (`FeeLevelsFacet.setLoanInitiationFeeTerms`); the rate is read only
+    /// @dev #4226 — the simple opening fee (replaces the #3649 term curve).
+    ///      A loan of `t` days pays, on its principal `P`:
+    ///      - `t <= n`: `P · r1 · t / n` (the first period, by the day);
+    ///      - `t > n`:  `P · (r1 + y · (t − n) / 365)` (the yearly rate by
+    ///        the day after it).
+    ///      Defaults: `r1` {LIF_FIRST_PERIOD_BPS_DEFAULT} (the same figure as
+    ///      {LOAN_INITIATION_FEE_BPS}), `n` {LIF_FIRST_PERIOD_DAYS_DEFAULT},
+    ///      `y` {LIF_YEARLY_BPS_DEFAULT}. Each is a bounded setting
+    ///      (`FeeLevelsFacet.setLoanInitiationFee`); the amount is read only
     ///      through `LibInitiationFee`.
-    uint256 constant LIF_BASE_TERM_DAYS_DEFAULT = 30;
-    uint256 constant LIF_YEARLY_BPS_DEFAULT = 100; // 1% a year (owner decision 2026-11-17)
-    uint256 constant LIF_YEAR_DAYS_DEFAULT = 365;
+    uint256 constant LIF_FIRST_PERIOD_BPS_DEFAULT = LOAN_INITIATION_FEE_BPS;
+    uint256 constant LIF_FIRST_PERIOD_DAYS_DEFAULT = 30;
+    uint256 constant LIF_YEARLY_BPS_DEFAULT = 80; // 0.8% a year (owner decision 2026-12-02, #4226)
+    /// @dev The rule's year, in days. Fixed, not a setting.
+    uint256 constant LIF_YEAR_DAYS = 365;
 
-    /// @dev #3649 stage 3 — the treasury floors' defaults (owner decision
-    ///      2026-11-15, `ShortfallReserveDesign.md` section 8): 0.1% of the
-    ///      principal for the initiation fee, taken once at acceptance, and
-    ///      1% of the interest for the treasury's share of interest.
-    uint256 constant FEE_FLOOR_INITIATION_BPS_DEFAULT = 10;
+    /// @dev #4226 — the split of an initiation fee's remainder, and of an
+    ///      extension's added fee, between the treasury and the reserve
+    ///      (owner decision 2026-12-02): the treasury's part, default 50%, a
+    ///      setting bounded 25% to 75%.
+    uint256 constant FEE_REMAINDER_TREASURY_BPS_DEFAULT = 5_000;
+    uint256 constant FEE_REMAINDER_TREASURY_BPS_MIN = 2_500;
+    uint256 constant FEE_REMAINDER_TREASURY_BPS_MAX = 7_500;
+    /// @dev #3649 stage 3 — the treasury floor on its share of an ERC-20
+    ///      loan's interest: 1% of the interest (owner decision 2026-11-15,
+    ///      `ShortfallReserveDesign.md` section 8).
     uint256 constant FEE_FLOOR_INTEREST_BPS_DEFAULT = 100;
 
-    /// @dev #3682 — the integrator's share of the initiation fee's part above
-    ///      the treasury floor (`IntegratorFeeShareDesign.md` section 3):
-    ///      default 10% (owner decision 2026-11-17), hard ceiling 50%.
-    uint256 constant INTEGRATOR_SHARE_BPS_DEFAULT = 1_000;
-    uint256 constant INTEGRATOR_SHARE_BPS_MAX = 5_000;
-    /// @dev #3682 / #3722 — the per-loan ceiling on the parts taken from the
-    ///      initiation fee's above-floor part (the new user's cut, the
-    ///      matcher's, the integrator's and the inviter's shares together):
-    ///      default 60%, a setting bounded 40% to 70%
-    ///      (`ReferralFeeShareDesign.md` 2.1).
-    uint256 constant FEE_SHARE_CEILING_BPS_DEFAULT = 6_000;
-    uint256 constant FEE_SHARE_CEILING_BPS_MIN = 4_000;
-    uint256 constant FEE_SHARE_CEILING_BPS_MAX = 7_000;
-    /// @dev #3722 — the referral (`ReferralFeeShareDesign.md`): the new user's
-    ///      cut and the inviter's share, each a rate of the initiation fee's
-    ///      above-floor part after the hold discount (default 10% each, owner
-    ///      decision 2026-11-17, a setting bounded 0 to 30%), for the period
-    ///      fixed when the user binds (default 180 days, bounded 30 to 365).
+    /// @dev #4226 — the paid slices of the initiation fee charged (owner
+    ///      decision 2026-12-02): each a fixed rate of the fee the borrower
+    ///      is charged, bounded 0 to 30%, and the three together (matcher,
+    ///      integrator, inviter) at most 50%, so the remainder is never under
+    ///      half of the fee charged. The integrator's default is 20%; the
+    ///      matcher's is {LIF_MATCHER_FEE_BPS}; the inviter's is
+    ///      {REFERRAL_SHARE_BPS_DEFAULT}.
+    uint256 constant INTEGRATOR_SHARE_BPS_DEFAULT = 2_000;
+    uint256 constant FEE_SLICE_BPS_MAX = 3_000;
+    uint256 constant FEE_SLICES_SUM_BPS_MAX = 5_000;
+    /// @dev #3722 / #4226 — the referral (`ReferralFeeShareDesign.md`): the
+    ///      invited borrower's reduction, a rate of the fee after the hold
+    ///      discount, and the inviter's slice, a rate of the fee charged
+    ///      (default 10% each, owner decisions 2026-11-17 and 2026-12-02, a
+    ///      setting bounded 0 to 30%), for the period fixed when the user
+    ///      binds (default 180 days, bounded 30 to 365).
     uint256 constant REFERRAL_CUT_BPS_DEFAULT = 1_000;
     uint256 constant REFERRAL_SHARE_BPS_DEFAULT = 1_000;
     uint256 constant REFERRAL_RATE_BPS_MAX = 3_000;
@@ -635,13 +642,10 @@ library LibVaipakam {
     uint16 constant MAX_OFFER_DURATION_DAYS_DEFAULT = 365;
     uint16 constant MIN_OFFER_DURATION_DAYS_FLOOR = 7;
     uint16 constant MAX_OFFER_DURATION_DAYS_CEIL = 4385; // 12+ years
-    // Matcher fee, in BPS of LIF: when LIF flows to treasury, this
-    // fraction kicks to `msg.sender` of the matching call (whoever
-    // submitted `matchOffers` / `acceptOffer` / preclose-offset /
-    // refinance). 1% of LIF — symbolic on L2s where gas is cheap;
-    // establishes the seam for Phase 2 to dial up if community bots
-    // need stronger incentives.
-    uint256 constant LIF_MATCHER_FEE_BPS = 100;
+    /// @dev #4226 — the matcher's slice of the initiation fee charged, when a
+    ///      matcher made the fill: default 20% (owner decision 2026-12-02), a
+    ///      setting bounded 0 to {FEE_SLICE_BPS_MAX}.
+    uint256 constant LIF_MATCHER_FEE_BPS = 2_000;
 
     /// @dev Auto-pause defaults + bounds (Phase 1 follow-up). Default
     ///      30 min: long enough for human incident-response, short
@@ -1299,7 +1303,7 @@ library LibVaipakam {
     struct ProtocolConfig {
         // ── Packed BPS slot (14 × uint16 = 224 bits; 32 bits of headroom) ──
         uint16 treasuryFeeBps; // 0 ⇒ TREASURY_FEE_BPS (1000)
-        uint16 loanInitiationFeeBps; // 0 ⇒ LOAN_INITIATION_FEE_BPS (20)
+        uint16 retiredLoanInitiationFeeBps; // #4226: the first-period rate lives in `lifTermCfg`; never written or read
         uint16 liquidationHandlingFeeBps; // 0 ⇒ LIQUIDATION_HANDLING_FEE_BPS (200)
         uint16 maxLiquidationSlippageBps; // 0 ⇒ MAX_LIQUIDATION_SLIPPAGE_BPS (600)
         uint16 maxLiquidatorIncentiveBps; // 0 ⇒ MAX_LIQUIDATOR_INCENTIVE_BPS (300)
@@ -1315,14 +1319,10 @@ library LibVaipakam {
         // `setFallbackSplit` never retroactively alter dual-consent offers.
         uint16 fallbackLenderBonusBps; // 0 ⇒ FALLBACK_LENDER_BONUS_BPS (300)
         uint16 fallbackTreasuryBps; // 0 ⇒ FALLBACK_TREASURY_BPS (200)
-        // Range Orders Phase 1: matcher's slice of the LIF that flows
-        // to treasury at match-time (lender-asset path) or at terminal
-        // (VPFI path). 0 ⇒ LIF_MATCHER_FEE_BPS (100 = 1%). Tunable so
-        // governance can dial up to 5-10% if community bot operators
-        // need a stronger incentive to compete (per the design plan's
-        // "Match-fee economics revisit" Phase 2 item). Capped at
-        // MAX_FEE_BPS (50%) by the setter.
-        uint16 lifMatcherFeeBps; // 0 ⇒ LIF_MATCHER_FEE_BPS (100)
+        // Retired by #4226: the matcher's slice now lives in
+        // `feeShareCfg.matcherBps`, beside its set mark. Nothing reads or
+        // writes this slot; it keeps its place in the inline struct.
+        uint16 retiredLifMatcherFeeBps;
         // Partial-liquidation close-factor cap (Phase 2 liquidator
         // hardening, item 2). Governance ceiling on the swap fraction
         // an off-chain keeper can pass to `RiskFacet.triggerPartialLiquidation`.
@@ -2867,7 +2867,7 @@ library LibVaipakam {
         // when set and otherwise `TREASURY_FEE_BPS` (1000 since #3649; 200 under the rev-8 freeze
         // default, #1352) — so resolving a grandfathered loan against it
         // would reprice it at repay from 1% to WHATEVER IS LIVE THEN, in
-        // EITHER DIRECTION. `setFeesConfig` bounds the override only from
+        // EITHER DIRECTION. `setTreasuryFeeBps` bounds the override only from
         // above (`> MAX_FEE_BPS` reverts), so the live knob is any value in
         // 1..5000: 2% on an untuned deploy, up to 50% after a retune, and
         // BELOW the frozen 1% for an override of 1..99. Neither direction is
@@ -3756,23 +3756,28 @@ library LibVaipakam {
         uint256 refPrincipalPrice1e18;
     }
 
-    /// @dev #3649 — the initiation fee's term settings (`FeeLevelsDesign.md`
-    ///      §3). Zero in a field ⇒ its default: `baseTermDays` ⇒
-    ///      {LIF_BASE_TERM_DAYS_DEFAULT}, `yearlyBps` ⇒
-    ///      {LIF_YEARLY_BPS_DEFAULT}, `yearDays` ⇒ {LIF_YEAR_DAYS_DEFAULT}.
+    /// @dev #4226 — the opening fee's three settings, in one slot. While
+    ///      `set` is false every field reads as its default
+    ///      ({LIF_FIRST_PERIOD_BPS_DEFAULT}, {LIF_FIRST_PERIOD_DAYS_DEFAULT},
+    ///      {LIF_YEARLY_BPS_DEFAULT}); once the setter has run, the stored
+    ///      values are the settings, zero included.
     struct LifTermConfig {
-        uint16 baseTermDays;
+        uint16 firstPeriodBps;
+        uint16 firstPeriodDays;
         uint16 yearlyBps;
-        uint16 yearDays;
+        bool set;
     }
 
-    /// @dev #3649 stage 3 — the treasury floors (`ShortfallReserveDesign.md`
-    ///      section 8), in basis points. Zero in a field ⇒ its default:
-    ///      `initiationBps` ⇒ {FEE_FLOOR_INITIATION_BPS_DEFAULT} of the
-    ///      loan's principal, `interestBps` ⇒ {FEE_FLOOR_INTEREST_BPS_DEFAULT}
-    ///      of the interest the treasury's share is taken from.
+    /// @dev #3649 stage 3 / #4226 — the treasury's side of the fees that feed
+    ///      the reserve (`ShortfallReserveDesign.md` section 8), in basis
+    ///      points. Zero in a field ⇒ its default (neither admits zero):
+    ///      `remainderTreasuryBps` ⇒ {FEE_REMAINDER_TREASURY_BPS_DEFAULT}, the
+    ///      treasury's part of an initiation fee's remainder and of an
+    ///      extension's added fee; `interestBps` ⇒
+    ///      {FEE_FLOOR_INTEREST_BPS_DEFAULT} of the interest the treasury's
+    ///      share is taken from.
     struct FeeFloorConfig {
-        uint16 initiationBps;
+        uint16 remainderTreasuryBps;
         uint16 interestBps;
     }
 
@@ -3814,12 +3819,18 @@ library LibVaipakam {
         address[] declared;
     }
 
-    /// @dev #3682 / #3722 — the shared fee-share settings. Zero in a field ⇒
-    ///      its default ({INTEGRATOR_SHARE_BPS_DEFAULT},
-    ///      {FEE_SHARE_CEILING_BPS_DEFAULT}).
+    /// @dev #3682 / #4226 — the matcher's and the integrator's slices of the
+    ///      initiation fee charged, in basis points. A rate counts only once
+    ///      its mark is set, so zero is a settable rate; before that the
+    ///      default applies ({INTEGRATOR_SHARE_BPS_DEFAULT},
+    ///      {LIF_MATCHER_FEE_BPS}). `integratorBps` is the integrator slice:
+    ///      an entry with no rate of its own is paid at it, and no entry is
+    ///      paid above it.
     struct FeeShareConfig {
-        uint16 integratorDefaultBps;
-        uint16 ceilingBps;
+        uint16 integratorBps;
+        uint16 matcherBps;
+        bool integratorSet;
+        bool matcherSet;
     }
 
     /// @dev #3722 — the referral settings. A rate counts only once set
@@ -9109,11 +9120,10 @@ library LibVaipakam {
         ///      any pending top-up. Written only by `LibReadyBalance`.
         ///      Appended — append-only.
         mapping(address => mapping(address => ReadyAsset)) readyAsset;
-        /// @dev #3649 — the initiation fee's term settings beside the base
-        ///      rate (`protocolCfg.loanInitiationFeeBps`). Zero in a field ⇒
-        ///      its default. Written only by
-        ///      `FeeLevelsFacet.setLoanInitiationFeeTerms`; read only through
-        ///      `LibInitiationFee`. Appended — append-only.
+        /// @dev #3649 / #4226 — the opening fee's settings (first-period
+        ///      rate, first-period days, yearly rate). Written only by
+        ///      `FeeLevelsFacet.setLoanInitiationFee`; read only through
+        ///      `LibInitiationFee`.
         LifTermConfig lifTermCfg;
         /// @dev #3669 — per loan, the lender side's settlement leg a token
         ///      refused to deliver, left in the payer's own vault under a lien
@@ -11647,9 +11657,12 @@ library LibVaipakam {
         return v == 0 ? TREASURY_FEE_BPS : uint256(v);
     }
 
+    /// @dev #4226 — the opening fee's first-period rate in force (the rate a
+    ///      loan of the first period's full length pays). Kept as the one
+    ///      read of the "base rate" for the views and the Full tariff's C*.
     function cfgLoanInitiationFeeBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.loanInitiationFeeBps;
-        return v == 0 ? LOAN_INITIATION_FEE_BPS : uint256(v);
+        LifTermConfig storage c = storageSlot().lifTermCfg;
+        return c.set ? uint256(c.firstPeriodBps) : LIF_FIRST_PERIOD_BPS_DEFAULT;
     }
 
     function cfgLiquidationHandlingFeeBps() internal view returns (uint256) {
@@ -11791,13 +11804,12 @@ library LibVaipakam {
         return v == 0 ? FALLBACK_TREASURY_BPS : uint256(v);
     }
 
-    /// @dev Range Orders Phase 1 — matcher's slice of any LIF that
-    ///      flows to treasury, in BPS. Governance-tunable via
-    ///      `FeeLevelsFacet.setLifMatcherFeeBps`; falls back to the
-    ///      LIF_MATCHER_FEE_BPS constant (100 = 1%) when unset.
+    /// @dev #4226 — the matcher's slice of the initiation fee charged, in
+    ///      basis points, default resolved. Set through
+    ///      `FeeLevelsFacet.setLifMatcherFeeBps`; zero is a rate.
     function cfgLifMatcherFeeBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.lifMatcherFeeBps;
-        return v == 0 ? LIF_MATCHER_FEE_BPS : uint256(v);
+        FeeShareConfig storage c = storageSlot().feeShareCfg;
+        return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
     }
 
     /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
@@ -11978,7 +11990,7 @@ library LibVaipakam {
     ///      `LEGACY_TREASURY_FEE_BPS` (100 = 1%), NOT the live knob — the
     ///      #1352 rev-8 fee freeze bumped the live DEFAULT to 200 (2%), and
     ///      falling back to the live knob would retroactively reprice every
-    ///      pre-#957 open loan at repay, in EITHER DIRECTION: `setFeesConfig`
+    ///      pre-#957 open loan at repay, in EITHER DIRECTION: `setTreasuryFeeBps`
     ///      bounds the override only from above, so the live knob is any
     ///      value in 1..`MAX_FEE_BPS`, and an override below 100 would
     ///      reprice a grandfathered loan DOWNWARD. Every caller splits a

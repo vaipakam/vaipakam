@@ -23,7 +23,6 @@ import {
   readAcceptGate,
   readCreatorGate,
   readGraceSeconds,
-  readMatcherTerms,
   readLinkedLoanId,
   readOffer,
   readOfferRouteDead,
@@ -37,7 +36,6 @@ import {
   readWalletFunds,
   tokenAcceptsApproval,
   type AcceptPreview,
-  type MatcherTerms,
   type OfferState,
   type TermsAge,
   type WalletFunds,
@@ -90,8 +88,6 @@ export interface AcceptReview {
   graceSeconds: bigint;
   /** The initiation fee's term rule (#3649). */
   lif: LifTerms;
-  /** The share of the fee paid back to the submitter (bps of the fee). */
-  matcher: MatcherTerms;
   /** The protocol's share of the lender's interest under today's setting
    *  (bps), read for a lender; null for a borrower. */
   protocolShareBps: bigint | null;
@@ -182,7 +178,7 @@ export async function readAcceptReview(
   // otherwise (used, lapsed, cancelled) and it is bound to no loan. Its
   // risk-access gate has its own preview (#3577); a read that fails leaves
   // the gate to the dry run, which the review then says.
-  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, matcher, protocolShareBps, vault, funds, gates, consent, positionFlow, routeDead] =
+  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, protocolShareBps, vault, funds, gates, consent, positionFlow, routeDead] =
     await Promise.all([
       stored ? r<OfferState>((c) => readOfferState(c, diamond, id)) : Promise.resolve<OfferState>('open'),
       readFillPreview(),
@@ -192,7 +188,6 @@ export async function readAcceptReview(
       r<AssetClass>((c) => readAssetClass(c, diamond, offer.collateralAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
       r<LifTerms>((c) => readLifTerms(c, diamond)),
-      r<MatcherTerms>((c) => readMatcherTerms(c, diamond)),
       role === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)) : Promise.resolve(null),
       r<Hex>((c) => readVault(c, diamond, account)),
       r<WalletFunds>((c) => readWalletFunds(c, payAsset, account, diamond)),
@@ -232,7 +227,6 @@ export async function readAcceptReview(
     collateralClass,
     graceSeconds,
     lif,
-    matcher,
     protocolShareBps,
     vault,
     funds,
@@ -444,8 +438,6 @@ export function changedBetween(a: AcceptReview, b: AcceptReview, copy: Pick<Copy
     a.creatorGate !== b.creatorGate ||
     a.graceSeconds !== b.graceSeconds ||
     !sameLifTerms(a.lif, b.lif) ||
-    a.matcher.bps !== b.matcher.bps ||
-    a.matcher.floorBps !== b.matcher.floorBps ||
     a.protocolShareBps !== b.protocolShareBps
   )
     return copy.text('accept.changedClass');

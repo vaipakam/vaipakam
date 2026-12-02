@@ -178,11 +178,11 @@ contract PositiveFlowsGapFillers is Test {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // (B) Loan initiation fee — exact 0.1% deduction from principal
+    // (B) Loan initiation fee — exact 0.2% deduction from principal
     // ─────────────────────────────────────────────────────────────────────
 
-    /// @notice Confirms the initiation fee (`LOAN_INITIATION_FEE_BPS = 10`,
-    ///         == 0.1%) actually lands on the treasury and the borrower
+    /// @notice Confirms the initiation fee (`LOAN_INITIATION_FEE_BPS = 20`,
+    ///         == 0.2% for a 30-day loan) actually lands on the treasury and the borrower
     ///         receives `principal - fee`. Guards against silently-changed
     ///         constants or a drift in the fee transfer path.
     function test_Positive_LoanInitiationFee_ExactDeduction() public {
@@ -193,46 +193,27 @@ contract PositiveFlowsGapFillers is Test {
         uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
 
         uint256 expectedFee = (PRINCIPAL * LOAN_INITIATION_FEE_BPS) / BASIS_POINTS;
-        // #1352 HoldOnly LIF — the charge now runs inside the internal
-        // `chargeBorrowerLifAndDeliver` cross-facet call, but the matcher
-        // recipient is resolved correctly: this is the signed-offer fill path,
-        // so the fill's carried taker (the borrower) is the matcher and receives
-        // the 1% kickback (the diamond `msg.sender` inside the cross-facet call
-        // is NOT used here). No borrower hold-tier consent in this fixture ⇒
-        // full (undiscounted) LIF. Net: principal − 99% of LIF (treasury
-        // share); the 1% matcher cut kicks back to the acceptor (borrower).
-        // #3649 stage 3 — the matcher's share is sized above the treasury
-        // floor (0.1% of the principal, rounded up).
-        uint256 expectedMatcherCut = (
-            (expectedFee - (PRINCIPAL * LibVaipakam.FEE_FLOOR_INITIATION_BPS_DEFAULT + BASIS_POINTS - 1) / BASIS_POINTS)
-                * LibVaipakam.LIF_MATCHER_FEE_BPS
-        ) / BASIS_POINTS;
-        uint256 expectedTreasuryCut = expectedFee - expectedMatcherCut;
-        uint256 expectedBorrowerCredit =
-            PRINCIPAL - expectedTreasuryCut; // includes their matcher kickback
+        // #4226 — the signed-offer fill path makes the acceptor (the
+        // borrower) the one who made the fill, and a party to the loan is
+        // paid no matcher slice. No hold-tier consent and no inviter in this
+        // fixture, so the whole (undiscounted) fee is the treasury leg.
+        uint256 expectedTreasuryCut = expectedFee;
+        uint256 expectedBorrowerCredit = PRINCIPAL - expectedFee;
 
-        // Borrower wallet credit is principal minus the treasury share
-        // (the matcher cut comes back to them as the signed-offer acceptor).
         // #3205 part 2 — the net principal lands in the borrower's vault as
-        // free money (the matcher kickback still pays the wallet); the
-        // borrower withdraws it, as the app does.
+        // free money; the borrower withdraws it, as the app does.
         LibTestPayout.withdrawAllFree(address(diamond), borrower);
         uint256 borrowerUsdcAfter = IERC20(mockUsdc).balanceOf(borrower);
         assertEq(
             borrowerUsdcAfter - borrowerUsdcBefore,
             expectedBorrowerCredit,
-            "borrower credit != principal - 99% of LIF (1% kicks back to acceptor)"
+            "borrower credit != principal - LIF"
         );
 
-        // Treasury (the diamond itself in this test) retains only the
-        // 99% treasury share of LIF.
+        // Treasury (the diamond itself in this test) retains the whole fee.
         uint256 treasuryBalAfter = IERC20(mockUsdc).balanceOf(address(diamond));
         uint256 netRetained = treasuryBalAfter - treasuryBalBefore;
-        assertEq(
-            netRetained,
-            expectedTreasuryCut,
-            "treasury net-retained != 99% of LIF (1% kickback to matcher)"
-        );
+        assertEq(netRetained, expectedTreasuryCut, "treasury net-retained != LIF");
 
         // Loan record captures the full principal (pre-fee) as the
         // outstanding debt — the borrower repays the full amount.

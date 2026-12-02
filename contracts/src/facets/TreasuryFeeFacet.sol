@@ -64,11 +64,11 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *      fee they charge reverts `FunctionDoesNotExist` at the self-call (a hard
  *      revert, never a silently skipped fee).
  *
- *      THE FLOOR SPLIT (#3649 stage 3, `ShortfallReserveDesign.md` section
- *      8): each leg names what the fee is and the floor's base
- *      ({ITreasuryFeeHost.FeeBasis}), and the split of what ARRIVED runs here, once, by
- *      {LibFeeFloor}: the treasury's part up to the floor, the reserve's part
- *      above it. No reserve is named yet, so both parts go to the treasury;
+ *      THE SPLIT (#3649 stage 3, #4226, `ShortfallReserveDesign.md` section
+ *      8): each leg names what the fee is ({ITreasuryFeeHost.FeeBasis}), and
+ *      the split of what ARRIVED runs here, once, by {LibFeeFloor}: an
+ *      initiation remainder or an extension's fee at the treasury's part of
+ *      the remainder, an interest share at its floor. No reserve is named yet, so both parts go to the treasury;
  *      the split is stated by {ITreasuryFeeHost.TreasuryFeeSplit} and the
  *      reserve's part counted per asset in
  *      `Storage.reservePartHeldByTreasury`, so the amount owed to a reserve
@@ -131,7 +131,7 @@ contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
         return LibVaipakam.storageSlot().reservePartHeldByTreasury[asset];
     }
 
-    /// @dev Split what arrived of a reserve-feeding fee at its floor, count
+    /// @dev Split what arrived of a reserve-feeding fee ({LibFeeFloor}), count
     ///      the reserve's part the treasury now holds, and state both parts.
     ///      A fee the treasury keeps whole is not split.
     function _split(address asset, uint256 arrived, FeeBasis calldata basis) private {

@@ -1271,7 +1271,7 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 20;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(250, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
         _expectFillRevert(
             o,
             _noAuth(),
@@ -1280,7 +1280,7 @@ contract SignedOfferBookTest is SetupTest {
         _assertCode(
             _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, "preview"
         );
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         assertGt(_fill(o, _noAuth()), 0, "cap at the live fee fills");
     }
 
@@ -1290,7 +1290,7 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 0;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         _expectFillRevert(
             o,
             _noAuth(),

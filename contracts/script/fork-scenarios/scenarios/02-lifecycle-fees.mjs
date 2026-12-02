@@ -8,7 +8,7 @@
  * repay leaves standing until the borrower claims.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, approveDiamond, createOffer, acceptOffer, delta, expectPosition, lifSplit, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, STATUS, approveDiamond, createOffer, acceptOffer, delta, expectPosition, lifSplit, lifStampBps, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { cannotContinue, check, expectEq, expectLedger } from '../lib/report.mjs';
 
@@ -65,20 +65,20 @@ export async function run() {
   const fees = await liveFees();
   const liveMinHf = await read(ABIS.risk, 'getMinHealthFactor');
   expectEq('A2.3', 'the treasury fee bps is STAMPED per loan, at the live configured value', loan.treasuryFeeBpsAtInit, fees.treasuryFeeBps);
-  expectEq('A2.4', 'the loan-initiation fee bps is STAMPED per loan, at the live configured value', loan.loanInitiationFeeBpsAtInit, fees.lifBps);
+  expectEq('A2.4', 'the loan-initiation fee bps is STAMPED per loan, at the live configured value', loan.loanInitiationFeeBpsAtInit, lifStampBps(loan.durationDays, fees));
   expectEq('A2.5', 'the minimum health factor is STAMPED per loan, at the live configured floor', loan.minHealthFactorAtInit, liveMinHf);
 
-  const { lif, toMatcher, toTreasury: lifToTreasury } = lifSplit(PRINCIPAL, loan.loanInitiationFeeBpsAtInit, fees.matcherBps);
+  const { lif, toTreasury: lifToTreasury } = lifSplit(PRINCIPAL, loan.durationDays, fees);
   const toTreasury = afterAccept['lending.treasury'] - afterCreate['lending.treasury'];
-  expectEq('A2.6', 'the LIF is charged in the LENDING asset and, net of the matcher share, reaches the treasury',
-    toTreasury, lifToTreasury, `LIF=${f18(lif)} at ${loan.loanInitiationFeeBpsAtInit}bps, matcher share ${fees.matcherBps}bps of it`);
+  expectEq('A2.6', 'the LIF is charged in the LENDING asset and, with no matcher slice on a direct accept, reaches the treasury whole',
+    toTreasury, lifToTreasury, `LIF=${f18(lif)} for ${loan.durationDays} days`);
   const toBorrower = afterAccept['lending.borrowerEOA'] - afterCreate['lending.borrowerEOA'];
   expectEq('A2.7', 'the borrower receives principal net of the LIF, in their WALLET not their vault',
-    toBorrower, PRINCIPAL - lif + toMatcher, 'the borrower was the accept caller, so the matcher share returns to them');
-  expectLedger('A2.7b', 'the accept moves exactly: escrow → borrower wallet net of the LIF, the LIF net of the matcher share to the treasury, the collateral into the borrower\'s own vault',
+    toBorrower, PRINCIPAL - lif, 'the borrower was the accept caller, a party to the loan, so no matcher slice is paid');
+  expectLedger('A2.7b', 'the accept moves exactly: escrow → borrower wallet net of the LIF, the whole LIF to the treasury, the collateral into the borrower\'s own vault',
     afterCreate, afterAccept, {
       'lending.lenderVault': -PRINCIPAL,
-      'lending.borrowerEOA': PRINCIPAL - lif + toMatcher,
+      'lending.borrowerEOA': PRINCIPAL - lif,
       'lending.treasury': lifToTreasury,
       'collateral.borrowerEOA': -COLLATERAL,
       'collateral.borrowerVault': COLLATERAL,

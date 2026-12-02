@@ -5,6 +5,26 @@
 **Rates changed 2026-11-17 (owner decision):** the new user's cut and the inviter's share are each 10% of the above-floor part, in place of 20%, together with the higher fee levels of `FeeLevelsDesign.md`. The same day the owner decided against a value cap per new wallet and against identity checks (sections 5 and 9).
 **Related:** `IntegratorFeeShareDesign.md` (#3682, #3720), `FeeLevelsDesign.md` (#3649), `ShortfallReserveDesign.md` (#3641, the treasury floor). This replaces the deferred referral half of `VpfiUsagePerksAndReferralDesign.md`, which paid in fee credits.
 
+> **Superseded by #4226 (owner decision 2026-12-02)** where this design sizes any amount on the initiation fee's part above the treasury floor or applies a per-loan ceiling or an order of reduction. Now the opening fee is counted per day (a first-period rate by the day up
+> to a first period, then a yearly rate added by the day past it; defaults
+> 0.2%, 30 days, 0.8%), and it is divided in fixed slices of the fee the
+> borrower is charged (after the holder's discount and the invited
+> reduction): the matcher 20% when a third party made the fill, a named
+> integrator 20%, the inviter 10% during the referral period, and the
+> remainder, never under half of the fee charged, half to the treasury and
+> half to the reserve (the treasury's part bounded 25% to 75%). An invited
+> borrower is charged 10% less (bounded 0 to 30%). Each slice is bounded 0
+> to 30% and the three together at most 50%, checked by every setter; no
+> slice depends on another, and a slice with no payee, refused or
+> undelivered stays in the remainder. Nothing goes to a party to the loan
+> or to a flagged wallet, so a direct accept pays no matcher slice. An
+> extension's added fee carries no slices and is split like a remainder.
+> The 0.1% principal floor on the opening fee, the part above it, the
+> per-loan ceiling and the order of reduction are removed. The treasury's
+> floor on the interest share is unchanged.
+> For this design: the invited reduction is 10% of the fee, and the inviter's share is 10% of the fee charged after it ($10,000 for 30 days: charged $18, inviter $1.80). Sections 2 and 2.1 are replaced by this rule; the binding, the period, the payment, the page and the self-invitation analysis stand.
+
+
 ## 1. What is offered
 
 Any user may invite a new user with a link that carries the inviter's wallet address. When the new user binds that inviter on-chain, then **for the first 180 days**:

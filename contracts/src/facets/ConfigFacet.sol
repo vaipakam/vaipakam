@@ -6,7 +6,6 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 
 /**
@@ -56,7 +55,9 @@ contract ConfigFacet is DiamondAccessControl {
 
     /// ─── Events ─────────────────────────────────────────────────────
     /// @custom:event-category informational/config
-    event FeesConfigSet(uint16 treasuryFeeBps, uint16 loanInitiationFeeBps);
+    /// @notice #4226 — the treasury's share of interest changed, from the old
+    ///         share in force to the new one (defaults resolved).
+    event TreasuryFeeBpsSet(address indexed by, uint256 oldBps, uint256 newBps);
     /// @custom:event-category informational/config
     event LiquidationConfigSet(
         uint16 handlingFeeBps,
@@ -106,7 +107,7 @@ contract ConfigFacet is DiamondAccessControl {
     //
     // ─── Operator reference (read in CHANGELOG / runbook before tuning) ───
     //   MAX_FEE_BPS       = 5_000 (50%) — ceiling for treasuryFeeBps,
-    //                        loanInitiationFeeBps, liquidationHandlingFeeBps,
+    //                        liquidationHandlingFeeBps,
     //                        and rentalBufferBps. Any value above this
     //                        reverts InvalidFeeBps / InvalidRentalBufferBps.
     //   MAX_SLIPPAGE_BPS  = 2_500 (25%) — ceiling for maxLiquidationSlippageBps
@@ -160,41 +161,29 @@ contract ConfigFacet is DiamondAccessControl {
     /// ─── Setters ────────────────────────────────────────────────────
 
     /**
-     * @notice Update the two protocol fees in one atomic call.
-     * @param treasuryFeeBps       Fee on lender interest (defaults to 1000 ≡ 10%; #3649, owner decision 2026-11-17).
-     * @param loanInitiationFeeBps The initiation fee's BASE rate, for a loan up to the
-     *                             base term (defaults to 20 ≡ 0.2%); longer terms pay
-     *                             more ({LibInitiationFee}, #3649). At most the yearly rate.
-     * @dev ADMIN_ROLE-only. Pass `0` for either field to reset it to the
-     *      library default. Both values are capped at {MAX_FEE_BPS}.
+     * @notice Set the treasury's share of lender interest.
+     * @param treasuryFeeBps The share (defaults to 1000 ≡ 10%; #3649, owner
+     *                       decision 2026-11-17). Pass `0` to reset it to the
+     *                       default. At most {MAX_FEE_BPS}, and at least
+     *                       twice the interest floor in force (the half rule,
+     *                       `ShortfallReserveDesign` section 8).
+     * @dev ADMIN_ROLE-only. #4226 — the opening fee's rate is no longer set
+     *      here: `FeeLevelsFacet.setLoanInitiationFee` sets all three of its
+     *      settings, so each setting has one writer.
      */
-    function setFeesConfig(uint16 treasuryFeeBps, uint16 loanInitiationFeeBps)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
+    function setTreasuryFeeBps(uint16 treasuryFeeBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
         if (treasuryFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(treasuryFeeBps, MAX_FEE_BPS);
-        if (loanInitiationFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(loanInitiationFeeBps, MAX_FEE_BPS);
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.treasuryFeeBps = treasuryFeeBps;
-        c.loanInitiationFeeBps = loanInitiationFeeBps;
-        // #3649 — the base rate is the short-loan end of the term schedule; it
-        // may not exceed the yearly rate, or the fee would fall with the term.
-        (uint256 base, , uint256 yearly, ) = LibInitiationFee.terms();
-        if (base > yearly) revert InvalidFeeBps(base, yearly);
-        // #3649 stage 3 — each fee stays at least twice its treasury floor,
-        // so the part above the floor never closes (`ShortfallReserveDesign`
-        // section 8, the half rule; `FeeLevelsFacet.setTreasuryFeeFloors`
-        // holds the other direction).
-        (uint256 initiationFloor, uint256 interestFloor) = LibFeeFloor.floorsBps();
-        if (base < 2 * initiationFloor) revert InvalidFeeBps(base, 2 * initiationFloor);
+        uint256 oldBps = LibVaipakam.cfgTreasuryFeeBps();
+        LibVaipakam.storageSlot().protocolCfg.treasuryFeeBps = treasuryFeeBps;
+        (, uint256 interestFloor) = LibFeeFloor.settings();
         uint256 share = LibVaipakam.cfgTreasuryFeeBps();
         if (share < 2 * interestFloor) revert InvalidFeeBps(share, 2 * interestFloor);
-        emit FeesConfigSet(treasuryFeeBps, loanInitiationFeeBps);
+        emit TreasuryFeeBpsSet(msg.sender, oldBps, share);
     }
 
     // #3722 — `setLifMatcherFeeBps` (and its `LifMatcherFeeBpsSet` event)
-    // moved to FeeLevelsFacet, beside the per-loan ceiling the matcher's rate
-    // is checked against. `getLifMatcherFeeBps` stays here.
+    // moved to FeeLevelsFacet, beside the other fee slices it is checked
+    // against (#4226). `getLifMatcherFeeBps` stays here.
 
     // ── T-086 step 6 — prepay-listing buffer knob ───────────────────────
 
@@ -2172,8 +2161,8 @@ contract ConfigFacet is DiamondAccessControl {
         return LibVaipakam.cfgLoanInitiationFeeBps();
     }
 
-    /// @notice Single-field getter for the LIF matcher fee (1% kickback
-    ///         to the matcher on each successful match).
+    /// @notice The matcher's slice of the initiation fee charged, in basis
+    ///         points (#4226, default 20%).
     function getLifMatcherFeeBps() external view returns (uint256) {
         return LibVaipakam.cfgLifMatcherFeeBps();
     }
@@ -2305,10 +2294,10 @@ contract ConfigFacet is DiamondAccessControl {
             // range master flags that sat beside it were retired in #2812:
             // ranged offers are always on.
             bool partialFillEnabled,
-            // Matcher's slice of the LIF kickback (BPS).
-            // Governance-tunable via `setLifMatcherFeeBps`; default
-            // 100 (1%). Frontend uses this to render bot-economics
-            // copy on the matcher dashboard.
+            // The matcher's slice of the opening fee charged (BPS,
+            // #4226). Set by `FeeLevelsFacet.setLifMatcherFeeBps`
+            // within 0 to 30%; default 2000 (20%). Paid only to a
+            // third party that made the fill.
             uint256 lifMatcherFeeBps,
             // Auto-pause window duration (seconds). Governance-tunable
             // via `setAutoPauseDurationSeconds` within [5min, 2h];

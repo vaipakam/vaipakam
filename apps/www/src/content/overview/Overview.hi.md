@@ -216,10 +216,9 @@ accept नहीं करने देगा।
   के 30-day 8% APR loan पर lender ~6.58 USDC interest कमाता है,
   जिसमें से ~0.132 USDC default rate पर ब्याज शुल्क है।
 - **Loan Initiation Fee** — lending amount का हिस्सा, जो loan की
-  अवधि से तय होता है, origination पर borrower द्वारा paid: `{liveValue:lifBaseTermDays}`
-  दिन तक की अवधि के लिए `{liveValue:loanInitiationFeeBps}`%, फिर `{liveValue:lifYearDays}` दिन पर
-  `{liveValue:lifYearlyBps}`% तक समान रूप से बढ़ती है, और उसके बाद अवधि के हर
-  `{liveValue:lifYearDays}` दिन के लिए `{liveValue:lifYearlyBps}`%, अनुपात में। ऊपर के 30-दिन
+  अवधि के हर दिन के हिसाब से गिना जाता है, origination पर borrower द्वारा paid: पहले
+  `{liveValue:lifFirstPeriodDays}` दिनों पर `{liveValue:loanInitiationFeeBps}`%, प्रतिदिन के हिसाब से, फिर उसके बाद
+  के हर दिन के लिए `{liveValue:lifYearlyBps}`% सालाना, प्रतिदिन के हिसाब से। ऊपर के 30-दिन
   1,000 USDC loan पर यह `{liveValue:exampleInitiationFee}` USDC है।
 
 दोनों fees को vault में VPFI hold करके **`{liveValue:tier4DiscountBps}`%

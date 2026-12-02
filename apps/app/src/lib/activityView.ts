@@ -330,6 +330,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LenderIntentIntegratorNamed: { label: 'Auto-lend integrator named', category: 'loan-modify', priority: 40 },
   LenderIntentRateTermsSet: { label: 'Auto-lend rate link set', category: 'loan-modify', priority: 40 },
   IntegratorShareSettled: { label: 'Integrator fee share settled', category: 'loan-open', priority: 15 },
+  MatcherSliceSettled: { label: 'Matcher fee share settled', category: 'loan-open', priority: 15 },
   ReferralShareSettled: { label: 'Referral fee share settled', category: 'loan-open', priority: 15 },
   InviterBound: { label: 'Invitation accepted', category: 'other', priority: 40 },
   AccountClawedBack: { label: 'Balance moved to the recovery address', category: 'other', priority: 60 },
