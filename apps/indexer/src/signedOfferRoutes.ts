@@ -762,6 +762,22 @@ export async function handleSignedOfferPost(
       .first<{ status: string }>();
     if (existing) {
       if (existing.status === 'active') {
+        // A contract account's signature can stop passing EIP-1271 while the
+        // order stands (a Safe that changed its owners, say), and the maker
+        // re-posts the same order with a fresh one. That fresh signature has
+        // just passed the same check the contracts run, so it replaces the
+        // stored one; nothing else on the row changes. An ordinary wallet's
+        // signature is never replaced: its stored one cannot stop working,
+        // and a second encoding of it is not guaranteed to be one the
+        // contracts accept.
+        if (verdict.via === 'chain') {
+          await env.DB.prepare(
+            `UPDATE signed_offers SET signature = ?
+              WHERE chain_id = ? AND order_hash = ? AND status = 'active' AND signature <> ?`,
+          )
+            .bind(signature, chainId, orderHash, signature)
+            .run();
+        }
         return accepted(200);
       }
       // Terminal re-post (Codex #1145 r2): the chain ledger is monotonic —

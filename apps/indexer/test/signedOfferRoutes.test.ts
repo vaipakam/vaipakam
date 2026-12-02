@@ -1373,6 +1373,30 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
     });
   });
 
+  it('replaces the stored signature of an active order when a contract account re-posts a fresh one', async () => {
+    stubRpc({ nonceUsed: false, filled: 300n });
+    const { env, db } = makeChainEnv();
+    const order = rangedPartialOrder({ signer: SMART });
+    const postWith = (signature: string) =>
+      handleSignedOfferPost(
+        new Request('http://indexer.test/signed-offers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+        }),
+        env,
+        async () => true,
+        async () => true,
+      );
+    expect((await postWith(`0x${'11'.repeat(65)}`)).status).toBe(201);
+    const fresh = `0x${'22'.repeat(80)}`;
+    expect((await postWith(fresh)).status).toBe(200);
+    // The signature moved; the fill ledger and status did not.
+    expect(
+      db.prepare(`SELECT signature, status, filled_amount FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order)),
+    ).toEqual({ signature: fresh, status: 'active', filled_amount: '300' });
+  });
+
   it('never calls the chain for an ordinary wallet signature', async () => {
     let calls = 0;
     const env = makeEnv('active');
