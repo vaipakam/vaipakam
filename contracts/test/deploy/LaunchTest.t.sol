@@ -1178,11 +1178,21 @@ contract LaunchTest is Test {
         launcher.launch(diamond, _d(registry), address(0), admin, ADMIN_KEY);
     }
 
+    /// @dev The price guard refuses a feed of the wrong shape when it is set
+    ///      (#4003), so a feed that answers well is set and then takes the
+    ///      broken body: the launch check is what finds a feed that broke
+    ///      after it was set.
+    function _setEthFeedThenBreak(address broken) internal {
+        address feed = address(new LaunchFeedStub());
+        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, feed);
+        vm.etch(feed, broken.code);
+    }
+
     function test_Testnet_RefusesAFeedWithoutDecimals() public {
         vm.chainId(84532);
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
-        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchDecimalLessFeed()));
+        _setEthFeedThenBreak(address(new LaunchDecimalLessFeed()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(address(new LaunchAdapterStub()));
         vm.stopPrank();
@@ -1194,7 +1204,7 @@ contract LaunchTest is Test {
         vm.chainId(84532);
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
-        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchWideRoundFeed()));
+        _setEthFeedThenBreak(address(new LaunchWideRoundFeed()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(address(new LaunchAdapterStub()));
         vm.stopPrank();
@@ -1236,7 +1246,7 @@ contract LaunchTest is Test {
         vm.chainId(84532);
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
-        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchCodeStub()));
+        _setEthFeedThenBreak(address(new LaunchCodeStub()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(address(new LaunchAdapterStub()));
         vm.stopPrank();

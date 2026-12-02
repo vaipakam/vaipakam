@@ -303,6 +303,22 @@ library LibProtectedAccount {
         return PositionExit(abi.decode(_viaHost(abi.encodeWithSignature("positionExitOf(address)", account)), (uint8)));
     }
 
+    /// @notice The lock generation of `account`, read through its host
+    ///         ({lockGenerationLocal}).
+    function lockGeneration(address account) internal view returns (uint256) {
+        return abi.decode(_viaHost(abi.encodeWithSignature("lockGenerationOf(address)", account)), (uint256));
+    }
+
+    /// @notice #3790 K2 / #3900 — one number for "has `account` been locked
+    ///         since": the PositionNFT holder-lock epoch (rises on every
+    ///         holder lock) plus the protected vault's lock count (rises on
+    ///         every LOCK of the vault). Both only ever rise, so the sum does.
+    ///         A setting stamped with it ends at the next lock of either kind,
+    ///         and nothing revives it.
+    function lockGenerationLocal(address account) internal view returns (uint256) {
+        return LibPositionNFT.lockEpochOf(account) + uint256(core(account).lockCount);
+    }
+
     /// @notice Refuses, by name ({PositionNftsLocked}), a step that would move
     ///         `holder`'s positions or the collateral behind them out of its
     ///         reach while they are {PositionExit.Held}: a retired account, a

@@ -13,6 +13,10 @@ import {ERC20Mock} from "./ERC20Mock.sol";
  *           nothing, instead of reverting.
  *         - REBASE: {rebase} moves a holder's balance up or down with no
  *           transfer, the way a rebasing token changes balances in place.
+ *         - GAS BURN: a transfer to an address set by {setGasBurn} spends
+ *           that much gas first (all it is given, when the figure is
+ *           larger), the way a hostile token can leave a caller's later
+ *           work without gas.
  *         Mints are never blocked, so a fixture can always fund a party.
  *
  * @dev    It only APPENDS state to {ERC20Mock}, so a test can `vm.etch` its
@@ -27,6 +31,9 @@ contract WeirdERC20Mock is ERC20Mock {
     /// @notice While set, `transfer` / `transferFrom` return false and move nothing.
     bool public returnsFalse;
 
+    /// @notice Gas a transfer to the address spends before it moves.
+    mapping(address => uint256) public gasBurn;
+
     error AddressFrozen(address who);
     error TokenPaused();
 
@@ -36,6 +43,10 @@ contract WeirdERC20Mock is ERC20Mock {
 
     function setFrozen(address who, bool v) external {
         frozen[who] = v;
+    }
+
+    function setGasBurn(address to, uint256 gasToBurn) external {
+        gasBurn[to] = gasToBurn;
     }
 
     function setPaused(bool v) external {
@@ -75,6 +86,11 @@ contract WeirdERC20Mock is ERC20Mock {
             if (paused) revert TokenPaused();
             if (frozen[from]) revert AddressFrozen(from);
             if (frozen[to]) revert AddressFrozen(to);
+            uint256 burn = gasBurn[to];
+            if (burn != 0) {
+                uint256 start = gasleft();
+                while (start - gasleft() < burn) {}
+            }
         }
         super._update(from, to, value);
     }

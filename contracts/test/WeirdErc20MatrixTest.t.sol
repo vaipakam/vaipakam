@@ -345,6 +345,50 @@ contract WeirdErc20MatrixTest is SetupTest {
         assertEq(_bal(mockERC20, bVault), 0, "nothing left in the borrower's vault");
     }
 
+    /// @notice A GAS-BURNING token on the treasury leg (security read of
+    ///         #4003). The settlement attempt has a fixed budget, and the move
+    ///         to the treasury is followed by the share's valuation, a price
+    ///         read with its own fixed headroom. A token that spends that
+    ///         headroom in its transfer leaves the valuation short, so the
+    ///         attempt fails. The share must park, never vanish: the
+    ///         repayment completes, the share waits liened in the borrower's
+    ///         vault, and anyone releases it once the token behaves.
+    function test_GasBurn_Treasury_RepayParksShareThenReleases() public {
+        _gasBurnTreasuryCell(500_000);
+    }
+
+    /// @notice The same token spending everything the attempt is given.
+    function test_GasBurnAll_Treasury_RepayParksShareThenReleases() public {
+        _gasBurnTreasuryCell(type(uint64).max);
+    }
+
+    function _gasBurnTreasuryCell(uint256 burn) internal {
+        _scaffold(true);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.interestRateBps = 1_000;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        vm.warp(block.timestamp + 10 days);
+        address treasury = AdminFacet(address(diamond)).getTreasury();
+        address bVault = _vault(borrower);
+        WeirdERC20Mock w = _weird(mockERC20);
+        w.setGasBurn(treasury, burn);
+
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan{gas: 30_000_000}(LOAN);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "the repayment completed");
+        (uint256 parked,) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        assertGt(parked, 0, "the treasury share parked");
+        assertEq(_bal(mockERC20, bVault), parked, "it waits in the borrower's vault");
+
+        w.setGasBurn(treasury, 0);
+        uint256 before = _bal(mockERC20, treasury);
+        vm.prank(makeAddr("anyone"));
+        SettlementLegFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        assertEq(_bal(mockERC20, treasury) - before, parked, "the treasury received all of it");
+        (uint256 left,) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        assertEq(left, 0, "row cleared");
+    }
+
     // -- Paused: every path refuses, and resumes on unpause ------------------
 
     function test_Paused_RepayRefusedThenResumes() public {

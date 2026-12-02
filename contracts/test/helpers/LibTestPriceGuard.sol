@@ -8,6 +8,7 @@ import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {OracleAdminFacet} from "../../src/facets/OracleAdminFacet.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 import {MockProtocolRegistry} from "../mocks/MockProtocolRegistry.sol";
+import {PriceSourceShapeStub} from "../mocks/PriceSourceShapeStub.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {Vm} from "forge-std/Vm.sol";
 
@@ -99,9 +100,9 @@ library LibTestPriceGuard {
     }
 
     /// @notice {set} for an address-valued entry with no subject. A mock
-    ///         address with no code gets a one-byte body first: the guard
-    ///         refuses a config address without code, and a suite's feeds are
-    ///         `vm.mockCall` targets.
+    ///         address with no code gets a well-shaped stub body first: the
+    ///         guard refuses a config address without code or with a reply
+    ///         of another shape, and a suite's feeds are `vm.mockCall` targets.
     function setAddress(address diamond, PriceGuardState.Kind kind, address value) internal {
         _code(value);
         set(diamond, kind, bytes32(0), bytes32(uint256(uint160(value))));
@@ -137,8 +138,16 @@ library LibTestPriceGuard {
         set(diamond, PriceGuardState.Kind.AssetDirectFeed, bytes32(uint256(uint160(asset))), bytes32(uint256(uint160(feed))));
     }
 
+    /// @notice Give a mocked source address a well-shaped body: the guard's
+    ///         setter probe refuses a source that answers in another shape
+    ///         (#4003), and a suite's `vm.mockCall` answers win over it.
+    function etchShapeStub(address a) internal {
+        vm.etch(a, type(PriceSourceShapeStub).runtimeCode);
+    }
+
     function _code(address a) private {
-        if (a != address(0) && a.code.length == 0) vm.etch(a, hex"00");
+        // A `vm.mockCall` target carries a one-byte body of its own.
+        if (a != address(0) && (a.code.length == 0 || keccak256(a.code) == keccak256(hex"00"))) etchShapeStub(a);
     }
 
     /// @notice The three registry selectors, for a hand-built suite Diamond

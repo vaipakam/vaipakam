@@ -42,6 +42,7 @@ import {AddCollateralFacet} from "../../src/facets/AddCollateralFacet.sol";
 import {DiamondCutFacet} from "../../src/facets/DiamondCutFacet.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {FallbackCustodyFacet} from "../../src/facets/FallbackCustodyFacet.sol";
+import {ConsolidationFacet} from "../../src/facets/ConsolidationFacet.sol";
 import {SwapAttemptFacet} from "../../src/facets/SwapAttemptFacet.sol";
 import {TreasuryFeeFacet} from "../../src/facets/TreasuryFeeFacet.sol";
 import {NumeraireValueFacet} from "../../src/facets/NumeraireValueFacet.sol";
@@ -160,7 +161,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](34);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](35);
         // #1503 item 12 — the reward-migration hook is ATOMIC with the sale
         // settlement now, so `transferLenderRewardEntry` must resolve here;
         // unrouted it would bubble as the deploy-drift failure and revert
@@ -304,6 +305,13 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
             facetAddress: ArtifactDeploy.deploy(type(VPFIDiscountAccumulatorFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
+        });
+        // #3760 — the sale listing consolidates the lender side through a
+        // self-call to ConsolidationFacet, so this Diamond routes it.
+        cuts[34] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConsolidationFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConsolidationFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
@@ -536,8 +544,8 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
         // First verify SaleOfferNotAccepted revert (proves the link was created)
         vm.expectRevert(EarlyWithdrawalSettleFacet.SaleOfferNotAccepted.selector);
-        vm.prank(lender);
-        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(activeLoanId);
+        vm.prank(address(diamond));
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         // Now set up state for a successful completeLoanSale:
         // Mark the sale offer accepted and backfill creator=lender. With the
@@ -570,9 +578,9 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         vm.expectEmit(true, true, true, false);
         emit EarlyWithdrawalSettleFacet.LoanSaleCompleted(activeLoanId, lender, newLender);
 
-        // Complete the sale (permissionless call)
-        vm.prank(lender);
-        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(activeLoanId);
+        // Complete the sale (the accept's own self-call, #3790 K2)
+        vm.prank(address(diamond));
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
 
         // Verify: loan.lender is now newLender
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
