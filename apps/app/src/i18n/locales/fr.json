@@ -4586,7 +4586,15 @@
       "lenders_zero": "Publiées par {{count}} portefeuilles différents.",
       "lenders_two": "Publiées par {{count}} portefeuilles différents.",
       "lenders_few": "Publiées par {{count}} portefeuilles différents.",
-      "lenders_many": "Publiées par {{count}} portefeuilles différents."
+      "lenders_many": "Publiées par {{count}} portefeuilles différents.",
+      "autoLendTitle": "Argent Auto-lend en {{asset}}, toutes paires",
+      "autoLendScope": "Uniquement l’argent des emplacements Auto-lend, sur toutes les paires, car un solde de prêt sert chaque paire dotée d’un emplacement. L’argent des offres au carnet est couvert plus haut.",
+      "autoLendShare": "En moyenne, {{share}} en a été prêté sur les {{window}} derniers jours.",
+      "autoLendDays": "À partir de {{counted}} relevés quotidiens du registre de marché. {{empty}} relevés ne contenaient aucun argent Auto-lend et n’ont pas de part ; les jours sans relevé sont omis, jamais complétés.",
+      "autoLendWithheld": "Pas assez d’activité pour l’afficher : moins de {{min}} jours avec de l’argent Auto-lend sur les {{window}} derniers jours.",
+      "autoLendStale": "Le dernier relevé du registre de marché date de plus d’un jour ; aucun chiffre n’est donc affiché.",
+      "autoLendNotComputed": "Pas encore de relevé de l’argent Auto-lend pour cet actif.",
+      "autoLendUnsettled": "Certains relevés ont été pris à un bloc que le réseau n’avait pas encore déclaré finalisé."
     }
   },
   "contractError": {

@@ -3942,7 +3942,15 @@
       "durUnderMinute": "under a minute",
       "durMinutes": "{{m}} min",
       "durHours": "{{h}} h {{m}} min",
-      "durDays": "{{d}} d {{h}} h"
+      "durDays": "{{d}} d {{h}} h",
+      "autoLendTitle": "Auto-lend money in {{asset}}, all pairs",
+      "autoLendScope": "Money in Auto-lend slots only, across every pair, because one lending balance serves every pair with a slot. Money in offers on the book is covered above.",
+      "autoLendShare": "On average {{share}} of it was lent over the last {{window}} days.",
+      "autoLendDays": "From {{counted}} daily readings of the market ledger. {{empty}} readings held no Auto-lend money and have no share; days with no reading are left out, not filled in.",
+      "autoLendWithheld": "Not enough activity to show: fewer than {{min}} days with Auto-lend money in the last {{window}} days.",
+      "autoLendStale": "The latest reading of the market ledger is more than a day old, so no figure is shown.",
+      "autoLendNotComputed": "No reading of Auto-lend money in this asset yet.",
+      "autoLendUnsettled": "Some readings were taken at a block the network had not yet called settled."
     },
     "loanRow": {
       "youRent": "You rent",

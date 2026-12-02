@@ -12,8 +12,9 @@
 import { useQuery } from '@tanstack/react-query';
 import type { LenderWaitWindow } from '@vaipakam/lib/lenderWaitAnswer';
 import { copy } from '../content/copy';
-import { fetchLenderWait, lenderWaitAskable, splitWaitSeconds } from '../data/lenderWait';
-import { formatDateTime } from '../lib/format';
+import { fetchAutoLendShare, fetchLenderWait, lenderWaitAskable, splitWaitSeconds } from '../data/lenderWait';
+import { useTokenMeta } from '../contracts/erc20';
+import { formatBpsAsPercent, formatDateTime, shortAddress } from '../lib/format';
 
 function durationText(sec: number): string {
   const t = copy.lenderWait;
@@ -57,6 +58,58 @@ function WindowFacts({ w, minPosted }: { w: LenderWaitWindow; minPosted: number 
   return (
     <div data-testid={`lender-wait-${w.windowDays}`} data-state={w.state}>
       <h4 style={{ margin: '8px 0 4px' }}>{t.windowLabel(w.windowDays)}</h4>
+      {body}
+    </div>
+  );
+}
+
+/**
+ * #4145 part 2a — of the Auto-lend money in the lending asset, across every
+ * pair, the share that was lent, averaged over the daily readings of the last
+ * 30 days. Per lending asset only: one lending balance serves every pair with
+ * a slot, so a per-pair share would count the same money several times.
+ */
+function AutoLendShareFacts({ chainId, lendingAsset }: { chainId: number; lendingAsset: string }) {
+  const t = copy.lenderWait;
+  const meta = useTokenMeta(lendingAsset);
+  const read = useQuery({
+    queryKey: ['autoLendShare', chainId, lendingAsset.toLowerCase()],
+    queryFn: () => fetchAutoLendShare(chainId, lendingAsset),
+    staleTime: 10 * 60_000,
+  });
+  if (read.isPending) return null;
+  const r = read.data;
+  const asset = meta.data?.symbol ?? shortAddress(lendingAsset);
+  let body: React.ReactNode;
+  if (!r || r.kind === 'unavailable') body = <p className="muted">{t.unavailable}</p>;
+  else if (r.kind === 'malformed') body = <p className="muted">{t.malformed}</p>;
+  else {
+    const a = r.answer;
+    body =
+      a.state === 'not-computed' ? (
+        <p className="muted">{t.autoLendNotComputed}</p>
+      ) : a.state === 'stale' ? (
+        <p className="muted">{t.autoLendStale}</p>
+      ) : (
+        <>
+          {a.state === 'shown' && a.shareBps !== null ? (
+            <p>
+              <strong>{t.autoLendShare(formatBpsAsPercent(a.shareBps), a.windowDays)}</strong>
+            </p>
+          ) : (
+            <p className="muted">{t.autoLendWithheld(a.minDays, a.windowDays)}</p>
+          )}
+          <p className="muted">{t.autoLendDays(a.daysCounted, a.daysWithoutMoney)}</p>
+          {a.days.some((d) => !d.blockSettled) ? <p className="muted">{t.autoLendUnsettled}</p> : null}
+        </>
+      );
+  }
+  return (
+    <div data-testid="auto-lend-share" data-state={r?.kind === 'answer' ? r.answer.state : r?.kind ?? 'unavailable'}>
+      <h4 style={{ margin: '12px 0 4px' }}>{t.autoLendTitle(asset)}</h4>
+      <p className="muted" style={{ fontSize: '0.85rem' }}>
+        {t.autoLendScope}
+      </p>
       {body}
     </div>
   );
@@ -106,6 +159,7 @@ export function LenderWaitFacts({
           </p>
         </>
       )}
+      <AutoLendShareFacts chainId={chainId} lendingAsset={lendingAsset} />
     </section>
   );
 }

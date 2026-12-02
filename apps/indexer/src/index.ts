@@ -94,6 +94,7 @@ import {
   handleLenderWaitPreflight,
   refreshLenderWait,
 } from './lenderWaitRoutes';
+import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
   resolveEnv,
@@ -431,6 +432,23 @@ const worker = {
             // eslint-disable-next-line no-console
             console.error('[indexer] lender wait pass failed:', redactedError(err));
           });
+        });
+        // #4145 part 2a — one reading a day of the market ledger per lending
+        // asset, for the first network still lacking today's; its external
+        // reads are asked of the live budget before they are sent.
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: AUTO_LEND_SHARE_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] auto-lend share skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshAutoLendShare(resolved, curveChains, Math.floor(Date.now() / 1000), (c) => affords(budget, c)).catch(
+            (err) => {
+              // eslint-disable-next-line no-console
+              console.error('[indexer] auto-lend share pass failed:', redactedError(err));
+            },
+          );
         });
       }
     }
@@ -876,6 +894,12 @@ const worker = {
 
     // ─── /lenders/wait ──────────────────────────────────────────
     // #4145 — how long lender offers took to fill, per pair (lenderWaitRoutes.ts).
+    // #4145 part 2a — the share of Auto-lend money lent, per lending asset.
+    if (url.pathname === '/lenders/auto-lend-share') {
+      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+      if (req.method === 'GET') return handleAutoLendShare(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
     if (url.pathname === '/lenders/wait') {
       if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
       if (req.method === 'GET') return handleLenderWait(req, resolved);

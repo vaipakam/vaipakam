@@ -4586,7 +4586,15 @@
       "lenders_zero": "Eingestellt von {{count}} verschiedenen Wallets.",
       "lenders_two": "Eingestellt von {{count}} verschiedenen Wallets.",
       "lenders_few": "Eingestellt von {{count}} verschiedenen Wallets.",
-      "lenders_many": "Eingestellt von {{count}} verschiedenen Wallets."
+      "lenders_many": "Eingestellt von {{count}} verschiedenen Wallets.",
+      "autoLendTitle": "Auto-lend-Geld in {{asset}}, alle Paare",
+      "autoLendScope": "Nur Geld in Auto-lend-Slots, über alle Paare, weil ein Verleihguthaben jedes Paar mit einem Slot bedient. Geld in Angeboten im Orderbuch ist oben erfasst.",
+      "autoLendShare": "Im Schnitt waren {{share}} davon in den letzten {{window}} Tagen verliehen.",
+      "autoLendDays": "Aus {{counted}} täglichen Ablesungen des Marktbuchs. {{empty}} Ablesungen enthielten kein Auto-lend-Geld und haben keinen Anteil; Tage ohne Ablesung werden ausgelassen, nicht aufgefüllt.",
+      "autoLendWithheld": "Zu wenig Aktivität für eine Angabe: weniger als {{min}} Tage mit Auto-lend-Geld in den letzten {{window}} Tagen.",
+      "autoLendStale": "Die letzte Ablesung des Marktbuchs ist älter als ein Tag, daher wird keine Zahl gezeigt.",
+      "autoLendNotComputed": "Noch keine Ablesung von Auto-lend-Geld in diesem Asset.",
+      "autoLendUnsettled": "Einige Ablesungen stammen aus einem Block, den das Netzwerk noch nicht als abgeschlossen gemeldet hatte."
     }
   },
   "contractError": {

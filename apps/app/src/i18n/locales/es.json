@@ -4586,7 +4586,15 @@
       "lenders_zero": "Publicadas por {{count}} billeteras distintas.",
       "lenders_two": "Publicadas por {{count}} billeteras distintas.",
       "lenders_few": "Publicadas por {{count}} billeteras distintas.",
-      "lenders_many": "Publicadas por {{count}} billeteras distintas."
+      "lenders_many": "Publicadas por {{count}} billeteras distintas.",
+      "autoLendTitle": "Dinero de Auto-lend en {{asset}}, todos los pares",
+      "autoLendScope": "Solo el dinero en espacios de Auto-lend, en todos los pares, porque un saldo de préstamo sirve a cada par con un espacio. El dinero en ofertas del libro se cubre arriba.",
+      "autoLendShare": "De media, se prestó el {{share}} en los últimos {{window}} días.",
+      "autoLendDays": "A partir de {{counted}} lecturas diarias del libro de mercado. {{empty}} lecturas no tenían dinero de Auto-lend y no tienen proporción; los días sin lectura se omiten, no se rellenan.",
+      "autoLendWithheld": "No hay actividad suficiente para mostrarlo: menos de {{min}} días con dinero de Auto-lend en los últimos {{window}} días.",
+      "autoLendStale": "La última lectura del libro de mercado tiene más de un día, así que no se muestra ninguna cifra.",
+      "autoLendNotComputed": "Aún no hay lecturas de dinero de Auto-lend en este activo.",
+      "autoLendUnsettled": "Algunas lecturas se tomaron en un bloque que la red aún no había dado por asentado."
     }
   },
   "contractError": {

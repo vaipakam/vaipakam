@@ -98,6 +98,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   asset_ranking_run: not('a run of the outside rankings fetch'),
   rate_curve_daily: not('a daily aggregate of loan rows and their events under the published rule; a figure is traced through the loans and events it counts, which name their own'),
   market_summary: not('an aggregate of offer rows; a figure is traced through the offer rows it sums, which name their events'),
+  auto_lend_share_daily: not('a daily reading of live contract state at a stated block, not a fold of events; each row names its block'),
   lender_pair_wait_daily: not('an aggregate of offer, signed-offer and loan rows, recomputed by the lender-wait pass; a figure is traced through the rows it counts, which name their events'),
   rate_curve_daily: not('an aggregate of loan rows, recomputed by the rate-curve pass; a figure is traced through the loan rows it reads, which name their events'),
 

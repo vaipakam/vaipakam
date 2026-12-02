@@ -4586,7 +4586,15 @@
       "lenders_zero": "由 {{count}} 个不同钱包发布。",
       "lenders_two": "由 {{count}} 个不同钱包发布。",
       "lenders_few": "由 {{count}} 个不同钱包发布。",
-      "lenders_many": "由 {{count}} 个不同钱包发布。"
+      "lenders_many": "由 {{count}} 个不同钱包发布。",
+      "autoLendTitle": "{{asset}} 的 Auto-lend 资金（所有交易对）",
+      "autoLendScope": "仅限 Auto-lend 槽位中的资金，覆盖所有交易对，因为一笔出借余额服务于每个设有槽位的交易对。订单簿上报价中的资金见上文。",
+      "autoLendShare": "在最近 {{window}} 天内，平均有 {{share}} 被借出。",
+      "autoLendDays": "基于市场账本的 {{counted}} 次每日读数。{{empty}} 次读数中没有 Auto-lend 资金，不计比例；没有读数的日子被略去，不作填补。",
+      "autoLendWithheld": "活动不足，无法显示：最近 {{window}} 天内有 Auto-lend 资金的天数少于 {{min}} 天。",
+      "autoLendStale": "市场账本的最新读数已超过一天，因此不显示数据。",
+      "autoLendNotComputed": "此资产尚无 Auto-lend 资金读数。",
+      "autoLendUnsettled": "部分读数取自网络尚未确认为已结算的区块。"
     }
   },
   "contractError": {

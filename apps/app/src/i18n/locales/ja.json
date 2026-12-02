@@ -4586,7 +4586,15 @@
       "lenders_zero": "{{count}} 個の異なるウォレットが掲載。",
       "lenders_two": "{{count}} 個の異なるウォレットが掲載。",
       "lenders_few": "{{count}} 個の異なるウォレットが掲載。",
-      "lenders_many": "{{count}} 個の異なるウォレットが掲載。"
+      "lenders_many": "{{count}} 個の異なるウォレットが掲載。",
+      "autoLendTitle": "{{asset}} の Auto-lend 資金（全ペア）",
+      "autoLendScope": "Auto-lend スロットの資金のみ、全ペア合計です。1 つの貸出残高がスロットのある各ペアに使われるためです。板上のオファーの資金は上に示しています。",
+      "autoLendShare": "過去 {{window}} 日間、平均でその {{share}} が貸し出されました。",
+      "autoLendDays": "マーケット台帳の日次読み取り {{counted}} 件から算出。Auto-lend 資金がなかった読み取り {{empty}} 件は割合なし。読み取りのない日は除外し、補完しません。",
+      "autoLendWithheld": "表示に十分な活動がありません：過去 {{window}} 日間で Auto-lend 資金のあった日が {{min}} 日未満です。",
+      "autoLendStale": "マーケット台帳の最新の読み取りが 1 日以上前のため、数値は表示しません。",
+      "autoLendNotComputed": "この資産の Auto-lend 資金の読み取りはまだありません。",
+      "autoLendUnsettled": "一部の読み取りは、ネットワークがまだ確定としていないブロックで行われました。"
     }
   },
   "contractError": {

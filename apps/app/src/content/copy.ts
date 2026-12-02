@@ -7780,6 +7780,20 @@ const copySource = {
     durMinutes: tmpl('{{m}} min', ['m']),
     durHours: tmpl('{{h}} h {{m}} min', ['h', 'm']),
     durDays: tmpl('{{d}} d {{h}} h', ['d', 'h']),
+    autoLendTitle: tmpl('Auto-lend money in {{asset}}, all pairs', ['asset']),
+    autoLendScope: 'Money in Auto-lend slots only, across every pair, because one lending balance serves every pair with a slot. Money in offers on the book is covered above.',
+    autoLendShare: tmpl('On average {{share}} of it was lent over the last {{window}} days.', ['share', 'window']),
+    autoLendDays: tmpl(
+      'From {{counted}} daily readings of the market ledger. {{empty}} readings held no Auto-lend money and have no share; days with no reading are left out, not filled in.',
+      ['counted', 'empty'],
+    ),
+    autoLendWithheld: tmpl(
+      'Not enough activity to show: fewer than {{min}} days with Auto-lend money in the last {{window}} days.',
+      ['min', 'window'],
+    ),
+    autoLendStale: 'The latest reading of the market ledger is more than a day old, so no figure is shown.',
+    autoLendNotComputed: 'No reading of Auto-lend money in this asset yet.',
+    autoLendUnsettled: 'Some readings were taken at a block the network had not yet called settled.',
   },
   loanRow: {
     youRent: 'You rent',

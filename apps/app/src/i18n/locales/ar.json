@@ -4586,7 +4586,15 @@
       "lenders_zero": "لم تنشرها أي محفظة.",
       "lenders_two": "نشرتها محفظتان.",
       "lenders_few": "نشرتها {{count}} محافظ مختلفة.",
-      "lenders_many": "نشرتها {{count}} محفظة مختلفة."
+      "lenders_many": "نشرتها {{count}} محفظة مختلفة.",
+      "autoLendTitle": "أموال Auto-lend في {{asset}}، كل الأزواج",
+      "autoLendScope": "أموال خانات Auto-lend فقط، عبر كل الأزواج، لأن رصيد إقراض واحدًا يخدم كل زوج له خانة. أموال العروض في الدفتر مذكورة أعلاه.",
+      "autoLendShare": "في المتوسط أُقرض {{share}} منها خلال آخر {{window}} يومًا.",
+      "autoLendDays": "من {{counted}} قراءة يومية لدفتر السوق. {{empty}} قراءة لم تحمل أموال Auto-lend ولا حصة لها؛ والأيام بلا قراءة متروكة، لا تُملأ.",
+      "autoLendWithheld": "لا نشاط كافٍ للعرض: أقل من {{min}} يومًا فيها أموال Auto-lend خلال آخر {{window}} يومًا.",
+      "autoLendStale": "آخر قراءة لدفتر السوق أقدم من يوم، لذا لا يُعرض أي رقم.",
+      "autoLendNotComputed": "لا قراءة لأموال Auto-lend في هذا الأصل بعد.",
+      "autoLendUnsettled": "أُخذت بعض القراءات عند كتلة لم تعلنها الشبكة مستقرة بعد."
     }
   },
   "contractError": {
