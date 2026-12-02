@@ -82,7 +82,8 @@ export interface CollateralPool {
 }
 
 /** A successful read is kept an hour (listing decisions move on days); a
- *  failed one ten minutes, so one outage does not refetch per asset. */
+ *  failed one (an HTTP error, a thrown read, or a 200 whose body is not the
+ *  documented shape) ten minutes, so one outage does not refetch per asset. */
 const ANSWER_TTL_MS = 60 * 60 * 1000;
 const FAILURE_TTL_MS = 10 * 60 * 1000;
 
@@ -102,22 +103,37 @@ const LLAMA_CHAIN_NAMES: Record<number, string> = {
 
 const TIER3_COLLATERAL_VENUES: ReadonlySet<string> = new Set(['aave-v3', 'compound-v3']);
 
+/** What is wrong with the shape of DeFiLlama's two responses, or null when
+ *  both are the shapes it documents: `/pools` an object whose `data` is an
+ *  array (and whose `status`, when present, is 'success'), `/lendBorrow` an
+ *  array. An HTTP 200 carrying an error object is NOT an empty pool list. */
+export function collateralEnvelopeProblem(poolsBody: unknown, lendBorrowBody: unknown): string | null {
+  const body = poolsBody !== null && typeof poolsBody === 'object' ? (poolsBody as Record<string, unknown>) : null;
+  if (body === null) return 'pools body is not an object';
+  if ('status' in body && body.status !== 'success') return 'pools status is not success';
+  if (!Array.isArray(body.data)) return 'pools data is not a list';
+  if (!Array.isArray(lendBorrowBody)) return 'lendBorrow body is not a list';
+  return null;
+}
+
 /** Join DeFiLlama's `/pools` and `/lendBorrow` responses into curated-venue
- *  rows. A row is kept only when every field it needs is present and
- *  well-typed; a pool with no lendBorrow row has no stated LTV and is dropped. */
-export function joinCollateralPools(poolsBody: unknown, lendBorrowBody: unknown): CollateralPool[] {
+ *  rows, or null when either response is not the documented shape
+ *  (`collateralEnvelopeProblem`): a malformed envelope is missing evidence,
+ *  never an empty list, which would read as "listed nowhere". Within a
+ *  well-formed envelope a row is kept only when every field it needs is
+ *  present and well-typed; a pool with no lendBorrow row has no stated LTV and
+ *  is dropped. */
+export function joinCollateralPools(poolsBody: unknown, lendBorrowBody: unknown): CollateralPool[] | null {
+  if (collateralEnvelopeProblem(poolsBody, lendBorrowBody) !== null) return null;
   const ltvByPool = new Map<string, number>();
-  if (Array.isArray(lendBorrowBody)) {
-    for (const r of lendBorrowBody as Record<string, unknown>[]) {
-      if (typeof r?.pool === 'string' && typeof r.ltv === 'number' && Number.isFinite(r.ltv)) {
-        ltvByPool.set(r.pool, r.ltv);
-      }
+  for (const r of lendBorrowBody as Record<string, unknown>[]) {
+    if (typeof r?.pool === 'string' && typeof r.ltv === 'number' && Number.isFinite(r.ltv)) {
+      ltvByPool.set(r.pool, r.ltv);
     }
   }
   const chains = new Set(Object.values(LLAMA_CHAIN_NAMES));
-  const data = (poolsBody as { data?: unknown } | null)?.data;
+  const data = (poolsBody as { data: unknown[] }).data;
   const out: CollateralPool[] = [];
-  if (!Array.isArray(data)) return out;
   for (const r of data as Record<string, unknown>[]) {
     if (typeof r?.project !== 'string' || !TIER3_COLLATERAL_VENUES.has(r.project)) continue;
     if (typeof r.chain !== 'string' || !chains.has(r.chain)) continue;
@@ -170,7 +186,11 @@ async function collateralPools(llama: SourceEndpoint): Promise<{ pools: Collater
     if (!poolsRes.ok || !lbRes.ok) {
       out = { pools: null, why: `pools ${poolsRes.status}, lendBorrow ${lbRes.status}` };
     } else {
-      out = { pools: joinCollateralPools(await poolsRes.json(), await lbRes.json()), why: 'read' };
+      const [poolsBody, lbBody] = [await poolsRes.json(), await lbRes.json()];
+      const problem = collateralEnvelopeProblem(poolsBody, lbBody);
+      // A malformed envelope is a failed read: no answer, kept only for the
+      // failure TTL like an HTTP error, never the hour a real answer gets.
+      out = problem ? { pools: null, why: `malformed response (${problem})` } : { pools: joinCollateralPools(poolsBody, lbBody), why: 'read' };
     }
   } catch (err) {
     out = { pools: null, why: llama.scrub(redactedError(err, { stack: false })).slice(0, 200) };
