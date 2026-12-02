@@ -7762,7 +7762,7 @@ const copySource = {
     sourceHeading: 'Source',
     groupWaiting: 'Waiting to lend',
     groupLent: 'Already lent',
-    slotsAvailable: 'Auto-lend slots could lend now',
+    slotsAvailable: 'Auto-lend available, by the chain’s ledger',
     setAside: 'Set aside in lending balances',
     offers: 'Offers on the book',
     signed: 'Signed offers',
@@ -7785,6 +7785,8 @@ const copySource = {
       'Money set aside can serve every pair a lender has a slot on, so it is not split by pair; what slots could lend now is the part their open room allows.',
     ruleApart:
       'The chain figures and the offer figures are read at different times, so they are shown apart and never added together.',
+    ruleLedger:
+      'The ledger’s Auto-lend figure is not what a borrow will get: it can count a lender’s balance that is below the smallest fill of every slot that still has room, and slots whose terms are too new to fill yet. A borrow preview is the binding answer for one borrow.',
     ruleFlash: 'Flash loans are not on this network yet. This line shows their figure once they are.',
   },
   deskMarket: {

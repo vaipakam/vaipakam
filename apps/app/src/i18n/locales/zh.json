@@ -4595,7 +4595,7 @@
       "sourceHeading": "来源",
       "groupWaiting": "等待出借",
       "groupLent": "已出借",
-      "slotsAvailable": "Auto-lend 槽位现在可出借",
+      "slotsAvailable": "Auto-lend 可用额（按链上账本）",
       "setAside": "在出借余额中预留",
       "offers": "挂单簿上的报价",
       "signed": "已签名报价",
@@ -4615,6 +4615,7 @@
       "ruleChain": "链上按今天（UTC）开始时计算 Auto-lend，每位出借人的余额无论服务多少槽位都只计一次。",
       "ruleSetAside": "预留的资金可服务于出借人拥有槽位的任何交易对，因此不按交易对拆分；槽位现在可出借的是其未用额度允许的部分。",
       "ruleApart": "链上数字与报价数字在不同时间读取，因此分开显示，从不相加。",
+      "ruleLedger": "账本中的 Auto-lend 数字并不是一笔借款能获得的金额：它可能计入低于所有仍有余量槽位最小成交额的出借人余额，以及条款尚太新、暂不能成交的槽位。对一笔借款而言，该借款的预览才是确定的答案。",
       "ruleFlash": "此网络尚未提供闪电贷。提供后，这一行会显示其数字。"
     },
     "deskMarket": {

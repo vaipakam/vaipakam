@@ -4595,7 +4595,7 @@
       "sourceHeading": "Quelle",
       "groupWaiting": "Wartet auf Verleih",
       "groupLent": "Bereits verliehen",
-      "slotsAvailable": "Auto-lend-Slots könnten jetzt verleihen",
+      "slotsAvailable": "Auto-lend verfügbar, laut Ledger der Chain",
       "setAside": "In Verleih-Guthaben zurückgelegt",
       "offers": "Angebote im Orderbuch",
       "signed": "Signierte Angebote",
@@ -4615,6 +4615,7 @@
       "ruleChain": "Die Chain zählt Auto-lend zum Beginn des heutigen Tages (UTC) und zählt das Guthaben jedes Kreditgebers einmal, egal wie viele Slots es bedient.",
       "ruleSetAside": "Zurückgelegtes Geld kann jedes Paar bedienen, auf dem ein Kreditgeber einen Slot hat, daher wird es nicht nach Paaren aufgeteilt; was Slots jetzt verleihen könnten, ist der Teil, den ihr offener Spielraum zulässt.",
       "ruleApart": "Die Chain-Zahlen und die Angebotszahlen werden zu verschiedenen Zeiten gelesen, daher werden sie getrennt gezeigt und nie addiert.",
+      "ruleLedger": "Die Auto-lend-Zahl des Ledgers ist nicht das, was ein Kredit erhält: Sie kann das Guthaben eines Kreditgebers zählen, das unter der kleinsten Füllung jedes Slots mit freiem Spielraum liegt, sowie Slots, deren Bedingungen noch zu neu zum Füllen sind. Die Vorschau eines Kredits ist die verbindliche Antwort für diesen einen Kredit.",
       "ruleFlash": "Flash-Kredite gibt es in diesem Netzwerk noch nicht. Diese Zeile zeigt ihre Zahl, sobald es sie gibt."
     },
     "deskMarket": {

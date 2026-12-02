@@ -4595,7 +4595,7 @@
       "sourceHeading": "Provenance",
       "groupWaiting": "En attente de prêt",
       "groupLent": "Déjà prêté",
-      "slotsAvailable": "Les créneaux Auto-lend pourraient prêter maintenant",
+      "slotsAvailable": "Auto-lend disponible, selon le registre de la chaîne",
       "setAside": "Mis de côté dans les soldes de prêt",
       "offers": "Offres au carnet",
       "signed": "Offres signées",
@@ -4615,6 +4615,7 @@
       "ruleChain": "La chaîne compte l’Auto-lend au début de la journée (UTC) et compte le solde de chaque prêteur une seule fois, quel que soit le nombre de créneaux qu’il sert.",
       "ruleSetAside": "L’argent mis de côté peut servir toutes les paires sur lesquelles un prêteur a un créneau ; il n’est donc pas réparti par paire. Ce que les créneaux pourraient prêter maintenant est la part que leur marge ouverte permet.",
       "ruleApart": "Les chiffres de la chaîne et ceux des offres sont lus à des moments différents : ils sont donc affichés à part et jamais additionnés.",
+      "ruleLedger": "Le chiffre Auto-lend du registre n’est pas ce qu’un emprunt obtiendra : il peut compter le solde d’un prêteur inférieur au plus petit remplissage de chaque créneau qui a encore de la marge, ainsi que des créneaux dont les conditions sont encore trop récentes pour être remplis. L’aperçu d’un emprunt est la réponse qui fait foi pour cet emprunt.",
       "ruleFlash": "Les prêts flash ne sont pas encore sur ce réseau. Cette ligne affichera leur chiffre lorsqu’ils le seront."
     },
     "deskMarket": {

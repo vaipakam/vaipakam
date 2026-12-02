@@ -115,6 +115,7 @@ export function AssetDepthView({
       <ul className="muted" style={{ fontSize: 13, paddingLeft: 18, marginTop: 12 }} data-testid="asset-depth-rules">
         <li>{t.ruleChain}</li>
         <li>{t.ruleSetAside}</li>
+        <li data-testid="asset-depth-rule-ledger">{t.ruleLedger}</li>
         <li>{t.ruleApart}</li>
         <li>{t.ruleFlash}</li>
       </ul>

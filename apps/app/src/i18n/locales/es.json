@@ -4595,7 +4595,7 @@
       "sourceHeading": "Fuente",
       "groupWaiting": "Esperando para prestar",
       "groupLent": "Ya prestado",
-      "slotsAvailable": "Los espacios Auto-lend podrían prestar ahora",
+      "slotsAvailable": "Auto-lend disponible, según el registro de la cadena",
       "setAside": "Reservado en saldos de préstamo",
       "offers": "Ofertas en el libro",
       "signed": "Ofertas firmadas",
@@ -4615,6 +4615,7 @@
       "ruleChain": "La cadena cuenta Auto-lend al inicio del día de hoy (UTC) y cuenta el saldo de cada prestamista una sola vez, sirva a cuantos espacios sirva.",
       "ruleSetAside": "El dinero reservado puede servir a cualquier par en el que un prestamista tenga un espacio, así que no se reparte por par; lo que los espacios podrían prestar ahora es la parte que permite su margen abierto.",
       "ruleApart": "Las cifras de la cadena y las de las ofertas se leen en momentos distintos, así que se muestran por separado y nunca se suman.",
+      "ruleLedger": "La cifra de Auto-lend del registro no es lo que obtendrá un préstamo: puede contar el saldo de un prestamista que está por debajo del menor llenado de cada espacio que aún tiene margen, y espacios cuyas condiciones son aún demasiado recientes para llenarse. La vista previa de un préstamo es la respuesta vinculante para ese préstamo.",
       "ruleFlash": "Los préstamos flash aún no están en esta red. Esta línea mostrará su cifra cuando lo estén."
     },
     "deskMarket": {

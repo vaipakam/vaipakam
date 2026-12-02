@@ -186,5 +186,6 @@ test('the asset view states each figure with its source, and flash loans as not 
   await expect(view.getByTestId('asset-depth-flash')).toContainText('Not available yet');
   // The chain's market ledger is read live from the local Diamond: a figure or a stated failure, never blank.
   await expect(view.getByTestId('asset-depth-slots')).toContainText(/\d|Could not be read/);
+  await expect(view.getByTestId('asset-depth-rule-ledger')).toContainText('A borrow preview is the binding answer');
   await expect(view.getByTestId('asset-depth-lent-instant')).toContainText(/\d|Could not be read/);
 });
