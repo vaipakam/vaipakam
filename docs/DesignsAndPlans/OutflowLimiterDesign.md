@@ -276,8 +276,8 @@ no unit cap, but the delay still applies if it has a feed (Q7).
 `OutflowQueued(id, asset, tokenId, amount, to, reason, releaseAt)`,
 `OutflowReleased(id, delivered)`, `OutflowCancelled(id, by)`, `VaultLocked`,
 `VaultUnlockScheduled(at)`, `CapBucketDebited(asset, amount, remaining)`.
-**Diamond events:** `OutflowBrakeTripped(asset, amount, level, pauseSet,
-pausedUntil)`, `OutflowHeldByBrake(owner, asset, amount, rowId)`, and the #3205
+**Diamond events:** `OutflowHeldByBrake(owner, asset, amount, rowId)` (the brake sets no pause,
+so there is no tripped event with pause fields), and the #3205
 `VaultOutflow`. **Config events:** `LimitChangeProposed(param, asset, value,
 executableAt)`, `LimitChangeExecuted`, `LimitChangeCancelled(by)`.
 
@@ -316,10 +316,12 @@ and every §12 residual.
 
 - **Wide, small drains.** Up to $1,000 per vault per 24 hours leaves undelayed;
   many keys stolen at once are caught only by the per-asset brake.
-- **Brake griefing.** A large honest withdrawal can trip a 30-minute pause. The
-  cooldown limits it to one window per 24 hours, the delay shows the withdrawal
-  a day ahead, and every pause shifts loan deadlines (#668).
-- **The tripping transaction.** Treasury and incentive outflows complete past
+- **Brake griefing.** Since 2026-12-02 the brake pauses nothing, so a large
+  honest withdrawal can no longer stop the platform. It can use up an asset's
+  room, which makes later withdrawals of that asset wait until the room
+  refills. A pause comes only from the watcher's reading of sustained holding
+  (#4190).
+- **The holding transaction.** Treasury and incentive outflows complete past
   the brake, bounded by their liens and budgets (#3205).
 - **A vault flaw reachable without the Diamond** is not bounded by the
   Diamond's buckets (#3204's audit scope).
@@ -365,10 +367,12 @@ and every §12 residual.
   MIN and MAX, and zero refused; a loosening applies only after
   `MIN_CONFIG_DELAY` and the Pauser Safe can cancel it; a tightening is
   immediate.
-- **Brake:** crossing it pauses in the same successful transaction and holds
-  the owner outflow as a row; a Diamond push to a wallet is credited to the
-  recipient's vault; a liquidation and a repay complete while it trips; during
-  the cooldown it holds without pausing; adapter legs do not count; a clawback
+- **Brake:** crossing it holds the owner outflow as a row in the same
+  successful transaction and sets **no** pause, whether or not an auto-pause
+  cooldown is running; the held row releases once the bucket has refilled; a
+  Diamond push to a wallet is credited to the recipient's vault; a liquidation
+  and a repay complete while it holds; adapter legs do not count; the watcher's
+  pause on sustained holding is tested with the watcher (#4190), not here; a clawback
   is never counted, held or delayed.
 - **Queue:** an early release reverts; a release while paused reverts except
   under escape; a release short of bucket room reverts and the row survives;
