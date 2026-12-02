@@ -117,6 +117,20 @@ describe('GET /market/asset-depth', () => {
     expect(after.signed).toEqual({ state: 'shown', count: 2, amount: '390' });
   });
 
+  it('holds the answer back while a signed order carries a fill read past the scan cursor', async () => {
+    const t = setup();
+    // Posted after a fill: the POST read the fill at block 1_100, past the
+    // cursor (1_000), and names that block (signedOfferRoutes' pinned gate).
+    t.signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, USDC, WETH, '10', '100', 0, t.now, t.now, '30');
+    t.h.db.prepare('UPDATE signed_offers SET last_event_block = 1100').run();
+    const held = await handleAssetDepth(new Request(url()), t.env);
+    expect(held.status).toBe(503);
+    expect(((await held.json()) as { error: string }).error).toBe('asset-depth-catching-up');
+    t.h.db.prepare('UPDATE indexer_cursor SET last_block = ? WHERE chain_id = ? AND kind = ?').run(1_100, CHAIN, CURSOR_KIND);
+    const a = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
+    expect(a.signed).toEqual({ state: 'shown', count: 1, amount: '70' });
+  });
+
   it('refuses a malformed asset and a spent caller budget', async () => {
     const t = setup();
     expect((await handleAssetDepth(new Request(url('0x12')), t.env)).status).toBe(400);
