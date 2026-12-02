@@ -25,12 +25,10 @@ import {LibLifecycle} from "../../src/libraries/LibLifecycle.sol";
  *         Bounds: one loan; the sequence check is three steps (the
  *         induction covers any length).
  *
- *         NOT proven here: that no CLAIM row is paid twice. Claim rows can
- *         be written again after a terminal (the backstop absorb, the
- *         defaulted fold and the fallback custody each re-arm a borrower
- *         row from the live collateral lien), so the bound on what a claim
- *         can pay is the vault's lien (rule 1), not a once-only flag. See
- *         docs/procedures/Proofs.md.
+ *         The claim half of rule 2 is BorrowerClaimLienProof. "No claim
+ *         row is paid twice" does not hold of the row (three steps re-arm a
+ *         borrower claim from the live lien after a terminal); the proven
+ *         bound is the lien. See docs/procedures/Proofs.md.
  */
 contract LoanCloseOnceProof is ProofBase {
     /// @dev The loan's id, chosen by the solver: a constant id lets the

@@ -68,9 +68,9 @@ it does not recognise would slip past it. Each pattern is in the script.
   `rule1-release-keeps-figure.patch` leaves a released lien's amount in the
   liened figure (the ledger check must fail).
 
-### Rule 2 — a loan closes once
+### Rule 2 — a loan closes once, and its borrower claim stays within its lien
 
-`LoanCloseOnceProof`.
+**The loan half:** `LoanCloseOnceProof`.
 
 - **Induction step:** from a closed status (Repaid, Defaulted,
   InternalMatched, Settled), any of `LibLifecycle`'s four transition entries
@@ -83,16 +83,53 @@ it does not recognise would slip past it. Each pattern is in the script.
   loan record.
 - **Bounds:** one loan; the sequence check is three steps (the induction
   covers any length).
-- **Not proven: that no claim row is paid twice.** A claim row can be
-  written again after a terminal: the backstop absorb and the defaulted fold
-  in `ClaimFacet`, and fallback custody in `FallbackCustodyFacet`, each
-  re-arm a borrower row from the live collateral lien, setting its claimed
-  flag back to false. What a re-armed row can pay is therefore bounded by
-  the lien (rule 1), not by a once-only flag. A machine proof of claim-once
-  needs the claim rows written through one place first (a source change,
-  outside this card).
 - **Mutation:** `rule2-repaid-reopens.patch` lets a Repaid loan return to
   Active.
+
+**The claim half:** `BorrowerClaimLienProof`. The rule proved is: across a
+loan's life the borrower claim pays at most the collateral lien it stood on,
+the lien is released once, and a released lien arms no claim.
+
+- **Release once:** releasing a loan's collateral lien takes exactly that
+  loan's live amount off the vault's liened figure and the pledged total,
+  leaves the other loan's lien as it was, and marks the row released with a
+  zero amount. A second release, or a decrement, then changes nothing.
+- **Released arms nothing:** a released row reads zero whichever way a
+  claim step reads it. The static checks hold the other half: every step
+  that re-arms a borrower claim (`claimed = false`) reads the lien as
+  "released, so zero, else its amount", arms only above zero, and sets the
+  claim's amount to that figure.
+- **Pays at most its lien:** after the claim's release, the vault's liened
+  figure is exactly the other loan's lien plus the liens outside these loans
+  (the release check). Rule 1's payout check holds for any liened figure, so
+  an amount the free balance admits leaves those liens covered: a claim
+  cannot reach collateral another lien holds. The two checks are composed by
+  that argument; run as one check, the solver timed out.
+- **Bounds:** as rule 1.
+- **Mutations:** `rule2-release-keeps-amount.patch` leaves a released lien
+  its amount (the proof must fail); `rule2-rearm-ignores-released.patch`
+  makes the backstop absorb re-arm from a released row (the static checks
+  must refuse it).
+
+**Not held: "no claim row is paid twice".** The card first named this
+property. It does not hold of the claim row: the backstop absorb and the
+defaulted fold in `ClaimFacet`, and the defaulted fold in
+`FallbackCustodyFacet`, write the borrower row's claimed flag back to false
+after a terminal, re-arming it from the live collateral lien. So the row's
+flag is not a once-only guard, and the bound on what a borrower claim pays
+is the lien, which the claim half proves. Giving the claim rows one writer,
+so that a once-only property can be stated and proved of the row itself, is
+refactor work (design ruling on #4188).
+
+**Not proven, held by the tests:** the claim amounts that the whole-row
+writers set (repay, preclose, swap-to-repay, liquidation, sale settlement),
+and the two fallback steps that set the borrower row from the fallback
+snapshot (`FallbackCustodyFacet`'s shortfall step and
+`RiskMatchLiquidationFacet`'s split). The static checks name those two as the
+only computed arms, so a new one fails the run. Also not covered: a lien
+backing a parked lender leg (its release is the lender side's), an increment
+re-creating a released lien (the fallback entry liening again, a new lien),
+and NFT collateral.
 
 ### Rule 3 — liquidation ordering
 
@@ -117,7 +154,10 @@ borrower's side get anything.
   lender's side is whole, and the borrower's extra only once the handling
   charge is paid in full.
 - **Bounds:** the incentive rate is at most 2,000 bps and the handling fee
-  rate at most 5,000 bps, the ceilings rule 4 proves; any amounts.
+  rate at most 5,000 bps, the ceilings rule 4 proves; any amounts. The
+  specification's incentive ceiling is 3%; the setter admitting 20% is the
+  bug tracked as #4236, and the proofs' `MAX_INCENTIVE_BPS` moves with that
+  fix.
 - **Not proven:** that the facet then pays each part to the right party; the
   partial liquidation's proportional split (`LibEntitlement`), a different
   rule.
@@ -148,6 +188,13 @@ borrower's side get anything.
   the solver does not close them; the rate is what is proven.
 - **Mutation:** `rule4-treasury-fee-unbounded.patch` removes the treasury
   fee bound from `setFeesConfig`.
+
+## Amounts are held by the tests, not by these proofs
+
+What these proofs fix is rates, ceilings, orderings and the lien ledger. The
+amounts computed from them (a fee, an incentive, a claim's amount on the
+whole-row writers) are a rate times an amount, or a figure assembled by a
+facet, and are held by the ordinary tests. Each rule above says where.
 
 ## Two checker limits found while writing these
 

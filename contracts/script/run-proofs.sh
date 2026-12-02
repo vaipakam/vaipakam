@@ -71,6 +71,32 @@ check_only_in "the liened figure" 'LibVaultLedger\.LIENED' \
 check_only_in "a whole loan lien row" 'loanCollateralLien\[[^]]*\]\s*=[^=]|delete\s+[^;]*loanCollateralLien\[' \
   'src/libraries/LibEncumbrance.sol'
 
+# Rule 2, the claim half: a borrower claim is re-armed (`claimed = false`)
+# only from the loan's LIVE collateral lien. Each re-arm must read the lien
+# as `released ? 0 : amount`, arm only when that is above zero, and set the
+# claim's amount to it, all within the dozen lines before the re-arm.
+rearm_bad=""
+while IFS= read -r hit; do
+  [[ -z "$hit" ]] && continue
+  f="${hit%%:*}"; rest="${hit#*:}"; n="${rest%%:*}"
+  win="$(sed -n "$(( n > 12 ? n - 12 : 1 )),${n}p" "$f")"
+  if ! grep -qE 'owedCollateral = lienRow\.released \? 0 : lienRow\.amount;' <<<"$win" \
+     || ! grep -qE 'owedCollateral > 0' <<<"$win" \
+     || ! grep -qE '\.amount = owedCollateral;' <<<"$win"; then
+    rearm_bad+="${hit}"$'\n'
+  fi
+done <<<"$(src_lines '\.claimed\s*=\s*false\s*;')"
+if [[ -n "$rearm_bad" ]]; then
+  echo "✗ static: a claim is re-armed other than from the live lien:"; printf '%s' "$rearm_bad"; fail=1
+else
+  echo "✓ static: every claim re-arm reads the live lien, armed only above zero"
+fi
+# The two fallback steps that set the borrower row from the fallback
+# snapshot instead (amounts held by the tests, see Proofs.md). A new
+# computed arm elsewhere fails here and must be accounted for.
+check_only_in "a computed claim arm" '\.claimed\s*=\s*[^tf;[:space:]][^;]*;' \
+  'src/facets/FallbackCustodyFacet.sol|src/facets/RiskMatchLiquidationFacet.sol'
+
 if [[ "$fail" != 0 ]]; then echo "static checks failed"; exit 1; fi
 [[ "$MODE" == "--static-only" ]] && exit 0
 
@@ -81,6 +107,7 @@ PROOFS=(
   "LiquidationOrderProof|"
   "LoanCloseOnceProof|--loop 4"
   "VaultLienProof|"
+  "BorrowerClaimLienProof|"
 )
 
 run_proof() {
@@ -118,6 +145,15 @@ for patch in "$PWD"/test/proofs/mutations/*.patch; do
   extra=""; for entry in "${PROOFS[@]}"; do [[ "${entry%%|*}" == "$contract" ]] && extra="${entry#*|}"; done
   git -C "$REPO_ROOT" apply "$patch"; applied="$patch"
   log="out-proofs/logs/mutation-$(basename "$patch" .patch).log"
+  if [[ "$contract" == static ]]; then
+    # A mutation of a static check: the static checks must refuse it.
+    if bash "$0" --static-only >"$log" 2>&1; then
+      echo "✗ mutation $(basename "$patch"): the static checks still PASS"; mstatus=1
+    else
+      echo "✓ mutation $(basename "$patch"): the static checks fail, as they must"
+    fi
+    restore; continue
+  fi
   if run_proof "$contract" "$extra" "$log"; then
     echo "✗ mutation $(basename "$patch"): ${contract} still PASSES"; mstatus=1
   elif sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -qE '^\[FAIL\]'; then
