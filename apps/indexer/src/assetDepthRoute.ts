@@ -18,7 +18,8 @@
  * creation read, not yet placed by an event or the pinned heal) it is
  * `asset-depth-offer-unplaced` (503). A source with more
  * open offers than the read takes is answered `too-many`, never summed from
- * part of it. Expiries are judged at the later of the server clock and the
+ * part of it, and the signed source is `replay-pending` while a reorg
+ * rebuild's re-read of its orders' fills and cancellations is outstanding. Expiries are judged at the later of the server clock and the
  * chain time the index holds.
  */
 import { type Env } from './env';
@@ -64,10 +65,16 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
                 (SELECT COUNT(*) FROM offers u
                   WHERE u.chain_id = c.chain_id AND u.lending_asset = ?4
                     AND u.offer_type = 0 AND u.status = 'active' AND u.is_stub = 0
-                    AND u.last_event_block IS NULL) AS unread_offers
+                    AND u.last_event_block IS NULL) AS unread_offers,
+                (SELECT COUNT(*) FROM signed_offers r
+                  WHERE r.chain_id = c.chain_id AND r.lending_asset = ?4
+                    AND r.offer_type = 0 AND r.status = 'active' AND r.replay_pending_through IS NOT NULL
+                    AND r.asset_type = 0 AND r.collateral_asset_type = 0
+                    AND (r.expires_at = 0 OR r.expires_at > ?5)
+                    AND (r.deadline = 0 OR r.deadline > ?5)) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?2 AND c.kind = ?3`,
-      ).bind(INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset),
+      ).bind(INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, judgedFloor),
       env.DB.prepare(
         `SELECT amount_max, amount_filled, expires_at
            FROM offers
@@ -96,6 +103,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
           ingested_before: number | null;
           written_through: number;
           unread_offers: number;
+          signed_replay_pending: number;
         }
       | undefined;
     if (!state) return json({ error: 'asset-depth-not-indexed' }, 503, 'no-store');
@@ -135,14 +143,20 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
           .map((r) => BigInt(r.amount_max) - BigInt(r.amount_filled)),
         OFFER_READ_CAP,
       ),
-      signed: offerTotal(
-        signedRows.length,
-        signedRows
-          .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
-          // A zero range ceiling is a single-value order: its amount.
-          .map((r) => BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount)),
-        OFFER_READ_CAP,
-      ),
+      // Orders a reorg rebuild kept, whose fills and cancellations the
+      // replay has not re-read: stated as not shown, never summed without
+      // them (as the lend book does).
+      signed:
+        state.signed_replay_pending > 0
+          ? { state: 'replay-pending', count: state.signed_replay_pending }
+          : offerTotal(
+              signedRows.length,
+              signedRows
+                .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
+                // A zero range ceiling is a single-value order: its amount.
+                .map((r) => BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount)),
+              OFFER_READ_CAP,
+            ),
     };
     return json(answer);
   } catch (err) {

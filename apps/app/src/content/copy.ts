@@ -7779,6 +7779,7 @@ const copySource = {
     indexUnavailable: 'Could not be read from the index right now',
     indexMalformed: 'Came back in a form the app cannot check',
     tooMany: 'Not shown: more open offers than the view reads at once',
+    replayPending: 'Not shown while the index re-reads which were taken or cancelled, after the network replaced some recent blocks',
     ruleChain:
       'The chain counts Auto-lend as of the start of today (UTC) and counts each lender’s balance once, however many slots it serves.',
     ruleSetAside:

@@ -4612,6 +4612,7 @@
       "indexUnavailable": "No se pudo leer del índice en este momento",
       "indexMalformed": "Llegó en una forma que la aplicación no puede comprobar",
       "tooMany": "No se muestra: más ofertas abiertas de las que la vista lee a la vez",
+      "replayPending": "No se muestra mientras el índice vuelve a leer qué se tomó o canceló, después de que la red sustituyera algunos bloques recientes",
       "ruleChain": "La cadena cuenta Auto-lend al inicio del día de hoy (UTC) y cuenta el saldo de cada prestamista una sola vez, sirva a cuantos espacios sirva.",
       "ruleSetAside": "El dinero reservado puede servir a cualquier par en el que un prestamista tenga un espacio, así que no se reparte por par; lo que los espacios podrían prestar ahora es la parte que permite su margen abierto.",
       "ruleApart": "Las cifras de la cadena y las de las ofertas se leen en momentos distintos, así que se muestran por separado y nunca se suman.",

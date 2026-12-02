@@ -4612,6 +4612,7 @@
       "indexUnavailable": "Impossible de le lire dans l’index pour le moment",
       "indexMalformed": "Revenu sous une forme que l’application ne peut pas vérifier",
       "tooMany": "Non affiché : plus d’offres ouvertes que la vue n’en lit à la fois",
+      "replayPending": "Non affiché pendant que l’index relit ce qui a été pris ou annulé, après que le réseau a remplacé des blocs récents",
       "ruleChain": "La chaîne compte l’Auto-lend au début de la journée (UTC) et compte le solde de chaque prêteur une seule fois, quel que soit le nombre de créneaux qu’il sert.",
       "ruleSetAside": "L’argent mis de côté peut servir toutes les paires sur lesquelles un prêteur a un créneau ; il n’est donc pas réparti par paire. Ce que les créneaux pourraient prêter maintenant est la part que leur marge ouverte permet.",
       "ruleApart": "Les chiffres de la chaîne et ceux des offres sont lus à des moments différents : ils sont donc affichés à part et jamais additionnés.",

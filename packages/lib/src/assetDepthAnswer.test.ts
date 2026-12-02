@@ -43,6 +43,9 @@ describe('parseAssetDepthAnswer', () => {
     const a = parseAssetDepthAnswer(JSON.parse(JSON.stringify(body())), { chainId: 84532, lendingAsset: A.toUpperCase().replace('0X', '0x') });
     expect(a.offers).toEqual({ state: 'shown', count: 2, amount: '12' });
     expect(a.signed).toEqual({ state: 'too-many', cap: 5000 });
+    // Signed orders waiting on a reorg re-read: not shown, with their count.
+    const held = parseAssetDepthAnswer(JSON.parse(JSON.stringify(body({ signed: { state: 'replay-pending', count: 2 } }))));
+    expect(held.signed).toEqual({ state: 'replay-pending', count: 2 });
     expect(part(() => parseAssetDepthAnswer(body(), { chainId: 1, lendingAsset: A }))).toBe('chainId');
   });
 
@@ -51,6 +54,8 @@ describe('parseAssetDepthAnswer', () => {
     expect(part(() => parseAssetDepthAnswer(body({ offers: { state: 'shown', count: 1, amount: '0' } })))).toBe('offers.amount');
     expect(part(() => parseAssetDepthAnswer(body({ offers: { state: 'shown', count: 0, amount: '5' } })))).toBe('offers.amount');
     expect(part(() => parseAssetDepthAnswer(body({ signed: { state: 'shown', count: 1, amount: '-1' } })))).toBe('signed.amount');
+    expect(part(() => parseAssetDepthAnswer(body({ offers: { state: 'replay-pending', count: 1 } })))).toBe('offers.state');
+    expect(part(() => parseAssetDepthAnswer(body({ signed: { state: 'replay-pending', count: 0 } })))).toBe('signed.count');
     expect(part(() => parseAssetDepthAnswer(body({ judgedAt: 90 })))).toBe('judgedAt');
     expect(part(() => parseAssetDepthAnswer(body({ indexBehind: 'no' })))).toBe('indexBehind');
     expect(part(() => parseAssetDepthAnswer(body({ lendingAsset: A.toUpperCase() })))).toBe('lendingAsset');

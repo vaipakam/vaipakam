@@ -4612,6 +4612,7 @@
       "indexUnavailable": "Konnte gerade nicht aus dem Index gelesen werden",
       "indexMalformed": "Kam in einer Form zurück, die die App nicht prüfen kann",
       "tooMany": "Nicht angezeigt: mehr offene Angebote, als die Ansicht auf einmal liest",
+      "replayPending": "Nicht angezeigt, solange der Index neu liest, was angenommen oder storniert wurde, nachdem das Netzwerk einige neuere Blöcke ersetzt hat",
       "ruleChain": "Die Chain zählt Auto-lend zum Beginn des heutigen Tages (UTC) und zählt das Guthaben jedes Kreditgebers einmal, egal wie viele Slots es bedient.",
       "ruleSetAside": "Zurückgelegtes Geld kann jedes Paar bedienen, auf dem ein Kreditgeber einen Slot hat, daher wird es nicht nach Paaren aufgeteilt; was Slots jetzt verleihen könnten, ist der Teil, den ihr offener Spielraum zulässt.",
       "ruleApart": "Die Chain-Zahlen und die Angebotszahlen werden zu verschiedenen Zeiten gelesen, daher werden sie getrennt gezeigt und nie addiert.",

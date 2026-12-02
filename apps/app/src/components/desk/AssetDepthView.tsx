@@ -55,6 +55,7 @@ export function AssetDepthView({
     if (read.kind === 'malformed') return t.indexMalformed;
     const part = pick(read.answer);
     if (part.state === 'too-many') return t.tooMany;
+    if (part.state === 'replay-pending') return t.replayPending;
     return part.count === 0 ? amt(0n) : `${amt(BigInt(part.amount))} · ${copy.deskMarket.offerCount(part.count)}`;
   };
 

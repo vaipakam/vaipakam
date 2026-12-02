@@ -105,6 +105,18 @@ describe('GET /market/asset-depth', () => {
     expect(parseAssetDepthAnswer(await res.json()).offers).toEqual({ state: 'shown', count: 1, amount: '1000' });
   });
 
+  it('states the signed source as not shown while a reorg re-read of its orders is pending', async () => {
+    const t = setup();
+    t.signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, USDC, WETH, '300', '0', 0, t.now, t.now, '0');
+    t.signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, USDC, WBTC, '10', '90', 0, t.now, t.now, '0');
+    t.h.db.prepare("UPDATE signed_offers SET replay_pending_through = 900 WHERE order_hash = ?").run('0x' + '02'.repeat(32));
+    const a = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
+    expect(a.signed).toEqual({ state: 'replay-pending', count: 1 });
+    t.h.db.prepare('UPDATE signed_offers SET replay_pending_through = NULL').run();
+    const after = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
+    expect(after.signed).toEqual({ state: 'shown', count: 2, amount: '390' });
+  });
+
   it('refuses a malformed asset and a spent caller budget', async () => {
     const t = setup();
     expect((await handleAssetDepth(new Request(url('0x12')), t.env)).status).toBe(400);

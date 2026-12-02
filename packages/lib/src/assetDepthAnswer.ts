@@ -18,12 +18,14 @@
  * from the chain, so this answer never restates a figure the chain holds.
  *
  * A source with more open offers than the read takes is answered
- * `too-many`, never summed from part of it. No lender is named.
+ * `too-many`, never summed from part of it, and the signed source is
+ * `replay-pending` while a reorg re-read of its orders is outstanding.
+ * No lender is named.
  */
-import { AUTO_LEND_BOOK_NOTICE, LEND_BOOK_SOURCE, SUM_MAX_DIGITS, type TooMany } from './lendBookAnswer';
+import { AUTO_LEND_BOOK_NOTICE, LEND_BOOK_SOURCE, SUM_MAX_DIGITS, type ReplayPending, type TooMany } from './lendBookAnswer';
 
 /** One offer source summed over the asset: how many, and their unfilled money. */
-export type OfferTotal = { state: 'shown'; count: number; amount: string } | TooMany;
+export type OfferTotal = { state: 'shown'; count: number; amount: string } | TooMany | ReplayPending;
 
 export interface AssetDepthAnswer {
   chainId: number;
@@ -68,6 +70,12 @@ const count = (v: unknown, part: string): number => {
 function parseTotal(v: unknown, part: 'offers' | 'signed'): OfferTotal {
   if (!isObj(v)) throw new AssetDepthAnswerError(part);
   if (v.state === 'too-many') return { state: 'too-many', cap: count(v.cap, `${part}.cap`) };
+  // Only signed orders can wait on a reorg re-read (see `ReplayPending`).
+  if (v.state === 'replay-pending' && part === 'signed') {
+    const pending = count(v.count, `${part}.count`);
+    if (pending < 1) throw new AssetDepthAnswerError(`${part}.count`);
+    return { state: 'replay-pending', count: pending };
+  }
   if (v.state !== 'shown') throw new AssetDepthAnswerError(`${part}.state`);
   const c = count(v.count, `${part}.count`);
   const amount = v.amount;
