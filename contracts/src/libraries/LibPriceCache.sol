@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
+import {LibVaipakam} from "./LibVaipakam.sol";
 
 /**
  * @title  LibPriceCache
@@ -39,6 +40,9 @@ import {LibPriceGuard} from "./LibPriceGuard.sol";
 library LibPriceCache {
     /// @dev The namespace every kept answer's slots are hashed from.
     bytes32 private constant DOMAIN = keccak256("vaipakam.price.cache.v1");
+
+    /// @dev Set once any answer is kept in this transaction ({warmed}).
+    bytes32 private constant WARMED = keccak256("vaipakam.price.cache.warmed.v1");
 
     /// @notice The gas the guard's stamp read is given: the guard's epoch
     ///         and the feed registry's epoch, read by the guard's safe read,
@@ -108,6 +112,9 @@ library LibPriceCache {
         // that could run out of gas unexplained.
         (bool found, IPriceGuard g) = LibPriceGuard.tryGuardForRead();
         if (!found) return true;
+        // The lookup just checked the guard's numeraire (or found it checked
+        // earlier in this transaction): keep it, so later lookups skip it.
+        LibPriceGuard.markNumeraireSeen(address(g), LibVaipakam.storageSlot().numeraireSymbol);
         (bool stamped, uint256 stamp) = _stamp(g);
         if (!stamped) return false;
         bytes32 k = _key(address(g), asset);
@@ -134,7 +141,9 @@ library LibPriceCache {
             if (bytes4(ret) == LibPriceGuard.PriceReadOutOfGas.selector) return false;
             meta = ret.length << 16;
         }
+        bytes32 w = WARMED;
         assembly ("memory-safe") {
+            tstore(w, 1)
             tstore(k, stamp)
             tstore(add(k, 1), meta)
             tstore(add(k, 2), price)
@@ -147,6 +156,18 @@ library LibPriceCache {
             }
         }
         return true;
+    }
+
+    /// @notice Whether this transaction has kept any guard answer: reads in
+    ///         it may then be answered from a kept answer, so a caller holds
+    ///         only {LibPriceGuard.KEPT_SELF_READ_GAS} before a self-call that
+    ///         reads prices ({LibPriceRead}). A read that turns out to be a
+    ///         miss still requires the whole budget and reverts by name.
+    function warmed() internal view returns (bool w) {
+        bytes32 slot = WARMED;
+        assembly ("memory-safe") {
+            w := tload(slot)
+        }
     }
 
     /// @notice The answer kept for `asset` from guard `g`, if one was kept

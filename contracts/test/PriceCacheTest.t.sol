@@ -124,6 +124,66 @@ contract PriceCacheHarness {
     function warmPairFor(address a, address b) external {
         LibPriceCache.warmPair(a, b);
     }
+
+    /// @dev Warm, then look the guard up `n` more times.
+    function warmThenLookups(address asset, uint256 n) external returns (bool kept) {
+        kept = LibPriceCache.warm(asset);
+        for (uint256 i; i < n; ++i) LibPriceGuard.guard();
+    }
+
+    function lookup() external view returns (address) {
+        return address(LibPriceGuard.guard());
+    }
+
+    /// @dev Warm, change the numeraire the Diamond records, then look the
+    ///      guard up again: the result (or the revert data).
+    function warmThenRenumeraire(address asset, bytes32 n) external returns (bool ok, bytes memory ret) {
+        LibPriceCache.warm(asset);
+        LibVaipakam.storageSlot().numeraireSymbol = n;
+        (ok, ret) = address(this).call(abi.encodeCall(this.lookup, ()));
+    }
+
+    /// @dev `OracleFacet.getAssetPrice`'s order: a kept answer under the
+    ///      small budget, the whole budget only for a miss.
+    function priceRead(address asset) external view returns (uint256) {
+        IPriceGuard guard = LibPriceGuard.guardForKeptRead();
+        LibPriceCache.Kept memory k = LibPriceCache.read(guard, asset);
+        if (k.hit) return k.price;
+        LibPriceGuard.requireReadGas(0);
+        (uint256 p,) = guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        return p;
+    }
+
+    /// @dev Warm `warmAsset`, then read `readAsset` with `gas`.
+    function warmThenReadWithGas(address warmAsset, address readAsset, uint256 gas)
+        external
+        returns (bool ok, bytes memory ret)
+    {
+        LibPriceCache.warm(warmAsset);
+        (ok, ret) = address(this).staticcall{gas: gas}(abi.encodeCall(this.priceRead, (readAsset)));
+    }
+
+    function burn() external pure {
+        uint256 x;
+        while (true) {
+            unchecked {
+                ++x;
+            }
+        }
+    }
+
+    function emptyRevert() external pure {
+        revert();
+    }
+
+    /// @dev A self-call that fails with empty data, passed through
+    ///      {LibPriceGuard.passOnStarved}.
+    function starved(bool spendAll) external view returns (bool ok) {
+        uint256 before = gasleft();
+        bytes memory ret;
+        (ok, ret) = address(this).staticcall(abi.encodeCall(spendAll ? this.burn : this.emptyRevert, ()));
+        LibPriceGuard.passOnStarved(ret, before);
+    }
 }
 
 contract PriceCacheTest is Test {
@@ -285,6 +345,51 @@ contract PriceCacheTest is Test {
     function test_AStaticReadUsesTheKeptAnswer() public {
         (bool kept, LibPriceCache.Kept memory r) = h.warmThenStaticRead(asset);
         assertTrue(kept && r.hit && r.priced, "a view uses what the entry kept");
+    }
+
+    // ─── The numeraire seen and the read budget ──────────────────────────
+
+    function test_TheNumeraireIsAskedOncePerTransaction() public {
+        vm.expectCall(address(g), abi.encodeWithSignature("NUMERAIRE_SYMBOL()"), 1);
+        assertTrue(h.warmThenLookups(asset, 3));
+    }
+
+    function test_ANumeraireRecordedMidTransactionIsCheckedAgain() public {
+        (bool ok, bytes memory ret) = h.warmThenRenumeraire(asset, "EUR");
+        assertFalse(ok);
+        assertEq(
+            ret,
+            abi.encodeWithSelector(LibPriceGuard.PriceGuardNumeraireMismatch.selector, address(g), bytes32("EUR"), bytes32("USD"))
+        );
+    }
+
+    function test_AKeptAnswerIsReadOnTheSmallBudget() public {
+        uint256 gas = LibPriceGuard.KEPT_READ_GAS + 30_000;
+        (bool ok, bytes memory ret) = h.warmThenReadWithGas(asset, asset, gas);
+        assertTrue(ok);
+        assertEq(abi.decode(ret, (uint256)), 2_000e8);
+    }
+
+    function test_AMissOnTheSmallBudgetRevertsByName() public {
+        uint256 gas = LibPriceGuard.KEPT_READ_GAS + 30_000;
+        (bool ok, bytes memory ret) = h.warmThenReadWithGas(asset, makeAddr("other"), gas);
+        assertFalse(ok);
+        assertEq(ret, abi.encodeWithSelector(LibPriceGuard.PriceReadOutOfGas.selector));
+    }
+
+    function test_BelowTheSmallBudgetRevertsByName() public {
+        (bool ok, bytes memory ret) = h.warmThenReadWithGas(asset, asset, LibPriceGuard.KEPT_READ_GAS - 1_000);
+        assertFalse(ok);
+        assertEq(ret, abi.encodeWithSelector(LibPriceGuard.PriceReadOutOfGas.selector));
+    }
+
+    function test_ACallThatRanOutOfGasIsPassedOnByName() public {
+        vm.expectRevert(LibPriceGuard.PriceReadOutOfGas.selector);
+        h.starved{gas: 2_000_000}(true);
+    }
+
+    function test_AnEmptyRefusalWithGasLeftIsARefusal() public view {
+        assertFalse(h.starved{gas: 2_000_000}(false));
     }
 
     function test_AWarmInsideAStaticFrameFails() public view {

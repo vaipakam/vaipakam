@@ -623,7 +623,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     function getAssetPrice(
         address asset
     ) external view returns (uint256 price, uint8 decimals) {
-        IPriceGuard guard = LibPriceGuard.guardForRead();
+        IPriceGuard guard = LibPriceGuard.guardForKeptRead();
         LibPriceCache.Kept memory k = LibPriceCache.read(guard, asset);
         if (k.hit) {
             if (!k.priced) LibPriceCache.bubble(k.refusal);
@@ -1438,7 +1438,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         view
         returns (PriceStatus status, uint256 price, uint8 decimals)
     {
-        IPriceGuard guard = LibPriceGuard.guardForRead();
+        IPriceGuard guard = LibPriceGuard.guardForKeptRead();
         LibPriceCache.Kept memory k = LibPriceCache.read(guard, asset);
         if (k.hit) {
             if (k.priced) return (PriceStatus.Priced, k.price, k.decimals);

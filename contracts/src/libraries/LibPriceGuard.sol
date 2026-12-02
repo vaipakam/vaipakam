@@ -48,8 +48,44 @@ library LibPriceGuard {
         address r = s.protocolRegistry;
         if (r == address(0)) revert ProtocolRegistryUnset();
         g = IPriceGuard(IProtocolRegistryReader(r).requirePointer(RegistryKeys.PRICE_GUARD));
+        if (numeraireSeen(address(g)) == s.numeraireSymbol && s.numeraireSymbol != bytes32(0)) return g;
         bytes32 n = g.NUMERAIRE_SYMBOL();
         if (n != s.numeraireSymbol) revert PriceGuardNumeraireMismatch(address(g), s.numeraireSymbol, n);
+    }
+
+    // ─── The numeraire seen this transaction (#3987) ────────────────────
+    //
+    // A guard's `NUMERAIRE_SYMBOL` is an immutable, so what one guard
+    // address answered once in a transaction it answers for the rest of it.
+    // {markNumeraireSeen} keeps that answer in transient storage, keyed by
+    // the guard's address; {guard} and {tryGuard} then compare the KEPT
+    // symbol with the one the Diamond records now and skip the call when
+    // they match. The registry pointer is still read on every lookup, so a
+    // guard swapped in mid-transaction is found as before, and a change of
+    // the recorded numeraire mid-transaction no longer matches and is
+    // checked by a fresh call. Only a state-changing frame writes the mark
+    // (the price warm); a view only reads it.
+
+    /// @dev The namespace the per-guard numeraire marks are hashed from.
+    bytes32 private constant NUMERAIRE_SEEN_DOMAIN = keccak256("vaipakam.price.guard.numeraire-seen.v1");
+
+    /// @notice The numeraire symbol guard `g` answered earlier in this
+    ///         transaction, or zero when none was kept.
+    function numeraireSeen(address g) internal view returns (bytes32 n) {
+        bytes32 k = keccak256(abi.encode(NUMERAIRE_SEEN_DOMAIN, g));
+        assembly ("memory-safe") {
+            n := tload(k)
+        }
+    }
+
+    /// @notice Keep guard `g`'s numeraire symbol `n` for the rest of the
+    ///         transaction. `n` must be what `g.NUMERAIRE_SYMBOL()` just
+    ///         answered. Must run in a state-changing frame.
+    function markNumeraireSeen(address g, bytes32 n) internal {
+        bytes32 k = keccak256(abi.encode(NUMERAIRE_SEEN_DOMAIN, g));
+        assembly ("memory-safe") {
+            tstore(k, n)
+        }
     }
 
     /// @notice A token priced by an exchange rate (#3683) may be collateral,
@@ -81,6 +117,7 @@ library LibPriceGuard {
             return (false, g);
         }
         if (a.code.length == 0) return (false, g);
+        if (numeraireSeen(a) == s.numeraireSymbol && s.numeraireSymbol != bytes32(0)) return (true, IPriceGuard(a));
         try IPriceGuard(a).NUMERAIRE_SYMBOL() returns (bytes32 n) {
             if (n != s.numeraireSymbol) return (false, g);
         } catch {
@@ -201,6 +238,56 @@ library LibPriceGuard {
     ///      dispatch, rounded up well past their cost).
     uint256 internal constant SELF_READ_GAS =
         (GUARD_READ_GAS * 64) / 63 + CALL_OVERHEAD_GAS + GUARD_LOOKUP_GAS + 20_000;
+
+    // ─── Reads that may be answered from a kept answer (#3987) ──────────
+    //
+    // Once a transaction has kept the guard's answers ({LibPriceCache}), a
+    // read of a kept asset costs the guard lookup and the guard's stamp, not
+    // a guard read. Holding the whole {GUARD_READ_GAS} in hand for it would
+    // only raise the gas limit every such transaction must carry. So a read
+    // that may be a hit is first required to hold {KEPT_READ_GAS}; if it
+    // then turns out to be a miss (nothing kept, another guard, a moved
+    // stamp, a starved stamp read), it requires the whole budget before it
+    // reads the guard and reverts {PriceReadOutOfGas} by name when it does
+    // not hold it. What a read answers is the same either way; only how
+    // much gas a transaction must carry changes.
+
+    /// @dev What a read answered from a kept answer may spend: the guard
+    ///      lookup, the stamp read with its call overhead, and the copy of
+    ///      the kept answer, rounded up well past their cost.
+    uint256 internal constant KEPT_READ_GAS = GUARD_LOOKUP_GAS + 62_000 + CALL_OVERHEAD_GAS + 20_000;
+
+    /// @dev What a Diamond self-call must receive for the facet it reaches to
+    ///      pass {guardForKeptRead}: {KEPT_READ_GAS} with the Diamond's own
+    ///      dispatch, rounded up. The facet's own checks still apply inside.
+    uint256 internal constant KEPT_SELF_READ_GAS = (KEPT_READ_GAS * 64) / 63 + CALL_OVERHEAD_GAS + 40_000;
+
+    /// @notice {guard}, for a read that is answered from a kept answer when
+    ///         there is one. Reverts {PriceReadOutOfGas} unless
+    ///         {KEPT_READ_GAS} is held. A caller that then finds no kept
+    ///         answer calls {requireReadGas}(0) before it reads the guard.
+    function guardForKeptRead() internal view returns (IPriceGuard g) {
+        if (gasleft() < KEPT_READ_GAS) revert PriceReadOutOfGas();
+        g = guard();
+    }
+
+    /// @notice {requireSelfReadGas}, sized for a transaction that has kept
+    ///         the guard's answers when `kept` is true ({KEPT_SELF_READ_GAS}).
+    ///         Every read inside the call still checks its own budget and
+    ///         reverts by name, which the caller passes on.
+    function requireSelfReadGasFor(bool kept) internal view {
+        uint256 need = kept ? KEPT_SELF_READ_GAS : SELF_READ_GAS;
+        if (gasleft() < (need * 64) / 63 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
+    }
+
+    /// @notice Revert {PriceReadOutOfGas} when a self-call that failed with
+    ///         empty revert data left this frame with no more than the share
+    ///         the 63/64 rule keeps back from a call that spent everything it
+    ///         was given: the call ran out of gas, which must never read as
+    ///         a refusal. `before` is `gasleft()` just before the call.
+    function passOnStarved(bytes memory reason, uint256 before) internal view {
+        if (reason.length == 0 && gasleft() <= before / 31 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
+    }
 
     /// @notice Revert {PriceReadOutOfGas} unless a Diamond self-call made now
     ///         to a facet that reads the guard is sure to receive

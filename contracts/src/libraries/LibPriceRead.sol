@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibPriceGuard} from "./LibPriceGuard.sol";
+import {LibPriceCache} from "./LibPriceCache.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 
 /**
@@ -27,6 +28,16 @@ import {OracleFacet} from "../facets/OracleFacet.sol";
  *         that reaches a price on its way to an answer (a health factor, an
  *         LTV, a liquidity class or tier, a sale admission).
  *
+ *         In a transaction that has kept the guard's answers (#3987,
+ *         {LibPriceCache.warmed}) the check before the self-call is the
+ *         smaller {LibPriceGuard.KEPT_SELF_READ_GAS}, since a kept answer
+ *         costs only the guard lookup and its stamp. A read that turns out
+ *         to be a miss still requires the whole budget inside the call and
+ *         reverts by name, which is passed on, and a call that ran out of
+ *         gas outright (empty revert data, this frame left with only the
+ *         63/64 rule's share) is passed on as {LibPriceGuard.PriceReadOutOfGas}
+ *         too ({LibPriceGuard.passOnStarved}).
+ *
  *         The price is read through a Diamond self-call, not from the guard
  *         directly, so the guard lookup and its numeraire check stay in
  *         `OracleFacet` and out of every facet this library is inlined into.
@@ -37,14 +48,17 @@ library LibPriceRead {
     ///         other than gas. Reverts {LibPriceGuard.PriceReadOutOfGas}
     ///         when too little gas is left to read it in full.
     function tryAssetPrice(address asset) internal view returns (bool ok, uint256 price, uint8 decimals) {
-        LibPriceGuard.requireSelfReadGas();
+        LibPriceGuard.requireSelfReadGasFor(LibPriceCache.warmed());
+        uint256 before = gasleft();
         try OracleFacet(address(this)).getAssetPrice(asset) returns (uint256 p, uint8 d) {
             return (true, p, d);
         } catch (bytes memory reason) {
-            // The facet's own check should never fire after the one above,
-            // but if it does it is the same fact and is passed on by name,
-            // never read as a missing price.
+            // A read short of gas is passed on by name, never read as a
+            // missing price: the facet's own check (a miss in a transaction
+            // that kept answers needs the whole budget), or a call that ran
+            // out of gas outright.
             passOnOutOfGas(reason);
+            LibPriceGuard.passOnStarved(reason, before);
             return (false, 0, 0);
         }
     }
@@ -72,9 +86,13 @@ library LibPriceRead {
     /// @return ok   Whether the call returned.
     /// @return ret  What it returned, or its revert data.
     function trySelfRead(bytes memory data) internal view returns (bool ok, bytes memory ret) {
-        LibPriceGuard.requireSelfReadGas();
+        LibPriceGuard.requireSelfReadGasFor(LibPriceCache.warmed());
+        uint256 before = gasleft();
         (ok, ret) = address(this).staticcall(data);
-        if (!ok) passOnOutOfGas(ret);
+        if (!ok) {
+            passOnOutOfGas(ret);
+            LibPriceGuard.passOnStarved(ret, before);
+        }
     }
 
     /// @notice Revert {LibPriceGuard.PriceReadOutOfGas} when `reason` is that
