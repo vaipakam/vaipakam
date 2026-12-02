@@ -834,22 +834,34 @@ contract FlashLoanTest is InstantMarketBase {
         _flash(100 ether, _one(lender2));
     }
 
-    /// @dev A draw charges the consent's fee brought inside the bounds in
-    ///      force: raising the floor lifts an old free consent to it, and
-    ///      lowering the ceiling lowers a priced one.
-    function test_boundsChanged_drawClampsTheConsentsFee() public {
+    /// @dev A consent keeps its own fee: the bounds are tested when a
+    ///      consent is set and never again. After the bounds move either way
+    ///      an old consent lends at exactly its own fee, and a new consent
+    ///      outside the new bounds is refused.
+    function test_boundsChanged_oldConsentKeepsItsOwnFee_newOutsideRefused() public {
         _zeroBounds();
         _flashSlot(lender2, 0, 1_000 ether, 0);
-        _bounds(5, 50);
+        _bounds(20, 50);
         _flashSlot(lender3, 0, 1_000 ether, 50);
         _age();
-        assertEq(_flash(1_000 ether, _one(lender2)), 0.5 ether, "the old free consent is lifted to the floor");
-        assertEq(_flash(1_000 ether, _one(lender3)), 5 ether, "the new consent at its own 50 bps");
+        // The floor rose above lender2's consent: it still lends free.
+        assertEq(_flash(1_000 ether, _one(lender2)), 0, "the old free consent keeps its own fee");
+        assertEq(_flash(1_000 ether, _one(lender3)), 5 ether, "the consent at its own 50 bps");
+        address lender4 = _newParty("flashLender4");
+        vm.prank(lender4);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 0, 20, 50));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 0, true, type(uint64).max);
+
+        // The ceiling fell below lender3's consent: it still lends at 50 bps.
         _bounds(0, 10);
-        assertEq(_flash(1_000 ether, _one(lender3)), 1 ether, "the lowered ceiling caps the draw");
-        assertEq(_flash(1_000 ether, _one(lender2)), 0, "back at the floor of 0, the free consent is free");
-        _zeroBounds();
-        assertEq(_flash(1_000 ether, _one(lender3)), 0, "at 0/0 every draw is free");
+        assertEq(_flash(1_000 ether, _one(lender3)), 5 ether, "the old priced consent keeps its own fee");
+        assertEq(_flash(1_000 ether, _one(lender2)), 0);
+        vm.prank(lender4);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 50, 0, 10));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 50, true, type(uint64).max);
+        // A borrower's own fee limit still skips a consent above it.
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashShort.selector, 0, 1_000 ether));
+        FlashLoanFacet(address(diamond)).flashLoan(mockERC20, 1_000 ether, 10, _one(lender3), "");
     }
 
     // ─── The source maximum at its ceiling ─────────────────────────────────

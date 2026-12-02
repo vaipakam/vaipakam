@@ -57,8 +57,9 @@ interface IVaultFlashOut {
  *         against vaults that are out of balance. The lock and the reentrancy
  *         guard are both held to the end of {flashLoan}.
  *
- *         The fee: the lender's own fee brought inside the bounds in force
- *         at the draw (#4150; the launch configuration sets both to 5 bps).
+ *         The fee: exactly the lender's own consented fee (#4150). The
+ *         bounds (the launch configuration sets both to 5 bps) are tested
+ *         when a consent is set and never again.
  *         The platform's part is its own setting, 0 by default and never
  *         above the yield fee rate in force: at 0 the fee host is not called
  *         and the lender keeps the whole fee; above 0 that part goes through
@@ -146,9 +147,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
 
     /// @notice Set the bounds on a lender's fee, 0 <= min <= max <= 100 bps
     ///         (#4150). Both are 0 until set; the launch configuration sets
-    ///         both to 5. A consent keeps the fee its owner set, and a draw
-    ///         charges that fee brought inside the bounds in force at the
-    ///         draw, so a change here reprices every existing consent.
+    ///         both to 5. They are tested when a consent is set and
+    ///         never again: a consent keeps its own fee, so a change here
+    ///         reprices no existing consent, and a new consent outside the
+    ///         new bounds is refused.
     function setFlashFeeBounds(uint16 minFeeBps, uint16 maxFeeBps)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
@@ -301,8 +303,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
      *         `maxFeeBps`, blocked, or with no lending balance is skipped and
      *         reported. A lender named twice, the caller named, or lenders that
      *         together give less than `amount`, revert. A source's fee rate
-     *         is its consent's fee brought inside the bounds in force
-     *         (#4150); a rate above zero is rounded up to at least one unit,
+     *         is exactly its consent's own fee (#4150: the bounds are
+     *         tested only when a consent is set); a rate above zero is rounded up to at least one unit,
      *         and a zero rate charges nothing and books nothing. The caller is
      *         screened for sanctions and the network must not be closing; it
      *         is not asked for the Terms (#4150: a borrower is a contract). While the loan is out nothing
@@ -474,8 +476,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     }
 
     /// @dev One lender: consented, aged, within the fee limit, may lend, and
-    ///      its lending balance. Its rate is the consent's fee brought inside
-    ///      the bounds in force (#4150).
+    ///      its lending balance. Its rate is exactly the consent's own fee
+    ///      (#4150): the bounds are tested when a consent is set and never
+    ///      again, so a lender's price changes only by that lender's act.
     function _source(LibVaipakam.Storage storage s, address asset, address lender, uint16 maxFeeBps)
         private
         view
@@ -487,10 +490,6 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             return (FlashSkipConsentTooFresh.selector, 0, 0);
         }
         feeBps = c.feeBps;
-        uint16 lo = s.flashCfg.minFeeBps;
-        uint16 hi = s.flashCfg.maxFeeBps;
-        if (feeBps < lo) feeBps = lo;
-        if (feeBps > hi) feeBps = hi;
         if (feeBps > maxFeeBps) return (FlashSkipFeeAboveLimit.selector, 0, 0);
         if (
             !s.protocolCfg.lenderIntentEnabled || s.isAggregatorAdapter[lender]

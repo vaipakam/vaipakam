@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ISwapAdapter} from "../interfaces/ISwapAdapter.sol";
 import {VaultOutflowTypes} from "./VaultOutflowTypes.sol";
+import {LibDelivery} from "../libraries/LibDelivery.sol";
 
 /// @dev The vault read this code runs on itself, through its own entry.
 interface IOutsideCallsVaultSelf {
@@ -131,9 +132,11 @@ contract VaultOutsideCalls {
         ) revert FlashOutcomeRefused();
         IERC20 token = IERC20(asset);
         uint256 before = token.balanceOf(address(this));
-        uint256 receiverBefore = token.balanceOf(receiver);
-        token.safeTransfer(receiver, amount);
-        if (token.balanceOf(receiver) < receiverBefore + amount) revert FlashOutcomeRefused();
+        // The one measured push (#2440): it refuses a move that cost this
+        // vault more than `amount`, and the receiver must see the whole
+        // `amount` arrive (a token that takes a fee on transfer fails here).
+        // It reads no Diamond storage, so it is safe in the vault's context.
+        if (LibDelivery.pushMeasured(asset, receiver, amount) < amount) revert FlashOutcomeRefused();
         IFlashContinue(diamond).flashContinue();
         uint256 afterBal = token.balanceOf(address(this));
         if (afterBal < before + fee) revert FlashOutcomeRefused();
