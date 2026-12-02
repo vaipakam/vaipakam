@@ -24,7 +24,7 @@ Four things stay as they are everywhere on the platform:
 - **The platform sets no rate.** The rate that fills is always one of the lenders' own bid rates and is never above the borrower's stated limit. The contract applies a stated rule to stated bids and takes no input from whoever calls the close.
 - **Every loan opens through the one shared loan-opening step**, so every existing check runs for it.
 
-First version: ERC-20 pairs whose two assets are both priced and liquid, fixed-rate loans with interest by time, behind a master switch that is off by default.
+First version: ERC-20 pairs whose two assets are both priced and liquid, fixed-rate loans with interest by time, behind a master switch that is off by default. Amended 2026-12-02 (owner decision): the switch is on at mainnet launch. The contract's own default stays off, so a deployment that misses its configuration fails closed.
 
 ## 3. The rule
 
@@ -91,7 +91,7 @@ A lender's call states the auction, an **amount** (at least the smallest bid), a
 
 After the closing time anyone may call the close. It takes no input but the auction, and moves no funds.
 
-**Amended 2026-12-02: the clearing step is filled earliest first.** The bullets marked below are replaced. This is the design thread's recommendation after the owner's decisions of that day (lenders take turns by who waited longest; the smallest bid tied to the borrowing's cap). The owner was asked and had not answered in words when this was written, so the build keeps the allocation behind one internal function, and a return to shares in proportion would change that function and the five statements that describe it, nothing else.
+**Amended 2026-12-02 (owner decision): the clearing step is filled earliest first.** The bullets marked below are replaced. It follows the owner's decisions of that day: lenders take turns by who waited longest, and the smallest bid is tied to the borrowing's cap, which bounds the walk.
 
 - **Earliest first.** The bids on the clearing step are filled in the order of the step (4.3) from what is left after the bids below it: each in full until the next bid is larger than what remains; that bid fills for what remains; every bid after it fills nothing. At most one bid of an auction is filled in part.
 - **A remainder too small to lend.** Where what remains for that one bid is below the smallest loan the platform opens, the bid fills nothing and the amount to fill is lower by that remainder.
@@ -226,7 +226,8 @@ Append storage at the tail and run the storage-layout guard's `write`. Check fac
 1. **Each lender is paid their own bid rate.** The borrower pays several rates, and a lender is pushed to guess the highest rate that still fills. Rejected: one rate is the point, and it lets a lender bid the lowest rate they truly accept.
 2. **Hidden bids, shown after the close.** Needs two steps from every bidder, and a bidder who never shows their bid stalls the auction or must be penalised. The amount held shows most of the bid anyway. Rejected.
 3. **Bids that can be withdrawn.** Rejected: see section 5.
-4. **Earliest bid first at the clearing step.** It rewards bidding early and leaves at most one bid filled in part. The owner refused price-and-time priority on chain for matching (#3615), and a share in proportion is how such auctions are commonly settled. Rejected unless the owner reopens that ruling. **Adopted 2026-12-02** as the design thread's recommendation: the owner set that ruling aside the same day for lenders who are alike, and decided that lenders take turns by who waited longest. With the smallest bid tied to the borrowing's cap the walk at the close is bounded, which it was not when this alternative was first weighed. Shares in proportion remain the fallback (4.4).
+4. **Earliest bid first at the clearing step.** It rewards bidding early and leaves at most one bid filled in part. The owner refused price-and-time priority on chain for matching (#3615), and a share in proportion is how such auctions are commonly settled. Rejected unless the owner reopens that ruling. **Adopted 2026-12-02 by the owner's decision:** the owner set that ruling aside the same day for lenders who are alike, and decided that lenders take turns by who waited longest. With the smallest bid tied to the borrowing's cap the walk at the close is bounded, which it was not when this alternative was first weighed.
+4a. **Shares in proportion at the clearing step,** as first designed (4.4). Nothing more stored per bid and the close writes one figure. But it leaves up to half the cap in small shares, loses a share below the smallest loan, and gives an early bid nothing for the time its funds were held. Rejected 2026-12-02.
 5. **Run the auction off chain with signed bids and settle the result on chain.** Bids would not be backed by held funds, and whoever runs it could leave a bid out. Rejected.
 6. **Open every loan inside the close, in one transaction.** It would cap the number of lenders at what one transaction can open, as the instant market's fill limit does. Rejected for a feature meant for large amounts.
 7. **One loan shared by all the filled lenders.** Rejected in the instant market design: those lenders would share one loan's loss.
