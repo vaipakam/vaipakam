@@ -29,8 +29,8 @@ import {
   toHex,
   type Hex,
 } from 'viem';
-import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED } from './published';
-import { packMultiSend, type MultiSendStep } from './safeSetup';
+import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SAFE_ABI } from './published';
+import { packMultiSend, type AddedOwner, type MultiSendStep } from './safeSetup';
 
 type Address = `0x${string}`;
 
@@ -113,6 +113,47 @@ export function assertOperationCall(callData: Hex, account: Address): AccountCal
   if (operation !== 1 || to.toLowerCase() !== PINNED.multiSendCallOnly.address.toLowerCase() || value !== 0n)
     throw new RefusedOperation('a delegatecall to anything but MultiSendCallOnly');
   return unpackMultiSend(data).map(plain);
+}
+
+/**
+ * #4217 — the one change to the account's own controls this app builds:
+ * `addOwnerWithThreshold` on the account itself, as one plain call with no
+ * value, never batched and never a delegatecall (Security W1). It is built
+ * and checked only by the add-an-owner flow; the ordinary step path keeps
+ * refusing every call to the account (C4).
+ */
+export function ownerChangeCallData(account: Address, change: AddedOwner): Hex {
+  const data = encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [change.owner, change.threshold] });
+  return encodeFunctionData({ abi: MODULE_4337_ABI, functionName: 'executeUserOpWithErrorString', args: [account, 0n, data, 0] });
+}
+
+/** Refuses anything but exactly the shape `ownerChangeCallData` builds;
+ *  returns the change it makes. */
+export function assertOwnerChangeCall(callData: Hex, account: Address): AddedOwner {
+  let decoded;
+  try {
+    decoded = decodeFunctionData({ abi: MODULE_4337_ABI, data: callData });
+  } catch {
+    throw new RefusedOperation('not a module entry point');
+  }
+  if (decoded.functionName !== 'executeUserOp' && decoded.functionName !== 'executeUserOpWithErrorString')
+    throw new RefusedOperation(`calls ${decoded.functionName}`);
+  const [to, value, data, operation] = decoded.args as readonly [Address, bigint, Hex, number];
+  if (operation !== 0) throw new RefusedOperation('an owner change that is not a plain call');
+  if (to.toLowerCase() !== account.toLowerCase()) throw new RefusedOperation('an owner change to another contract');
+  if (value !== 0n) throw new RefusedOperation('an owner change that carries value');
+  let inner;
+  try {
+    inner = decodeFunctionData({ abi: SAFE_ABI, data });
+  } catch {
+    throw new RefusedOperation('an account call that is not addOwnerWithThreshold');
+  }
+  if (inner.functionName !== 'addOwnerWithThreshold') throw new RefusedOperation(`an account call to ${inner.functionName}`);
+  const [owner, threshold] = inner.args as readonly [Address, bigint];
+  if (threshold !== 1n && threshold !== 2n) throw new RefusedOperation('a threshold other than 1 or 2');
+  if (ownerChangeCallData(account, { owner, threshold }).toLowerCase() !== callData.toLowerCase())
+    throw new RefusedOperation('an owner change in an unexpected encoding');
+  return { owner, threshold };
 }
 
 /** `depositTo(address)` on the EntryPoint: the one EntryPoint call an

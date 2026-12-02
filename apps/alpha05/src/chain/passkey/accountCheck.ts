@@ -13,7 +13,8 @@
  * - its singleton is the pinned Safe 1.4.1 (storage slot 0);
  * - its modules are exactly the 4337 module;
  * - its fallback handler is the 4337 module, and it has no guard;
- * - its owners and threshold are the plan's;
+ * - its owners and threshold are the plan's, plus the owner this device
+ *   recorded adding on this network (#4217), with the threshold it chose;
  * - the shared signer's configuration for it is the passkey's x and y with
  *   the pinned verifiers (the precompile plus the fallback).
  *
@@ -22,7 +23,7 @@
  */
 import { getAddress, keccak256, pad, type Hex, type PublicClient } from 'viem';
 import { PINNED, SAFE_ABI, SAFE_PROXY_CODE_HASH, SHARED_SIGNER_ABI, VERIFIERS, pinnedCodeMismatches } from './published';
-import { accountAddress, planOwners, planThreshold, type AccountPlan } from './safeSetup';
+import { accountAddress, expectedOwners, expectedThreshold, type AccountPlan, type AddedOwner } from './safeSetup';
 
 type Address = `0x${string}`;
 
@@ -54,7 +55,7 @@ const slotAddress = (word: Hex | undefined): Address => getAddress(`0x${(word ??
 
 type Reader = Pick<PublicClient, 'getCode' | 'getStorageAt' | 'readContract'>;
 
-export async function checkAccount(c: Reader, account: Address, plan: AccountPlan): Promise<AccountCheck> {
+export async function checkAccount(c: Reader, account: Address, plan: AccountPlan, added: AddedOwner | null = null): Promise<AccountCheck> {
   const refuse = (refusal: AccountRefusal): AccountCheck => ({ ok: false, refusal });
   try {
     if (!same(accountAddress(plan), account)) return refuse({ why: 'not-derived' });
@@ -84,9 +85,9 @@ export async function checkAccount(c: Reader, account: Address, plan: AccountPla
     if (BigInt(guard) !== 0n) return refuse({ why: 'guard', found: guard });
 
     const [owners, threshold] = await Promise.all([read<readonly Address[]>('getOwners'), read<bigint>('getThreshold')]);
-    const want = planOwners(plan);
+    const want = expectedOwners(plan, added);
     if (owners.length !== want.length || !want.every((w) => owners.some((o) => same(o, w)))) return refuse({ why: 'owners', found: [...owners] });
-    if (threshold !== planThreshold(plan)) return refuse({ why: 'threshold', found: threshold });
+    if (threshold !== expectedThreshold(plan, added)) return refuse({ why: 'threshold', found: threshold });
 
     const config = (await c.readContract({
       address: PINNED.sharedSigner.address,

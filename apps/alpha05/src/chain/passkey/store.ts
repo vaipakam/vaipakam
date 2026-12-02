@@ -7,7 +7,7 @@
  * servers.
  */
 import type { Hex } from 'viem';
-import type { AccountPlan } from './safeSetup';
+import type { AccountPlan, AddedOwner } from './safeSetup';
 
 type Address = `0x${string}`;
 
@@ -21,6 +21,20 @@ export interface PasskeyAccountRecord {
   /** The network the account was created or found on, so a reconnect checks
    *  it there first instead of on the app's default network. */
   chainId?: number;
+  /** #4217: an ordinary wallet added as an owner, per network (keyed by the
+   *  chain id), as read back from that chain after the change. */
+  added?: Record<string, { owner: Address; threshold: '1' | '2' }>;
+}
+
+/** The owner this device recorded adding on `chainId`, or null. */
+export function addedOn(r: PasskeyAccountRecord, chainId: number): AddedOwner | null {
+  const a = r.added?.[String(chainId)];
+  return a === undefined ? null : { owner: a.owner, threshold: a.threshold === '2' ? 2n : 1n };
+}
+
+/** `r` with `added` recorded for `chainId`. */
+export function withAdded(r: PasskeyAccountRecord, chainId: number, added: AddedOwner): PasskeyAccountRecord {
+  return { ...r, added: { ...(r.added ?? {}), [String(chainId)]: { owner: added.owner, threshold: added.threshold === 2n ? '2' : '1' } } };
 }
 
 const KEY = 'vaipakam.passkey.v1';
@@ -35,11 +49,19 @@ export function recordOf(account: Address, credentialId: string, plan: AccountPl
   return r;
 }
 
+function isAdded(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  return Object.entries(v as Record<string, unknown>).every(([k, a]) => {
+    const e = a as { owner?: unknown; threshold?: unknown } | null;
+    return /^[0-9]+$/.test(k) && !!e && typeof e.owner === 'string' && /^0x[0-9a-fA-F]{40}$/.test(e.owner) && (e.threshold === '1' || e.threshold === '2');
+  });
+}
+
 function isRecord(v: unknown): v is PasskeyAccountRecord {
   const r = v as Partial<PasskeyAccountRecord> | null;
   const hex = (s: unknown): s is Hex => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s);
   const num = (s: unknown) => typeof s === 'string' && /^[0-9]+$/.test(s);
-  return !!r && hex(r.account) && typeof r.credentialId === 'string' && num(r.x) && num(r.y) && num(r.salt) && (r.second === null || hex(r.second)) && (r.chainId === undefined || Number.isSafeInteger(r.chainId));
+  return !!r && hex(r.account) && typeof r.credentialId === 'string' && num(r.x) && num(r.y) && num(r.salt) && (r.second === null || hex(r.second)) && (r.chainId === undefined || Number.isSafeInteger(r.chainId)) && (r.added === undefined || isAdded(r.added));
 }
 
 /**

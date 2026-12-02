@@ -27,11 +27,12 @@ import { createPasskeyProvider } from '../../src/chain/passkey/provider';
 import { setConfirmer } from '../../src/chain/passkey/confirm';
 import { prepareOperation, signOperation, type OperationDraft } from '../../src/chain/passkey/operation';
 import { ENTRY_POINT_ABI, MODULE_4337_ABI, MODULE_SETUP_ABI, PINNED, PROXY_FACTORY_ABI, SAFE_ABI, SHARED_SIGNER_ABI, VERIFIERS } from '../../src/chain/passkey/published';
-import { encodeWebAuthnSignature, operationCallData, operationSignature, packSafeSignatures, packUserOperation, safeOpHash, safeOpTypedData, type AccountCall, type UserOperation } from '../../src/chain/passkey/safeOp';
+import { encodeWebAuthnSignature, operationCallData, ownerChangeCallData, operationSignature, packSafeSignatures, packUserOperation, safeOpHash, safeOpTypedData, type AccountCall, type UserOperation } from '../../src/chain/passkey/safeOp';
 import { accountAddress, encodeUserHandle, type AccountPlan } from '../../src/chain/passkey/safeSetup';
-import { recordOf } from '../../src/chain/passkey/store';
+import { recordOf, withAdded } from '../../src/chain/passkey/store';
 import { operationStatus } from '../../src/chain/passkey/tracker';
 import { deployDraft, findAccount, passkeyControls } from '../../src/shared/passkey/setup';
+import { ownerChangeDraft, ownerRefusal, runOwnerChange } from '../../src/shared/passkey/ownerChange';
 import { installPublishedContracts, removeCode, SoftPasskey } from './passkeyChain';
 
 type Address = `0x${string}`;
@@ -338,4 +339,131 @@ export async function checkProviderSend(c: PasskeyChain): Promise<void> {
   } finally {
     off();
   }
+}
+
+/** Adds `owner` at `threshold` to `plan`'s account through the app's own
+ *  owner-change steps, sent from an ordinary wallet; returns the outcome. */
+async function addOwner(c: PasskeyChain, pk: SoftPasskey, plan: AccountPlan, owner: Address, threshold: 1n | 2n) {
+  const change = { owner, threshold };
+  const draft = await ownerChangeDraft(c.client, { chainId: c.chainId, plan, change, routes: [] });
+  check(draft.kind === 'owner-change' && draft.calls.length === 1 && draft.calls[0].to.toLowerCase() === accountAddress(plan).toLowerCase() && draft.calls[0].value === 0n, 'the change was not shown as one call to the account itself');
+  const from = await sender(c);
+  const w = createWalletClient({ account: from, transport: http(c.url), chain: { ...foundry, id: c.chainId } });
+  return runOwnerChange({
+    client: c.client,
+    chainId: c.chainId,
+    plan,
+    change,
+    draft,
+    routes: [],
+    signers: { passkey: async (h) => pk.sign(h), second: null },
+    selfSend: async (req) => {
+      await c.client.waitForTransactionReceipt({ hash: await w.sendTransaction({ to: req.to, data: req.data, gas: 5_000_000n }) });
+    },
+    pause: async () => {},
+  });
+}
+
+/** #4217 W1, W3, W5, W7 — adding an ordinary wallet as an owner. At
+ *  threshold 1 the wallet alone moves funds and the full check passes with
+ *  the new owner; at threshold 2 the passkey alone is refused and both
+ *  signatures (through the connector) run. A contract owner, a batched or
+ *  delegatecall change, and the change sent as an ordinary step are refused. */
+export async function checkOwnerChange(c: PasskeyChain): Promise<string[]> {
+  const seen: string[] = [];
+  const from = await sender(c);
+
+  // Threshold 1: the change runs, reads back, and the wallet alone executes.
+  const pk1 = new SoftPasskey();
+  const plan1 = planFor(pk1);
+  const { account: acc1 } = await deploy(c, pk1, plan1);
+  const wallet1 = privateKeyToAccount(generatePrivateKey());
+  const out1 = await addOwner(c, pk1, plan1, wallet1.address, 1n);
+  check(out1.kind === 'done', `the threshold-1 change did not read back: ${JSON.stringify(out1)}`);
+  check((await checkAccount(c.client, acc1, plan1, { owner: wallet1.address, threshold: 1n })).ok, 'the full check failed after the change');
+  check(!(await checkAccount(c.client, acc1, plan1)).ok, 'the old record still passed after the owners changed');
+  check((await c.client.readContract({ address: acc1, abi: SAFE_ABI, functionName: 'getThreshold' })) === 1n, 'the threshold is not 1');
+  const d1 = await draftFor(c, plan1, [{ to: DEAD, value: 1n, data: '0x' }]);
+  const walletOnly = { ...d1.op, signature: operationSignature(d1.validity, packSafeSignatures([{ owner: wallet1.address, kind: 'ecdsa', data: await wallet1.signTypedData(safeOpTypedData(c.chainId, d1.op, d1.validity) as never) }])) };
+  check((await refusal(c, from.address, walletOnly)) === '', 'at threshold 1 the added wallet alone could not execute');
+  seen.push('threshold-1');
+
+  // Threshold 2: one signature fails, both run through the connector.
+  const pk2 = new SoftPasskey();
+  const plan2 = planFor(pk2);
+  const { account: acc2 } = await deploy(c, pk2, plan2);
+  const wallet2 = privateKeyToAccount(generatePrivateKey());
+  const out2 = await addOwner(c, pk2, plan2, wallet2.address, 2n);
+  check(out2.kind === 'done', `the threshold-2 change did not read back: ${JSON.stringify(out2)}`);
+  check((await c.client.readContract({ address: acc2, abi: SAFE_ABI, functionName: 'getThreshold' })) === 2n, 'the threshold is not 2');
+  const d2 = await draftFor(c, plan2, [{ to: DEAD, value: 1n, data: '0x' }]);
+  const passkeyOnly = { ...d2.op, signature: operationSignature(d2.validity, packSafeSignatures([{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(pk2.sign(safeOpHash(c.chainId, d2.op, d2.validity))) }])) };
+  check((await refusal(c, from.address, passkeyOnly)).includes('AA24'), 'at threshold 2 the passkey alone was not refused');
+  const ownerOnly = { ...d2.op, signature: operationSignature(d2.validity, packSafeSignatures([{ owner: wallet2.address, kind: 'ecdsa', data: await wallet2.signTypedData(safeOpTypedData(c.chainId, d2.op, d2.validity) as never) }])) };
+  check((await refusal(c, from.address, ownerOnly)).includes('AA24'), 'at threshold 2 the added wallet alone was not refused');
+  const w = createWalletClient({ account: from, transport: http(c.url), chain: { ...foundry, id: c.chainId } });
+  let askedFor: Address | null = null;
+  const off = setConfirmer({
+    operation: async () => true,
+    message: async () => true,
+    selfSend: async (req) => {
+      await c.client.waitForTransactionReceipt({ hash: await w.sendTransaction({ to: req.to, data: req.data, gas: 5_000_000n }) });
+    },
+  });
+  try {
+    const provider = createPasskeyProvider({
+      record: withAdded(recordOf(acc2, 'cred', plan2), c.chainId, { owner: wallet2.address, threshold: 2n }),
+      chainId: () => c.chainId,
+      setChainId: () => {},
+      supported: () => true,
+      client: () => c.client,
+      routes: () => [],
+      passkey: async (h) => pk2.sign(h),
+      second: async (address) => {
+        askedFor = address;
+        return { address: wallet2.address, signTypedData: (td) => wallet2.signTypedData(td as never) };
+      },
+    });
+    const hash = (await provider.request({ method: 'eth_sendTransaction', params: [{ from: acc2, to: DEAD, value: '0x7', data: '0x' }] })) as Hex;
+    check(askedFor !== null && (askedFor as Address).toLowerCase() === wallet2.address.toLowerCase(), 'the connector did not ask the added owner to co-sign');
+    const s = await operationStatus(c.client, hash, { chainId: c.chainId, account: acc2, validUntil: Number.MAX_SAFE_INTEGER, fromBlock: 0n });
+    check(s.kind === 'included' && s.success, `the co-signed step did not run: ${JSON.stringify(s)}`);
+    // The change sent as an ordinary step is refused (C4 stays in force).
+    const asStep = await provider
+      .request({ method: 'eth_sendTransaction', params: [{ from: acc2, to: acc2, value: '0x0', data: encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [DEAD, 1n] }) }] })
+      .then(() => 'sent', () => 'refused');
+    check(asStep === 'refused', 'an owner change was sent as an ordinary step');
+  } finally {
+    off();
+  }
+  seen.push('threshold-2');
+
+  // A contract owner is refused (W3), before anything is built.
+  check((await ownerRefusal(c.client, { candidate: PINNED.multiSend.address, account: acc1, plan: plan1, diamond: DEAD })) === 'contract', 'a contract owner was not refused');
+  seen.push('contract');
+
+  // A delegatecall or a batched change is refused before the passkey is asked (W1).
+  const pk3 = new SoftPasskey();
+  const plan3 = planFor(pk3);
+  const { account: acc3 } = await deploy(c, pk3, plan3);
+  const base = await ownerChangeDraft(c.client, { chainId: c.chainId, plan: plan3, change: { owner: DEAD, threshold: 1n }, routes: [] });
+  const inner = encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [DEAD, 1n] });
+  const bad: Hex[] = [
+    encodeFunctionData({ abi: MODULE_4337_ABI, functionName: 'executeUserOpWithErrorString', args: [acc3, 0n, inner, 1] }),
+    operationCallData([
+      { to: acc3, value: 0n, data: inner },
+      { to: DEAD, value: 0n, data: '0x' },
+    ]),
+  ];
+  for (const callData of bad) {
+    let asked = false;
+    await signOperation({ ...base, op: { ...base.op, callData } }, { passkey: async (h) => ((asked = true), pk3.sign(h)), second: null }).then(
+      () => fail('a delegatecall or batched owner change was signed'),
+      () => undefined,
+    );
+    check(!asked, 'the passkey was asked for a delegatecall or batched owner change');
+  }
+  check(base.op.callData === ownerChangeCallData(acc3, { owner: DEAD, threshold: 1n }), 'the change is not the one plain call');
+  seen.push('delegatecall-and-batch');
+  return seen;
 }

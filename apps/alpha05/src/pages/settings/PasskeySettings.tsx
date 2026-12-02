@@ -6,6 +6,8 @@ import { readRecord, writeRecord } from '../../chain/passkey/store';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { useCopy } from '../../shared/copy/useCopy';
 import { WEAK_POINTS } from '../../shared/passkey/PasskeyDialog';
+import { AddOwner } from '../../shared/passkey/AddOwner';
+import { addedOn } from '../../chain/passkey/store';
 
 /**
  * #4203 — Settings for a passkey account: its signers, the relays in use on
@@ -19,7 +21,8 @@ export function PasskeySettings() {
   const record = readRecord();
   if (connector?.id !== PASSKEY_CONNECTOR_ID || record === null || chainId === undefined) return null;
   const routes = bundlerRoutes(chainId, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(chainId));
-  const signers = [text('passkey.settingsPasskey'), ...(record.second ? [record.second] : [])].join(', ');
+  const added = addedOn(record, chainId);
+  const signers = [text('passkey.settingsPasskey'), ...(record.second ? [record.second] : []), ...(added ? [format('passkey.settingsAdded', { owner: added.owner, threshold: String(added.threshold) })] : [])].join(', ');
   return (
     <section className="home-section" aria-labelledby="settings-passkey" data-testid="settings-passkey">
       <h2 id="settings-passkey">{text('passkey.settingsTitle')}</h2>
@@ -29,6 +32,7 @@ export function PasskeySettings() {
       ) : (
         <p className="tier-a">{text('passkey.settingsNoRelay')}</p>
       )}
+      <AddOwner />
       <h3>{text('passkey.weakTitle')}</h3>
       <ul className="consequences tier-a">
         {WEAK_POINTS.map((k) => (
@@ -36,6 +40,9 @@ export function PasskeySettings() {
         ))}
       </ul>
       <p className="tier-a">{text('passkey.settingsWayOut')}</p>
+      <p className="tier-a" data-testid="settings-passkey-alone">
+        {added !== null && added.threshold === 1n ? format('passkey.settingsAddedAlone', { owner: added.owner }) : text('passkey.settingsPasskeyNeeded')}
+      </p>
       <p className="actions">
         <button
           type="button"

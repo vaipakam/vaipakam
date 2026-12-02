@@ -7,6 +7,7 @@
 import { decodeFunctionData, erc20Abi, erc721Abi, type Abi, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import type { AccountCall } from '../../chain/passkey/safeOp';
+import { SAFE_ABI } from '../../chain/passkey/published';
 
 export interface DescribedCall {
   to: `0x${string}`;
@@ -16,7 +17,8 @@ export interface DescribedCall {
   data: Hex;
 }
 
-const ABIS: readonly Abi[] = [DIAMOND_ABI_VIEM as Abi, erc20Abi, erc721Abi];
+// The account's own owner change (#4217) is the one account call shown.
+const ABIS: readonly Abi[] = [DIAMOND_ABI_VIEM as Abi, erc20Abi, erc721Abi, SAFE_ABI];
 
 function show(v: unknown): string {
   if (typeof v === 'bigint') return v.toString();
