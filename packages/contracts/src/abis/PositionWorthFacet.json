@@ -128,7 +128,7 @@
           {
             "name": "claimableNow",
             "type": "tuple",
-            "internalType": "struct ClaimNow",
+            "internalType": "struct PositionWorthFacet.ClaimNow",
             "components": [
               {
                 "name": "asset",
