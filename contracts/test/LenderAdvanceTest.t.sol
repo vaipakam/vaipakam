@@ -606,6 +606,7 @@ contract LenderAdvanceTest is InstantMarketBase {
             LenderSideHarnessFacet(address(diamond)).harnessReserved(loanId), kept, "the holder's part stays reserved"
         );
         assertEq(kept + a.inKindSetAside, 2000 ether, "one reservation per unit");
+    }
 
     /// @dev A match that leaves a FallbackPending loan's row unusable closes
     ///      the loan in kind with no retry to wait for: the advance takes its
