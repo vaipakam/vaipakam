@@ -18,3 +18,5 @@ Every budget row was measured again on 1.8.6 and set to that figure plus 10%,
 with the reason recorded on each row. The Auto-lend instruction rows and the
 late-skip instant borrow row are left as they are. They will be re-measured on
 1.8.6 together with the test changes that go with them.
+
+Closes #4178.
