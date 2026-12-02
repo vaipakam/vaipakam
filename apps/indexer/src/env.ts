@@ -161,8 +161,9 @@ export interface WorkerEnv {
   // #3751 — per-IP budget on the public rate-curve reads (`/rates/curve*`),
   // fails closed (`@vaipakam/lib/rateLimit`).
   RATE_CURVE_RATELIMIT?: RateLimitBinding;
-  // #4145 — per-IP budget on the public lender waiting-time read
-  // (`/lenders/wait`), fails closed.
+  // #4145 — per-IP budget on the public lender market reads
+  // (`/lenders/wait`, `/lenders/auto-lend-share`, and #4147's
+  // `/market/auto-lend-book`), fails closed.
   LENDER_WAIT_RATELIMIT?: RateLimitBinding;
 
   /** Cloudflare version-metadata binding — makes "what's actually

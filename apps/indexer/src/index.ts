@@ -95,6 +95,7 @@ import {
   handleLenderWaitPreflight,
   refreshLenderWait,
 } from './lenderWaitRoutes';
+import { handleAutoLendBook, handleAutoLendBookPreflight } from './autoLendBookRoute';
 import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
@@ -905,6 +906,13 @@ const worker = {
     if (url.pathname === '/lenders/auto-lend-share') {
       if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
       if (req.method === 'GET') return handleAutoLendShare(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4147 — what the Auto-lend slots of one pair could lend now, per term
+    // range (autoLendBookRoute.ts).
+    if (url.pathname === '/market/auto-lend-book') {
+      if (req.method === 'OPTIONS') return handleAutoLendBookPreflight();
+      if (req.method === 'GET') return handleAutoLendBook(req, resolved);
       return new Response('Not found', { status: 404 });
     }
     if (url.pathname === '/lenders/wait') {

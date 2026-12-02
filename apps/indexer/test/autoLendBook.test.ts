@@ -17,6 +17,11 @@ import {
   type BookDb,
   type BookLog,
 } from '../src/autoLendBook';
+import { handleAutoLendBook } from '../src/autoLendBookRoute';
+import { CURSOR_KIND } from '../src/chainIndexer';
+import { INGESTED_BEFORE_TIME_KIND } from '../src/rewardLoopLedger';
+import { parseAutoLendBookAnswer } from '@vaipakam/lib/autoLendBookAnswer';
+import type { Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
@@ -284,5 +289,93 @@ describe('seedAutoLendBook', () => {
     expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 501, through: 5 });
     expect(t.slots()[0]).toMatchObject({ live: '500' });
     expect(await seedAutoLendBook(seedDb(t), CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 1 });
+  });
+});
+
+describe('GET /market/auto-lend-book', () => {
+  const OPEN = { limit: async () => ({ success: true }) };
+  const url = (lending = USDC, collateral = WETH) =>
+    `https://x/market/auto-lend-book?chainId=${CHAIN}&lendingAsset=${lending}&collateralAsset=${collateral}`;
+  const setup = (seeded = true) => {
+    const t = db();
+    const ins = t.h.db.prepare('INSERT OR REPLACE INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, ?, ?, ?)');
+    const now = Math.floor(Date.now() / 1000);
+    ins.run(CHAIN, CURSOR_KIND, 1_000, now);
+    ins.run(CHAIN, INGESTED_BEFORE_TIME_KIND, now, now);
+    if (seeded) ins.run(CHAIN, BOOK_SEED_CURSOR_KIND, 1_000, now);
+    const env = { DB: t.h.d1, LENDER_WAIT_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    return { ...t, env };
+  };
+  const slotTerms = (block: number, o: { owner?: string; slot?: number; minRateBps?: number; maxExposure?: bigint; maxDurationDays?: number }) =>
+    log(
+      'LenderIntentSet',
+      {
+        owner: o.owner ?? OWNER,
+        lendingAsset: USDC,
+        collateralAsset: WETH,
+        slot: BigInt(o.slot ?? 0),
+        maxExposure: o.maxExposure ?? 1_000n,
+        minRateBps: BigInt(o.minRateBps ?? 800),
+        maxInitLtvBps: 7_000n,
+        maxDurationDays: BigInt(o.maxDurationDays ?? 30),
+        minFillAmount: 10n,
+        requiresKeeperAuth: false,
+        lendUntil: 0n,
+        acceptsProRata: true,
+      },
+      block,
+    );
+
+  it('answers 503 until the book is seeded', async () => {
+    const t = setup(false);
+    const res = await handleAutoLendBook(new Request(url()), t.env);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe('auto-lend-book-building');
+  });
+
+  it('states each range, counts an owner balance once, and names no lender', async () => {
+    const t = setup();
+    const other = '0x' + 'dd'.repeat(20);
+    await recordAutoLendBook(
+      t.d1,
+      CHAIN,
+      [
+        slotTerms(5, { slot: 0, minRateBps: 700 }),
+        slotTerms(5, { slot: 1, minRateBps: 900, maxDurationDays: 200 }),
+        slotTerms(6, { owner: other, minRateBps: 900, maxExposure: 300n }),
+        log('InstantSlotSet', { owner: other, lendingAsset: USDC, collateralAsset: WETH, slot: 0n, fills: true }, 7),
+        log('SlotLedgerSet', { owner: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: 0n, loanId: 1n, live: 400n }, 8),
+        balance(9, 1_000n, 1_600n),
+        log('LendingBalanceSet', { owner: other, lendingAsset: USDC, balance: 5_000n, openRoom: 300n }, 9, 1),
+        cancelled(10, 5),
+      ],
+      NOW,
+    );
+    const res = await handleAutoLendBook(new Request(url()), t.env);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text.toLowerCase()).not.toContain(OWNER.toLowerCase().slice(2));
+    expect(text).not.toContain(other.slice(2));
+    const a = parseAutoLendBookAnswer(JSON.parse(text), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
+    expect(a.asOf.block).toBe(1_000);
+    expect(a.activeSlots).toBe(3);
+    expect(a.indexBehind).toBe(false);
+    const r1 = a.ranges[0]!;
+    // Owner: slot 0 has 600 of room and takes 600 of 1000; slot 1 takes the 400 left.
+    expect(r1.levels.map((l) => [l.rateBps, l.amount, l.slots, l.instantAmount])).toEqual([
+      [700, '600', 1, '0'],
+      [900, '700', 2, '300'],
+    ]);
+    expect(r1).toMatchObject({ total: '1300', lenders: 2 });
+    // Only the 200-day slot serves 31 days and longer; it then takes the owner's whole balance.
+    expect(a.ranges.map((r) => r.total)).toEqual(['1300', '1300', '1000', '1000', '1000', '0']);
+    expect(a.ranges[3]!.levels[0]).toMatchObject({ rateBps: 900, longestMinDays: 200, longestMaxDays: 200 });
+  });
+
+  it('refuses a malformed pair and a spent caller budget', async () => {
+    const t = setup();
+    expect((await handleAutoLendBook(new Request(url('0x12')), t.env)).status).toBe(400);
+    const spent = { ...t.env, LENDER_WAIT_RATELIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
+    expect((await handleAutoLendBook(new Request(url()), spent)).status).toBe(429);
   });
 });
