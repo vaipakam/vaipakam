@@ -893,7 +893,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 
 | Movement | Paused | Asset paused | Caller flagged | Payee flagged | Screen cannot be read | Terms not current | No price, or a price not vouched for | Sequencer was down |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| The owner's withdrawal | VLT-090, then VLT-091 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Delayed (VLT-057) | Open |
+| The owner's withdrawal | VLT-090, then VLT-091 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | No price: needs none. A price not vouched for: delayed (VLT-057) | Open |
 | The release of a queued payout | VLT-090, then VLT-091 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs no price | Open |
 | A release by the holder's own step | PLT-040 | Stated with the step, in its own domain | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Stated with the step | Stated with the step |
 | A collection | PLT-040 | Open (PLT-051) | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Needs no price | Open |
