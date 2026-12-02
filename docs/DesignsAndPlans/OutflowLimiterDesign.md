@@ -260,16 +260,25 @@ a disabled limit is refused.
 | Parameter | Default | Bounds |
 | --- | --- | --- |
 | Delay threshold (numeraire, rolling 24 h) | $1,000 (owner) | $100 – $50,000 |
-| Delay length | 24 h (Q5) | 12 h – 72 h |
+| Delay length | 24 h (owner, 2026-12-02) | 12 h – 72 h |
 | Meter window | trailing 24 h, kept as 25 hourly sums (at least 24 h, at most 25 h) | constant (decided) |
-| Per-vault cap per ERC-20 | ≈ $250k in units, refills in 24 h (Q5) | above the threshold; full refill no faster than 1 h |
-| Per-vault NFT count | 20 ids, refills in 24 h (Q5) | 5 – 500 |
-| Brake per asset | ≈ $2M in units, refills in 24 h (Q5) | at least 10× the per-vault cap |
+| Per-vault cap per ERC-20 | $250k, refills in 24 h (owner, 2026-12-02) | above the threshold; full refill no faster than 1 h |
+| Per-vault NFT count | 20 ids, refills in 24 h (owner, 2026-12-02) | 5 – 500 |
+| Brake per asset | $2M, refills in 24 h; $500k at mainnet launch, raised as balances grow (owner, 2026-12-02) | at least 2× the per-vault cap |
 
-**Units.** A cap's unit figure is converted from its numeraire value once, at
-listing, and stated in the listing proposal. It never follows the price
-afterwards. Every listed liquid asset must have entries. An unlisted ERC-20 has
-no unit cap, but the delay still applies if it has a feed (Q7).
+**The brake's floor.** The earlier bound of ten times the per-vault cap cannot
+hold with the approved figures ($250k per vault against a $500k launch line).
+The floor is two times: one vault can never use the whole of an asset's line,
+and both approved lines sit above it.
+
+**Units (design ruling 2026-12-02, replacing the unit figure fixed at
+listing).** The platform lists no assets, so no cap is tied to a listing.
+Every cap and the brake are stated in the unit of account and measured with
+the price guard's value at the withdrawal, the same value the delay's meter
+uses. Any ERC-20 the guard prices is therefore covered with no entry. A unit
+entry for one asset is an optional tightening. A price not answered Ok delays
+the withdrawal. An ERC-20 with no price, and an NFT, count 0 toward the
+threshold and the caps; the NFT count binds NFTs.
 
 ## 10. Transparency: events and views
 
