@@ -2350,6 +2350,11 @@
   },
   {
     "type": "error",
+    "name": "PriceReadEmptyRevert",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PriceReadOutOfGas",
     "inputs": []
   },
