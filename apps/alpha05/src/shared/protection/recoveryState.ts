@@ -4,7 +4,11 @@
  * the passkey account's chain checks can use the same read (#4217).
  */
 import type { Abi, PublicClient } from 'viem';
-import { VaipakamVaultImplementationABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
+// The two ABI files themselves, not the `@vaipakam/contracts/abis` barrel:
+// the barrel imports its JSON without an import attribute, which the e2e
+// chain checks' native-ESM loader refuses. Same files, same entries.
+import VaipakamVaultImplementationABI from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json' with { type: 'json' };
+import VaultFactoryFacetABI from '@vaipakam/contracts/abis/VaultFactoryFacet.json' with { type: 'json' };
 
 type Hex = `0x${string}`;
 
