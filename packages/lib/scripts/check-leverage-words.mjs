@@ -18,7 +18,7 @@
  *   A .json file is read as a locale file (every string value is copy).
  *   A directory is walked for *.en.md files.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BANNED = /\b(lever(?:age|aged|aging|ages)|loop(?:s|ing|ed)?|multipl(?:y|ies|ied|ier|iers))\b/i;
@@ -53,12 +53,24 @@ function stringsOf(value, path, out) {
   return out;
 }
 
-function walk(dir, out) {
-  for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (name.endsWith('.en.md')) out.push(p);
+/** Lists a directory's entries, or null when the path is not a directory.
+ *  The listing itself answers the question, so there is no separate stat
+ *  whose answer the later read could contradict. */
+function listDir(path) {
+  try {
+    return readdirSync(path, { withFileTypes: true });
+  } catch (err) {
+    if (err && err.code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
+function walk(entries, dir, out) {
+  for (const e of entries) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walk(readdirSync(p, { withFileTypes: true }), p, out);
+    else if (e.isFile() && e.name.endsWith('.en.md')) out.push(p);
   }
   return out;
 }
@@ -70,8 +82,9 @@ if (targets.length === 0) {
 }
 const problems = [];
 for (const t of targets) {
-  if (statSync(t).isDirectory()) {
-    for (const f of walk(t, [])) for (const h of lineHits(readFileSync(f, 'utf8'))) problems.push(`${f}:${h.line}: ${h.text}`);
+  const entries = listDir(t);
+  if (entries) {
+    for (const f of walk(entries, t, [])) for (const h of lineHits(readFileSync(f, 'utf8'))) problems.push(`${f}:${h.line}: ${h.text}`);
   } else if (t.endsWith('.json')) {
     for (const s of stringsOf(JSON.parse(readFileSync(t, 'utf8')), '', []))
       if (lineHits(s.value).length) problems.push(`${t} ${s.path}: ${s.value.slice(0, 160)}`);
