@@ -10,8 +10,8 @@
  * running total, with the same disclosures.
  *
  * Every state is stated as itself: loading, unavailable, a malformed answer,
- * a source too large to read, the index behind, and both switches off or
- * unknown. None of them shows a number it cannot back. The running total
+ * a source too large to read, the index behind, the network paused, and the
+ * switches off or unknown. None of them shows a number it cannot back. The running total
  * and the chart count fixed-rate money only: a linked slot's rate may be
  * above any later row's, so its money is stated beside them, never in them.
  */
@@ -249,6 +249,9 @@ export function MarketView({
         <li>{t.ruleBalance}</li>
         <li>{t.ruleLinked}</li>
         <li>{t.ruleOffers}</li>
+        <li data-testid="market-switch-paused">
+          {switches.paused === 'on' ? t.pausedOn : switches.paused === 'off' ? t.pausedOff : t.pausedUnknown}
+        </li>
         <li data-testid="market-switch-auto-lend">
           {switches.autoLend === 'on' ? t.autoLendOn : switches.autoLend === 'off' ? t.autoLendOff : t.autoLendUnknown}
         </li>

@@ -79,17 +79,19 @@ export function useLendBook(pair: DeskPair | null) {
 /** A switch as the chain reports it: on, off, or not known (read failed or pending). */
 export type SwitchState = 'on' | 'off' | 'unknown';
 
-/** The three switches that decide whether the shown money can fill, read
- *  from the Diamond: Auto-lend, the instant market, and matching (the
- *  partial-fill switch). With matching off, neither a slot nor the instant
- *  market fills, whatever the other two say. */
+/** What decides whether the shown money can fill, read from the Diamond:
+ *  the network-wide pause (`paused`, 'on' while paused) and three switches,
+ *  Auto-lend, the instant market, and matching (the partial-fill switch).
+ *  While paused, nothing fills (matching and instant borrowing both refuse a
+ *  paused Diamond); with matching off, neither a slot nor the instant market
+ *  fills, whatever the other two say. */
 /** How often the market view re-reads the switches. The figures beside them
  *  refresh every {@link REFRESH_MS}; staleness alone schedules no re-read, so
  *  a switch turned off while the view stays open would otherwise keep
  *  reading "on" beside fresh figures. */
 const SWITCH_REFRESH_MS = 60_000;
 
-export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState; matching: SwitchState } {
+export function useLendSwitches(): { paused: SwitchState; autoLend: SwitchState; instant: SwitchState; matching: SwitchState } {
   const matching = usePartialFillEnabled({ refetchInterval: idleAware(SWITCH_REFRESH_MS) });
   const { readChain } = useActiveChain();
   const intent = useReadContract({
@@ -97,6 +99,13 @@ export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState
     address: readChain.diamondAddress,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'isLenderIntentEnabled',
+    query: { staleTime: 60_000, refetchInterval: idleAware(SWITCH_REFRESH_MS) },
+  });
+  const paused = useReadContract({
+    chainId: readChain.chainId,
+    address: readChain.diamondAddress,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'paused',
     query: { staleTime: 60_000, refetchInterval: idleAware(SWITCH_REFRESH_MS) },
   });
   const instant = useReadContract({
@@ -108,7 +117,12 @@ export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState
   });
   const flag = (v: unknown): SwitchState => (v === true ? 'on' : v === false ? 'off' : 'unknown');
   const instantOn = Array.isArray(instant.data) ? (instant.data as readonly unknown[])[0] : undefined;
-  return { autoLend: flag(intent.data), instant: flag(instantOn), matching: flag(matching.data) };
+  return {
+    paused: flag(paused.data),
+    autoLend: flag(intent.data),
+    instant: flag(instantOn),
+    matching: flag(matching.data),
+  };
 }
 
 /** One rate on the market view's ladder: each source's amount, their sum

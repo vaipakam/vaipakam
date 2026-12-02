@@ -105,6 +105,7 @@ test('the market view states each source by term range, with its source and time
   await expect(view.getByTestId('market-as-of')).toContainText('block 4242');
   await expect(view.getByText(/Signed offers: not shown/)).toBeVisible();
   await expect(view.getByTestId('market-depth')).toBeVisible();
+  await expect(view.getByTestId('market-switch-paused')).toContainText(/network is (not )?paused|could not be read/);
   await expect(view.getByTestId('market-switch-auto-lend')).toContainText(/Auto-lend is (on|off) for this network|could not be read/);
   await expect(view.getByTestId('market-switch-instant')).toContainText(/instant market is (on|off) for this network|could not be read/);
   await expect(view.getByTestId('market-switch-matching')).toContainText(/Matching is (on|off) for this network|could not be read/);
