@@ -331,7 +331,7 @@ export function Vpfi() {
           // after. `useDiamondWrite` would reject the deposit anyway,
           // but only once this allowance had been mined and paid for,
           // leaving the user with a standing approval and no deposit.
-          const termsVerdict = termsBlocked();
+          const termsVerdict = await termsBlocked();
           if (termsVerdict !== 'ok') {
             throw new Error(
               termsVerdict === 'unknown'

@@ -120,15 +120,15 @@ export function BatchSaleListingCard({
 
   /** The Terms gate, said before any read: a listing is not an exit, so
    *  the write would be refused at submission (#1961). */
-  function termsBlocked(): string | null {
-    const verdict = termsVerdict();
+  async function termsBlocked(): Promise<string | null> {
+    const verdict = await termsVerdict();
     if (verdict === 'ok') return null;
     return verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted;
   }
 
   async function plan() {
     if (!ctx || !listingLive || rateBps === null || !rateValid) return;
-    const blocked = disabledBySwitch ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = disabledBySwitch ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -156,7 +156,7 @@ export function BatchSaleListingCard({
 
   async function confirm(terms: SaleListingTerms, plans: SaleListingPlan[]) {
     if (!ctx || !walletClient || !walletChain || !consent.given) return;
-    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;

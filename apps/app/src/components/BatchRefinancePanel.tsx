@@ -162,15 +162,15 @@ export function BatchRefinancePanel({
   /** The Terms gate, said before any read: a request is not an exit, so
    *  the write would be refused at submission, after an approval the
    *  borrower could not use (#1961). */
-  function termsBlocked(): string | null {
-    const verdict = termsVerdict();
+  async function termsBlocked(): Promise<string | null> {
+    const verdict = await termsVerdict();
     if (verdict === 'ok') return null;
     return verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted;
   }
 
   async function plan() {
     if (!ctx || rateBps === null || !rateValid || durationDays === null || !durationValid) return;
-    const blocked = disabledBySwitch ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = disabledBySwitch ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -209,7 +209,7 @@ export function BatchRefinancePanel({
 
   async function confirm(terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
     if (!ctx || !walletClient || !walletChain || !address || !consent.given) return;
-    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;

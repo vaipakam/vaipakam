@@ -162,8 +162,8 @@ export function AlertsCard() {
    * keeper and fee-consent revocation, applied to a surface that never
    * touches the chain.
    */
-  function termsBlockEnrolment(): string | null {
-    const v = termsVerdict();
+  async function termsBlockEnrolment(): Promise<string | null> {
+    const v = await termsVerdict();
     if (v === 'ok') return null;
     return v === 'unknown'
       ? copy.errors.termsCheckUnavailable
@@ -199,7 +199,7 @@ export function AlertsCard() {
     // see `addsAlertOptIn` for why the round-8 "is anything still on
     // afterwards" test was the wrong question.
     if (addsAlertOptIn(prefs, next)) {
-      const blocked = termsBlockEnrolment();
+      const blocked = await termsBlockEnrolment();
       if (blocked) {
         setError(blocked);
         return;
@@ -251,7 +251,7 @@ export function AlertsCard() {
   }
 
   async function startLink(resume?: PendingAlertRequest) {
-    const blockedLink = termsBlockEnrolment();
+    const blockedLink = await termsBlockEnrolment();
     if (blockedLink) {
       setError(blockedLink);
       return;

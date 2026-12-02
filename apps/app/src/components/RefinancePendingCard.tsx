@@ -212,7 +212,7 @@ export function RefinancePendingCard({
     // declined the Terms could restore its own funding and let somebody
     // else create the exposure. Cancelling needs no approval and stays
     // available.
-    const termsForRestore = termsVerdict();
+    const termsForRestore = await termsVerdict();
     if (termsForRestore !== 'ok') {
       setError(
         termsForRestore === 'unknown'
