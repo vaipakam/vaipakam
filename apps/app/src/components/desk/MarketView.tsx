@@ -128,8 +128,10 @@ export function MarketView({
           </p>
         ))}
         {shown.length === 0 ? (
+          // "Nothing waiting" is said only when every source was read: a
+          // source left out for size may hold money for this term.
           <p className="muted" data-testid="market-empty">
-            {t.empty}
+            {leftOut.length > 0 ? t.emptyPartial : t.empty}
           </p>
         ) : (
           <div className="rc-table-wrap">

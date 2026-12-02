@@ -3480,6 +3480,8 @@ async function processOfferLogs(
         // same write landing BEFORE the column existed, which the schema
         // gate (schemaGate.ts) now prevents for every migration.
         collateralAmountMax: bigint;
+        // #4147 — the market link on the rate after the edit (0 = fixed).
+        linkKind: number;
         pos: RowPosition; }
     | { kind: 'matched';
         lenderOfferId: bigint;
@@ -3499,9 +3501,15 @@ async function processOfferLogs(
         offerId: bigint;
         blockNumber: bigint; };
   const orderedMatchAndModify: ModifiedOrMatched[] = [];
+  // #4147 — each new offer's market link, from its OfferCreatedDetails
+  // companion (same transaction as OfferCreated). Written with the row; a
+  // later OfferModified in the batch replays over it in log order.
+  const createdLink = new Map<bigint, number>();
   for (const log of logs) {
     const a = log.args;
-    if (log.eventName === 'OfferCreated') {
+    if (log.eventName === 'OfferCreatedDetails') {
+      createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
+    } else if (log.eventName === 'OfferCreated') {
       created.push({
         offerId: a.offerId as bigint,
         creator: a.creator as Address,
@@ -3569,6 +3577,7 @@ async function processOfferLogs(
         interestRateBpsMax: a.interestRateBpsMax as bigint,
         collateralAmount: a.collateralAmount as bigint,
         collateralAmountMax: a.collateralAmountMax as bigint,
+        linkKind: Number(a.linkKind),
         pos: eventPosition(log),
       });
     }
@@ -3691,11 +3700,11 @@ async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id,
+           refinance_target_loan_id, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3746,6 +3755,9 @@ async function processOfferLogs(
           Number(od.expiresAt ?? 0n),
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
+          // #4147 — from the companion event, not the unpinned read; null when
+          // the batch did not carry it (read as "at least", never as fixed).
+          createdLink.get(o.offerId) ?? null,
           Number(o.blockNumber),
           o.logIndex,
           now,
@@ -3777,11 +3789,11 @@ async function processOfferLogs(
          principal_liquidity, collateral_liquidity,
          amount, interest_rate_bps, collateral_amount, duration_days,
          creator_current_owner,
-         is_stub,
+         is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
@@ -3791,6 +3803,7 @@ async function processOfferLogs(
         // Seed current-owner = creator. Heal path doesn't touch this
         // column; subsequent Transfer events overwrite as needed.
         o.creator.toLowerCase(),
+        createdLink.get(o.offerId) ?? null,
         Number(o.blockNumber),
         o.logIndex,
         now,
@@ -3975,6 +3988,7 @@ async function processOfferLogs(
              interest_rate_bps_max = ?,
              collateral_amount = ?,
              collateral_amount_max = ?,
+             link_kind = ?,
              updated_at = ?,
              ${LAST_EVENT_SET}
          WHERE chain_id = ? AND offer_id = ?`,
@@ -3986,6 +4000,7 @@ async function processOfferLogs(
           Number(ev.interestRateBpsMax),
           ev.collateralAmount.toString(),
           effectiveCollateralMax(ev.collateralAmount, ev.collateralAmountMax),
+          ev.linkKind,
           now,
           ...lastEventBinds(ev.pos),
           chainId,

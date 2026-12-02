@@ -15,7 +15,8 @@
 --
 -- Replay-derived: nothing but those events writes either table, and a new
 -- deployment epoch clears them with the chain's other rows. Public by
--- nature: every row restates public events. Additive: new tables only.
+-- nature: every row restates public events. Additive: new tables, and one
+-- new nullable column on offers (below).
 CREATE TABLE IF NOT EXISTS auto_lend_slot (
   chain_id           INTEGER NOT NULL,
   owner              TEXT    NOT NULL,
@@ -69,3 +70,11 @@ CREATE TABLE IF NOT EXISTS lending_balance (
   last_event_log_index INTEGER,
   PRIMARY KEY (chain_id, owner, lending_asset)
 );
+
+-- A lender offer's market link on its rate (OfferCreatedDetails.fields /
+-- OfferModified; 0 = a fixed rate). A linked offer lends at the higher of its
+-- stated floor and the linked rate, so the ladder shows it as "at least" its
+-- floor and keeps it out of the fixed-rate running totals. NULL = not
+-- recorded (a row written before this column existed): read as "at least",
+-- never as a fixed rate.
+ALTER TABLE offers ADD COLUMN link_kind INTEGER;

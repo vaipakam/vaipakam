@@ -50,10 +50,12 @@ function body(signed: unknown = { state: 'too-many', cap: 5000 }) {
     },
     offers: {
       state: 'shown',
-      count: 2,
+      count: 3,
       ranges: offerRanges([
-        { rateBps: 800, termDays: 20, remaining: 50n },
-        { rateBps: 700, termDays: 20, remaining: 25n },
+        { rateBps: 800, termDays: 20, remaining: 50n, linked: false },
+        { rateBps: 700, termDays: 20, remaining: 25n, linked: false },
+        // A rate-linked offer (or one whose link is not recorded): its rate is a floor.
+        { rateBps: 700, termDays: 20, remaining: 10n, linked: true },
       ]),
     },
     signed,
@@ -72,17 +74,18 @@ describe('checkLendBook', () => {
 });
 
 describe('ladderRows', () => {
-  it('meets the sources by rate, keeps a linked level apart, and runs the depth', () => {
+  it('meets the sources by rate, keeps linked slots and offers apart, and runs the depth', () => {
     const read = checkLendBook(JSON.parse(JSON.stringify(body())), 84532, PAIR);
     if (read.kind !== 'answer') throw new Error('no answer');
     const l = ladderRows(read.answer, 'd8-30');
     expect(l.rows.map((r) => [r.rateBps, r.atLeast, r.autoLend, r.instant, r.offers, r.signed, r.total, r.cumulative])).toEqual([
       [700, false, 0n, 0n, 25n, 0n, 25n, 25n],
+      [700, true, 0n, 0n, 10n, 0n, 10n, 25n],
       [800, false, 600n, 600n, 50n, 0n, 650n, 675n],
       // A linked level is never in a running total: its rate may be above later rows'.
       [800, true, 100n, 0n, 0n, 0n, 100n, 675n],
     ]);
-    expect(l.linked).toBe(100n);
+    expect(l.linked).toBe(110n);
     expect(l.left).toEqual({ autoLend: false, offers: false, signed: true });
     expect(l.lenders).toBe(2);
     // Over 30 days: no slot lends that long and no offer sits there.

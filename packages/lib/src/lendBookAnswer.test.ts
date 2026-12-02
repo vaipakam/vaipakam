@@ -114,11 +114,11 @@ describe('autoLendRanges', () => {
 describe('offerRanges', () => {
   it('places each offer in its own term range, by rate, skipping filled ones', () => {
     const r = offerRanges([
-      { rateBps: 900, termDays: 30, remaining: 100n },
-      { rateBps: 700, termDays: 10, remaining: 50n },
-      { rateBps: 700, termDays: 20, remaining: 25n },
-      { rateBps: 600, termDays: 400, remaining: 5n },
-      { rateBps: 500, termDays: 5, remaining: 0n },
+      { rateBps: 900, termDays: 30, remaining: 100n, linked: false },
+      { rateBps: 700, termDays: 10, remaining: 50n, linked: false },
+      { rateBps: 700, termDays: 20, remaining: 25n, linked: false },
+      { rateBps: 600, termDays: 400, remaining: 5n, linked: false },
+      { rateBps: 500, termDays: 5, remaining: 0n, linked: false },
     ]);
     expect(r.map((x) => [x.key, x.total, x.count])).toEqual([
       ['d1-7', '0', 0],
@@ -129,8 +129,21 @@ describe('offerRanges', () => {
       ['d366-plus', '5', 1],
     ]);
     expect(r[1]!.levels).toEqual([
-      { rateBps: 700, amount: '75', count: 2 },
-      { rateBps: 900, amount: '100', count: 1 },
+      { rateBps: 700, atLeast: false, amount: '75', count: 2 },
+      { rateBps: 900, atLeast: false, amount: '100', count: 1 },
+    ]);
+  });
+
+  it('keeps a linked offer in its own "at least" level, after the fixed one at its floor', () => {
+    const r = offerRanges([
+      { rateBps: 700, termDays: 10, remaining: 40n, linked: true },
+      { rateBps: 700, termDays: 12, remaining: 50n, linked: false },
+      { rateBps: 600, termDays: 14, remaining: 30n, linked: true },
+    ]);
+    expect(r[1]!.levels).toEqual([
+      { rateBps: 600, atLeast: true, amount: '30', count: 1 },
+      { rateBps: 700, atLeast: false, amount: '50', count: 1 },
+      { rateBps: 700, atLeast: true, amount: '40', count: 1 },
     ]);
   });
 });
@@ -138,8 +151,8 @@ describe('offerRanges', () => {
 describe('parseLendBookAnswer', () => {
   const body = () => {
     const offers = offerRanges([
-      { rateBps: 700, termDays: 3, remaining: 50n },
-      { rateBps: 900, termDays: 3, remaining: 60n },
+      { rateBps: 700, termDays: 3, remaining: 50n, linked: false },
+      { rateBps: 900, termDays: 3, remaining: 60n, linked: false },
     ]);
     return {
       chainId: 84532,
@@ -169,12 +182,12 @@ describe('parseLendBookAnswer', () => {
 
   it('reads a sum of many uint256 orders, which no single order could state', () => {
     const max = (1n << 256n) - 1n;
-    const rows = Array.from({ length: 9 }, () => ({ rateBps: 700, termDays: 3, remaining: max }));
+    const rows = Array.from({ length: 9 }, () => ({ rateBps: 700, termDays: 3, remaining: max, linked: false }));
     const b = { ...body(), signed: { state: 'shown', count: 9, ranges: offerRanges(rows) } };
     const a = parseLendBookAnswer(JSON.parse(JSON.stringify(b)));
     if (a.signed.state !== 'shown') throw new Error('signed not shown');
     expect(BigInt(a.signed.ranges[0]!.total)).toBe(max * 9n);
-    const tooLong = { ...body(), signed: { state: 'shown', count: 1, ranges: offerRanges([{ rateBps: 700, termDays: 3, remaining: 10n ** 82n }]) } };
+    const tooLong = { ...body(), signed: { state: 'shown', count: 1, ranges: offerRanges([{ rateBps: 700, termDays: 3, remaining: 10n ** 82n, linked: false }]) } };
     expect(() => parseLendBookAnswer(JSON.parse(JSON.stringify(tooLong)))).toThrow(LendBookAnswerError);
   });
 
@@ -195,6 +208,8 @@ describe('parseLendBookAnswer', () => {
     ['a level longer than a slot can lend', (b: Body) => { auto(b)[0]!.levels[0]!.longestMaxDays = 400; }, 'autoLend.ranges[0].levels[0].longestDays'],
     ['an offer count its ranges do not give', (b: Body) => { b.offers.count = 3; }, 'offers.count'],
     ['offer levels out of rate order', (b: Body) => { b.offers.ranges[0]!.levels.reverse(); }, 'offers.ranges[0].levels[1].rateBps'],
+    ['an offer level that does not say whether its rate is a floor', (b: Body) => { delete (b.offers.ranges[0]!.levels[0] as { atLeast?: boolean }).atLeast; }, 'offers.ranges[0].levels[0].atLeast'],
+    ['the same offer level twice', (b: Body) => { b.offers.ranges[0]!.levels[1]!.rateBps = 700; }, 'offers.ranges[0].levels[1].rateBps'],
     ['an unknown source state', (b: Body) => { (b.signed as { state: string }).state = 'partial'; }, 'signed.state'],
   ])('refuses %s', (_name, mutate, part) => {
     const b = body();

@@ -463,6 +463,42 @@ describe('GET /market/lend-book', () => {
     expect(a.autoLend).toEqual({ state: 'shown', activeSlots: 0, ranges: expect.any(Array) });
   });
 
+  it('reads a linked offer, and one whose link is not recorded, as at least its floor', async () => {
+    const t = setup();
+    const now = Math.floor(Date.now() / 1000);
+    const lc = (a: string) => a.toLowerCase();
+    const offer = t.h.db.prepare(
+      `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
+         asset_type, collateral_asset_type, amount, amount_max, amount_filled, interest_rate_bps, collateral_amount,
+         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle, link_kind)
+       VALUES (?, ?, ?, 0, ?, ?, 0, 0, '100', ?, '0', 600, '200', 5, 1, ?, ?, ?, 'active', 0, 0, ?)`,
+    );
+    offer.run(CHAIN, 1, OWNER, lc(USDC), lc(WETH), '100', now, now, now, 0); // fixed
+    offer.run(CHAIN, 2, OWNER, lc(USDC), lc(WETH), '40', now, now, now, 2); // linked
+    offer.run(CHAIN, 3, OWNER, lc(USDC), lc(WETH), '7', now, now, now, null); // not recorded
+    const signed = t.h.db.prepare(
+      `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
+         lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
+         interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
+       VALUES (?, ?, ?, ?, '0x', 0, ?, ?, 5, 0, 0, 600, 0, ?, '0', '1', '0', 0, 0, 0, '0', 'active', ?, ?, '0')`,
+    );
+    signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, '{"linkKind":"0"}', lc(USDC), lc(WETH), '30', now, now);
+    signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, '{"linkKind":"1"}', lc(USDC), lc(WETH), '20', now, now);
+    signed.run(CHAIN, '0x' + '03'.repeat(32), OWNER, '{}', lc(USDC), lc(WETH), '5', now, now);
+    const res = await handleLendBook(new Request(url()), t.env);
+    const a = parseLendBookAnswer(await res.json(), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
+    if (a.offers.state !== 'shown' || a.signed.state !== 'shown') throw new Error('offers not shown');
+    expect(a.offers.ranges[0]!.levels).toEqual([
+      { rateBps: 600, atLeast: false, amount: '100', count: 1 },
+      { rateBps: 600, atLeast: true, amount: '47', count: 2 },
+    ]);
+    expect(a.signed.ranges[0]!.levels).toEqual([
+      { rateBps: 600, atLeast: false, amount: '30', count: 1 },
+      { rateBps: 600, atLeast: true, amount: '25', count: 2 },
+    ]);
+  });
+
   it('refuses a malformed pair and a spent caller budget', async () => {
     const t = setup();
     expect((await handleLendBook(new Request(url('0x12')), t.env)).status).toBe(400);

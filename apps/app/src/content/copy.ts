@@ -7774,6 +7774,7 @@ const copySource = {
     behind: 'This network’s index is behind, so these figures may miss recent changes.',
     tooMany: tmpl('{{source}}: not shown, because this pair has more than the view reads at once.', ['source']),
     empty: 'Nothing is waiting to lend on this pair for this loan term.',
+    emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
     rateHeading: 'Rate (yearly)',
     amountHeading: 'Amount',
     depthHeading: 'At this rate or lower',
@@ -7801,7 +7802,7 @@ const copySource = {
     ruleBalance:
       'A lender’s lending balance can serve several slots; here it is counted once per loan term, going to their lowest-rate slots first.',
     ruleLinked:
-      '“At least” marks slots that follow a market rate: they lend at the rate shown or the market rate plus their margin, whichever is higher.',
+      '“At least” marks slots and offers that follow a market rate: they lend at the rate shown or the market rate plus their margin, whichever is higher. An offer whose link the index has not recorded is shown the same way.',
     ruleOffers:
       'An offer shows under its own loan term. A signed offer’s money is checked only when someone takes it.',
     autoLendOn: 'Auto-lend is on for this network.',
