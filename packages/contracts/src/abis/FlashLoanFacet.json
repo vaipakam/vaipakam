@@ -143,6 +143,24 @@
   },
   {
     "type": "function",
+    "name": "getFlashPlatformShare",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "setBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "inForceBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "isFlashEligible",
     "inputs": [
       {
@@ -274,6 +292,19 @@
         "name": "maxSources",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setFlashPlatformShare",
+    "inputs": [
+      {
+        "name": "shareBps",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "outputs": [],
@@ -444,6 +475,25 @@
         "type": "uint8",
         "indexed": false,
         "internalType": "uint8"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FlashPlatformShareSet",
+    "inputs": [
+      {
+        "name": "oldShareBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newShareBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
       }
     ],
     "anonymous": false
@@ -691,6 +741,17 @@
         "name": "user",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NetworkClosing",
+    "inputs": [
+      {
+        "name": "since",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ]
   },

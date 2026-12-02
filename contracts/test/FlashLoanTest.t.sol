@@ -23,6 +23,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /**
@@ -63,10 +64,11 @@ contract FlashLoanTest is InstantMarketBase {
         super.setUp();
         vm.prank(owner);
         FlashLoanFacet(address(diamond)).setFlashLendingEnabled(true);
-        // The ceiling starts at 0 (#4150). The fee tests below run at a raised
-        // ceiling; the zero-fee tests set it back to 0 themselves.
+        // The bounds start at 0/0 (#4150). The fee tests below run with the
+        // widest bounds; the launch and zero-fee tests set their own. The
+        // platform's part stays at its default, 0, unless a test sets it.
         vm.prank(owner);
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(100);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(0, 100);
         lender3 = _newParty("flashLender3");
         ERC20Mock(mockERC20).mint(address(this), 1_000_000 ether);
     }
@@ -185,6 +187,7 @@ contract FlashLoanTest is InstantMarketBase {
     // ─── 1. One slot ──────────────────────────────────────────────────────
 
     function test_oneSlot_repaysAmountPlusFee_feeSplit_nothingElseMoves() public {
+        _platformAtYieldRate();
         _flashSlot(lender2, 0, 10_000 ether, 30);
         _age();
         uint256 capBefore = LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20);
@@ -211,6 +214,13 @@ contract FlashLoanTest is InstantMarketBase {
             "lending balance unchanged"
         );
         _assertLockClear();
+    }
+
+    /// @dev Set the platform's part to the yield fee rate in force (its top).
+    function _platformAtYieldRate() internal returns (uint256 rate) {
+        (rate,) = ConfigFacet(address(diamond)).getFeesConfig();
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashPlatformShare(uint16(rate));
     }
 
     /// @dev The next ordinary call enters (the lock is transient and closed).
@@ -514,14 +524,22 @@ contract FlashLoanTest is InstantMarketBase {
         assertEq(bal, 1_000 ether);
     }
 
-    function test_feeAboveCeiling_refused_zeroAdmitted() public {
+    function test_feeOutsideBounds_refused_zeroAdmittedWhenFloorIsZero() public {
         vm.prank(lender2);
         vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 101, 0, 100));
         FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 101, true, type(uint64).max);
         _consent(lender2, 0);
         (bool on, uint16 fee,,) = FlashLoanFacet(address(diamond)).getFlashConsent(lender2, mockERC20);
-        assertTrue(on, "a zero fee is a valid consent");
+        assertTrue(on, "a zero fee is a valid consent while the floor is 0");
         assertEq(fee, 0);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(5, 10);
+        vm.prank(lender3);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 4, 5, 10));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 4, true, type(uint64).max);
+        vm.prank(lender3);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 11, 5, 10));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 11, true, type(uint64).max);
     }
 
     // ─── Consent under a pause: off stays open, on waits ───────────────────
@@ -548,39 +566,138 @@ contract FlashLoanTest is InstantMarketBase {
         assertTrue(on);
     }
 
-    // ─── #4150: zero fee, the ceiling setting, no Terms on the caller ──────
+    // ─── #4150: the fee bounds, the platform's part, no Terms on the caller ─
 
-    function _zeroCeiling() internal {
+    function _zeroBounds() internal {
         vm.prank(owner);
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(0);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(0, 0);
     }
 
-    /// @dev The ceiling setter: the admin only, 0 to 100, an event with the
-    ///      old and the new value, and it starts at 0 in the contract.
-    function test_feeCeiling_setter_boundsRoleEventDefault() public {
-        _zeroCeiling();
-        (, uint16 ceiling, uint16 ceilingMax,) = FlashLoanFacet(address(diamond)).getFlashLendingConfig();
-        assertEq(ceiling, 0);
-        assertEq(ceilingMax, 100);
+    function _bounds(uint16 lo, uint16 hi) internal {
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(lo, hi);
+    }
+
+    /// @dev The bounds setter: the admin only, 0 <= min <= max <= 100, an
+    ///      event, and the getter reads them back.
+    function test_feeBounds_setter_rangeRoleEvent() public {
         vm.prank(owner);
         vm.expectRevert(
-            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("flashFeeCeilingBps"), 101, 0, 100)
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("flashMaxFeeBps"), 101, 0, 100)
         );
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(101);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(0, 101);
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("flashMinFeeBps"), 6, 0, 5)
+        );
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(6, 5);
         vm.prank(lender2);
         vm.expectRevert();
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(10);
+        FlashLoanFacet(address(diamond)).setFlashFeeBounds(5, 5);
         vm.expectEmit(address(diamond));
-        emit FlashLoanFacet.FlashFeeCeilingSet(0, 40);
-        vm.prank(owner);
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(40);
+        emit FlashLoanFacet.FlashFeeBoundsSet(5, 5);
+        _bounds(5, 5);
+        (, uint16 lo, uint16 hi,) = FlashLoanFacet(address(diamond)).getFlashLendingConfig();
+        assertEq(lo, 5);
+        assertEq(hi, 5);
+        _zeroBounds();
+        (, lo, hi,) = FlashLoanFacet(address(diamond)).getFlashLendingConfig();
+        assertEq(lo, 0, "0/0 is a valid setting");
+        assertEq(hi, 0);
     }
 
-    /// @dev Test 19a: at the zero ceiling a loan returns exactly the amount,
-    ///      the treasury is unchanged, every vault figure is exact, and a
-    ///      consent asking a fee is refused. One unit lends and repays one unit.
-    function test_zeroCeiling_freeWalk_exactAmountBack_treasuryUnchanged() public {
-        _zeroCeiling();
+    /// @dev The platform's part: 0 by default, the admin only, at most the
+    ///      yield fee rate in force, an event, and a later cut to that rate
+    ///      caps what a draw takes.
+    function test_platformShare_defaultZero_rangeRoleEvent_cappedByRateCut() public {
+        (uint16 setBps, uint256 inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
+        assertEq(setBps, 0, "default 0");
+        assertEq(inForce, 0);
+        (uint256 rate,) = ConfigFacet(address(diamond)).getFeesConfig();
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("flashPlatformShareBps"), rate + 1, 0, rate
+            )
+        );
+        FlashLoanFacet(address(diamond)).setFlashPlatformShare(uint16(rate + 1));
+        vm.prank(lender2);
+        vm.expectRevert();
+        FlashLoanFacet(address(diamond)).setFlashPlatformShare(1);
+        vm.expectEmit(address(diamond));
+        emit FlashLoanFacet.FlashPlatformShareSet(0, uint16(rate));
+        _platformAtYieldRate();
+        (setBps, inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
+        assertEq(setBps, rate);
+        assertEq(inForce, rate);
+        assertGt(rate, 400, "the cut below needs room");
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setFeesConfig(400, 0);
+        (setBps, inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
+        assertEq(setBps, rate, "the setting is kept");
+        assertEq(inForce, 400, "a draw takes at most the rate in force");
+    }
+
+    /// @dev Test 19a, the launch settings: both bounds at 5 bps and the
+    ///      platform's part at 0. A consent at any other fee is refused; a
+    ///      draw pays 5 bps, all of it to the lender's free balance, the fee
+    ///      host is not called and the treasury is unchanged.
+    function test_launchSettings_fiveBps_wholeFeeToLender_treasuryUnchanged() public {
+        _bounds(5, 5);
+        vm.prank(lender2);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 0, 5, 5));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 0, true, type(uint64).max);
+        vm.prank(lender2);
+        vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 30, 5, 5));
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 30, true, type(uint64).max);
+        _flashSlot(lender2, 0, 10_000 ether, 5);
+        _age();
+        assertEq(FlashLoanFacet(address(diamond)).flashFee(mockERC20, 1_000 ether, _one(lender2)), 0.5 ether);
+        uint256 capBefore = LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20);
+        uint256 freeBefore = _vaultFree(lender2, mockERC20);
+        uint256 vaultBefore = _vaultBal(lender2, mockERC20);
+        uint256 trackedBefore = VaultFactoryFacet(address(diamond)).getTrackedHolding(lender2, mockERC20, 0);
+        uint256 treasuryBefore = ERC20(mockERC20).balanceOf(_treasury());
+        uint256 mineBefore = ERC20(mockERC20).balanceOf(address(this));
+
+        vm.recordLogs();
+        uint256 fee = _flash(1_000 ether, _one(lender2));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(fee, 0.5 ether, "5 bps of 1,000");
+        assertEq(ERC20(mockERC20).balanceOf(address(this)), mineBefore - fee, "the borrower paid the fee only");
+        assertEq(ERC20(mockERC20).balanceOf(_treasury()), treasuryBefore, "the treasury is unchanged");
+        assertEq(_vaultFree(lender2, mockERC20), freeBefore + fee, "the whole fee is the lender's free balance");
+        assertEq(_vaultBal(lender2, mockERC20), vaultBefore + fee, "the vault ends richer by the fee");
+        assertEq(
+            VaultFactoryFacet(address(diamond)).getTrackedHolding(lender2, mockERC20, 0),
+            trackedBefore + fee,
+            "tracked exact"
+        );
+        assertEq(LendingBalanceFacet(address(diamond)).getLendingBalance(lender2, mockERC20), capBefore);
+        bytes32 sourceTopic = keccak256("FlashLoanSource(address,address,uint256,uint256,uint256)");
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length > 0 && logs[i].topics[0] == sourceTopic) {
+                (uint256 amt, uint256 lenderPart, uint256 platformPart) =
+                    abi.decode(logs[i].data, (uint256, uint256, uint256));
+                assertEq(amt, 1_000 ether);
+                assertEq(lenderPart, fee, "the lender's part is the whole fee");
+                assertEq(platformPart, 0, "no platform part");
+                seen = true;
+            }
+        }
+        assertTrue(seen, "the source event names both parts");
+        // A draw too small for a whole unit of fee still pays one unit.
+        assertEq(_flash(5, _one(lender2)), 1, "rounded up to one unit");
+        _assertLockClear();
+    }
+
+    /// @dev Test 19a's zero-fee path, kept: with both bounds at 0 a loan
+    ///      returns exactly the amount, the treasury is unchanged, every vault
+    ///      figure is exact, and a consent asking a fee is refused. One unit
+    ///      lends and repays one unit.
+    function test_zeroBounds_freeWalk_exactAmountBack_treasuryUnchanged() public {
+        _zeroBounds();
         vm.prank(lender2);
         vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashFeeOutOfRange.selector, 30, 0, 0));
         FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 30, true, type(uint64).max);
@@ -613,8 +730,8 @@ contract FlashLoanTest is InstantMarketBase {
     }
 
     /// @dev At zero fee a repayment one unit short still reverts the loan.
-    function test_zeroCeiling_shortRepay_refused() public {
-        _zeroCeiling();
+    function test_zeroBounds_shortRepay_refused() public {
+        _zeroBounds();
         _flashSlot(lender2, 0, 10_000 ether, 0);
         _age();
         uint256 vaultBefore = _vaultBal(lender2, mockERC20);
@@ -627,8 +744,8 @@ contract FlashLoanTest is InstantMarketBase {
 
     /// @dev At zero fee a repayment that loses part of itself on the way (a
     ///      token charging its sender on transfer) is refused.
-    function test_zeroCeiling_feeOnTransferRepay_refused() public {
-        _zeroCeiling();
+    function test_zeroBounds_feeOnTransferRepay_refused() public {
+        _zeroBounds();
         _flashSlot(lender2, 0, 10_000 ether, 0);
         _age();
         FeeOnTransferERC20Mock fot = new FeeOnTransferERC20Mock("F", "F", 18);
@@ -645,8 +762,8 @@ contract FlashLoanTest is InstantMarketBase {
 
     /// @dev Several free flashes in one transaction leave every vault's
     ///      balance, lending balance (its lien) and tracked holding exact.
-    function test_zeroCeiling_severalFlashesInOneTx_everyFigureExact() public {
-        _zeroCeiling();
+    function test_zeroBounds_severalFlashesInOneTx_everyFigureExact() public {
+        _zeroBounds();
         _flashSlot(lender2, 0, 3_000 ether, 0);
         _flashSlot(lender3, 0, 2_000 ether, 0);
         _age();
@@ -690,7 +807,7 @@ contract FlashLoanTest is InstantMarketBase {
     ///      flagged caller is refused; on a closing network the caller is
     ///      refused. The lender's own consent keeps its Terms condition.
     function test_caller_noTermsServed_flaggedRefused_closingRefused() public {
-        _zeroCeiling();
+        _zeroBounds();
         bytes32 tos = keccak256("flash ToS v1");
         LegalFacet(address(diamond)).publishTos(1, tos);
         // The lender must accept before consenting; the borrower never does.
@@ -717,23 +834,22 @@ contract FlashLoanTest is InstantMarketBase {
         _flash(100 ether, _one(lender2));
     }
 
-    /// @dev After the ceiling is raised an old free consent still lends at
-    ///      zero and a new consent lends at its own fee; lowering the ceiling
-    ///      lowers what a priced consent charges.
-    function test_ceilingRaised_oldConsentStaysFree_newAtOwnFee_loweredCaps() public {
-        _zeroCeiling();
+    /// @dev A draw charges the consent's fee brought inside the bounds in
+    ///      force: raising the floor lifts an old free consent to it, and
+    ///      lowering the ceiling lowers a priced one.
+    function test_boundsChanged_drawClampsTheConsentsFee() public {
+        _zeroBounds();
         _flashSlot(lender2, 0, 1_000 ether, 0);
-        vm.prank(owner);
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(50);
+        _bounds(5, 50);
         _flashSlot(lender3, 0, 1_000 ether, 50);
         _age();
-        assertEq(_flash(1_000 ether, _one(lender2)), 0, "the old consent stays free");
+        assertEq(_flash(1_000 ether, _one(lender2)), 0.5 ether, "the old free consent is lifted to the floor");
         assertEq(_flash(1_000 ether, _one(lender3)), 5 ether, "the new consent at its own 50 bps");
-        vm.prank(owner);
-        FlashLoanFacet(address(diamond)).setFlashFeeCeiling(10);
+        _bounds(0, 10);
         assertEq(_flash(1_000 ether, _one(lender3)), 1 ether, "the lowered ceiling caps the draw");
-        _zeroCeiling();
-        assertEq(_flash(1_000 ether, _one(lender3)), 0, "at zero every draw is free");
+        assertEq(_flash(1_000 ether, _one(lender2)), 0, "back at the floor of 0, the free consent is free");
+        _zeroBounds();
+        assertEq(_flash(1_000 ether, _one(lender3)), 0, "at 0/0 every draw is free");
     }
 
     // ─── The source maximum at its ceiling ─────────────────────────────────

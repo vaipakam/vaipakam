@@ -3325,9 +3325,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `FlashLoanFacet` — flash lending on a lender's lending balance
     ///      (#3748).
     function _getFlashLoanFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](14);
         s[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
-        s[1] = FlashLoanFacet.setFlashFeeCeiling.selector;
+        s[1] = FlashLoanFacet.setFlashFeeBounds.selector;
         s[2] = FlashLoanFacet.setFlashMaxSources.selector;
         s[3] = FlashLoanFacet.setFlashAssetOff.selector;
         s[4] = FlashLoanFacet.getFlashLendingConfig.selector;
@@ -3338,6 +3338,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[9] = FlashLoanFacet.flashFee.selector;
         s[10] = FlashLoanFacet.maxFlashLoan.selector;
         s[11] = FlashLoanFacet.getFlashConsent.selector;
+        s[12] = FlashLoanFacet.setFlashPlatformShare.selector;
+        s[13] = FlashLoanFacet.getFlashPlatformShare.selector;
     }
 
     /// #594 — Diamond NFT receiver hooks (gated+pinned, D-6).
