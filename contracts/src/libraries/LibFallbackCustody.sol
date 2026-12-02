@@ -62,7 +62,7 @@ library LibFallbackCustody {
     ///           - `RetryRestored`: a failed claim-time retry swap puts the
     ///             custody it pulled back into that vault.
     ///         Debits that move tokens out of the borrower's vault:
-    ///           - `ToTreasury`, `ToLender`, `ToBackstop`: the in-kind split;
+    ///           - `ToTreasury`, `ToLender`: the in-kind split;
     ///           - `RetryPulled`: pulled into the Diamond for the retry swap,
     ///             inside the same transaction;
     ///           - `MatchToLender`, `MatchToMatcher`: an internal-match leg
@@ -75,11 +75,12 @@ library LibFallbackCustody {
     ///             curing repayment or an internal-match full rescue turns the
     ///             custody back into ordinary pledged collateral.
     ///         Append-only: an indexer decodes `move` by position.
+    ///         (#4137 removed `ToBackstop`, position 3, with the backstop,
+    ///         before any live deploy; the indexer's table moved with it.)
     enum Move {
         Entered,
         ToTreasury,
         ToLender,
-        ToBackstop,
         RetainedForBorrower,
         RetryPulled,
         RetryRestored,

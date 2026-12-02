@@ -380,8 +380,8 @@ library LibSanctionedLock {
     ///             `who` was previously confirmed. An address NEVER confirmed stays
     ///             fail-open during an outage — an oracle blip can't freeze an
     ///             honest claimant.
-    ///         Non-`view` because of the register/clear self-heal; its two callers
-    ///         (backstop absorb gate, surplus pay-or-park) are both state-changing.
+    ///         Non-`view` because of the register/clear self-heal; its callers
+    ///         are state-changing.
     function mustFreezeParty(LibVaipakam.Storage storage s, address who)
         internal
         returns (bool)

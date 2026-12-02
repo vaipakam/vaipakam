@@ -63,7 +63,6 @@ import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
@@ -735,7 +734,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](162);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1364,138 +1363,132 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getSaleAdmissionFacetSelectors()
         });
-        // #3843 — backstop Role B governance, split off BackstopFacet.
-        cuts[139] = IDiamondCut.FacetCut({
-            facetAddress: ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name),
-            action: IDiamondCut.FacetCutAction.Add,
-            functionSelectors: helperTest.getBackstopAbsorbFacetSelectors()
-        });
         // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
-        cuts[140] = IDiamondCut.FacetCut({
+        cuts[139] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(IntentPreviewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getIntentPreviewFacetSelectors()
         });
         // #3752 — sell and repay before liquidation.
-        cuts[141] = IDiamondCut.FacetCut({
+        cuts[140] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(ExitInstructionFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getExitInstructionFacetSelectors()
         });
         // #3811 — a lender's one lending balance per lending asset.
-        cuts[142] = IDiamondCut.FacetCut({
+        cuts[141] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LendingBalanceFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLendingBalanceFacetSelectors()
         });
         // Borrowing A — a borrower's loans on one pair as one record.
-        cuts[143] = IDiamondCut.FacetCut({
+        cuts[142] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBorrowingFacetSelectors()
         });
         // Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
-        cuts[144] = IDiamondCut.FacetCut({
+        cuts[143] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
         });
-        cuts[145] = IDiamondCut.FacetCut({
+        cuts[144] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getExitInstructionSettingsFacetSelectors()
         });
         // #3902 — the listed sale's settlement and the reward staging reads,
         // split off near-full facets.
-        cuts[146] = IDiamondCut.FacetCut({
+        cuts[145] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getEarlyWithdrawalSettleFacetSelectors()
         });
-        cuts[147] = IDiamondCut.FacetCut({
+        cuts[146] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRewardStagingViewFacetSelectors()
         });
         // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
-        cuts[148] = IDiamondCut.FacetCut({
+        cuts[147] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getAutoExtendChargeFacetSelectors()
         });
         // #3760 — lender cash-out: the door, the advance, the order of payment.
-        cuts[149] = IDiamondCut.FacetCut({
+        cuts[148] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderCashOutFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderCashOutFacetSelectors()
         });
-        cuts[150] = IDiamondCut.FacetCut({
+        cuts[149] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderAdvanceFacetSelectors()
         });
-        cuts[151] = IDiamondCut.FacetCut({
+        cuts[150] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderSideFacetSelectors()
         });
         // #3667 part D — the one public read of a position's worth.
-        cuts[152] = IDiamondCut.FacetCut({
+        cuts[151] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getPositionWorthFacetSelectors()
         });
         // The fallback record's side of an internal match leg (EIP-170 split
         // off RiskMatchLiquidationFacet).
-        cuts[153] = IDiamondCut.FacetCut({
+        cuts[152] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
         });
         // #3748 — flash lending on a lender's lending balance.
-        cuts[154] = IDiamondCut.FacetCut({
+        cuts[153] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFlashLoanFacetSelectors()
         });
         // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
-        cuts[155] = IDiamondCut.FacetCut({
+        cuts[154] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOfferAcceptTermsFacetSelectors()
         });
         // #3206 — the withdrawal limit's host.
-        cuts[156] = IDiamondCut.FacetCut({
+        cuts[155] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OutflowLimitFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOutflowLimitFacetSelectors()
         });
         // The partial swap-to-repay's settlement (EIP-170 split off
         // SwapToRepayPartialFacet).
-        cuts[157] = IDiamondCut.FacetCut({
+        cuts[156] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getSwapToRepaySettleFacetSelectors()
         });
         // #4191 — the whole collateral swap on an open loan.
-        cuts[158] = IDiamondCut.FacetCut({
+        cuts[157] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(CollateralSwapFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getCollateralSwapFacetSelectors()
         });
-        cuts[159] = IDiamondCut.FacetCut({
+        cuts[158] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getCollateralSwapCheckFacetSelectors()
         });
         // #3268 — the treasury park (split off SettlementLegFacet).
-        cuts[160] = IDiamondCut.FacetCut({
+        cuts[159] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(TreasuryParkFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getTreasuryParkFacetSelectors()
         });
         // #4211 — repayment from the payer's own vault balance.
-        cuts[161] = IDiamondCut.FacetCut({
+        cuts[160] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(VaultRepayFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVaultRepayFacetSelectors()
@@ -2071,7 +2064,7 @@ contract SetupTest is Test {
     ///      without dropping SetupTest's own mocks (a later retry in the cell
     ///      needs the venue working). The triggers' own paths into this
     ///      producer are pinned by FallbackCustodyTest (F1, F2),
-    ///      DefaultedFacetTest, FallbackCureTest and BackstopAbsorbTest.
+    ///      DefaultedFacetTest and FallbackCureTest.
     ///
     ///      Fixture-live: the loan is FallbackPending, the custody row is the
     ///      whole collateral, nothing reads as Diamond-held, and the Diamond's

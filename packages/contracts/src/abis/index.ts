@@ -116,7 +116,6 @@ import RateLinkFacetABI from './RateLinkFacet.json';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
 import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
 // #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
 import ExitInstructionFacetABI from './ExitInstructionFacet.json';
 import LendingBalanceFacetABI from './LendingBalanceFacet.json';
@@ -358,7 +357,6 @@ export {
   LenderSideFacetABI,
   RateLinkFacetABI,
   SaleAdmissionFacetABI,
-  BackstopAbsorbFacetABI,
   IntentPreviewFacetABI,
   ExitInstructionFacetABI,
   LendingBalanceFacetABI,

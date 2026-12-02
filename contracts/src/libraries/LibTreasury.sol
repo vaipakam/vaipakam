@@ -73,7 +73,7 @@ library LibTreasury {
     /// @dev Reverts {TreasuryNotDiamond} unless the current vault code names
     ///      the Diamond as the treasury. The Diamond-as-treasury operations
     ///      act on treasury funds the Diamond holds, so they need it (#3569).
-    ///      Shared by `BackstopFacet` and `BackstopAbsorbFacet` (#3843).
+    ///      Used by `BackstopFacet`.
     function requireDiamond() internal view {
         if (!isDiamond()) revert TreasuryNotDiamond();
     }

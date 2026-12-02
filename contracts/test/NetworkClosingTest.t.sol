@@ -902,14 +902,14 @@ contract NetworkClosingBackstopTest is SetupTest, NetworkClosingBase {
 }
 
 /**
- * @title NetworkClosingAbsorbTest
+ * @title NetworkClosingFallbackTest
  * @notice #3864 — a loan that ends badly still ends on a closing network: the
  *         HF liquidation (here into the in-kind fallback, every venue
- *         failing) runs, and the backstop's absorb of the fallback loan,
- *         which is how its lender is paid, passes no opening site.
- * @dev Same harness and fixture shape as `FallbackCustodyTest` F10.
+ *         failing) runs, and the lender's claim of the fallback loan, which
+ *         is how its lender is paid, passes no opening site.
+ * @dev Same harness as `FallbackCustodyTest`.
  */
-contract NetworkClosingAbsorbTest is CustodyInvariantBase {
+contract NetworkClosingFallbackTest is CustodyInvariantBase {
     uint256 internal constant HF_HEALTHY = 2e18;
     uint256 internal constant HF_LIQUIDATABLE = 0.9e18;
     uint256 internal constant LTV_HEALTHY = 5_000;
@@ -974,7 +974,7 @@ contract NetworkClosingAbsorbTest is CustodyInvariantBase {
         _setRisk(loanId, HF_HEALTHY, LTV_HEALTHY);
     }
 
-    function test_LiquidationAndAbsorb_RunWhileClosing() public {
+    function test_LiquidationAndLenderClaim_RunWhileClosing() public {
         uint256 id = _open();
         LegalFacet(address(diamond)).setNetworkClosing(true);
 
@@ -989,12 +989,11 @@ contract NetworkClosingAbsorbTest is CustodyInvariantBase {
         );
 
         vm.prank(custodyLenders[0]);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(id, true);
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(id, _route());
+        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _route());
         LibVaipakam.LoanStatus st = LoanFacet(address(diamond)).getLoanDetails(id).status;
         assertTrue(
             st == LibVaipakam.LoanStatus.Defaulted || st == LibVaipakam.LoanStatus.Settled,
-            "the absorb ended the loan while closing"
+            "the lender claim ended the loan while closing"
         );
         (bool closing,) = LegalFacet(address(diamond)).getNetworkClosing();
         assertTrue(closing);

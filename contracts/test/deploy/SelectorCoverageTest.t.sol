@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[161] memory facets = cutFacetNames();
+        string[160] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[161] memory facets = cutFacetNames();
+        string[160] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -347,9 +347,8 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getStandingOfferCheckSelectors());
         _addAll(_getReferralSelectors());
         _addAll(_getRateLinkSelectors());
-        // #3843 — the sale reads and backstop Role B, split off their parents.
+        // #3843 — the sale reads, split off RiskPreviewFacet.
         _addAll(_getSaleAdmissionSelectors());
-        _addAll(_getBackstopAbsorbSelectors());
         _addAll(_getIntentPreviewSelectors());
         _addAll(_getExitInstructionSelectors());
         _addAll(_getLendingBalanceSelectors());

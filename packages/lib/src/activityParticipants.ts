@@ -101,7 +101,6 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
   ['AutoListOptedOut', ['optedOutBy']],
-  ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
   // #4191 — the vault owner, the wallet that called and the consenting lender.
   ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
@@ -586,11 +585,6 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
   // treasury
   ...(
     [
-      'BackstopAbsorbCapSet',
-      'BackstopAbsorbCollateralSwept',
-      'BackstopAbsorbExposureReleased',
-      'BackstopAbsorbSeeded',
-      'BackstopAbsorbWithdrawn',
       'BackstopIntentSet',
       'BackstopNFTSwept',
       'BackstopRewardsClaimed',

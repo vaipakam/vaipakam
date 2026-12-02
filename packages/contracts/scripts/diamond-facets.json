@@ -161,7 +161,6 @@
     "DiamondCutFacet",
     "RateLinkFacet",
     "SaleAdmissionFacet",
-    "BackstopAbsorbFacet",
     "IntentPreviewFacet"
   ],
   "proxy": [

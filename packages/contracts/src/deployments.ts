@@ -291,8 +291,6 @@ export interface DeploymentFacets {
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
   saleAdmissionFacet?: HexAddress;
-  /** #3843 — backstop Role B (absorb) governance, split off backstopFacet. */
-  backstopAbsorbFacet?: HexAddress;
   /** #3843 — the standing-intent fill preview, split off riskPreviewFacet. */
   intentPreviewFacet?: HexAddress;
   /** #3752 — sell and repay before liquidation (the exit instruction). */

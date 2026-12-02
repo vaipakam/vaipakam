@@ -366,8 +366,8 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///           O1 = A: every chain running this code is a fresh deploy, so
     ///           there is no migration branch.
     ///        2. Clear the snapshot and both claim records, so neither side
-    ///           can pull against a stale split, plus the backstop opt-in and
-    ///           the entry freeze markers.
+    ///           can pull against a stale split, plus the entry freeze
+    ///           markers.
     ///        3. Take the FallbackPending -> Active edge.
     ///        4. Only THEN `returnToPledge`: the row goes to 0 with a
     ///           `ReturnedToPledge` row move, and its tier notify re-derives the
@@ -383,10 +383,6 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         delete s.fallbackSnapshot[loanId];
         LibLenderSide.clearFinal(s, loanId);
         delete s.borrowerClaims[loanId];
-        // #630 — drop any Role-B cash-exit opt-in: this fallback episode is over,
-        // so a later, distinct fallback must be re-authorized by the then-owner.
-        delete s.lenderBackstopOptIn[loanId];
-
         // #998 S10 (#1006) — this fallback episode is abandoned; clear the
         // frozen-claimant markers recorded at fallback ENTRY so a stale flagged
         // marker can't fail-close a later, unrelated terminal's claim during an

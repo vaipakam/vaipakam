@@ -52,7 +52,6 @@ import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -732,9 +731,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
-        // #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-        BackstopAbsorbFacet backstopAbsorbFacet =
-            BackstopAbsorbFacet(ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name));
         // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
         IntentPreviewFacet intentPreviewFacet =
             IntentPreviewFacet(ArtifactDeploy.deploy(type(IntentPreviewFacet).name));
@@ -814,7 +810,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -962,43 +958,42 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3843 — the sale reads and the backstop absorb governance, each
         // split off its parent facet (EIP-170).
         cuts[137] = _buildCut(address(saleAdmissionFacet), _getSaleAdmissionSelectors());
-        cuts[138] = _buildCut(address(backstopAbsorbFacet), _getBackstopAbsorbSelectors());
-        cuts[139] = _buildCut(address(intentPreviewFacet), _getIntentPreviewSelectors());
+        cuts[138] = _buildCut(address(intentPreviewFacet), _getIntentPreviewSelectors());
         // #3752 — sell and repay before liquidation (the fourth standing instruction).
-        cuts[140] = _buildCut(address(exitInstructionFacet), _getExitInstructionSelectors());
-        cuts[141] = _buildCut(address(lendingBalanceFacet), _getLendingBalanceSelectors());
+        cuts[139] = _buildCut(address(exitInstructionFacet), _getExitInstructionSelectors());
+        cuts[140] = _buildCut(address(lendingBalanceFacet), _getLendingBalanceSelectors());
         // Borrowing A — a borrower's loans on one pair as one record.
-        cuts[142] = _buildCut(address(borrowingFacet), _getBorrowingSelectors());
+        cuts[141] = _buildCut(address(borrowingFacet), _getBorrowingSelectors());
         // Borrowing A — the walks' sizing (split off StandingInstructionFacet)
         // and the exit instruction's settings (split off ExitInstructionFacet).
-        cuts[143] = _buildCut(address(standingInstructionPlanFacet), _getStandingInstructionPlanSelectors());
-        cuts[144] = _buildCut(address(exitInstructionSettingsFacet), _getExitInstructionSettingsSelectors());
+        cuts[142] = _buildCut(address(standingInstructionPlanFacet), _getStandingInstructionPlanSelectors());
+        cuts[143] = _buildCut(address(exitInstructionSettingsFacet), _getExitInstructionSettingsSelectors());
         // #3902 — the two split-off facets.
-        cuts[145] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
-        cuts[146] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
+        cuts[144] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
+        cuts[145] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
         // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
-        cuts[147] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
+        cuts[146] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
         // #3760 — lender cash-out.
-        cuts[148] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
-        cuts[149] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
-        cuts[150] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
+        cuts[147] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
+        cuts[148] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
+        cuts[149] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
         // #3667 part D — the one public read of a position's worth.
-        cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
-        cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        cuts[150] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
+        cuts[151] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
         // #3748 — flash lending on a lender's lending balance.
-        cuts[153] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
+        cuts[152] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
         // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
-        cuts[154] = _buildCut(address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors());
+        cuts[153] = _buildCut(address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors());
         // #3206 — the withdrawal limit's host.
-        cuts[155] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
+        cuts[154] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
         // The partial swap-to-repay's settlement, split off SwapToRepayPartialFacet (EIP-170).
-        cuts[156] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
-        cuts[157] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
-        cuts[158] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
+        cuts[155] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
+        cuts[156] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
+        cuts[157] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
         // #3268 — the treasury park, split off SettlementLegFacet (EIP-170).
-        cuts[159] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
+        cuts[158] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
         // #4211 — repayment paid from the payer's own vault balance.
-        cuts[160] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
+        cuts[159] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1841,7 +1836,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
         Deployments.writeFacet("treasuryParkFacet", address(treasuryParkFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
-        Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
         Deployments.writeFacet("exitInstructionFacet", address(exitInstructionFacet));
         Deployments.writeFacet("lendingBalanceFacet", address(lendingBalanceFacet));
@@ -3018,20 +3012,19 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      Diamond-internal booking entries, the advance's payment to its
     ///      slot owner, the holder's repayment and the read.
     function _getLenderSideSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](11);
         s[0] = LenderSideFacet.bookArrival.selector;
         s[1] = LenderSideFacet.bookFinal.selector;
         s[2] = LenderSideFacet.settleAtTake.selector;
-        s[3] = LenderSideFacet.absorbArrival.selector;
-        s[4] = LenderSideFacet.payAdvance.selector;
-        s[5] = LenderSideFacet.repayAdvance.selector;
-        s[6] = LenderSideFacet.getAdvance.selector;
-        s[7] = LenderSideFacet.inKindRateNow.selector;
-        s[8] = LenderSideFacet.payOutAtTake.selector;
+        s[3] = LenderSideFacet.payAdvance.selector;
+        s[4] = LenderSideFacet.repayAdvance.selector;
+        s[5] = LenderSideFacet.getAdvance.selector;
+        s[6] = LenderSideFacet.inKindRateNow.selector;
+        s[7] = LenderSideFacet.payOutAtTake.selector;
         // #3396 — the held store's booking of an open-loan lender payment.
-        s[9] = LenderSideFacet.bookHeldArrival.selector;
-        s[10] = LenderSideFacet.paySellersFirstOpen.selector;
-        s[11] = LenderSideFacet.getPastAdvances.selector;
+        s[8] = LenderSideFacet.bookHeldArrival.selector;
+        s[9] = LenderSideFacet.paySellersFirstOpen.selector;
+        s[10] = LenderSideFacet.getPastAdvances.selector;
     }
 
     /// @dev Selectors for `RecoveryClawbackFacet` (#3246 part 2) — the
@@ -3225,7 +3218,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         offer-principal-lock impl PR adds the lock create /
     ///         decrement / release surface.
     function _getEncumbranceMutateFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](14);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566, 2026-06-13) — offer-principal lock selectors.
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -3238,22 +3231,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #998 S10 (#1006) — fail-closed frozen-claimant markers (EIP-170 host).
         s[5] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
         s[6] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        // #998 S10 (#1006, r4) — registry-aware fail-closed gate host (ClaimFacet backstop).
-        s[7] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
         // #1132 (S10 central enforcement) — terminal-transition + both-holder
         // frozen-claimant register host (hosted here, not a separate facet, so it
         // is cut into every diamond that already cuts this mutate host).
-        s[8] = EncumbranceMutateFacet.terminalize.selector;
-        s[9] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        s[7] = EncumbranceMutateFacet.terminalize.selector;
+        s[8] = EncumbranceMutateFacet.terminalizeFromAny.selector;
         // #2342 — ledger-anchored VPFI fee-tier exclusion host + its views.
-        s[10] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        s[11] = EncumbranceMutateFacet.getTierExclusion.selector;
-        s[12] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        s[9] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        s[10] = EncumbranceMutateFacet.getTierExclusion.selector;
+        s[11] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
         // #2342 r1 — permissionless backfill / re-derive entry.
-        s[13] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        s[12] = EncumbranceMutateFacet.refreshTierExclusion.selector;
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
-        s[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.
@@ -3584,21 +3575,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3849 — the backstop's daily lending limit.
         s[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
         s[19] = BackstopFacet.getBackstopDailyLimit.selector;
-        // #3843 — the Role B (absorb) governance moved to BackstopAbsorbFacet;
-        // see `_getBackstopAbsorbSelectors`.
-    }
-
-    /// @dev #3843 — #399 backstop v0 Role B (absorb) governance, split off
-    ///      `BackstopFacet`.
-    function _getBackstopAbsorbSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
-        s[0] = BackstopAbsorbFacet.setBackstopAbsorbEnabled.selector;
-        s[1] = BackstopAbsorbFacet.setBackstopAbsorbCap.selector;
-        s[2] = BackstopAbsorbFacet.seedBackstopAbsorb.selector;
-        s[3] = BackstopAbsorbFacet.sweepBackstopAbsorbCollateral.selector;
-        s[4] = BackstopAbsorbFacet.releaseBackstopAbsorbExposure.selector;
-        s[5] = BackstopAbsorbFacet.getBackstopAbsorbInfo.selector;
-        s[6] = BackstopAbsorbFacet.withdrawBackstopAbsorbToTreasury.selector;
     }
 
     /// @dev Selectors for `FlashLoanFacet` — flash lending on a lender's lending balance
@@ -3845,16 +3821,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getClaimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](5);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
-        // #399 backstop v0 Role B — liquidator-of-last-resort.
-        s[3] = ClaimFacet.setLenderBackstopOptIn.selector;
-        s[4] = ClaimFacet.claimAsLenderViaBackstop.selector;
         // #3629 — the mid-loan claims of held payments.
-        s[5] = ClaimFacet.claimHeldForLender.selector;
-        s[6] = ClaimFacet.claimHeldForBorrower.selector;
+        s[3] = ClaimFacet.claimHeldForLender.selector;
+        s[4] = ClaimFacet.claimHeldForBorrower.selector;
     }
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.

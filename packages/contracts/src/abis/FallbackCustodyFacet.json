@@ -7,16 +7,6 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "lenderSliceOwner",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lenderMove",
-        "type": "uint8",
-        "internalType": "enum LibFallbackCustody.Move"
       }
     ],
     "outputs": [
@@ -1775,17 +1765,6 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "FallbackLenderMoveInvalid",
-    "inputs": [
-      {
-        "name": "move",
-        "type": "uint8",
-        "internalType": "enum LibFallbackCustody.Move"
       }
     ]
   },

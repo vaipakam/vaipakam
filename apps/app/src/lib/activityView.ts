@@ -92,7 +92,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
     category: 'loan-close',
     priority: 8,
   },
-  BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
   // #3042 — the refinance's settlement statement (each leg of the old
@@ -353,7 +352,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   HFLiquidationTriggered: { label: 'Liquidation triggered', category: 'loan-default', priority: 86 },
   IntentMatched: { label: 'Order matched', category: 'loan-open', priority: 78 },
   IntentPriorityFill: { label: 'Priority credit used for a fill', category: 'loan-open', priority: 30 },
-  LenderBackstopOptInSet: { label: 'Backstop exit choice updated', category: 'loan-modify', priority: 45 },
   LiquidationDiscounted: { label: 'Liquidated at a discount', category: 'loan-default', priority: 89 },
   LiquidationFallback: { label: 'Collateral sale failed', category: 'loan-default', priority: 84 },
   // Emitted beside LiquidationFallback when the split had no price: one

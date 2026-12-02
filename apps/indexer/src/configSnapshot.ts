@@ -130,7 +130,6 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'UniswapV3FactorySet',
   'BackstopEnabledSet',
   'BackstopFillEnabledSet',
-  'BackstopAbsorbEnabledSet',
   'MinBackstopDelaySet',
   // #2071 — the setters of the single-output settings published beside the
   // bundle are NOT listed here: each `PROTOCOL_KNOB_GETTERS` entry names its

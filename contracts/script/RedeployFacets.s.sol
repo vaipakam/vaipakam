@@ -954,9 +954,13 @@ contract RedeployFacets is Script {
     ///      second time. Crossing the boundary is a fresh deploy (owner
     ///      decision O1 = A, 2026-10-07), never this refresh.
     ///
-    ///      The marker is the routing of the three-argument
-    ///      `disposeFallbackCustody(uint256,address,uint8)`, which S2b
-    ///      introduced. The routing of `getFallbackCustody` cannot serve: the
+    ///      The marker is the routing of `disposeFallbackCustody`. S2b
+    ///      introduced it with three arguments; #4137 re-signed it to one,
+    ///      `disposeFallbackCustody(uint256)`, when the backstop's absorb (the
+    ///      only other lender-slice destination) was removed. So this check now
+    ///      also refuses every Diamond from before #4137, which is right: that
+    ///      change removed storage and crosses by fresh deploy only. The
+    ///      routing of `getFallbackCustody` cannot serve: the
     ///      S2a host split already routes that view (with the Diamond-held
     ///      meaning), so it would admit a Diamond on the old custody rule.
     ///      The selector is read from the compiled facet, so if the entry is
@@ -1703,15 +1707,13 @@ contract RedeployFacets is Script {
     }
 
     function _claimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](5);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
-        s[3] = ClaimFacet.setLenderBackstopOptIn.selector;
-        s[4] = ClaimFacet.claimAsLenderViaBackstop.selector;
         // #3629 — the mid-loan claims of held payments.
-        s[5] = ClaimFacet.claimHeldForLender.selector;
-        s[6] = ClaimFacet.claimHeldForBorrower.selector;
+        s[3] = ClaimFacet.claimHeldForLender.selector;
+        s[4] = ClaimFacet.claimHeldForBorrower.selector;
     }
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.

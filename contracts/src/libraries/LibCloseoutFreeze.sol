@@ -171,7 +171,7 @@ library LibCloseoutFreeze {
      * @dev    #2795 — the ONE rule for "the borrower side is done", read by
      *         `ClaimFacet.claimAsBorrower` (which refuses only when it is
      *         false) and by every lender-side path that settles the loan once
-     *         it is false (`claimAsLender`, the backstop absorb, the lender
+     *         it is false (`claimAsLender`, the lender
      *         intent's auto-claim). Each lane counts on its OWN flag: a
      *         terminal that wrote the collateral row claimed (nothing left of
      *         the collateral) never hides a surplus row held earlier in the

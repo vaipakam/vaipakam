@@ -13,9 +13,7 @@ import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
  * @title  AdminKillSwitchTest
  * @notice #633 — admin/governance kill-switches over currently-ON features.
  *         Verifies the PAUSE semantics (default false = active, so no behaviour
- *         change), the gates, and admin-only authorization. The global keeper
- *         pause's effect on the KEEPER_ROLE backstop path is covered in
- *         BackstopAbsorbTest (`test_absorb_keepersPaused_reverts`).
+ *         change), the gates, and admin-only authorization.
  */
 contract AdminKillSwitchTest is SetupTest {
     function setUp() public {

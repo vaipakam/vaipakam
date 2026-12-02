@@ -129,13 +129,13 @@ describe('planNotifications', () => {
     expect(rows.some((r) => r.recipient === LENDER)).toBe(false);
   });
 
-  it('skips a burned/cash-satisfied side (0x0 current owner) — the backstop lender case', () => {
-    // BackstopAbsorbedLoan burns + cash-satisfies the lender NFT
-    // (lender_current_owner → 0x0), so only the live borrower (residual
-    // claim) is notified — the cashed-out lender is not pinged.
+  it('skips a burned side (0x0 current owner)', () => {
+    // A side whose position token is already burned
+    // (lender_current_owner → 0x0) is not notified; only the live
+    // borrower is.
     const rows = planNotifications(
       84532,
-      [log('BackstopAbsorbedLoan', 7)],
+      [log('HFLiquidationTriggered', 7)],
       new Map([[7, parties(LENDER, BORROWER, ZERO, BORROWER)]]),
       new Map(),
       1,
@@ -316,10 +316,6 @@ describe('planNotifications', () => {
     expect(EVENT_NOTIF_MAP.SwapToRepayPartialExecuted).toEqual({
       kind: 'partial_repay',
       recipients: 'lender',
-    });
-    expect(EVENT_NOTIF_MAP.BackstopAbsorbedLoan).toEqual({
-      kind: 'loan_defaulted',
-      recipients: 'both',
     });
     // Terminal HF liquidations emit only HFLiquidationTriggered /
     // LiquidationDiscounted (no LoanDefaulted companion) — mapped so a
