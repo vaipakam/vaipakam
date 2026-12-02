@@ -252,6 +252,29 @@
       "class": "user",
       "why": "the caller's own lender intent slot setting; no step waits on it"
     },
+    "RateAuctionFacet.bidRateAuction(uint256,uint256,uint256,uint256,bool,bool)": {
+      "class": "user",
+      "why": "a lender places its own bid with its own money; it serves that lender alone, so no keeper is owed"
+    },
+    "RateAuctionFacet.openRateAuction(struct:RateAuctionFacet.OpenRequest)": {
+      "class": "user",
+      "why": "a borrower opens its own rate auction with its own collateral; it serves that borrower alone, so no keeper is owed"
+    },
+    "RateAuctionSettleFacet.closeRateAuction(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "records the auction's lapse, or its rate and amount to fill, from the closing time; the keeper close pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseAuctionBid(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes a bid's lien in its owner's own vault once the bid may be released (lapse, above the clearing step, or from the end time); the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseRateAuctionCollateral(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
     "ReferralFacet.bindInviter(address)": {
       "class": "user",
       "why": "the caller binds its own inviter, once, before its first loan as borrower; no step waits on it"

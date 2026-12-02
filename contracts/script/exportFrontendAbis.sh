@@ -368,6 +368,9 @@ FACETS=(
   "AutoLifecycleSettingsFacet"
   # The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
   "AutoExtendChargeFacet"
+  # #4132 — the rate auction.
+  "RateAuctionFacet"
+  "RateAuctionSettleFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"

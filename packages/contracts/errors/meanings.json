@@ -56,10 +56,55 @@
       "actor": "user",
       "message": "This asset is currently paused by governance. Wait for the pause to lift before retrying."
     },
+    "AuctionBidBelowSmallest": {
+      "actor": "user",
+      "message": "This bid is below the smallest bid the borrower accepts. Bid at least that amount."
+    },
+    "AuctionBidNotFound": {
+      "actor": "user",
+      "message": "No bid has this number. Check the link or pick the bid from the auction's list."
+    },
+    "AuctionBidNotReleasable": {
+      "actor": "user",
+      "message": "Nothing of this bid can be released yet. Before the end time a bid is released only when the auction lapsed, the bid was above the clearing step, or the close filled it nothing; from the end time anything not lent can be released."
+    },
     "AuctionEndTimeOverflow": {
       "actor": "nobody",
       "message": "The marketplace listing record refused an order the platform built itself (an end time too large to store). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
+    },
+    "AuctionHoldInsufficient": {
+      "actor": "nobody",
+      "message": "The platform tried to release more of an auction hold than it holds. The auction steps check this before they release, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "AuctionImproveInvalid": {
+      "actor": "user",
+      "message": "An improvement must lower the rate, add money, or both, and the new rate must be on the ladder. Change the rate or the amount."
+    },
+    "AuctionNotBidder": {
+      "actor": "user",
+      "message": "Only the wallet that placed this bid can improve it."
+    },
+    "AuctionRateNotOnLadder": {
+      "actor": "user",
+      "message": "Bids must use one of the auction's steps: at or below the borrower's highest rate, above zero, and a whole number of steps down from the top. Pick a rate from the ladder."
+    },
+    "AuctionSelfBid": {
+      "actor": "user",
+      "message": "You cannot bid in your own rate auction."
+    },
+    "AuctionStepAlreadyBid": {
+      "actor": "user",
+      "message": "You already have a bid at this rate in this auction. Improve that bid instead of placing a second one."
+    },
+    "AuctionStepFull": {
+      "actor": "user",
+      "message": "The bids at this rate and below already cover the whole amount wanted, so a new bid here could never be filled. Bid at a lower rate, or a smaller amount if room is shown."
+    },
+    "AuctionTooManyBids": {
+      "actor": "user",
+      "message": "You already have the most bids one wallet may place in one auction. Improve an existing bid instead."
     },
     "BackstopDailyLimitExceeded": {
       "actor": "user",
@@ -550,6 +595,54 @@
     "OfferSetAsideRaiseByCreatorOnly": {
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
+    },
+    "RateAuctionBidStands": {
+      "actor": "user",
+      "message": "A bid already stands in this auction, so it can no longer be cancelled. It runs to its closing time."
+    },
+    "RateAuctionClosed": {
+      "actor": "user",
+      "message": "The closing time of this rate auction has passed, so it takes no more bids or improvements."
+    },
+    "RateAuctionCollateralBelowRequired": {
+      "actor": "user",
+      "message": "The collateral you posted is below what the auction needs: enough for the whole amount at the highest rate, plus the safety margin. Add collateral or ask for less."
+    },
+    "RateAuctionCollateralNotReleasable": {
+      "actor": "user",
+      "message": "The auction's collateral can be released only after the auction lapsed, after it was cancelled, or from its end time, and only while some is still held."
+    },
+    "RateAuctionDisabled": {
+      "actor": "user",
+      "message": "Rate auctions are switched off on this network. You can still post an offer or borrow from the instant market."
+    },
+    "RateAuctionEnded": {
+      "actor": "user",
+      "message": "The end time of this rate auction has passed. Nothing more can be opened from it, and any money or collateral still held can be released back to its owner's vault."
+    },
+    "RateAuctionNotBorrower": {
+      "actor": "user",
+      "message": "Only the borrower who opened this rate auction can do this."
+    },
+    "RateAuctionNotFound": {
+      "actor": "user",
+      "message": "No rate auction has this number. Check the link or pick the auction from the list."
+    },
+    "RateAuctionNotOpen": {
+      "actor": "user",
+      "message": "This rate auction is no longer taking bids or changes: it has closed, lapsed or been cancelled."
+    },
+    "RateAuctionNotYetClosable": {
+      "actor": "user",
+      "message": "This rate auction cannot be closed before its closing time. Try again once the closing time has passed."
+    },
+    "RateAuctionPairNotEligible": {
+      "actor": "user",
+      "message": "A rate auction needs two different tokens that both have a trusted price and a deep enough market. This pair does not qualify, so post an offer instead."
+    },
+    "RateAuctionTooManyOpen": {
+      "actor": "user",
+      "message": "You already have the most rate auctions open at once that this network allows. Wait for one to close or cancel one before opening another."
     },
     "RefinanceRequestTokenMoved": {
       "actor": "user",

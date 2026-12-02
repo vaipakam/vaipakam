@@ -45,6 +45,8 @@ import IntentDispatchFacetABI from './IntentDispatchFacet.json';
 import AutoLifecycleFacetABI from './AutoLifecycleFacet.json';
 import AutoLifecycleSettingsFacetABI from './AutoLifecycleSettingsFacet.json';
 import AutoExtendChargeFacetABI from './AutoExtendChargeFacet.json';
+import RateAuctionFacetABI from './RateAuctionFacet.json';
+import RateAuctionSettleFacetABI from './RateAuctionSettleFacet.json';
 import EncumbranceMutateFacetABI from './EncumbranceMutateFacet.json';
 import IntentConfigFacetABI from './IntentConfigFacet.json';
 import DefaultedFacetABI from './DefaultedFacet.json';
@@ -288,6 +290,8 @@ export {
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
   AutoExtendChargeFacetABI,
+  RateAuctionFacetABI,
+  RateAuctionSettleFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,

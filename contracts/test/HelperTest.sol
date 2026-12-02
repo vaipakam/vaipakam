@@ -128,6 +128,8 @@ import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {InstantTakeoverFacet} from "../src/facets/InstantTakeoverFacet.sol";
 import {OfferMaterializeFacet} from "../src/facets/OfferMaterializeFacet.sol";
 import {CollectionOfferFacet} from "../src/facets/CollectionOfferFacet.sol";
@@ -3218,6 +3220,38 @@ contract HelperTest {
     /// Mirrors `DeployDiamond._getAutoExtendChargeSelectors`.
     function getAutoExtendChargeFacetSelectors() public pure returns (bytes4[] memory selectors) {
         return LibTestAutoExtendChargeCut.selectors();
+    }
+
+    /// #4132 — the rate auction's entries. Mirrors
+    /// `DeployDiamond._getRateAuctionSelectors`.
+    function getRateAuctionFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](17);
+        s[0] = RateAuctionFacet.setRateAuctionEnabled.selector;
+        s[1] = RateAuctionFacet.setRateAuctionSettings.selector;
+        s[2] = RateAuctionFacet.getRateAuctionSettings.selector;
+        s[3] = RateAuctionFacet.openRateAuction.selector;
+        s[4] = RateAuctionFacet.checkOpenRateAuction.selector;
+        s[5] = RateAuctionFacet.cancelRateAuction.selector;
+        s[6] = RateAuctionFacet.addRateAuctionCollateral.selector;
+        s[7] = RateAuctionFacet.bidRateAuction.selector;
+        s[8] = RateAuctionFacet.checkRateAuctionBid.selector;
+        s[9] = RateAuctionFacet.improveRateAuctionBid.selector;
+        s[10] = RateAuctionFacet.getRateAuction.selector;
+        s[11] = RateAuctionFacet.getRateAuctionSteps.selector;
+        s[12] = RateAuctionFacet.getRateAuctionBids.selector;
+        s[13] = RateAuctionFacet.getAuctionBid.selector;
+        s[14] = RateAuctionFacet.getAuctionHeld.selector;
+        s[15] = RateAuctionFacet.getOpenRateAuctionCount.selector;
+        s[16] = RateAuctionFacet.rateAuctionLadder.selector;
+    }
+
+    /// #4132 — the rate auction's steps anyone may call. Mirrors
+    /// `DeployDiamond._getRateAuctionSettleSelectors`.
+    function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
+        s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
+        s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

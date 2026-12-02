@@ -36,6 +36,8 @@
     "AutoLifecycleFacet",
     "AutoLifecycleSettingsFacet",
     "AutoExtendChargeFacet",
+    "RateAuctionFacet",
+    "RateAuctionSettleFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",

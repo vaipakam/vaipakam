@@ -726,6 +726,77 @@ library LibEncumbrance {
         _decrementAggregate(payer, asset, 0, amount);
     }
 
+    // ─── Rate auction liens — #4132 ──────────────────────────────────────
+
+    /// @notice An auction or bid lien was asked to release more than it holds.
+    error AuctionHoldInsufficient(uint256 id, uint256 requested, uint256 held);
+
+    /// @notice Hold `amount` more of an auction's collateral, already in the
+    ///         borrower's vault as free balance, under the auction's lien.
+    ///         The one writer, with {unlienAuctionCollateral}, of
+    ///         `RateAuction.collateralHeld`; both also move the owner's
+    ///         `auctionHeld` total and the shared `encumbered` aggregate
+    ///         (tokenId 0), so the held amount is never free balance and the
+    ///         two figures cannot drift apart (AUC-074). The collateral is
+    ///         NOT counted as pledged: an auction pays no fee and must not
+    ///         move the concentration cap for every borrower of the asset
+    ///         (design section 13, item 5).
+    function lienAuctionCollateral(uint256 auctionId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        a.collateralHeld += amount;
+        s.auctionHeld[a.borrower][a.collateralAsset] += amount;
+        _lien(a.borrower, a.collateralAsset, 0, amount);
+    }
+
+    /// @notice Release `amount` of an auction's collateral lien: to free
+    ///         balance (a release) or to a loan's own collateral lien (a
+    ///         settle). Reverts past what the auction holds, so nothing can
+    ///         release collateral already moved to a loan.
+    function unlienAuctionCollateral(uint256 auctionId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
+        uint256 held = a.collateralHeld;
+        if (amount > held) revert AuctionHoldInsufficient(auctionId, amount, held);
+        unchecked {
+            a.collateralHeld = held - amount;
+            s.auctionHeld[a.borrower][a.collateralAsset] -= amount;
+        }
+        _decrementAggregate(a.borrower, a.collateralAsset, 0, amount);
+    }
+
+    /// @notice Hold `amount` more of a bidder's money, already in the
+    ///         bidder's vault as free balance, under the bid's lien. The one
+    ///         writer, with {unlienAuctionBid}, of `AuctionBid.held`.
+    function lienAuctionBid(uint256 bidId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        address asset = s.rateAuctions[b.auctionId].lendingAsset;
+        b.held += amount;
+        s.auctionHeld[b.bidder][asset] += amount;
+        _lien(b.bidder, asset, 0, amount);
+    }
+
+    /// @notice Release `amount` of a bid's lien: to free balance (a release)
+    ///         or to the loan's principal (a settle). Reverts past what the
+    ///         bid holds, so nothing can release money already lent.
+    function unlienAuctionBid(uint256 bidId, uint256 amount) internal {
+        if (amount == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
+        address asset = s.rateAuctions[b.auctionId].lendingAsset;
+        uint256 held = b.held;
+        if (amount > held) revert AuctionHoldInsufficient(bidId, amount, held);
+        unchecked {
+            b.held = held - amount;
+            s.auctionHeld[b.bidder][asset] -= amount;
+        }
+        _decrementAggregate(b.bidder, asset, 0, amount);
+    }
+
     // ─── Lending balance lien — #3811 ─────────────────────────────────────
 
     /// @notice Lien `amount` of `owner`'s just-deposited (or already free)

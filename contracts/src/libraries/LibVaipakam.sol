@@ -9205,6 +9205,53 @@ library LibVaipakam {
         ///      while the count is unchanged, so a round trip (away and back)
         ///      lapses it too. Appended — append-only.
         mapping(uint256 => uint256) offerFullTariffMoves;
+        /// @dev #4132 — the rate auction's settings. Written only by
+        ///      `RateAuctionFacet`'s ADMIN setters. Appended — append-only.
+        RateAuctionConfig rateAuctionCfg;
+        /// @dev #4132 — the last auction id issued (ids start at 1).
+        uint256 lastRateAuctionId;
+        /// @dev #4132 — each rate auction, by id.
+        mapping(uint256 => RateAuction) rateAuctions;
+        /// @dev #4132 — per auction, the total of the bids standing on each
+        ///      ladder step (step 0 = the top). The close reads these and
+        ///      never the bids.
+        mapping(uint256 => mapping(uint256 => uint256)) rateAuctionStepTotal;
+        /// @dev #4132 — the last bid id issued (ids start at 1, shared by
+        ///      every auction).
+        uint256 lastAuctionBidId;
+        /// @dev #4132 — each bid, by id.
+        mapping(uint256 => AuctionBid) auctionBids;
+        /// @dev #4132 — per auction, its bid ids in the order placed.
+        mapping(uint256 => uint256[]) rateAuctionBidIds;
+        /// @dev #4132 — per auction and wallet, how many bids that wallet has
+        ///      placed (at most 8, AUC-034).
+        mapping(uint256 => mapping(address => uint8)) rateAuctionBidsOf;
+        /// @dev #4132 — per auction, wallet and step, the wallet's bid on that
+        ///      step (0 = none): a wallet's bids stand on different steps.
+        mapping(uint256 => mapping(address => mapping(uint16 => uint256))) rateAuctionBidAt;
+        /// @dev #4132 — per wallet, the auctions it has open (opened and not
+        ///      yet cancelled, closed or ended).
+        mapping(address => uint8) openRateAuctionsOf;
+        /// @dev #4132 — per owner and asset, what rests under auction
+        ///      collateral liens and bid liens in the owner's vault: the sum of
+        ///      `RateAuction.collateralHeld` and `AuctionBid.held` over the
+        ///      owner's records. Written only by `LibEncumbrance`'s auction
+        ///      hold pair, beside the vault's liened figure.
+        mapping(address => mapping(address => uint256)) auctionHeld;
+        /// @dev #4132 — per auction and step, the step's bids in the order
+        ///      they joined it (AUC-053a): a list threaded through
+        ///      `AuctionBid.prevInStep` / `nextInStep`. A new bid joins the
+        ///      back; an improved bid leaves its place and joins the back of
+        ///      the step it is then on. The close walks the clearing step's
+        ///      list from the front (AUC-053).
+        mapping(uint256 => mapping(uint16 => RateAuctionStepQueue)) rateAuctionStepQueue;
+    }
+
+    /// @notice #4132 — the ends of one auction step's list of bids, in
+    ///         joining order (0 = empty).
+    struct RateAuctionStepQueue {
+        uint64 head;
+        uint64 tail;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9214,6 +9261,110 @@ library LibVaipakam {
     struct FallbackEndRecord {
         uint64 enteredAt;
         uint32 waitSeconds;
+    }
+
+    /// @notice #4132 — the rate auction's governed settings
+    ///         (`RateAuctionDesign.md` section 4). A zero field reads as its
+    ///         default (`LibRateAuction`); the opening cushion may be set to
+    ///         zero, so it carries its own `cushionSet` flag.
+    /// @param enabled         The master switch. Off unless switched on.
+    /// @param minSizeWhole    The smallest auction size, in whole numeraire
+    ///                        units (default 10,000; 1,000 to 1,000,000).
+    /// @param minBidBps       The least smallest-bid share of the amount
+    ///                        wanted (default 1%; 0.5% to 10%).
+    /// @param maxCloseSecs    The ceiling on the closing time (default 72
+    ///                        hours; 1 hour to 7 days).
+    /// @param settleWindowSecs The settle window after the closing time
+    ///                        (default 6 hours; 1 to 48 hours).
+    /// @param cushionBps      The opening cushion over the loan-opening rule
+    ///                        (default 10%; 0 to 25%).
+    /// @param maxOpenPerWallet How many auctions one wallet may have open at
+    ///                        once (default 2; 1 to 8).
+    struct RateAuctionConfig {
+        bool enabled;
+        bool cushionSet;
+        uint8 maxOpenPerWallet;
+        uint16 minBidBps;
+        uint16 cushionBps;
+        uint32 minSizeWhole;
+        uint32 maxCloseSecs;
+        uint32 settleWindowSecs;
+    }
+
+    /// @notice #4132 — one rate auction (`RateAuctionDesign.md`). Not an
+    ///         offer: no position token, never accepted, matched or moved.
+    /// @dev    Written only by `RateAuctionFacet` and `RateAuctionSettleFacet`.
+    ///         `status` is a `LibRateAuction.STATUS_*` value. The ladder's
+    ///         step `k` (0 = the top) is `maxRateBps - k * stepBps`.
+    ///         `collateralPosted` is what the borrower committed in all
+    ///         (posted plus every addition); `collateralHeld` is what still
+    ///         rests under the auction's lien in the borrower's vault.
+    struct RateAuction {
+        address borrower;
+        uint8 status;
+        uint16 stepCount;
+        uint16 stepBps;
+        uint32 termDays;
+        bool allowsPartialRepay;
+        bool countedOpen;
+        address lendingAsset;
+        uint64 firstCloseAt;
+        uint64 closeAt;
+        address collateralAsset;
+        uint32 settleWindowSecs;
+        uint32 termsVersion;
+        uint8 riskStanding;
+        uint16 bidCount;
+        address integrator;
+        uint16 clearingStep;
+        uint16 loansOpened;
+        uint256 maxRateBps;
+        uint256 amountWanted;
+        uint256 leastAmount;
+        uint256 smallestBid;
+        uint256 collateralPosted;
+        uint256 collateralHeld;
+        uint256 totalBid;
+        uint256 fillAmount;
+        uint256 clearingLeft;
+        uint256 borrowingId;
+        /// @dev The borrowing's cap on open loans in force at the open: the
+        ///      smallest bid is at least twice the amount wanted divided by
+        ///      it (AUC-056), fixed for the auction.
+        uint8 loanCap;
+        /// @dev The smallest loan the platform opens, in the lending asset,
+        ///      read at the open from the offer value floor (AUC-054), so the
+        ///      close gives the same result whoever calls it and whenever.
+        uint256 minLoanAmount;
+        /// @dev Set by the close: the one bid on the clearing step filled in
+        ///      part (0 = none), and what was left for it but not filled
+        ///      because it is below the smallest loan (AUC-054); the amount
+        ///      to fill is already lower by it.
+        uint256 partialBidId;
+        uint256 remainderUnfilled;
+    }
+
+    /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
+    ///         stands (it only grows); `held` is what still rests under the
+    ///         bid's lien in the bidder's vault. `state` is a
+    ///         `LibRateAuction.BID_*` value.
+    struct AuctionBid {
+        uint256 auctionId;
+        address bidder;
+        uint16 step;
+        uint8 state;
+        uint8 riskStanding;
+        uint32 termsVersion;
+        uint256 amount;
+        uint256 held;
+        uint256 loanId;
+        /// @dev The neighbours in the step's joining order (0 = none).
+        uint64 prevInStep;
+        uint64 nextInStep;
+        /// @dev Written by the close for a bid on the clearing step: what it
+        ///      fills (AUC-053). A bid below the clearing step fills its whole
+        ///      amount and one above it nothing; neither is written.
+        uint256 fill;
     }
 
     /// @notice #3849 — what the backstop lent in one lending asset on one UTC

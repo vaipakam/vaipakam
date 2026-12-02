@@ -202,6 +202,8 @@ import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.s
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -718,7 +720,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](149);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](151);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1405,6 +1407,17 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getAutoExtendChargeFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[149] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionFacetSelectors()
+        });
+        cuts[150] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

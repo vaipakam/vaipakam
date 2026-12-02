@@ -171,7 +171,9 @@ abstract contract DiamondFacetNames {
     ///      `RewardStagingViewFacet` (EIP-170).
     ///      147 → 148 with `AutoExtendChargeFacet` (the in-place
     ///      extension's charge, split off AutoLifecycleFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[148] memory) {
+    ///      148 → 150 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      (#4132, the rate auction).
+    function cutFacetNames() internal pure returns (string[150] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -384,6 +386,9 @@ abstract contract DiamondFacetNames {
             "RewardStagingViewFacet",
             // The in-place extension's charge (EIP-170 split).
             "AutoExtendChargeFacet",
+            // #4132 — the rate auction.
+            "RateAuctionFacet",
+            "RateAuctionSettleFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",
