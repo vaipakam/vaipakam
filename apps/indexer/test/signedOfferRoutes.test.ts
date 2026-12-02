@@ -24,7 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Abi, AbiFunction, Hex } from 'viem';
-import { encodeFunctionResult, getAbiItem, toFunctionSelector } from 'viem';
+import { encodeFunctionResult, getAbiItem, serializeErc6492Signature, toFunctionSelector } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from '../src/diamondAbi';
 import {
@@ -984,6 +984,9 @@ describe('POST /signed-offers — an order signed as one of a set (#3327 part 2)
     return { orders, signature, placements: placementsOf(orders.map(orderHashOf)) };
   }
 
+  // A signature the signer's key does not recover now goes on to the
+  // simulated call (#4203). For a wallet with no code the validator answers
+  // no, so the checker here answers as the chain would.
   function postRaw(env: Env, body: unknown): Promise<Response> {
     return handleSignedOfferPost(
       new Request('http://indexer.test/signed-offers', {
@@ -992,6 +995,7 @@ describe('POST /signed-offers — an order signed as one of a set (#3327 part 2)
         body: JSON.stringify(body),
       }),
       env,
+      async () => false,
     );
   }
 
@@ -1234,5 +1238,82 @@ describe('POST /signed-offers — the offer-book value floor (#3242)', () => {
   it('admits the order when the floor read fails, leaving the refusal to the protocol', async () => {
     stubRpc({ nonceUsed: false, filled: 0n });
     expect((await post(makeChainEnv().env, rangedPartialOrder())).status).toBe(201);
+  });
+});
+
+describe('POST /signed-offers — a signature from an account not deployed yet (EIP-6492, #4203)', () => {
+  const FACTORY = '0x00000000000000000000000000000000000000fa' as Hex;
+
+  /** The EOA fixture's signature wrapped as an account that is not deployed
+   *  yet would send it: the local check cannot recover it, so only the
+   *  simulated call decides. */
+  async function wrappedPost(env: Env, checker: Parameters<typeof handleSignedOfferPost>[2]) {
+    const order = makeOrder();
+    const inner = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_TYPES,
+      primaryType: 'SignedOffer',
+      message: toTypedMessage(order),
+    });
+    const signature = serializeErc6492Signature({ address: FACTORY, data: '0xdeadbeef', signature: inner });
+    const req = new Request('http://indexer.test/signed-offers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+    });
+    return { res: await handleSignedOfferPost(req, env, checker), order, signature };
+  }
+
+  it('accepts it when the simulated call approves, and says it was signed before the account existed', async () => {
+    const seen: unknown[][] = [];
+    const { res, order, signature } = await wrappedPost(makeEnv(null), async (...args) => {
+      seen.push(args);
+      return true;
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order), signedBeforeAccountDeployed: true });
+    // One simulated call on the order's own chain, with the wrapped bytes.
+    expect(seen).toHaveLength(1);
+    expect(seen[0][1]).toBe(CHAIN_ID);
+    expect(String(seen[0][2]).toLowerCase()).toBe(order.signer);
+    expect(seen[0][4]).toBe(signature);
+  });
+
+  it('refuses it as a bad signature when the simulated call says no', async () => {
+    const { res } = await wrappedPost(makeEnv(null), async () => false);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'bad-signature' });
+  });
+
+  it('answers 503, never bad-signature, when the check could not run', async () => {
+    const { res } = await wrappedPost(makeEnv(null), async () => {
+      throw new Error('rpc timeout');
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
+  });
+
+  it('never calls the chain for an ordinary wallet signature', async () => {
+    let calls = 0;
+    const env = makeEnv('active');
+    const order = makeOrder();
+    const signature = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_TYPES,
+      primaryType: 'SignedOffer',
+      message: toTypedMessage(order),
+    });
+    const req = new Request('http://indexer.test/signed-offers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+    });
+    const res = await handleSignedOfferPost(req, env, async () => {
+      calls += 1;
+      return true;
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
+    expect(calls).toBe(0);
   });
 });

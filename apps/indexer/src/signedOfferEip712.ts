@@ -21,13 +21,15 @@
  *
  * Everything here is side-effect-free local computation (no RPC, no D1) so
  * the route can verify signatures before spending any chain subrequest, and
- * so vitest can exercise it without a Worker runtime.
+ * so vitest can exercise it without a Worker runtime. The one exception is
+ * `checkSignedOfferSignature`, whose chain path (a contract account's
+ * signature) makes one read-only simulated call through an injectable
+ * checker.
  */
 
 import {
   hashStruct,
   hashTypedData,
-  recoverAddress,
   type Address,
   type Hex,
   type TypedDataDomain,
@@ -44,6 +46,13 @@ import {
   type SignedOfferMessage,
   type SignedOfferPlacement,
 } from '@vaipakam/lib/signedOfferSet';
+import {
+  approvesOnChain,
+  recoversTo,
+  verifyHashSignature,
+  type HashSignatureChecker,
+  type HashSignatureVerdict,
+} from '@vaipakam/lib/hashSignature';
 
 /** The 36-field SignedOffer typed-data description — struct order EXACTLY as
  *  `LibSignedOffer.SignedOffer` declares it (enums ⇒ uint8, GTT ⇒ uint64).
@@ -106,21 +115,21 @@ export function signedOfferDigest(
   });
 }
 
+/** The digest the maker signed for this (chainId, diamond) domain: the
+ *  order's own when it was signed alone (`placement` null), else the digest
+ *  of the set it sits in (#3327 part 2, `@vaipakam/lib/signedOfferSet`). */
+export function signedOfferSignedHash(
+  order: SignedOrderWire,
+  chainId: number,
+  diamond: Address,
+  placement: SignedOfferPlacement | null = null,
+): Hex {
+  return signedDigest(orderHashOf(order), placement, signedOfferDomain(chainId, diamond));
+}
+
 /**
- * Verify that `signature` recovers `order.signer` over the digest the maker
- * signed for this (chainId, diamond) domain: the order's own when it was
- * signed alone (`placement` null), else the digest of the set it sits in
- * (#3327 part 2, `@vaipakam/lib/signedOfferSet`).
- *
- * **EOA-only (v1 limitation).** The contract accepts BOTH ECDSA and ERC-1271
- * contract signatures (OZ `SignatureChecker` in `LibSignedOffer.verify`), but
- * a Worker-side 1271 check needs an `eth_call` to `isValidSignature` on the
- * signer contract — an RPC subrequest per POST on a public endpoint. v1 keeps
- * ingest verification purely local and rejects a non-recovering signature,
- * which means SMART-CONTRACT SIGNERS (Safe, future LenderIntentVault) cannot
- * post to the book yet. Follow-up: attempt local ECDSA first, and only for
- * addresses with code fall back to one `isValidSignature` eth_call via the
- * chain's configured RPC (bounded by the same per-IP rate limit).
+ * Local check only: does `signature` recover `order.signer` over the signed
+ * digest? No RPC. Malformed bytes are a no, never a throw.
  */
 export async function verifySignedOfferSignature(
   order: SignedOrderWire,
@@ -129,17 +138,35 @@ export async function verifySignedOfferSignature(
   diamond: Address,
   placement: SignedOfferPlacement | null = null,
 ): Promise<boolean> {
-  try {
-    const recovered = await recoverAddress({
-      hash: signedDigest(orderHashOf(order), placement, signedOfferDomain(chainId, diamond)),
-      signature,
-    });
-    return recovered.toLowerCase() === order.signer.toLowerCase();
-  } catch {
-    // Malformed signature bytes (bad length / invalid recovery id) — treat
-    // as a verification failure, never a route 500.
-    return false;
-  }
+  return recoversTo(signedOfferSignedHash(order, chainId, diamond, placement), signature, order.signer);
+}
+
+/**
+ * The intake check (#4203 condition): an ordinary wallet's signature passes
+ * locally; anything else is decided by one read-only simulated call on the
+ * order's chain (`@vaipakam/lib/hashSignature`), which answers for a deployed
+ * contract account (EIP-1271) and for an account not deployed yet
+ * (EIP-6492). The contracts accept EIP-1271 but not EIP-6492, so a wrapped
+ * signature passes here and does not fill on chain as posted; the route says
+ * so in its answer.
+ */
+export async function checkSignedOfferSignature(
+  order: SignedOrderWire,
+  signature: Hex,
+  chainId: number,
+  diamond: Address,
+  placement: SignedOfferPlacement | null,
+  rpcUrl: string,
+  checker: HashSignatureChecker = approvesOnChain,
+): Promise<HashSignatureVerdict> {
+  return verifyHashSignature(
+    rpcUrl,
+    chainId,
+    order.signer as Address,
+    signedOfferSignedHash(order, chainId, diamond, placement),
+    signature,
+    checker,
+  );
 }
 
 /** The order's principal ceiling — the fully-consumed threshold. Mirrors
