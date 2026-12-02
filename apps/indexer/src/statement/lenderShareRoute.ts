@@ -32,6 +32,7 @@
  * wallet's own offers and balance would be missing from it.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { INGESTED_BEFORE_TIME_KIND } from '../rewardLoopLedger';
 import type { Env } from '../env';
 import { chainNotServed, parseChainId } from '../servedChain';
@@ -154,6 +155,9 @@ export function signedOfferOf(r: SignedRow): ShareSignedOffer {
 
 /** `GET /statements/{address}/lender-share` */
 export async function handleLenderShare(req: Request, env: Env, addressRaw: string): Promise<Response> {
+  // #4157 — the same caller budget as the statement it is shown beside.
+  const refusal = slotRefusalStatus(await takeCallerSlot(req, env.STATEMENT_RATELIMIT));
+  if (refusal) return json({ error: refusal.error }, refusal.status);
   const url = new URL(req.url);
   const p = parseLenderShareParams(url, addressRaw);
   if ('error' in p) return json({ error: p.error }, 400);
