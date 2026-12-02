@@ -46,6 +46,8 @@ function input(over: Partial<ShareInput>): ShareInput {
     acquisitions: [],
     events: [],
     pinned: new Map(),
+    loanLenderTokens: new Map(),
+    offerTokens: new Map(),
     signedOffers: [],
     ...over,
   };
@@ -135,10 +137,19 @@ describe('lender own share: who held the lender side', () => {
     expect(lenderAt(a, T0, ME)).toBe('me');
     expect(lenderAt(a, T0 + DAY, ME)).toBe('other');
   });
-  it('places a same-second move by its event only when every row records one', () => {
-    expect(lenderAt([acq(ME, T0, 5, 1), acq(OTHER, T0, 5, 2)], T0, ME)).toBe('other');
-    expect(lenderAt([acq(ME, T0, 5, 3), acq(OTHER, T0, 5, 2)], T0, ME)).toBe('me');
+  it('never orders a same-second group by its rows: a return within the second keeps only the first arrival', () => {
+    // ME, OTHER, then ME again in one second: the record keeps ME's first
+    // arrival (log 1) and OTHER's (log 2), which would name OTHER.
+    expect(lenderAt([acq(ME, T0, 5, 1), acq(OTHER, T0, 5, 2)], T0, ME)).toBe('unknown');
     expect(lenderAt([acq(ME, T0), acq(OTHER, T0, 5, 2)], T0, ME)).toBe('unknown');
+  });
+  it('places a same-second group by the token\'s last transfer in that second', () => {
+    const g = [acq(ME, T0, 5, 1), acq(OTHER, T0, 5, 2)];
+    expect(lenderAt(g, T0, ME, { to: ME, at: T0 })).toBe('me');
+    expect(lenderAt(g, T0, ME, { to: OTHER, at: T0 })).toBe('other');
+    // A transfer from another second, or to a wallet outside the group, places nothing.
+    expect(lenderAt(g, T0, ME, { to: ME, at: T0 - 1 })).toBe('unknown');
+    expect(lenderAt(g, T0, ME, { to: '0x' + 'a3'.repeat(20), at: T0 })).toBe('unknown');
   });
 });
 
@@ -191,11 +202,65 @@ describe('lender own share: the daily samples', () => {
     const events = [
       ev(T0 - 10, 'LendingBalanceSet', { owner: ME, lendingAsset: USDC, balance: '800', openRoom: '0' }),
       ev(T0 - 5, 'LenderIntentSet', { owner: ME, lendingAsset: USDC, collateralAsset: WETH, slot: 0, maxExposure: '1000', lendUntil: T0 + 3 * DAY }),
+      ev(T0 - 4, 'LenderIntentEnabledSet', { enabled: true }),
       ev(T0 + DAY + 1, 'LenderIntentEnabledSet', { enabled: false }),
       ev(T0 + 2 * DAY + 1, 'LenderIntentEnabledSet', { enabled: true }),
     ];
     // Day 0 counts, day 1 off, day 2 counts, day 3 past lend-until.
     expect(checked(input({ events })).assets[0]).toMatchObject({ daysCounted: 2, waitingSum: '1600' });
+  });
+
+  it('treats Auto-lend as off until a recorded setting turns it on, as the network starts', () => {
+    const events = [
+      ev(T0 - 10, 'LendingBalanceSet', { owner: ME, lendingAsset: USDC, balance: '800', openRoom: '0' }),
+      ev(T0 - 5, 'LenderIntentSet', { owner: ME, lendingAsset: USDC, collateralAsset: WETH, slot: 0, maxExposure: '1000', lendUntil: 0 }),
+      ev(T0 + 2 * DAY + 1, 'LenderIntentEnabledSet', { enabled: true }),
+    ];
+    // Days 0..2 off; day 3 on.
+    expect(checked(input({ events })).assets[0]).toMatchObject({ daysCounted: 1, waitingSum: '800' });
+  });
+
+  it('does not take a reduction off twice when a match read at the block\'s end already holds it', () => {
+    const m = ev(T0 + 10, 'InternalMatchExecuted', { loanIdA: '7', loanIdB: '9', loanIdC: '0' });
+    const liq = ev(T0 + 10, 'LoanPartiallyLiquidated', { loanId: '7', principalRepaid: '100' });
+    // A later block's reduction is taken off as usual.
+    const liq2 = ev(T0 + DAY + 10, 'LoanPartiallyLiquidated', { loanId: '7', principalRepaid: '50' });
+    const pinned = new Map([[`7|${m.block}|${m.logIndex}`, 500n]]);
+    const a = checked(input({ events: [opened(T0 + 1), m, liq, liq2], acquisitions: [held], loanAssets: usdcLoan, pinned, to: T0 + 3 * DAY }));
+    // Day 1: 500 (not 400). Day 2: 450.
+    expect(a.assets[0]).toMatchObject({ daysCounted: 2, lentSum: '950' });
+  });
+
+  it('counts an offer for whoever held its position token, from its transfers', () => {
+    const fields = { offerType: 0, assetType: 0, amount: '100', amountMax: '0', expiresAt: 0 };
+    const offerTokens = new Map([[3, '33'], [4, '44']]);
+    const events = [
+      // ME's offer 3, sent to OTHER after day 1's moment.
+      ev(T0 - 10, 'OfferCreatedDetails', { offerId: '3', creator: ME, lendingAsset: USDC, fields }),
+      ev(T0 - 10, 'Transfer', { from: '0x' + '0'.repeat(40), to: ME, tokenId: '33' }),
+      ev(T0 + DAY + 1, 'Transfer', { from: ME, to: OTHER, tokenId: '33' }),
+      // OTHER's offer 4 of 200, received by ME after day 2's moment.
+      ev(T0 - 10, 'OfferCreatedDetails', { offerId: '4', creator: OTHER, lendingAsset: USDC, fields: { ...fields, amount: '200' } }),
+      ev(T0 + 2 * DAY + 1, 'Transfer', { from: OTHER, to: ME, tokenId: '44' }),
+    ];
+    // Days 0, 1: 100 (offer 3). Day 2: nothing. Day 3: 200 (offer 4).
+    expect(checked(input({ events, offerTokens })).assets[0]).toMatchObject({ daysCounted: 3, waitingSum: '400' });
+  });
+
+  it('places a same-second lender side by the lender token\'s transfers', () => {
+    const acqs = [
+      { loanId: 7, wallet: ME, fromAt: T0 + 1, block: 2, logIndex: 1 },
+      { loanId: 7, wallet: OTHER, fromAt: T0 + 1, block: 2, logIndex: 2 },
+    ];
+    const events = [
+      opened(T0 + 1),
+      ev(T0 + 1, 'Transfer', { from: ME, to: OTHER, tokenId: '70' }, 2),
+      ev(T0 + 1, 'Transfer', { from: OTHER, to: ME, tokenId: '70' }, 2),
+    ];
+    const base = { events, acquisitions: acqs, loanAssets: usdcLoan, to: T0 + 2 * DAY };
+    expect(checked(input({ ...base, loanLenderTokens: new Map([[7, '70']]) })).assets[0]).toMatchObject({ daysCounted: 1, lentSum: '1000' });
+    // Without the token's transfers the holder is not placed.
+    expect(checked(input(base)).assets[0]).toMatchObject({ daysCounted: 0, daysLeftOut: [{ reason: 'holder-not-placed', days: 1 }] });
   });
 
   it('takes the principal after an internal match from the pinned read, and leaves the day out without one', () => {
@@ -377,5 +442,24 @@ describe('lender own share: the route', () => {
       // Day 0 at 00:00 is before the match (1000), days 1 and 2 after it (600).
       { lendingAsset: USDC, daysCounted: 3, lentSum: '2200', waitingSum: '0', shareBps: 10_000, daysLeftOut: [] },
     ]);
+  });
+
+  it('finds an offer the wallet received by its token, and counts it only from the transfer', async () => {
+    const { env, event, insert } = setup();
+    const offerRow = (offerId: number, creator: string, token: string) => ({
+      chain_id: CHAIN, offer_id: offerId, creator, offer_type: 0, lending_asset: DAI, collateral_asset: WETH,
+      asset_type: 0, collateral_asset_type: 0, amount: '300', interest_rate_bps: 500, collateral_amount: '1',
+      duration_days: 30, position_token_id: token, first_seen_block: 0, first_seen_at: T0 - DAY, updated_at: T0 - DAY,
+    });
+    // OTHER's offer 5 of 300 DAI (token 55), sent to ME after day 1's moment.
+    insert('offers', offerRow(5, OTHER, '55'));
+    event({ block: 0, at: T0 - DAY, kind: 'OfferCreatedDetails', args: { offerId: '5', creator: OTHER, lendingAsset: DAI, fields: { offerType: 0, assetType: 0, amount: '300', amountMax: '0', expiresAt: 0 } }, wallets: [OTHER] });
+    event({ block: 0, at: T0 - DAY, kind: 'Transfer', args: { from: '0x' + '0'.repeat(40), to: OTHER, tokenId: '55' }, wallets: [OTHER] });
+    event({ block: 4, at: T0 + DAY + 1, kind: 'Transfer', args: { from: OTHER, to: ME, tokenId: '55' }, wallets: [OTHER, ME] });
+    const q = `chainId=${CHAIN}&from=${T0}&to=${T0 + 2 * DAY + 1}`;
+    const mine = parseLenderOwnShareAnswer(await (await get(env, q)).json(), { chainId: CHAIN, wallet: ME, from: T0, to: T0 + 2 * DAY + 1 });
+    expect(mine.assets).toEqual([{ lendingAsset: DAI, daysCounted: 1, lentSum: '0', waitingSum: '300', shareBps: 0, daysLeftOut: [] }]);
+    const theirs = parseLenderOwnShareAnswer(await (await get(env, q, OTHER)).json(), { chainId: CHAIN, wallet: OTHER, from: T0, to: T0 + 2 * DAY + 1 });
+    expect(theirs.assets).toEqual([{ lendingAsset: DAI, daysCounted: 2, lentSum: '0', waitingSum: '600', shareBps: 0, daysLeftOut: [] }]);
   });
 });

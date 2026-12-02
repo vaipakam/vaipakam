@@ -14,9 +14,12 @@
  *    every acquisition of their lender side, their opening details, their
  *    principal events and the principal read pinned to each internal match
  *    (`loan_principal_at_match`);
- *  - the wallet's own lender offers (their creation details and every event
- *    filed under them), its lending balance and Auto-lend slot events, and
- *    the network's Auto-lend switch;
+ *  - the lender offers the wallet created or whose position token it received
+ *    (their creation details, every event filed under them and every
+ *    transfer of their token), its lending balance and Auto-lend slot events,
+ *    and the network's Auto-lend switch;
+ *  - every transfer of the held loans' lender tokens, which orders a lender
+ *    side taken by more than one wallet in one second;
  *  - its signed lender offers (`signed_offers`) and their fill events;
  *  - how far the index has read the chain (the `ingested-before-time`
  *    cursor): a day past it is left out, never sampled.
@@ -46,6 +49,8 @@ export const WALLET_KINDS = [
   'LendingBalanceWithdrawn',
   'LenderIntentSet',
   'LenderIntentCancelled',
+  // A position token sent or received: finds the offers the wallet received.
+  'Transfer',
 ] as const;
 
 /** A held loan's events the figure reads: its opening, status and principal. */
@@ -111,6 +116,8 @@ function toEvent(r: EventRow): ShareEvent | null {
 
 const EVENT_COLUMNS = 'e.block_number, e.log_index, e.kind, e.args_json, e.block_at';
 const inList = (n: number) => `(SELECT CAST(value AS INTEGER) FROM json_each(?${n}))`;
+const textList = (n: number) => `(SELECT value FROM json_each(?${n}))`;
+const TOKEN_RE = /^[1-9][0-9]*$/;
 
 type SignedRow = {
   order_hash: string;
@@ -200,19 +207,51 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
     const loanIds = (loansRes!.results as Array<{ loan_id: number }>).map((r) => r.loan_id);
     const walletEvents = walletRows.map(toEvent).filter((e): e is ShareEvent => e !== null);
     // The wallet's lender offers, from their creation details.
-    const offerIds = new Set<number>();
+    const createdIds = new Set<number>();
+    // The position tokens the wallet received: an offer among them is one it held.
+    const receivedTokens = new Set<string>();
     for (const e of walletEvents) {
+      if (e.kind === 'Transfer') {
+        const token = String(e.args.tokenId ?? '');
+        if (typeof e.args.to === 'string' && e.args.to.toLowerCase() === p.address && TOKEN_RE.test(token)) receivedTokens.add(token);
+        continue;
+      }
       if (e.kind !== 'OfferCreatedDetails') continue;
       const f = e.args.fields as Record<string, unknown> | undefined;
       const id = Number(e.args.offerId);
-      if (f && Number(f.offerType) === 0 && Number.isSafeInteger(id) && id > 0) offerIds.add(id);
+      if (f && Number(f.offerType) === 0 && Number.isSafeInteger(id) && id > 0) createdIds.add(id);
     }
     const signed = signedRows.map(signedOfferOf);
     const loansJson = JSON.stringify(loanIds);
-    const offersJson = JSON.stringify([...offerIds]);
     const hashesJson = JSON.stringify(signed.map((s) => s.orderHash));
 
-    const [loanEvRes, matchEvRes, openingRes, acqRes, pinnedRes, offerEvRes, signedFillRes] = await db.batch([
+    // Each lender offer's position token (created or received), and each held loan's lender token.
+    const [offerTokRes, loanTokRes] = await db.batch([
+      db.prepare(
+        `SELECT offer_id, position_token_id FROM offers
+          WHERE chain_id = ?1 AND offer_type = 0
+            AND (offer_id IN ${inList(2)} OR position_token_id IN ${textList(3)})`,
+      ).bind(p.chainId, JSON.stringify([...createdIds]), JSON.stringify([...receivedTokens])),
+      db.prepare(`SELECT loan_id, lender_token_id FROM loans WHERE chain_id = ?1 AND loan_id IN ${inList(2)}`).bind(
+        p.chainId,
+        loansJson,
+      ),
+    ]);
+    const offerTokens = new Map<number, string>();
+    const offerIds = new Set<number>(createdIds);
+    for (const r of offerTokRes!.results as Array<{ offer_id: number; position_token_id: string }>) {
+      offerIds.add(r.offer_id);
+      if (TOKEN_RE.test(r.position_token_id)) offerTokens.set(r.offer_id, r.position_token_id);
+    }
+    const loanLenderTokens = new Map<number, string>();
+    for (const r of loanTokRes!.results as Array<{ loan_id: number; lender_token_id: string }>) {
+      if (TOKEN_RE.test(r.lender_token_id)) loanLenderTokens.set(r.loan_id, r.lender_token_id);
+    }
+    const receivedIds = [...offerIds].filter((id) => !createdIds.has(id));
+    const offersJson = JSON.stringify([...offerIds]);
+    const tokensJson = JSON.stringify([...new Set([...offerTokens.values(), ...loanLenderTokens.values()])]);
+
+    const [loanEvRes, matchEvRes, openingRes, acqRes, pinnedRes, offerEvRes, signedFillRes, receivedRes, transferRes] = await db.batch([
       db.prepare(
         `SELECT ${EVENT_COLUMNS} FROM activity_events e INDEXED BY idx_activity_chain_loan
           WHERE e.chain_id = ?1 AND e.loan_id IN ${inList(2)} AND e.kind IN (SELECT value FROM json_each(?3)) AND e.block_at < ?4
@@ -252,8 +291,22 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
             AND lower(json_extract(e.args_json, '$.orderHash')) IN (SELECT value FROM json_each(?2)) AND e.block_at < ?3
           LIMIT ?4`,
       ).bind(p.chainId, hashesJson, p.to, MAX_SHARE_EVENTS + 1),
+      // The creation details of the offers the wallet received but did not create.
+      db.prepare(
+        `SELECT ${EVENT_COLUMNS} FROM activity_events e INDEXED BY idx_activity_chain_kind
+          WHERE e.chain_id = ?1 AND e.kind = 'OfferCreatedDetails' AND json_valid(e.args_json)
+            AND CAST(json_extract(e.args_json, '$.offerId') AS INTEGER) IN ${inList(2)} AND e.block_at < ?3
+          LIMIT ?4`,
+      ).bind(p.chainId, JSON.stringify(receivedIds), p.to, MAX_SHARE_EVENTS + 1),
+      // Every transfer of those offers' tokens and of the held loans' lender tokens.
+      db.prepare(
+        `SELECT ${EVENT_COLUMNS} FROM activity_events e INDEXED BY idx_activity_chain_kind
+          WHERE e.chain_id = ?1 AND e.kind = 'Transfer' AND json_valid(e.args_json)
+            AND json_extract(e.args_json, '$.tokenId') IN ${textList(2)} AND e.block_at < ?3
+          LIMIT ?4`,
+      ).bind(p.chainId, tokensJson, p.to, MAX_SHARE_EVENTS + 1),
     ]);
-    const lists = [loanEvRes, matchEvRes, offerEvRes, signedFillRes].map((r) => r!.results as EventRow[]);
+    const lists = [loanEvRes, matchEvRes, offerEvRes, signedFillRes, receivedRes, transferRes].map((r) => r!.results as EventRow[]);
     if (lists.some((l) => l.length > MAX_SHARE_EVENTS)) return json({ error: 'history-too-busy' }, 400);
 
     // Each event once: an internal match can be read by both loan queries.
@@ -312,6 +365,8 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
       acquisitions,
       events,
       pinned,
+      loanLenderTokens,
+      offerTokens,
       signedOffers: signed,
     });
     return json(answer);

@@ -15,16 +15,30 @@
  * states no principal part, so the principal after one is the read the index
  * made pinned to the match's block (`loan_principal_at_match`); with no read
  * the loan's principal is unknown until an event restates it, and the day is
- * left out for its asset.
+ * left out for its asset. That read is the principal at the END of the match's
+ * block, so a part liquidation or part swap-to-repay later in the same block
+ * is already in it and is not taken off again.
  *
- * WAITING. The unfilled amounts of the wallet's open lender offers in the
- * lending asset: on-chain offers from their creation details, edits, fills,
+ * WHO HELD THE LENDER SIDE. The position history keeps one row per wallet and
+ * second, so a side that left a wallet and came back to it within one second
+ * keeps only the first arrival. When more than one wallet took the side in the
+ * same second, the holder is the last recipient of the lender token's
+ * transfers in that second; with no such transfer the holder is not placed
+ * and the day is left out for the asset.
+ *
+ * WAITING. The unfilled amounts of the open lender offers the wallet held at
+ * the moment, in the lending asset. An on-chain offer's position token
+ * carries its money (the token's holder takes the refund on cancellation), so
+ * an offer counts for whoever held its token then, from the token's
+ * transfers, and for its creator while no transfer of it is recorded. On-chain
+ * offers from their creation details, edits, fills,
  * matches, cancellation, closing and expiry (an offset offer, a borrower's
  * own close-out vehicle, is not money waiting to lend); collection offers by
  * the loans left; signed offers from the signed book and their fill events.
  * Plus the wallet's lending balance in the asset while it had an active
  * Auto-lend slot on it (set, not cancelled, with exposure, the lend-until
- * time not passed, and Auto-lend switched on). A lending balance is liened
+ * time not passed, and Auto-lend switched on: it starts off, as the network
+ * does, until a recorded setting turns it on). A lending balance is liened
  * for slots only, so it never backs an offer: nothing is counted twice.
  */
 import {
@@ -89,6 +103,10 @@ export interface ShareInput {
   events: readonly ShareEvent[];
   /** The principal read pinned to an internal match, keyed `${loanId}|${block}|${logIndex}`. */
   pinned: ReadonlyMap<string, bigint>;
+  /** Each held loan's lender token id (decimal), when known; its transfers are among `events`. */
+  loanLenderTokens: ReadonlyMap<number, string>;
+  /** Each lender offer's position token id (decimal), when known; its transfers are among `events`. */
+  offerTokens: ReadonlyMap<number, string>;
   signedOffers: readonly ShareSignedOffer[];
 }
 
@@ -115,10 +133,16 @@ interface LoanState {
   open: boolean;
   /** Why the principal is unknown, when it is. */
   unknown: 'principal-after-match-not-read' | 'loan-principal-unknown' | null;
+  /**
+   * The block of a pinned match read that set the principal: the read is the
+   * principal at that block's end, so a reduction later in the block is in it.
+   */
+  readAtBlockEnd: number | null;
 }
 
 interface OfferState {
   asset: string;
+  creator: string;
   cap: bigint;
   filled: bigint;
   open: boolean;
@@ -130,34 +154,40 @@ interface OfferState {
   unreadable: boolean;
 }
 
+/** The last transfer of a token: its recipient (null when burned) and its chain time. */
+export interface TokenLastTransfer {
+  to: string | null;
+  at: number;
+}
+
 /**
  * Who held a loan's lender side at moment `t`, from its acquisitions: `me`,
- * `other`, `none` before the first, or `unknown` when two wallets took it in
- * the same second and the record does not place them.
+ * `other`, `none` before the first, or `unknown` when more than one wallet
+ * took it in the same second and the token's transfers do not place them.
+ *
+ * The record keeps one row per wallet and second, so a side that went A, B,
+ * then back to A within one second keeps only A's first arrival, and the
+ * rows' own event places would name B. The rows alone therefore never order
+ * a same-second group: only the lender token's last transfer (as of `t`)
+ * does, when it fell in that second and went to a wallet of the group.
  */
 export function lenderAt(
   acqs: readonly ShareAcquisition[],
   t: number,
   me: string,
+  lastTransfer: TokenLastTransfer | null = null,
 ): 'me' | 'other' | 'unknown' | 'none' {
   const before = acqs.filter((a) => a.fromAt <= t);
   if (before.length === 0) return 'none';
   const last = Math.max(...before.map((a) => a.fromAt));
   const same = before.filter((a) => a.fromAt === last);
-  let winner: ShareAcquisition | null = null;
-  if (same.length === 1) winner = same[0]!;
-  else if (same.every((a) => a.block !== null && a.logIndex !== null)) {
-    // The record keeps one row per wallet and second; only when every row
-    // carries its event's place is the order of a same-second move known.
-    const wallets = new Set(same.map((a) => a.wallet));
-    if (wallets.size === same.length) {
-      winner = same.reduce((b, a) => (a.block! > b.block! || (a.block === b.block && a.logIndex! > b.logIndex!) ? a : b));
-    }
-  } else if (new Set(same.map((a) => a.wallet)).size === 1) {
-    winner = same[0]!;
+  let winner: string | null = null;
+  if (same.length === 1) winner = same[0]!.wallet;
+  else if (lastTransfer && lastTransfer.at === last && lastTransfer.to !== null && same.some((a) => a.wallet === lastTransfer.to)) {
+    winner = lastTransfer.to;
   }
-  if (!winner) return 'unknown';
-  return winner.wallet === me ? 'me' : 'other';
+  if (winner === null) return 'unknown';
+  return winner === me ? 'me' : 'other';
 }
 
 /** The figure for one wallet over one period. */
@@ -178,7 +208,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
     let s = loans.get(id);
     if (!s) {
       // A loan met first by a later event: its opening principal was not read.
-      s = { principal: null, open: true, unknown: 'loan-principal-unknown' };
+      s = { principal: null, open: true, unknown: 'loan-principal-unknown', readAtBlockEnd: null };
       loans.set(id, s);
     }
     return s;
@@ -188,7 +218,11 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
   const balance = new Map<string, bigint>();
   /** asset → slot key → { lendUntil, exposure }. */
   const slots = new Map<string, Map<string, { lendUntil: number; exposure: bigint }>>();
-  let autoLendOn = true;
+  // The network's switch starts off (the contract's default) until a recorded setting turns it on.
+  let autoLendOn = false;
+  /** Each tracked token's last transfer as of the moment being sampled. */
+  const tokenLast = new Map<string, TokenLastTransfer>();
+  const trackedTokens = new Set<string>([...input.loanLenderTokens.values(), ...input.offerTokens.values()]);
   /** Fills of each signed order, by order hash: the loan or the amount. */
   const signedFills = new Map<string, Array<{ at: number; loanId: number | null; amount: bigint | null }>>();
   /** Every loan's opening principal, for a signed fill that names only its loan. */
@@ -208,7 +242,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         const id = int(a.loanId);
         if (id === null || !acqByLoan.has(id)) return;
         const p = big(a.principal);
-        loans.set(id, { principal: p, open: true, unknown: p === null ? 'loan-principal-unknown' : null });
+        loans.set(id, { principal: p, open: true, unknown: p === null ? 'loan-principal-unknown' : null, readAtBlockEnd: null });
         return;
       }
       case 'LoanStatusChanged': {
@@ -225,6 +259,8 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         const p = big(a.newPrincipal);
         s.principal = p;
         s.unknown = p === null ? 'loan-principal-unknown' : null;
+        // A restated principal is exact at its own place in the block.
+        s.readAtBlockEnd = null;
         return;
       }
       case 'LoanPartiallyLiquidated':
@@ -234,6 +270,8 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         const s = loanOf(id);
         const off = big(e.kind === 'LoanPartiallyLiquidated' ? a.principalRepaid : a.partialPrincipal);
         if (s.principal === null) return;
+        // Already in a match read taken at this block's end.
+        if (s.readAtBlockEnd === e.block) return;
         if (off === null) {
           s.principal = null;
           s.unknown = 'loan-principal-unknown';
@@ -249,9 +287,11 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
           if (read === undefined) {
             s.principal = null;
             s.unknown = 'principal-after-match-not-read';
+            s.readAtBlockEnd = null;
           } else {
             s.principal = read;
             s.unknown = null;
+            s.readAtBlockEnd = e.block;
           }
         }
         return;
@@ -259,7 +299,8 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
       case 'OfferCreatedDetails': {
         const id = int(a.offerId);
         const f = a.fields as Record<string, unknown> | undefined;
-        if (id === null || !f || lc(a.creator) !== me) return;
+        const creator = lc(a.creator);
+        if (id === null || !f || !creator || (!input.offerTokens.has(id) && creator !== me)) return;
         if (int(f.offerType) !== 0 || int(f.assetType) !== 0) return;
         const asset = lc(a.lendingAsset);
         const amount = big(f.amount);
@@ -267,6 +308,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         if (!asset) return;
         offers.set(id, {
           asset,
+          creator,
           cap: max(amount ?? 0n, amountMax ?? 0n),
           filled: 0n,
           open: true,
@@ -369,8 +411,15 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         return;
       }
       case 'LenderIntentEnabledSet':
-        autoLendOn = a.enabled !== false;
+        autoLendOn = a.enabled === true;
         return;
+      case 'Transfer': {
+        const token = big(a.tokenId)?.toString();
+        if (!token || !trackedTokens.has(token)) return;
+        const to = lc(a.to);
+        tokenLast.set(token, { to: to && !/^0x0{40}$/.test(to) ? to : null, at: e.blockAt });
+        return;
+      }
     }
   }
 
@@ -410,11 +459,12 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
     const add = (m: Map<string, bigint>, asset: string, v: bigint) => m.set(asset, (m.get(asset) ?? 0n) + v);
 
     for (const [id, acqs] of acqByLoan) {
-      const held = lenderAt(acqs, t, me);
+      const token = input.loanLenderTokens.get(id);
+      const held = lenderAt(acqs, t, me, token ? (tokenLast.get(token) ?? null) : null);
       if (held === 'other' || held === 'none') continue;
       // A held loan whose opening the index holds no event for: whether it is
       // open and what it lends are both unknown, so it is left out, not dropped.
-      const s = loans.get(id) ?? { principal: null, open: true, unknown: 'loan-principal-unknown' as const };
+      const s = loans.get(id) ?? { principal: null, open: true, unknown: 'loan-principal-unknown' as const, readAtBlockEnd: null };
       if (!s.open) continue;
       const opening = input.loanAssets.get(id);
       if (opening && opening.assetType !== null && opening.assetType !== 0) continue; // not an ERC-20 loan
@@ -440,6 +490,11 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
 
     for (const [id, o] of offers) {
       if (offsetOffers.has(id) || !o.open) continue;
+      // Whoever held its token then; its creator while no transfer is recorded.
+      const token = input.offerTokens.get(id);
+      const last = token ? tokenLast.get(token) : undefined;
+      const holder = last ? last.to : o.creator;
+      if (holder !== me) continue;
       if (o.expiresAt !== 0 && t >= o.expiresAt) continue;
       if (o.unreadable) {
         assetOut.set(o.asset, 'offer-amount-unknown');
