@@ -4,6 +4,16 @@
 **Related:** `InstantMarketDesign.md`, `VaultOutflowPolicyDesign.md`, `PayoutDestinationRuleDesign.md`, `FeeLevelsDesign.md`, `TermsAcceptanceEnforcementDesign.md`, `FlashLoanLiquidationPath.md` (the platform as a *user* of flash loans, unchanged by this design).
 **Base:** the route and names below were read on the batch branch of #3743 (`claude/project-thread-ijafuu` at `4b747f902`), where the instant market, the vault's outcome-judged swap (#3431) and the vault-only payout rule (#3710) are built. Main does not have them yet.
 
+**Amended 2026-12-02 (owner decision).** Three things change, and the text below is updated where each applies:
+
+1. **The fee is zero for now.** The ceiling on a lender's fee is a setting whose default is 0, so every consent lends at no fee and the platform's part is nothing. The setting is the admin's and moves to governance with the other settings; its own range is 0 to 100 basis points. No fee is set above zero on any network before the legal question on fees has an answer. A later fee is a governed change through the timelock, inside the range, and never reaches back: a consent keeps the fee its owner set, and a loan already made owes nothing more.
+2. **The borrowing contract is not asked for the Terms on chain.** The Terms bind people who use the website, as everywhere else. Only the Terms half of the opening rule is dropped for the caller: the sanctions screen, the pause and the refusal on a closing network stay. The lender's side is unchanged.
+3. **Switched on at mainnet.** This replaces the rule of 2026-12-01 that it deploys switched off on mainnet. The contract's own default stays off, so a deployment that misses its configuration fails closed; the launch configuration switches it on, and the launch check reads that it is.
+
+4. **Conditions for a feature that is live from the first day.** Before the freeze: a consent cannot be switched on while the platform is paused; the zero-fee walk is tested with every vault ending on exactly its balance, lien and tracked holding after several flash loans in one transaction; a short repayment and a token that takes a fee on transfer are refused. At launch: the note for integrators is published. And every feature switched on later (limit-order intents, floating rates, the falling-price liquidation, NFTs as collateral, lower asset tiers) is reviewed for what a flash loan can reach through it before its switch, and that review is a condition on its row in the change table.
+
+Unchanged: a lender's consent is per lending balance, given by the lender and off until given, and the platform never lends its own money. While the fee is zero the Lend form does not pre-select the consent (a lender would carry the risk of a code fault for nothing); it is offered with that stated: the screen says the lender earns nothing from it for now, that it is the lender's choice, and that it is off until chosen. This sets aside the pre-selection of #3761 until a fee exists.
+
 ## 1. The question
 
 Can the platform lend an asset for the length of one transaction, with no collateral, for a fee, and where does the money come from?
@@ -19,7 +29,7 @@ The platform holds no balance of its own to lend. Every user's assets sit in tha
 2. **Each vault checks its own outcome.** A vault that lends ends its own call holding at least what it held plus its fee, or the transaction reverts. The check is the vault's, on balances it measures, and does not depend on the Diamond being right ("check outcomes, not identities", owner decision 2026-11-09).
 3. **Nothing is booked as lent.** No loan, no position token, no lien change, no change to the slot's capital or to the Declared, Available and Lent figures. The only lasting effect is the fee.
 4. **Nothing enters the platform during the loan.** A flash loan holds a lock at the Diamond's one entry point for the whole call, the kind of lock a limit-order fill holds today. While it is held the Diamond admits only its own self-calls and the lending vaults' continuation call. Every other entry is refused before it reaches a facet: a guarded entry, an unguarded one, a view, and a callback from a contract the platform trusts (4.4). So the borrowed money cannot be used on a platform step inside the same transaction, and no settlement can run while a vault is out of balance.
-5. **Off by default**, under its own master switch, and limited to the same top-tier assets as the instant market.
+5. **Under its own master switch**, off in the contract until the launch configuration switches it on (amended 2026-12-02), and limited to the same top-tier assets as the instant market.
 
 ## 3. What exists today that this builds on
 
@@ -43,7 +53,7 @@ The platform holds no balance of its own to lend. Every user's assets sit in tha
 - Set through the existing slot setter, with the same conditions a consent has today: the slot is active, the owner is unflagged and may open commitments, the risk and terms consent is given, and the owner is current on the Terms.
 - It does **not** need the instant-market "fills" consent or interest by time. A slot that makes only fixed full-term loans may still lend for one transaction.
 - The lending asset must be flash-eligible (4.6). The collateral asset of the slot's pair is irrelevant to a flash loan and is not checked.
-- `flashFeeBps` is bounded by governance (default range 1 to 100, so a fee is never zero). The app suggests a default.
+- `flashFeeBps` is bounded by a ceiling the admin sets (later governance), from 0 to 100 basis points. The ceiling's default is 0, so every consent's fee is zero for now (amended 2026-12-02). A consent that asks more than the ceiling in force is refused at the setter, and a draw never charges more than the ceiling in force at the draw. When the ceiling is raised, a consent keeps the fee its owner set until the owner changes it.
 - Setting the slot's terms again clears it, as it clears the other three. Turning it off is always open and takes effect at once.
 - A draw waits the same minimum age from the consent as a fill does (#3443), so a consent cannot be set and used in one block.
 - The backstop vault's slot may carry the consent by a governance call like any owner's. An aggregator adapter's slot may not in this version: its capital belongs to an outside principal, whose consent the adapter cannot give for it.
@@ -61,7 +71,7 @@ A new facet, `FlashLoanFacet`, with one entry:
 - **A slot that is not live, or lacks the consent, is skipped and reported**, never reverted on. The amount taken from a slot is the least of what is still needed and the slot's un-lent capital.
 - **A slot's smallest fill does not apply to a flash draw.** That minimum exists so a slot is not broken into dust loans and dust positions. A flash draw opens no loan and no position, and is whole again when the call ends, so any amount may be drawn. The fee is rounded up to the asset's smallest unit and is never zero, so no draw is free.
 - **The amount is exact.** If the sources together give less than `amount`, the call reverts. A flash borrower needs a known figure.
-- **Screens:** the platform is not paused, the asset is not paused, the caller is unflagged (the new-business sanctions screen) and current on the Terms. The caller is never a source's owner (no self-lending).
+- **Screens:** the platform is not paused, the asset is not paused, the caller is unflagged (the new-business sanctions screen). The caller is not asked for the Terms, while the refusal on a closing network stays (amended 2026-12-02: a borrower is a contract, most cannot make the acceptance call, and the Terms bind the people who use the website). The caller is never a source's owner (no self-lending).
 - **The callback** is the borrower callback of the single-transaction lending standard (ERC-3156), so a contract written for that standard needs no change to its callback: the receiver is called with the initiator (itself), the asset, the total amount, the total fee and its own `data`, and must return the interface's fixed acknowledgement value. A wrong value reverts.
 - **Repayment is pulled.** After the callback, the Diamond moves each source's amount plus fee from the receiver straight to that source's vault, on an allowance the receiver gave the Diamond for the total. Nothing rests in the Diamond.
 
@@ -106,6 +116,7 @@ Whether the flash lock shares the fill lock's transient slot (one read on every 
 
 ### 4.5 The fee
 
+- **A fee of zero is zero.** At a zero fee nothing is charged, nothing is booked and the fee host is not called; every vault's closing check still requires the whole amount back. The rule "at least one unit" applies only to a draw whose fee rate is above zero.
 - **Lender's part and the platform's part.** The platform takes the same share of a flash fee as it takes of interest (the yield fee, at the rate in force), through the one fee host, measured. No hold-tier discount applies, because there is no lender position whose entry standing could be read (#3562).
 - **The lender's part lands in the lender's vault as free balance**, under the payout rule. It is not added to the slot's capital. The app shows it as a fee received.
 - **Booking order, after the nested calls have returned:** raise the vault's tracked holding by what the vault measured; collect the platform's part from the vault through the fee host; credit the rest to the owner's free balance. A vault that received more than its fee (a plain token transfer to it during the call) keeps the surplus as its owner's free balance. No platform credit can arrive during the call, because nothing enters the platform (rule 4), so the rise a vault measures is never an amount some other step has also booked.
@@ -134,18 +145,19 @@ For the length of the call a lending vault holds less of the asset than the plat
 A flash loan is not a payout. Nothing is owed to anyone and the vault ends whole. It is therefore outside the payout gate and outside the "one door to a wallet" rule of `PayoutDestinationRuleDesign.md`, and is listed there as the one outflow that is neither the owner's Withdraw nor a position settlement.
 
 - A locked, replaced or flagged owner's slot is not live and is never drawn (the existing liveness rule).
-- The consent is the owner's own, per slot, and stored only as the owner set it. Amended 2026-11-19 (#3761, `DefaultPathsDesign.md`): the Lend form pre-selects it where flash lending is on, shown on the review screen with its own switch and set in the transaction the owner signs. It was off in every preset before. No contract default gives it.
+- The consent is the owner's own, per slot, and stored only as the owner set it. Amended 2026-12-02: not pre-selected while the fee is zero (see the amendment at the top). Before that, amended 2026-11-19 (#3761, `DefaultPathsDesign.md`): the Lend form pre-selects it where flash lending is on, shown on the review screen with its own switch and set in the transaction the owner signs. It was off in every preset before. No contract default gives it.
 - The consent needs no protected-mode delay: it cannot cause a balance to leave. The secured-vault builder may raise this (11).
 
 ### 4.9 Switches and limits
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| Master switch | off | on or off |
+| Master switch | off in the contract; switched on by the launch configuration on every network | on or off |
 | Most sources in one call | the instant market's fill bound (8) | 2 to 16 |
-| A slot's fee | set by the owner | 1 to 100 basis points, governed |
+| The ceiling on a lender's fee | 0 | 0 to 100 basis points; the admin, later governance |
+| A lender's fee | 0 | 0 to the ceiling in force |
 | Smallest amount from a slot | none (4.2) | not a setting |
-| Smallest fee on a draw | one unit of the asset, rounded up | not a setting |
+| Smallest fee on a draw with a fee rate above zero | one unit of the asset, rounded up | not a setting |
 
 Turning the master switch off stops new flash loans at once. There is nothing to wind down.
 
@@ -175,7 +187,8 @@ Turning the master switch off stops new flash loans at once. There is nothing to
 16. `transferOut`, `grantAllowance` and `swapOut` on a vault inside a flash revert.
 17. A slot without the consent, with a consent younger than the minimum age, above the borrower's fee limit, of a locked, replaced or flagged owner, or of an aggregator adapter, is skipped and reported.
 18. Sources that together fall short of the amount revert. A request below a slot's smallest fill, and a last remainder below it, are both drawn, and each pays a fee of at least one unit.
-19. A caller that is flagged, not current on the Terms, not a contract, or a source's owner is refused.
+19. A caller that is flagged, not a contract, or a source's owner is refused. A caller that never accepted the Terms is served.
+19a. At the zero ceiling: a loan returns exactly the amount, no fee event carries a figure above zero, the treasury's balance is unchanged, and a consent asking a fee above the ceiling is refused. After the ceiling is raised, an old consent still lends at zero and a new one at its own fee.
 20. A token that delivers less than it sends reverts at the vault's delivery measure, including when the receiver holds enough of its own to repay in full. An asset switched off for flash lending is refused while the instant market still lends it.
 21. A donation to a vault during the call ends as the owner's free balance.
 22. Every view called through the Diamond during a flash loan is refused, from the receiver and from a third contract it calls.
@@ -219,6 +232,6 @@ Build it as designed: one consent on a slot, one borrower entry, one outcome-che
 ## 11. Open items for the builder to raise, not decide silently
 
 1. Whether setting the consent on a protected account should wait the account's delay even though no balance can leave (4.8).
-2. Whether the flash borrower must be current on the Terms (designed: yes), given that a borrower is a contract that must then make the acceptance call itself.
+2. Decided 2026-12-02: the flash borrower is not asked for the Terms.
 3. Whether any step of an ordinary flash borrower's flow needs a platform view inside the callback. Designed: none does, and all are refused (4.7).
 4. Whether the consent should also be written on the vault's own record, so the vault refuses a `flashOut` its owner never consented to. Designed: no, because the outcome check already bounds the result; the builder may show a case where it does not.
