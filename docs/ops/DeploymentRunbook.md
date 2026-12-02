@@ -1049,10 +1049,17 @@ The deploy follows the list in three places:
   flash fee bounds with the governed values in
   `contracts/script/launch/launch-settings.json` (5/5 bps at launch, within a
   100 bps cap) and the platform part of the fee (0 at launch, `getFlashPlatformShare`;
-  unknown on a Diamond that does not route it), and runs four probes on its local copy of the chain,
+  unknown on a Diamond that does not route it), and runs five probes on its local copy of the chain,
   sending nothing: a loan from a lender with no consent draws nothing, a
   lender can turn consent off while the platform is paused, a sanctioned
-  caller is refused, and a closing network refuses every caller. Its public
+  caller is refused, a closing network refuses every caller, and a one-unit
+  flash loan from a lender whose consent the chain records (found from
+  `FlashConsentSet` since the deploy block), repaid with its fee, leaves the
+  treasury's and the Diamond's balance of the asset unchanged. That last
+  probe is unknown until some lender has consented and holds the asset.
+  On a Diamond still paused before launch, the borrowing probes first lift
+  the pause on the local copy through an `UNPAUSER_ROLE` holder they know
+  of (otherwise unknown). Its public
   line carries the fee bounds and the probe counts; set
   `LAUNCH_CHECK_DETAIL=true` on an operator's own run for each probe's
   result.

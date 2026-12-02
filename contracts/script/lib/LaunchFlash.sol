@@ -25,6 +25,37 @@ interface ILaunchFlashDiamond {
     function owner() external view returns (address);
     function getSanctionsOracle() external view returns (address);
     function getFlashPlatformShare() external view returns (uint16 setBps, uint256 inForceBps);
+    function getFlashConsent(address lender, address lendingAsset)
+        external
+        view
+        returns (bool on, uint16 feeBps, uint64 setAt, uint256 balance);
+    function getUserVaultAddress(address user) external view returns (address);
+    function getTreasury() external view returns (address);
+    function paused() external view returns (bool);
+    function unpause() external;
+}
+
+/// @dev The token calls the treasury probe makes.
+interface ILaunchFlashToken {
+    function balanceOf(address who) external view returns (uint256);
+    function transfer(address to, uint256 amount) external returns (bool);
+    function approve(address spender, uint256 amount) external returns (bool);
+}
+
+/**
+ * @dev The treasury probe's borrower, placed at {LaunchFlash.PROBE_BORROWER}
+ *      by `vm.etch` on the script's local copy of the chain only. It
+ *      approves the Diamond (its caller) for the amount plus the fee and
+ *      returns the standard value; it never calls the Diamond.
+ */
+contract LaunchFlashBorrower {
+    function onFlashLoan(address, address token, uint256 amount, uint256 fee, bytes calldata)
+        external
+        returns (bytes32)
+    {
+        ILaunchFlashToken(token).approve(msg.sender, amount + fee);
+        return keccak256("ERC3156FlashBorrower.onFlashLoan");
+    }
 }
 
 /// @dev The sanctions list read the Diamond makes.
@@ -36,20 +67,29 @@ interface ILaunchFlashSanctions {
  * @title LaunchFlash
  * @notice The launch check's flash lending reads (#3937, owner decision
  *         2026-12-02: flash lending on at mainnet with a zero fee): the fee
- *         bounds against the governed values, and four probes of the rules a
+ *         bounds against the governed values, and five probes of the rules a
  *         flash loan must keep.
  * @dev    Every probe runs on the script's local copy of the chain, between a
  *         state snapshot and its restore: nothing is sent, and no probe sees
  *         another's changes. A probe whose set-up cannot be done (no eligible
  *         asset, no pauser, no sanctions list, the owner cannot close the
- *         network) is unknown, never a pass. The four:
+ *         network) is unknown, never a pass. The five:
  *           - unconsented: a loan naming a lender with no consent for the
  *             asset draws nothing (`FlashShort`);
  *           - consentOffPaused: a lender can turn consent off while the
  *             platform is paused;
  *           - sanctioned: a flagged caller is refused (`SanctionedAddress`);
  *           - closing: any caller is refused on a closing network
- *             (`NetworkClosing`).
+ *             (`NetworkClosing`);
+ *           - treasuryUnchanged: a real flash loan of one unit from a lender
+ *             who consented on the chain, repaid with its fee, leaves the
+ *             treasury's and the Diamond's balance of the asset unchanged
+ *             (the platform part is 0 at launch). Unknown when no consenting
+ *             lender is ready to draw from.
+ *         A borrowing probe on a paused Diamond (before the launch's first
+ *         unpause) lifts the pause on the local copy first, through an
+ *         UNPAUSER_ROLE holder among the candidates; with none it is
+ *         unknown.
  */
 library LaunchFlash {
     address private constant VM_ADDR = address(uint160(uint256(keccak256("hevm cheat code"))));
@@ -114,25 +154,34 @@ library LaunchFlash {
 
     // ── Probes ──────────────────────────────────────────────────────────
 
-    /// @notice The four probes. `asset` is a flash-eligible asset (zero when
-    ///         none was found); `pauserCandidates` are the addresses that may
-    ///         hold PAUSER_ROLE.
-    function probes(address diamond, address asset, address[] memory pauserCandidates)
+    /// @notice The five probes. `asset` is a flash-eligible asset (zero when
+    ///         none was found); `lender` a wallet whose flash consent on it
+    ///         the chain records (zero when none); `candidates` the
+    ///         addresses that may hold PAUSER_ROLE or UNPAUSER_ROLE.
+    function probes(address diamond, address asset, address lender, address[] memory candidates)
         internal
-        returns (Result[4] memory r)
+        returns (Result[5] memory r)
     {
-        r[0] = _unconsented(diamond, asset);
-        r[1] = _consentOffPaused(diamond, asset, pauserCandidates);
-        r[2] = _sanctioned(diamond, asset);
-        r[3] = _closing(diamond, asset);
+        r[0] = _unconsented(diamond, asset, candidates);
+        r[1] = _consentOffPaused(diamond, asset, candidates);
+        r[2] = _sanctioned(diamond, asset, candidates);
+        r[3] = _closing(diamond, asset, candidates);
+        r[4] = _treasuryUnchanged(diamond, asset, lender, candidates);
     }
 
-    function _unconsented(address diamond, address asset) private returns (Result memory r) {
+    function _unconsented(address diamond, address asset, address[] memory candidates)
+        private
+        returns (Result memory r)
+    {
         r.name = "unconsented";
         if (asset == address(0)) return _unknown(r, "no flash-eligible asset to probe");
         uint256 snap = CHEATS.snapshotState();
+        if (!_open(diamond, candidates)) {
+            CHEATS.revertToState(snap);
+            return _unknown(r, "paused, and no known UNPAUSER_ROLE holder");
+        }
         CHEATS.etch(PROBE_BORROWER, hex"00");
-        bytes memory ret = _borrow(diamond, asset);
+        bytes memory ret = _borrow(diamond, asset, PROBE_LENDER);
         CHEATS.revertToState(snap);
         return _expectRefusal(r, ret, FlashLoanFacet.FlashShort.selector, "FlashShort");
     }
@@ -146,8 +195,11 @@ library LaunchFlash {
         address pauser = _holder(diamond, LibAccessControl.PAUSER_ROLE, pauserCandidates);
         if (pauser == address(0)) return _unknown(r, "no known PAUSER_ROLE holder");
         uint256 snap = CHEATS.snapshotState();
-        CHEATS.prank(pauser);
-        (bool paused,) = diamond.call(abi.encodeCall(ILaunchFlashDiamond.pause, ()));
+        bool paused = _isPaused(diamond);
+        if (!paused) {
+            CHEATS.prank(pauser);
+            (paused,) = diamond.call(abi.encodeCall(ILaunchFlashDiamond.pause, ()));
+        }
         bool ok;
         bytes memory ret;
         if (paused) {
@@ -169,7 +221,10 @@ library LaunchFlash {
         r.detail = string.concat("consent off refused while paused: ", _selectorText(ret));
     }
 
-    function _sanctioned(address diamond, address asset) private returns (Result memory r) {
+    function _sanctioned(address diamond, address asset, address[] memory candidates)
+        private
+        returns (Result memory r)
+    {
         r.name = "sanctioned";
         if (asset == address(0)) return _unknown(r, "no flash-eligible asset to probe");
         (bool okO, bytes memory o) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getSanctionsOracle, ()));
@@ -177,41 +232,121 @@ library LaunchFlash {
         address oracle = abi.decode(o, (address));
         if (oracle == address(0)) return _unknown(r, "the Diamond names no sanctions list");
         uint256 snap = CHEATS.snapshotState();
+        if (!_open(diamond, candidates)) {
+            CHEATS.revertToState(snap);
+            return _unknown(r, "paused, and no known UNPAUSER_ROLE holder");
+        }
         CHEATS.etch(PROBE_BORROWER, hex"00");
         CHEATS.mockCall(
             oracle, abi.encodeCall(ILaunchFlashSanctions.isSanctioned, (PROBE_BORROWER)), abi.encode(true)
         );
-        bytes memory ret = _borrow(diamond, asset);
+        bytes memory ret = _borrow(diamond, asset, PROBE_LENDER);
         CHEATS.clearMockedCalls();
         CHEATS.revertToState(snap);
         return _expectRefusal(r, ret, LibVaipakam.SanctionedAddress.selector, "SanctionedAddress");
     }
 
-    function _closing(address diamond, address asset) private returns (Result memory r) {
+    function _closing(address diamond, address asset, address[] memory candidates)
+        private
+        returns (Result memory r)
+    {
         r.name = "closing";
         if (asset == address(0)) return _unknown(r, "no flash-eligible asset to probe");
         (bool okW, bytes memory w) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.owner, ()));
         if (!okW || w.length != 32) return _unknown(r, "the Diamond's owner is unreadable");
         uint256 snap = CHEATS.snapshotState();
+        if (!_open(diamond, candidates)) {
+            CHEATS.revertToState(snap);
+            return _unknown(r, "paused, and no known UNPAUSER_ROLE holder");
+        }
         CHEATS.prank(abi.decode(w, (address)));
         (bool closed,) = diamond.call(abi.encodeCall(ILaunchFlashDiamond.setNetworkClosing, (true)));
         bytes memory ret;
         if (closed) {
             CHEATS.etch(PROBE_BORROWER, hex"00");
-            ret = _borrow(diamond, asset);
+            ret = _borrow(diamond, asset, PROBE_LENDER);
         }
         CHEATS.revertToState(snap);
         if (!closed) return _unknown(r, "the owner could not start closing");
         return _expectRefusal(r, ret, LibTerms.NetworkClosing.selector, "NetworkClosing");
     }
 
+    function _treasuryUnchanged(address diamond, address asset, address lender, address[] memory candidates)
+        private
+        returns (Result memory r)
+    {
+        r.name = "treasuryUnchanged";
+        if (asset == address(0)) return _unknown(r, "no flash-eligible asset to probe");
+        if (lender == address(0)) return _unknown(r, "no lender has consented to flash lending in the asset");
+        (bool okT, bytes memory t) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getTreasury, ()));
+        (bool okV, bytes memory v) =
+            diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getUserVaultAddress, (lender)));
+        if (!okT || t.length != 32 || !okV || v.length != 32) return _unknown(r, "the treasury or the vault is unreadable");
+        address treasury = abi.decode(t, (address));
+        address vault = abi.decode(v, (address));
+        ILaunchFlashToken token = ILaunchFlashToken(asset);
+
+        uint256 snap = CHEATS.snapshotState();
+        if (!_open(diamond, candidates)) {
+            CHEATS.revertToState(snap);
+            return _unknown(r, "paused, and no known UNPAUSER_ROLE holder");
+        }
+        // The fee for one unit is at most one unit (a rate above zero rounds
+        // up to one); the borrower takes it from the lender's own vault
+        // first, so the treasury and the Diamond give nothing.
+        CHEATS.etch(PROBE_BORROWER, type(LaunchFlashBorrower).runtimeCode);
+        CHEATS.prank(vault);
+        (bool sent, bytes memory sr) = asset.call(abi.encodeCall(ILaunchFlashToken.transfer, (PROBE_BORROWER, 1)));
+        bool funded = sent && (sr.length == 0 || (sr.length == 32 && abi.decode(sr, (bool))));
+        uint256 tBefore = token.balanceOf(treasury);
+        uint256 dBefore = token.balanceOf(diamond);
+        bytes memory ret = funded ? _borrow(diamond, asset, lender) : bytes("");
+        uint256 tAfter = token.balanceOf(treasury);
+        uint256 dAfter = token.balanceOf(diamond);
+        CHEATS.revertToState(snap);
+
+        if (!funded) return _unknown(r, "the lender's vault holds none of the asset");
+        if (ret.length != 0) {
+            if (bytes4(ret) == FlashLoanFacet.FlashShort.selector) {
+                return _unknown(r, "the consenting lender is not ready to lend now");
+            }
+            r.outcome = Outcome.Differs;
+            r.detail = string.concat("the flash loan failed: ", _selectorText(ret));
+            return r;
+        }
+        if (tAfter != tBefore || dAfter != dBefore) {
+            r.outcome = Outcome.Differs;
+            r.detail = "a flash loan moved the treasury's or the Diamond's balance";
+            return r;
+        }
+        r.outcome = Outcome.Holds;
+        r.detail = "a one-unit flash loan left the treasury and the Diamond unchanged";
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
-    /// @dev A one-unit loan from the probe borrower naming only the probe
-    ///      lender. Returns the revert data, or empty on success.
-    function _borrow(address diamond, address asset) private returns (bytes memory) {
+    /// @dev Lifts a pause on the local copy through an UNPAUSER_ROLE holder
+    ///      among `candidates`, so a borrowing probe reaches the rule it
+    ///      tests. False when paused and no holder could lift it.
+    function _open(address diamond, address[] memory candidates) private returns (bool) {
+        if (!_isPaused(diamond)) return true;
+        address unpauser = _holder(diamond, LibAccessControl.UNPAUSER_ROLE, candidates);
+        if (unpauser == address(0)) return false;
+        CHEATS.prank(unpauser);
+        (bool ok,) = diamond.call(abi.encodeCall(ILaunchFlashDiamond.unpause, ()));
+        return ok && !_isPaused(diamond);
+    }
+
+    function _isPaused(address diamond) private view returns (bool) {
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.paused, ()));
+        return !ok || ret.length != 32 || abi.decode(ret, (bool));
+    }
+
+    /// @dev A one-unit loan from the probe borrower naming only `lender`.
+    ///      Returns the revert data, or empty on success.
+    function _borrow(address diamond, address asset, address lender) private returns (bytes memory) {
         address[] memory lenders = new address[](1);
-        lenders[0] = PROBE_LENDER;
+        lenders[0] = lender;
         CHEATS.prank(PROBE_BORROWER);
         (bool ok, bytes memory ret) =
             diamond.call(abi.encodeCall(ILaunchFlashDiamond.flashLoan, (asset, 1, type(uint16).max, lenders, "")));

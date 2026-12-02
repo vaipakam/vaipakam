@@ -351,7 +351,7 @@ contract LaunchCheck is HandoverGate {
     ///      lending row on for this chain: the fee bounds against the
     ///      governed values in `launch-settings.json` (within its cap), the
     ///      platform part of the fee (#4150's `getFlashPlatformShare`),
-    ///      and the four probes of {LaunchFlash.probes}, run on the script's
+    ///      and the five probes of {LaunchFlash.probes}, run on the script's
     ///      local copy of the chain and restored after each, so nothing is
     ///      sent. The public line carries the fee bounds and counts; each
     ///      probe's detail is printed only with `LAUNCH_CHECK_DETAIL=true`.
@@ -376,7 +376,15 @@ contract LaunchCheck is HandoverGate {
         } catch {
             if (_detail()) console.log("flash: the probe asset could not be found");
         }
-        LaunchFlash.Result[4] memory r = LaunchFlash.probes(diamond, asset, _pauserCandidates(path, diamond));
+        address lender;
+        if (asset != address(0)) {
+            try this.flashProbeLender(json, diamond, asset) returns (address l) {
+                lender = l;
+            } catch {
+                if (_detail()) console.log("flash: the consent history could not be read");
+            }
+        }
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(diamond, asset, lender, _roleCandidates(path, diamond));
         uint256 held;
         uint256 differ;
         uint256 unknown;
@@ -432,10 +440,45 @@ contract LaunchCheck is HandoverGate {
         return address(0);
     }
 
-    /// @dev The addresses that may hold PAUSER_ROLE: the Diamond's owner (it
-    ///      holds the role until the handover), the Pauser Safe the handover
-    ///      record names, and `PAUSER_ADDRESS` when set.
-    function _pauserCandidates(string memory addressesPath, address diamond) internal view returns (address[] memory c) {
+    /// @notice A lender whose flash consent on `asset` the chain's
+    ///         `FlashConsentSet` history leaves on, with a lending balance
+    ///         now; zero when none. The treasury probe draws one unit from it.
+    /// @dev External only so `_flash` can catch a failed log fetch or read.
+    function flashProbeLender(string memory json, address diamond, address asset) external returns (address) {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        uint256 fromBlock = vm.parseJsonUint(json, ".deployBlock");
+        uint256 head = _rpcBlockNumber();
+        uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
+        require(chunk > 0 && fromBlock <= head, "LaunchCheck: no block range to read");
+        bytes32[] memory topics = new bytes32[](3);
+        topics[0] = FLASH_CONSENT_SET;
+        topics[2] = bytes32(uint256(uint160(asset)));
+        address[] memory seen = new address[](0);
+        for (uint256 b = fromBlock; b <= head; b += chunk) {
+            uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
+            Vm.EthGetLogs[] memory got = vm.eth_getLogs(b, to, diamond, topics);
+            for (uint256 i; i < got.length; ++i) {
+                require(got[i].topics.length == 3, "LaunchCheck: malformed FlashConsentSet");
+                seen = _addOnce(seen, address(uint160(uint256(got[i].topics[1]))));
+            }
+        }
+        for (uint256 i; i < seen.length; ++i) {
+            (bool ok, bytes memory ret) =
+                diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getFlashConsent, (seen[i], asset)));
+            if (!ok || ret.length != 128) continue;
+            (bool on,,, uint256 balance) = abi.decode(ret, (bool, uint16, uint64, uint256));
+            if (on && balance != 0) return seen[i];
+        }
+        return address(0);
+    }
+
+    bytes32 internal constant FLASH_CONSENT_SET = keccak256("FlashConsentSet(address,address,bool,uint16)");
+
+    /// @dev The addresses that may hold PAUSER_ROLE or UNPAUSER_ROLE: the
+    ///      Diamond's owner (every role until the handover; the Timelock,
+    ///      which holds UNPAUSER_ROLE, after it), the Pauser Safe the
+    ///      handover record names, and `PAUSER_ADDRESS` when set.
+    function _roleCandidates(string memory addressesPath, address diamond) internal view returns (address[] memory c) {
         c = new address[](3);
         (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.owner, ()));
         if (ok && ret.length == 32) c[0] = abi.decode(ret, (address));

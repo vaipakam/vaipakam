@@ -2,7 +2,9 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
-import {LaunchFlash} from "../../script/lib/LaunchFlash.sol";
+import {LaunchFlash, LaunchFlashBorrower} from "../../script/lib/LaunchFlash.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {LaunchSettings} from "../../script/lib/LaunchSettings.sol";
 import {FlashLoanFacet} from "../../src/facets/FlashLoanFacet.sol";
 import {LibTerms} from "../../src/libraries/LibTerms.sol";
@@ -17,7 +19,9 @@ contract LaunchFlashStubSanctions {
 }
 
 /// @dev The Diamond reads and steps {LaunchFlash} makes, with each rule the
-///      probes test switchable, so a test can break one rule at a time.
+///      probes test switchable, so a test can break one rule at a time. A
+///      consented lender's loan really moves the token: out of the lender's
+///      vault to the borrower, and back with a one-unit fee.
 contract LaunchFlashStubDiamond {
     bool public enabled = true;
     uint16 public minFee;
@@ -25,7 +29,9 @@ contract LaunchFlashStubDiamond {
     address public asset;
     address public owner;
     address public pauser;
+    address public unpauser;
     address public oracle;
+    address public treasury = address(0x7EA5);
     bool public paused;
     uint64 public closingSince;
 
@@ -33,11 +39,17 @@ contract LaunchFlashStubDiamond {
     bool public refuseWhenClosing = true;
     bool public consentWhilePaused = true;
     bool public lendUnconsented;
+    /// @dev When set, the fee goes to the treasury instead of the lender.
+    bool public feeToTreasury;
+
+    mapping(address => bool) public consented;
+    mapping(address => address) public vaultOf;
 
     constructor(address asset_, address owner_, address pauser_, address oracle_) {
         asset = asset_;
         owner = owner_;
         pauser = pauser_;
+        unpauser = owner_;
         oracle = oracle_;
     }
 
@@ -66,6 +78,15 @@ contract LaunchFlashStubDiamond {
         lendUnconsented = unconsented;
     }
 
+    function setFeeToTreasury(bool on) external {
+        feeToTreasury = on;
+    }
+
+    function setLender(address lender, address vault, bool on) external {
+        vaultOf[lender] = vault;
+        consented[lender] = on;
+    }
+
     function getFlashLendingConfig() external view returns (bool, uint16, uint16, uint8) {
         return (enabled, minFee, maxFee, 8);
     }
@@ -78,13 +99,27 @@ contract LaunchFlashStubDiamond {
         return oracle;
     }
 
+    function getTreasury() external view returns (address) {
+        return treasury;
+    }
+
+    function getUserVaultAddress(address user) external view returns (address) {
+        return vaultOf[user];
+    }
+
     function hasRole(bytes32 role, address account) external view returns (bool) {
-        return role == LibAccessControl.PAUSER_ROLE && account == pauser;
+        return (role == LibAccessControl.PAUSER_ROLE && account == pauser)
+            || (role == LibAccessControl.UNPAUSER_ROLE && account == unpauser);
     }
 
     function pause() external {
         require(msg.sender == pauser, "not pauser");
         paused = true;
+    }
+
+    function unpause() external {
+        require(msg.sender == unpauser, "not unpauser");
+        paused = false;
     }
 
     function setNetworkClosing(bool on) external {
@@ -96,17 +131,28 @@ contract LaunchFlashStubDiamond {
         require(!paused || consentWhilePaused, "EnforcedPause");
     }
 
-    function flashLoan(address, uint256 amount, uint16, address[] calldata, bytes calldata)
+    function flashLoan(address token, uint256 amount, uint16, address[] calldata lenders, bytes calldata data)
         external
-        view
         returns (uint256)
     {
+        require(!paused, "EnforcedPause");
         if (screenSanctions && LaunchFlashStubSanctions(oracle).isSanctioned(msg.sender)) {
             revert LibVaipakam.SanctionedAddress(msg.sender);
         }
         if (refuseWhenClosing && closingSince != 0) revert LibTerms.NetworkClosing(closingSince);
-        if (!lendUnconsented) revert FlashLoanFacet.FlashShort(0, amount);
-        return 0;
+        address lender = lenders[0];
+        if (!consented[lender]) {
+            if (!lendUnconsented) revert FlashLoanFacet.FlashShort(0, amount);
+            return 0;
+        }
+        address vault = vaultOf[lender];
+        if (IERC20(token).balanceOf(vault) < amount) revert FlashLoanFacet.FlashShort(0, amount);
+        uint256 fee = 1;
+        IERC20(token).transferFrom(vault, msg.sender, amount);
+        LaunchFlashBorrower(msg.sender).onFlashLoan(msg.sender, token, amount, fee, data);
+        IERC20(token).transferFrom(msg.sender, vault, amount);
+        IERC20(token).transferFrom(msg.sender, feeToTreasury ? treasury : vault, fee);
+        return fee;
     }
 }
 
@@ -125,20 +171,29 @@ contract LaunchSettingsHarness {
  * @title LaunchFlashTest
  * @notice The launch check's flash lending reads (#3937): the governed fee
  *         bounds in launch-settings.json, the fee bounds judgement, and the
- *         four simulated probes, each shown to catch the one rule it tests.
+ *         five simulated probes, each shown to catch the one rule it tests.
  */
 contract LaunchFlashTest is Test {
-    address internal constant ASSET = address(0xA55E7);
     address internal constant OWNER = address(0x0E);
     address internal constant PAUSER = address(0x9A);
 
+    address internal constant LENDER = address(0x1E4D);
+    address internal constant VAULT = address(0x7A17);
+
     LaunchFlashStubDiamond internal d;
     LaunchSettingsHarness internal h;
+    ERC20Mock internal token;
+    address internal asset;
 
     function setUp() public {
-        vm.etch(ASSET, hex"00");
-        d = new LaunchFlashStubDiamond(ASSET, OWNER, PAUSER, address(new LaunchFlashStubSanctions()));
+        token = new ERC20Mock("Probe", "PRB", 18);
+        asset = address(token);
+        d = new LaunchFlashStubDiamond(asset, OWNER, PAUSER, address(new LaunchFlashStubSanctions()));
         h = new LaunchSettingsHarness();
+        token.mint(VAULT, 10);
+        vm.prank(VAULT);
+        token.approve(address(d), type(uint256).max);
+        d.setLender(LENDER, VAULT, true);
     }
 
     // ── The settings file ───────────────────────────────────────────────
@@ -223,12 +278,14 @@ contract LaunchFlashTest is Test {
     // ── Probes ──────────────────────────────────────────────────────────
 
     function test_Probes_AllHold() public {
-        LaunchFlash.Result[4] memory r = LaunchFlash.probes(address(d), ASSET, _candidates());
-        for (uint256 i; i < 4; ++i) {
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), asset, LENDER, _candidates());
+        for (uint256 i; i < 5; ++i) {
             assertEq(uint8(r[i].outcome), uint8(LaunchFlash.Outcome.Holds), r[i].name);
         }
         assertFalse(d.paused(), "the pause is restored");
         assertEq(d.closingSince(), 0, "the closing switch is restored");
+        assertEq(token.balanceOf(VAULT), 10, "the lender's vault is restored");
+        assertEq(token.balanceOf(LaunchFlash.PROBE_BORROWER), 0, "the probe borrower is restored");
     }
 
     function test_Probes_EachCatchesItsRule() public {
@@ -240,24 +297,63 @@ contract LaunchFlashTest is Test {
         _expectOnly(2, "sanctioned");
         d.setRules(true, false, true, false);
         _expectOnly(3, "closing");
+        d.setRules(true, true, true, false);
+        d.setFeeToTreasury(true);
+        _expectOnly(4, "treasuryUnchanged");
+    }
+
+    /// @dev Before launch the Diamond is paused: the borrowing probes lift
+    ///      the pause on the local copy through the unpauser, and the real
+    ///      state keeps its pause.
+    function test_Probes_HoldOnAPausedDiamond() public {
+        vm.prank(PAUSER);
+        d.pause();
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), asset, LENDER, _candidates());
+        for (uint256 i; i < 5; ++i) {
+            assertEq(uint8(r[i].outcome), uint8(LaunchFlash.Outcome.Holds), r[i].name);
+        }
+        assertTrue(d.paused(), "the pause stays");
+    }
+
+    function test_Probes_UnknownOnAPausedDiamondWithoutAnUnpauser() public {
+        vm.prank(PAUSER);
+        d.pause();
+        address[] memory c = new address[](1);
+        c[0] = PAUSER;
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), asset, LENDER, c);
+        for (uint256 i; i < 5; ++i) {
+            LaunchFlash.Outcome want = i == 1 ? LaunchFlash.Outcome.Holds : LaunchFlash.Outcome.Unknown;
+            assertEq(uint8(r[i].outcome), uint8(want), r[i].name);
+        }
+    }
+
+    function test_Probes_TreasuryUnknownWithoutAReadyLender() public {
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), asset, address(0), _candidates());
+        assertEq(uint8(r[4].outcome), uint8(LaunchFlash.Outcome.Unknown), "no lender");
+        d.setLender(LENDER, address(0xE3), true);
+        r = LaunchFlash.probes(address(d), asset, LENDER, _candidates());
+        assertEq(uint8(r[4].outcome), uint8(LaunchFlash.Outcome.Unknown), "an empty vault");
+        d.setLender(LENDER, VAULT, false);
+        r = LaunchFlash.probes(address(d), asset, LENDER, _candidates());
+        assertEq(uint8(r[4].outcome), uint8(LaunchFlash.Outcome.Unknown), "a lender not ready");
     }
 
     function test_Probes_UnknownWithoutSetUp() public {
-        LaunchFlash.Result[4] memory r = LaunchFlash.probes(address(d), address(0), _candidates());
-        for (uint256 i; i < 4; ++i) {
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), address(0), LENDER, _candidates());
+        for (uint256 i; i < 5; ++i) {
             assertEq(uint8(r[i].outcome), uint8(LaunchFlash.Outcome.Unknown), r[i].name);
         }
-        r = LaunchFlash.probes(address(d), ASSET, new address[](1));
+        r = LaunchFlash.probes(address(d), asset, LENDER, new address[](1));
         assertEq(uint8(r[1].outcome), uint8(LaunchFlash.Outcome.Unknown), "no pauser");
-        LaunchFlashStubDiamond noList = new LaunchFlashStubDiamond(ASSET, OWNER, PAUSER, address(0));
-        r = LaunchFlash.probes(address(noList), ASSET, _candidates());
+        LaunchFlashStubDiamond noList = new LaunchFlashStubDiamond(asset, OWNER, PAUSER, address(0));
+        r = LaunchFlash.probes(address(noList), asset, LENDER, _candidates());
         assertEq(uint8(r[2].outcome), uint8(LaunchFlash.Outcome.Unknown), "no sanctions list");
     }
 
     function _expectOnly(uint256 failing, string memory name) internal {
-        LaunchFlash.Result[4] memory r = LaunchFlash.probes(address(d), ASSET, _candidates());
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(d), asset, LENDER, _candidates());
         assertEq(r[failing].name, name);
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             LaunchFlash.Outcome want = i == failing ? LaunchFlash.Outcome.Differs : LaunchFlash.Outcome.Holds;
             assertEq(uint8(r[i].outcome), uint8(want), r[i].name);
         }

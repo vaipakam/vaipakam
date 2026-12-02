@@ -127,7 +127,7 @@ export function judge(log, pauseLogText = '', slug = '') {
   if (sources.status !== 'ok') {
     problems.push({ text: `price sources — ${sources.text}`, key: `price-sources:${sources.status}` });
   }
-  // Flash lending (#3937): the fee bounds and the four simulated probes,
+  // Flash lending (#3937): the fee bounds and the five simulated probes,
   // where the list expects it on. Counts only, and a key with no count.
   if (flash.status !== 'ok') {
     problems.push({ text: `flash lending — ${flash.text}`, key: `flash:${flash.status}` });
@@ -231,14 +231,14 @@ function selftest() {
   ok(!/0x[0-9a-f]{40}/i.test(sa.problems[0].text), 'the price-sources problem names no asset');
   const fl = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\n';
   ok(judge(`${fl}LAUNCH_CHECK_VERDICT=pass`).broken, 'no flash line is a broken run');
-  const fo = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  const fo = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 5 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_VERDICT=pass`);
   ok(!fo.broken && fo.problems.length === 0, 'flash lending that holds passes');
-  const fa = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 1-100 bps, expected 5-5 (differs); probes 3 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
-  const fb = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 2 hold, 2 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  const fa = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 1-100 bps, expected 5-5 (differs); probes 4 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  const fb = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 3 hold, 2 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
   ok(fa.problems.length === 1 && fa.problems[0].key === 'flash:differs' && fa.problems[0].key === fb.problems[0].key, 'a flash difference is a problem, with a key that holds no count');
-  const fu = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 3 hold, 0 differ, 1 unknown|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
+  const fu = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 0 differ, 1 unknown|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
   ok(fu.verdict === 'unknown' && fu.problems[0].key === 'flash:unknown', 'an unset-up probe is unknown');
-  ok(judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 3 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a flash difference is broken');
+  ok(judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a flash difference is broken');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }
