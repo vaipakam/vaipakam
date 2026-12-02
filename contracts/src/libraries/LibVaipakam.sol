@@ -9292,6 +9292,9 @@ library LibVaipakam {
         uint32 minSizeWhole;
         uint32 maxCloseSecs;
         uint32 settleWindowSecs;
+        /// @dev The most filled bids one settle call takes (0 = the default,
+        ///      `LibRateAuction.DEFAULT_SETTLE_BATCH`).
+        uint8 settleBatch;
     }
 
     /// @notice #4132 — one rate auction (`RateAuctionDesign.md`). Not an
@@ -9347,9 +9350,19 @@ library LibVaipakam {
         uint256 remainderUnfilled;
         /// @dev Set by the close: how many loans the auction fills, each a
         ///      place it keeps in its borrowing until the end time
-        ///      (AUC-056b). The loans not yet opened are `loansToFill -
-        ///      loansOpened`.
+        ///      (AUC-056b). The places still kept are `loansToFill -
+        ///      loansOpened - bidsSkipped`.
         uint16 loansToFill;
+        /// @dev The settle's place in the close's order (AUC-060): the step
+        ///      it is on (from the lowest rate up to the clearing step) and
+        ///      the next bid on it in joining order (0 = move to the next
+        ///      step). `settleDone` once every filled bid has had its turn.
+        uint16 settleStep;
+        uint64 settleNext;
+        bool settleDone;
+        /// @dev Filled bids the settle skipped (AUC-063): each gives up the
+        ///      place the borrowing kept for its loan.
+        uint16 bidsSkipped;
     }
 
     /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it

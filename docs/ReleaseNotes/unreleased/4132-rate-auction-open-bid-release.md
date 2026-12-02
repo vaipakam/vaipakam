@@ -51,21 +51,34 @@ smallest bid share, the longest closing time, the settle window, the
 collateral margin and how many auctions one wallet may have open) are
 bounded, and the settle window is fixed for each auction when it opens.
 
-Anyone may settle a closed auction until its end time, naming the filled
-bids to settle; it refuses while the network's sequencer is down or
-recovering. Each filled bid becomes its own loan at the one clearing rate,
-whatever rate the bid named: its principal is lent from the bidder's vault
-to the borrower's through the ordinary match, with no matcher share, its
-collateral is that loan's share of the posted collateral, and the part of a
-bid that was not filled is released in the same step. A bid that cannot open
-is skipped and its reason reported, and the rest go on. The first loan opens
-a borrowing for the borrower and the rest join it; until the end time the
-borrowing keeps a place for every loan still to open, and the auction's
-loans join under the cap recorded at its open. A party is held to what it
-committed to: a Terms version that comes into force after it committed, or a
-change to its risk level, stops no loan of the auction, while its next step
-outside the auction asks both afresh. Each loan states the auction, the bid,
-the bidder, the amount, the collateral, the rate and the borrowing.
+Anyone may settle a closed auction until its end time; it refuses while the
+network's sequencer is down or recovering. A settle call names only how many
+loans to open, never which: it takes the next filled bids in the close's own
+order (lowest rate first, and on each rate in the order the bids joined), so
+no caller can choose an outcome. How many one call may open is a bounded
+admin setting (1 to 8, default 3), readable on chain, and a larger or zero
+count is refused by name with the limit and the count sent. The call reports
+how many loans it opened and whether the settle is complete, and the last
+call states the loans opened and the bids skipped. Each filled bid becomes
+its own loan at the one clearing rate, whatever rate the bid named: its
+principal is lent from the bidder's vault to the borrower's through the
+ordinary match, with no matcher share, its collateral is that loan's share of
+the posted collateral, and the part of a bid that was not filled is released
+in the same step. A bid that cannot open (a flagged party, the price guard, a
+health check) is skipped and its reason reported, the rest go on, and the
+skip is final: its turn is spent and its money can be released at once. Once
+the settle is complete the borrower can release the collateral no loan took.
+The first loan opens a borrowing for the borrower and the rest join it; until
+the end time the borrowing keeps a place for every loan still to open (a
+skipped bid gives its place back), and the auction's loans join under the cap
+recorded at its open. A party is held to what it committed to, and to nothing
+else: a Terms version that comes into force after it committed, or a change
+to its risk level, stops no loan of the auction, while sanctions, the pause,
+the closing switch, the price guard, loan-to-value, health factor, cadence
+and the concentration cap are all asked at the settle as they stand then, and
+its next step outside the auction asks Terms and risk afresh. Each loan
+states the auction, the bid, the bidder, the amount, the collateral, the rate
+and the borrowing.
 
 The keeper passes for close, settle and release are recorded as gaps on the
 same card and will ship disarmed.

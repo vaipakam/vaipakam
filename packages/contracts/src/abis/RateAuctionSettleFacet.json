@@ -20,6 +20,29 @@
   },
   {
     "type": "function",
+    "name": "getRateAuctionSettleBatch",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "settleBatch",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "minBatch",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "maxBatch",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "releaseAuctionBid",
     "inputs": [
       {
@@ -58,6 +81,19 @@
   },
   {
     "type": "function",
+    "name": "setRateAuctionSettleBatch",
+    "inputs": [
+      {
+        "name": "settleBatch",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "settleAuctionBid",
     "inputs": [
       {
@@ -90,9 +126,9 @@
         "internalType": "uint256"
       },
       {
-        "name": "bidIds",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
+        "name": "count",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [
@@ -100,6 +136,11 @@
         "name": "opened",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "done",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "nonpayable"
@@ -383,6 +424,60 @@
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "RateAuctionSettleBatchSet",
+    "inputs": [
+      {
+        "name": "settleBatch",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RateAuctionSettleFinished",
+    "inputs": [
+      {
+        "name": "auctionId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "loansOpened",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "bidsSkipped",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "AccessControlUnauthorizedAccount",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "neededRole",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
     "type": "error",
     "name": "AuctionBidNotFound",
     "inputs": [
@@ -497,6 +592,32 @@
   },
   {
     "type": "error",
+    "name": "ParameterOutOfRange",
+    "inputs": [
+      {
+        "name": "name",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "min",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "max",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
   },
@@ -592,6 +713,22 @@
     "inputs": [
       {
         "name": "windowEnd",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "RateAuctionSettleBatchTooLarge",
+    "inputs": [
+      {
+        "name": "limit",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "count",
         "type": "uint256",
         "internalType": "uint256"
       }

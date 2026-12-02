@@ -12,6 +12,8 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
+import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title  RateAuctionSettleFacet
@@ -39,7 +41,7 @@ import {OfferMatchFacet} from "./OfferMatchFacet.sol";
  *         (AUC-070, AUC-071). It refuses any amount already moved to a loan:
  *         the lien pair in `LibEncumbrance` reverts past what is held.
  */
-contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
+contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
     /// @notice The auction lapsed at its close: the total bid was below the
     ///         least amount. Every bid and the collateral can be released.
     event RateAuctionLapsed(uint256 indexed auctionId, uint256 totalBid, uint256 leastAmount);
@@ -90,10 +92,20 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 borrowingId
     );
 
-    /// @notice A filled bid's loan did not open (AUC-063): `reason` is the
-    ///         refusal as raised. Nothing moved; the bid stays held and may
-    ///         be tried again until the end time.
+    /// @notice A filled bid's loan did not open in its turn (AUC-063):
+    ///         `reason` is the refusal as raised. Nothing moved; the settle
+    ///         goes on to the next bid, and this bid's money may be released
+    ///         at once.
     event RateAuctionBidSkipped(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
+
+    /// @notice Every filled bid has had its turn: `loansOpened` loans opened
+    ///         and `bidsSkipped` were skipped. The collateral no loan took may
+    ///         now be released.
+    event RateAuctionSettleFinished(uint256 indexed auctionId, uint256 loansOpened, uint256 bidsSkipped);
+
+    /// @notice The most filled bids one settle call takes was set (0 = the
+    ///         default).
+    event RateAuctionSettleBatchSet(uint8 settleBatch);
 
     /// @notice The settle opens loans only after the close and before the end
     ///         time (AUC-060, AUC-066).
@@ -104,6 +116,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice This bid is not one the close filled in this auction, or its
     ///         loan has already opened.
     error AuctionBidNotToSettle(uint256 bidId);
+    /// @notice A settle call asked for more bids than one call may take
+    ///         (`limit`, a governed setting), or for none.
+    error RateAuctionSettleBatchTooLarge(uint256 limit, uint256 count);
     /// @notice The per-bid settle is the Diamond's own step.
     error RateAuctionSettleOnlyDiamond(address caller);
 
@@ -173,6 +188,11 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         a.clearingLeft = fill - below;
         a.partialBidId = partialBidId;
         a.remainderUnfilled = remainder;
+        // The settle takes the filled bids in this order: from the lowest
+        // rate up to the clearing step, each step's bids in joining order.
+        uint16 last = a.stepCount - 1;
+        a.settleStep = last;
+        a.settleNext = s.rateAuctionStepQueue[auctionId][last].head;
         emit RateAuctionClosed(
             auctionId, LibRateAuction.rateOf(a, step), fill, total, ids, fills, partialBidId, remainder
         );
@@ -240,36 +260,101 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
 
     // ─── Settle ───────────────────────────────────────────────────────────
 
-    /// @notice Open the loans of filled bids (AUC-060 to AUC-067). Anyone may
-    ///         call it after the close and before the end time, for a few
-    ///         bids at a time in any order; the order changes no loan. A bid
-    ///         whose loan cannot open is skipped and reported with its
-    ///         refusal, and may be tried again (AUC-063).
+    /// @notice Open the loans of the next `count` filled bids (AUC-060 to
+    ///         AUC-067). Anyone may call it after the close and before the
+    ///         end time. The bids are taken in the close's order, from the
+    ///         lowest rate up to the clearing step and on each step earliest
+    ///         first, so the caller chooses only how many, never which. A
+    ///         bid whose loan cannot open in its turn is skipped and reported
+    ///         with its refusal, and the call goes on (AUC-063). A call takes
+    ///         at most the governed batch ({getRateAuctionSettleBatch}); the
+    ///         next call goes on from where it stopped.
     /// @return opened How many loans opened.
-    function settleRateAuction(uint256 auctionId, uint256[] calldata bidIds)
+    /// @return done   Whether every filled bid has now had its turn.
+    function settleRateAuction(uint256 auctionId, uint256 count)
         external
         nonReentrant
         whenNotPaused
-        returns (uint256 opened)
+        returns (uint256 opened, bool done)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = _auction(s, auctionId);
-        if (a.status != LibRateAuction.STATUS_CLOSED || LibRateAuction.ended(a)) {
+        if (a.status != LibRateAuction.STATUS_CLOSED || a.settleDone || LibRateAuction.ended(a)) {
             revert RateAuctionNotSettleable(auctionId);
         }
+        uint256 limit = _settleBatch(s);
+        if (count == 0 || count > limit) revert RateAuctionSettleBatchTooLarge(limit, count);
         if (LibLoanClock.inOutageWindow()) {
             (, uint256 windowEnd) = LibLoanClock.outageWindow();
             revert RateAuctionSequencerOutage(windowEnd);
         }
-        for (uint256 i; i < bidIds.length; ++i) {
+        for (uint256 i; i < count; ++i) {
+            uint256 bidId = _nextFilledBid(s, a, auctionId);
+            if (bidId == 0) break;
             // Each loan in its own call, so one that cannot open undoes only
             // its own steps.
             // slither-disable-next-line low-level-calls
             (bool ok, bytes memory reason) =
-                address(this).call(abi.encodeCall(this.settleAuctionBid, (auctionId, bidIds[i])));
-            if (ok) ++opened;
-            else emit RateAuctionBidSkipped(auctionId, bidIds[i], reason);
+                address(this).call(abi.encodeCall(this.settleAuctionBid, (auctionId, bidId)));
+            if (ok) {
+                ++opened;
+            } else {
+                // Its turn is spent: the borrowing gives up the place it kept
+                // for this loan, and the bid's money may be released.
+                s.auctionBids[bidId].state = LibRateAuction.BID_SKIPPED;
+                ++a.bidsSkipped;
+                emit RateAuctionBidSkipped(auctionId, bidId, reason);
+            }
         }
+        if (!a.settleDone) _nextFilledBid(s, a, auctionId, false);
+        done = a.settleDone;
+        if (done) {
+            emit RateAuctionSettleFinished(auctionId, a.loansOpened, a.bidsSkipped);
+        }
+    }
+
+    /// @dev The next filled bid in the close's order, taken (the cursor moves
+    ///      past it), or 0 once every filled bid has had its turn, which
+    ///      marks the settle done.
+    function _nextFilledBid(LibVaipakam.Storage storage s, LibVaipakam.RateAuction storage a, uint256 auctionId)
+        private
+        returns (uint256)
+    {
+        return _nextFilledBid(s, a, auctionId, true);
+    }
+
+    /// @dev With `take` false the cursor only moves to the next filled bid
+    ///      (past empty steps), so a call that took the last one reports the
+    ///      settle done. Empty steps cost a read each, at most the ladder's
+    ///      256 over the whole settle.
+    function _nextFilledBid(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.RateAuction storage a,
+        uint256 auctionId,
+        bool take
+    ) private returns (uint256) {
+        uint16 step = a.settleStep;
+        uint64 id = a.settleNext;
+        while (id == 0) {
+            if (step == a.clearingStep) {
+                a.settleStep = step;
+                a.settleDone = true;
+                return 0;
+            }
+            --step;
+            id = s.rateAuctionStepQueue[auctionId][step].head;
+        }
+        a.settleStep = step;
+        LibVaipakam.AuctionBid storage b = s.auctionBids[id];
+        // On the clearing step the filled bids are the front of the queue;
+        // the first with no fill ends the settle.
+        if (step == a.clearingStep && b.fill == 0) {
+            a.settleNext = id;
+            a.settleDone = true;
+            return 0;
+        }
+        a.settleNext = take ? b.nextInStep : id;
+        return take ? id : 0;
     }
 
     /// @notice One filled bid's loan. The Diamond's own step, called by
@@ -370,12 +455,46 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         p.allowsPartialRepay = a.allowsPartialRepay;
     }
 
+    // ─── The settle batch ─────────────────────────────────────────────────
+
+    /// @notice Set the most filled bids one settle call takes, from
+    ///         `MIN_SETTLE_BATCH` to `MAX_SETTLE_BATCH`; 0 restores the
+    ///         default (`DEFAULT_SETTLE_BATCH`).
+    function setRateAuctionSettleBatch(uint8 settleBatch) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        if (
+            settleBatch != 0
+                && (settleBatch < LibRateAuction.MIN_SETTLE_BATCH || settleBatch > LibRateAuction.MAX_SETTLE_BATCH)
+        ) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                "rateAuctionSettleBatch",
+                settleBatch,
+                LibRateAuction.MIN_SETTLE_BATCH,
+                LibRateAuction.MAX_SETTLE_BATCH
+            );
+        }
+        LibVaipakam.storageSlot().rateAuctionCfg.settleBatch = settleBatch;
+        emit RateAuctionSettleBatchSet(settleBatch);
+    }
+
+    /// @notice The most filled bids one settle call takes now, and its range.
+    function getRateAuctionSettleBatch() external view returns (uint8 settleBatch, uint8 minBatch, uint8 maxBatch) {
+        return (
+            _settleBatch(LibVaipakam.storageSlot()), LibRateAuction.MIN_SETTLE_BATCH, LibRateAuction.MAX_SETTLE_BATCH
+        );
+    }
+
+    function _settleBatch(LibVaipakam.Storage storage s) private view returns (uint8 n) {
+        n = s.rateAuctionCfg.settleBatch;
+        if (n == 0) n = LibRateAuction.DEFAULT_SETTLE_BATCH;
+    }
+
     // ─── Release ──────────────────────────────────────────────────────────
 
     /// @notice Release what a bid still holds (AUC-070, AUC-073): a lapsed
     ///         auction's bid, a bid above the clearing step and a bid on it
     ///         that the close filled nothing, from the close,
-    ///         and any bid's held money from the end time, whether or not the
+    ///         a bid the settle skipped in its turn, and any bid's held money
+    ///         from the end time, whether or not the
     ///         close ran. No pause check: it only removes a lien in the
     ///         bidder's own vault.
     /// @return amount What was released.
@@ -396,6 +515,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         } else if (a.status == LibRateAuction.STATUS_CLOSED && b.step < a.clearingStep) {
             // A lower step index is a higher rate: above the clearing step.
             reason = LibRateAuction.RELEASE_ABOVE_CLEARING;
+        } else if (a.status == LibRateAuction.STATUS_CLOSED && b.state == LibRateAuction.BID_SKIPPED) {
+            // Its turn in the settle came and its loan did not open.
+            reason = LibRateAuction.RELEASE_NOT_LENT;
         } else if (a.status == LibRateAuction.STATUS_CLOSED && b.step == a.clearingStep && b.fill == 0) {
             // On the clearing step behind the bids that used what was left,
             // or the one whose share was below the smallest loan (AUC-054).
@@ -403,14 +525,17 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
         } else {
             revert AuctionBidNotReleasable(bidId);
         }
-        if (b.state == LibRateAuction.BID_STANDING) b.state = LibRateAuction.BID_RELEASED;
+        if (b.state == LibRateAuction.BID_STANDING || b.state == LibRateAuction.BID_SKIPPED) {
+            b.state = LibRateAuction.BID_RELEASED;
+        }
         LibEncumbrance.unlienAuctionBid(bidId, amount);
         LibDepositoryLedger.credit(b.bidder, a.lendingAsset, 0, amount);
         emit AuctionFundsReleased(auctionId, bidId, b.bidder, a.lendingAsset, amount, reason);
     }
 
     /// @notice Release the auction's collateral not moved to a loan (AUC-070):
-    ///         from a lapse, and from the end time. No pause check.
+    ///         from a lapse, once the settle is done, and from the end time.
+    ///         No pause check.
     /// @return amount What was released.
     function releaseRateAuctionCollateral(uint256 auctionId) external nonReentrant returns (uint256 amount) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -421,6 +546,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable {
             LibRateAuction.uncount(s, a);
         } else if (a.status == LibRateAuction.STATUS_LAPSED) {
             reason = LibRateAuction.RELEASE_LAPSED;
+        } else if (a.status == LibRateAuction.STATUS_CLOSED && a.settleDone) {
+            // Every filled bid has had its turn: what no loan took.
+            reason = LibRateAuction.RELEASE_NOT_LENT;
         } else {
             revert RateAuctionCollateralNotReleasable(auctionId);
         }

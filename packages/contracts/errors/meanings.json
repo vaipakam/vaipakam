@@ -656,6 +656,10 @@
       "actor": "nobody",
       "message": "The network's sequencer is down or has only just recovered, so no loan opens from a rate auction until its recovery period ends. Try again after the time shown."
     },
+    "RateAuctionSettleBatchTooLarge": {
+      "actor": "user",
+      "message": "One settle call takes at most the number of bids shown, and at least one. Ask for that many or fewer; the next call goes on from where this one stopped."
+    },
     "RateAuctionSettleOnlyDiamond": {
       "actor": "nobody",
       "message": "This step opens one auction loan and only the platform itself calls it, from the settle. Call the settle instead.",

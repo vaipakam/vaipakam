@@ -248,7 +248,7 @@ library LibBorrowing {
         if (auctionId == 0) return 0;
         LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
         if (LibRateAuction.ended(a)) return 0;
-        return a.loansToFill - a.loansOpened;
+        return a.loansToFill - a.loansOpened - a.bidsSkipped;
     }
 
     /// @dev The add itself: `c` the cap that applies, `kept` the places the

@@ -3225,7 +3225,7 @@ contract HelperTest {
     /// #4132 — the rate auction's entries. Mirrors
     /// `DeployDiamond._getRateAuctionSelectors`.
     function getRateAuctionFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](17);
+        s = new bytes4[](18);
         s[0] = RateAuctionFacet.setRateAuctionEnabled.selector;
         s[1] = RateAuctionFacet.setRateAuctionSettings.selector;
         s[2] = RateAuctionFacet.getRateAuctionSettings.selector;
@@ -3243,17 +3243,20 @@ contract HelperTest {
         s[14] = RateAuctionFacet.getAuctionHeld.selector;
         s[15] = RateAuctionFacet.getOpenRateAuctionCount.selector;
         s[16] = RateAuctionFacet.rateAuctionLadder.selector;
+        s[17] = RateAuctionFacet.getLastRateAuctionId.selector;
     }
 
     /// #4132 — the rate auction's steps anyone may call. Mirrors
     /// `DeployDiamond._getRateAuctionSettleSelectors`.
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](7);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
         s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
         s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
+        s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
+        s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

@@ -326,6 +326,24 @@
   },
   {
     "type": "function",
+    "name": "getLastRateAuctionId",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "lastAuctionId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lastBidId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getOpenRateAuctionCount",
     "inputs": [
       {
@@ -526,6 +544,26 @@
               },
               {
                 "name": "loansToFill",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "settleStep",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "settleNext",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "settleDone",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "bidsSkipped",
                 "type": "uint16",
                 "internalType": "uint16"
               }

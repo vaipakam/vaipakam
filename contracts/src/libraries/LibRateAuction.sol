@@ -44,6 +44,9 @@ library LibRateAuction {
     uint8 internal constant BID_RELEASED = 2;
     /// @notice The bid's fill became a loan; any remainder was released.
     uint8 internal constant BID_LOAN_OPENED = 3;
+    /// @notice The settle reached the bid in its turn and its loan did not
+    ///         open (AUC-063); its money may be released at once.
+    uint8 internal constant BID_SKIPPED = 4;
 
     /// @notice What a release of a bid states as its reason.
     uint8 internal constant RELEASE_LAPSED = 1;
@@ -55,6 +58,9 @@ library LibRateAuction {
     ///         behind the bids that used what was left, or the one whose
     ///         share was below the smallest loan (AUC-053, AUC-054).
     uint8 internal constant RELEASE_NOT_FILLED = 6;
+    /// @notice The settle has passed: a bid it skipped, or the collateral no
+    ///         loan took once every filled bid has had its turn.
+    uint8 internal constant RELEASE_NOT_LENT = 7;
 
     // ─── Fixed bounds of the design ───────────────────────────────────────
 
@@ -62,6 +68,14 @@ library LibRateAuction {
     uint256 internal constant MAX_STEPS = 256;
     /// @notice The most bids one wallet places in one auction (AUC-034).
     uint8 internal constant MAX_BIDS_PER_WALLET = 8;
+    /// @notice The most filled bids one settle call takes, a governed setting
+    ///         inside this range; 0 stored means the default. The ceiling is
+    ///         the most loans one auction can open (half the borrowing cap's
+    ///         ceiling of 16), and the default keeps a call within the
+    ///         per-transaction gas cap at the measured cost of each loan.
+    uint8 internal constant MIN_SETTLE_BATCH = 1;
+    uint8 internal constant MAX_SETTLE_BATCH = 8;
+    uint8 internal constant DEFAULT_SETTLE_BATCH = 3;
     /// @notice A bid or improvement this close to the closing time moves it
     ///         (AUC-039).
     uint64 internal constant LATE_WINDOW = 10 minutes;

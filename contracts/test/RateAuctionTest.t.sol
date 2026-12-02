@@ -15,6 +15,7 @@ import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
@@ -364,6 +365,9 @@ contract RateAuctionTest is SetupTest {
         assertEq(rows[0].bidder, bidderA);
         assertEq(rows[0].rateBps, 1_000);
         assertEq(rows[0].amount, 2_000 ether);
+        (uint256 lastAuction, uint256 lastBid) = RateAuctionFacet(address(diamond)).getLastRateAuctionId();
+        assertEq(lastAuction, id, "newest auction id");
+        assertEq(lastBid, bidId, "newest bid id");
     }
 
     /// AUC-031: free vault balance is used before the wallet.
@@ -756,10 +760,9 @@ contract RateAuctionTest is SetupTest {
 
     // ─── Settle (AUC-060 to AUC-067) ──────────────────────────────────────
 
-    function _settleBids(uint256 id, uint256 b1) internal returns (uint256) {
-        uint256[] memory ids = new uint256[](1);
-        ids[0] = b1;
-        return _settle().settleRateAuction(id, ids);
+    /// The next `count` filled bids in the close's order.
+    function _settleNext(uint256 id, uint256 count) internal returns (uint256 opened) {
+        (opened,) = _settle().settleRateAuction(id, count);
     }
 
     function _loan(uint256 loanId) internal view returns (LibVaipakam.Loan memory) {
@@ -778,10 +781,9 @@ contract RateAuctionTest is SetupTest {
         _settle().closeRateAuction(id);
         assertEq(_view(id).auction.loansToFill, 2, "two loans to fill");
         uint256 before = _vaultBal(taker, mockERC20);
-        uint256[] memory ids = new uint256[](2);
-        ids[0] = dear;
-        ids[1] = cheap;
-        assertEq(_settle().settleRateAuction(id, ids), 2, "both open");
+        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        assertEq(opened, 2, "both open");
+        assertTrue(done, "every filled bid had its turn");
 
         LibVaipakam.AuctionBid memory bc = RateAuctionFacet(address(diamond)).getAuctionBid(cheap);
         LibVaipakam.AuctionBid memory bd = RateAuctionFacet(address(diamond)).getAuctionBid(dear);
@@ -820,28 +822,81 @@ contract RateAuctionTest is SetupTest {
         emit RateAuctionSettleFacet.AuctionFundsReleased(
             id, part, bidderB, mockERC20, 2_000 ether, LibRateAuction.RELEASE_REMAINDER
         );
-        assertEq(_settleBids(id, part), 1);
+        assertEq(_settleNext(id, 2), 2);
         assertEq(_loan(RateAuctionFacet(address(diamond)).getAuctionBid(part).loanId).principal, 3_000 ether);
         assertEq(_held(bidderB, mockERC20), 0);
     }
 
-    /// AUC-063: a bid with no loan to open is skipped and reported, and the
-    /// rest go on; a bid already settled is not settled twice.
+    /// AUC-063: a filled bid whose loan cannot open in its turn (here the
+    /// bidder was flagged after bidding) is skipped and reported, the settle
+    /// goes on, the skipped bid's money is released at once, and the
+    /// collateral no loan took is released once every bid has had its turn.
     function test_settle_skipsAndReportsWithoutStopping() public {
         uint256 id = _open(_req());
-        uint256 cheap = _bid(bidderA, id, WANT, 800);
-        uint256 dear = _bid(bidderB, id, 2_000 ether, 1_000);
+        uint256 cheap = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 4_000 ether, 900);
         vm.warp(_view(id).auction.closeAt);
         _settle().closeRateAuction(id);
-        uint256[] memory ids = new uint256[](2);
-        ids[0] = dear;
-        ids[1] = cheap;
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit RateAuctionSettleFacet.RateAuctionBidSkipped(
-            id, dear, abi.encodeWithSelector(RateAuctionSettleFacet.AuctionBidNotToSettle.selector, dear)
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(bidderA, true);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit RateAuctionSettleFacet.RateAuctionBidSkipped(id, cheap, "");
+        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        assertEq(opened, 1, "the next bid still opens");
+        assertTrue(done);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(cheap).state, LibRateAuction.BID_SKIPPED);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(dear).state, LibRateAuction.BID_LOAN_OPENED);
+        assertEq(_view(id).auction.bidsSkipped, 1);
+
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotSettleable.selector, id));
+        _settleNext(id, 1);
+        assertEq(_settle().releaseAuctionBid(cheap), 6_000 ether, "skipped bid released at once");
+        uint256 left = _settle().releaseRateAuctionCollateral(id);
+        assertEq(left, COLL - 4_000 ether * COLL / WANT, "the collateral no loan took");
+    }
+
+    /// AUC-060: one call takes at most the governed batch (default 3); the
+    /// caller names how many, never which, and the next call goes on.
+    function test_settle_batchBoundAndOrder() public {
+        (uint8 batch, uint8 lo, uint8 hi) = _settle().getRateAuctionSettleBatch();
+        assertEq(batch, 3);
+        assertEq(lo, 1);
+        assertEq(hi, 8);
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("rateAuctionSettleBatch"), 9, 1, 8
+            )
         );
-        assertEq(_settle().settleRateAuction(id, ids), 1, "the filled bid still opens");
-        assertEq(_settleBids(id, cheap), 0, "not twice");
+        _settle().setRateAuctionSettleBatch(9);
+        vm.prank(bidderA);
+        vm.expectRevert();
+        _settle().setRateAuctionSettleBatch(2);
+
+        uint256 id = _open(_req());
+        uint256 b1 = _bid(bidderA, id, 2_500 ether, 900);
+        uint256 b2 = _bid(bidderB, id, 2_500 ether, 800);
+        uint256 b3 = _bid(bidderC, id, 2_500 ether, 900);
+        uint256 b4 = _bid(bidderA, id, 2_500 ether, 850);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 3, 4));
+        _settle().settleRateAuction(id, 4);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 3, 0));
+        _settle().settleRateAuction(id, 0);
+        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        assertEq(opened, 2);
+        assertFalse(done);
+        // Lowest rate first, then each step earliest first.
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b2).state, LibRateAuction.BID_LOAN_OPENED);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b4).state, LibRateAuction.BID_LOAN_OPENED);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b1).state, LibRateAuction.BID_STANDING);
+        (opened, done) = _settle().settleRateAuction(id, 3);
+        assertEq(opened, 2);
+        assertTrue(done);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b3).state, LibRateAuction.BID_LOAN_OPENED);
     }
 
     /// AUC-060, AUC-066: no settle before the close or from the end time.
@@ -849,12 +904,12 @@ contract RateAuctionTest is SetupTest {
         uint256 id = _open(_req());
         uint256 b = _bid(bidderA, id, WANT, 800);
         vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotSettleable.selector, id));
-        _settleBids(id, b);
+        _settleNext(id, 1);
         vm.warp(_view(id).auction.closeAt);
         _settle().closeRateAuction(id);
         vm.warp(_view(id).endAt);
         vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotSettleable.selector, id));
-        _settleBids(id, b);
+        _settleNext(id, 1);
         _settle().releaseAuctionBid(b);
         assertEq(_held(bidderA, mockERC20), 0, "a filled bid not settled by the end is released");
     }
@@ -872,9 +927,9 @@ contract RateAuctionTest is SetupTest {
             abi.encode(vm.getBlockTimestamp() - 10 minutes, windowEnd)
         );
         vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSequencerOutage.selector, windowEnd));
-        _settleBids(id, b);
+        _settleNext(id, 1);
         vm.clearMockedCalls();
-        assertEq(_settleBids(id, b), 1);
+        assertEq(_settleNext(id, 1), 1);
     }
 
     /// AUC-064: a Terms version that comes into force after the open and the
@@ -898,7 +953,41 @@ contract RateAuctionTest is SetupTest {
         vm.warp(v2At);
         assertFalse(LegalFacet(address(diamond)).isTermsCurrent(taker), "version 2 is in force");
         _settle().closeRateAuction(id);
-        assertEq(_settleBids(id, b), 1, "committed under version 1, the loan opens");
+        assertEq(_settleNext(id, 1), 1, "committed under version 1, the loan opens");
+        vm.expectRevert();
+        LegalFacet(address(diamond)).requireMayOpen(taker);
+    }
+
+    /// AUC-064, condition 5: a Terms version announced before the commit and
+    /// in force BEFORE the close holds each party to the version current
+    /// when it committed; the parties' ordinary steps ask the new one.
+    function test_settle_termsInForceBeforeCloseHeldToCommitVersion() public {
+        vm.prank(owner);
+        RateAuctionFacet(address(diamond)).setRateAuctionSettings(10_000, 100, 7 days, 6 hours, 1_000, 2);
+        vm.prank(owner);
+        LegalFacet(address(diamond)).announceTos(1, keccak256("v1"), uint64(vm.getBlockTimestamp()));
+        vm.prank(taker);
+        LegalFacet(address(diamond)).acceptTerms(1, keccak256("v1"));
+        vm.prank(bidderA);
+        LegalFacet(address(diamond)).acceptTerms(1, keccak256("v1"));
+        uint64 v2At = uint64(vm.getBlockTimestamp() + 7 days + 1);
+        vm.prank(owner);
+        LegalFacet(address(diamond)).announceTos(2, keccak256("v2"), v2At);
+        // Commit after the announcement, while version 1 is still current.
+        vm.warp(vm.getBlockTimestamp() + 6 days);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.closeAt = uint64(vm.getBlockTimestamp() + 3 days);
+        uint256 id = _open(r);
+        uint256 b = _bid(bidderA, id, WANT, 800);
+        vm.warp(v2At + 1);
+        assertFalse(LegalFacet(address(diamond)).isTermsCurrent(taker), "version 2 in force before the close");
+        assertFalse(LegalFacet(address(diamond)).isTermsCurrent(bidderA), "for both parties");
+        vm.expectRevert();
+        LegalFacet(address(diamond)).requireMayOpen(bidderA);
+        vm.warp(r.closeAt);
+        _settle().closeRateAuction(id);
+        assertEq(_settleNext(id, 1), 1, "both committed under version 1, the loan opens");
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b).state, LibRateAuction.BID_LOAN_OPENED);
         vm.expectRevert();
         LegalFacet(address(diamond)).requireMayOpen(taker);
     }
@@ -919,8 +1008,8 @@ contract RateAuctionTest is SetupTest {
         vm.warp(_view(first).auction.closeAt);
         _settle().closeRateAuction(first);
         _settle().closeRateAuction(second);
-        _settleBids(first, a1);
-        _settleBids(second, c1);
+        _settleNext(first, 1);
+        _settleNext(second, 1);
         uint256 b1 = _view(first).auction.borrowingId;
         uint256 otherLoan = RateAuctionFacet(address(diamond)).getAuctionBid(c1).loanId;
 
@@ -932,7 +1021,7 @@ contract RateAuctionTest is SetupTest {
 
         vm.prank(owner);
         BorrowingFacet(address(diamond)).setBorrowingConfig(1);
-        assertEq(_settleBids(first, a2), 1, "joins under the cap recorded at the open");
+        assertEq(_settleNext(first, 1), 1, "joins under the cap recorded at the open");
         assertEq(BorrowingFacet(address(diamond)).getBorrowingLoans(b1).length, 2);
     }
 
@@ -951,8 +1040,8 @@ contract RateAuctionTest is SetupTest {
         vm.warp(_view(first).auction.closeAt);
         _settle().closeRateAuction(first);
         _settle().closeRateAuction(second);
-        _settleBids(first, a1);
-        _settleBids(second, c1);
+        _settleNext(first, 1);
+        _settleNext(second, 1);
         uint256 b1 = _view(first).auction.borrowingId;
         uint256 otherLoan = RateAuctionFacet(address(diamond)).getAuctionBid(c1).loanId;
         vm.prank(owner);
@@ -1000,27 +1089,37 @@ contract RateAuctionTest is SetupTest {
         RiskAccessFacet(address(diamond)).requireActorMayTransact(bidderA, pair);
         vm.warp(_view(id).auction.closeAt);
         _settle().closeRateAuction(id);
-        assertEq(_settleBids(id, b), 1, "committed at level 1, the loan opens");
+        assertEq(_settleNext(id, 1), 1, "committed at level 1, the loan opens");
     }
 
-    /// AUC-056a: gas for the largest settle the cap allows: at a cap of 16
-    /// the smallest bid is 12.5% of the amount, so at most 8 loans.
-    function test_gas_settleEightLoans() public {
+    /// AUC-056a: settle gas for 1, 3 and 8 loans (8 is the largest auction
+    /// the cap allows: at a cap of 16 the smallest bid is 12.5%).
+    function test_gas_settleOneThreeEight() public {
         vm.prank(owner);
         BorrowingFacet(address(diamond)).setBorrowingConfig(16);
-        RateAuctionFacet.OpenRequest memory r = _req();
-        r.smallestBid = WANT / 8;
-        uint256 id = _open(r);
-        uint256[] memory ids = new uint256[](8);
-        for (uint256 i; i < 8; ++i) {
-            ids[i] = _bid(bidderA, id, WANT / 8, 1_000 - i * 5);
+        vm.prank(owner);
+        _settle().setRateAuctionSettleBatch(8);
+        vm.prank(owner);
+        RateAuctionFacet(address(diamond)).setRateAuctionSettings(1_000, 100, 72 hours, 6 hours, 1_000, 3);
+        uint256[3] memory sizes = [uint256(1), 3, 8];
+        string[3] memory labels = ["settleRateAuction, 1 loan", "settleRateAuction, 3 loans", "settleRateAuction, 8 loans"];
+        for (uint256 k; k < 3; ++k) {
+            uint256 n = sizes[k];
+            RateAuctionFacet.OpenRequest memory r = _req();
+            r.amountWanted = n * (WANT / 8);
+            r.leastAmount = r.amountWanted;
+            r.collateralPosted = COLL * n / 8;
+            r.smallestBid = WANT / 8;
+            uint256 id = _open(r);
+            for (uint256 i; i < n; ++i) {
+                _bid(bidderA, id, WANT / 8, 1_000 - i * 5);
+            }
+            vm.warp(_view(id).auction.closeAt);
+            _settle().closeRateAuction(id);
+            uint256 g = gasleft();
+            (uint256 opened,) = _settle().settleRateAuction(id, n);
+            emit log_named_uint(labels[k], g - gasleft());
+            assertEq(opened, n);
         }
-        vm.warp(_view(id).auction.closeAt);
-        _settle().closeRateAuction(id);
-        uint256 g = gasleft();
-        assertEq(_settle().settleRateAuction(id, ids), 8);
-        emit log_named_uint("settleRateAuction, 8 loans", g - gasleft());
-        assertEq(BorrowingFacet(address(diamond)).getBorrowingLoans(_view(id).auction.borrowingId).length, 8);
     }
 }
-

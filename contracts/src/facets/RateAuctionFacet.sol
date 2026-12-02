@@ -658,6 +658,14 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         return LibVaipakam.storageSlot().openRateAuctionsOf[borrower];
     }
 
+    /// @notice The newest auction id and the newest bid id (ids count up
+    ///         from 1, so every id up to these exists), for walks that list
+    ///         auctions without probing for the first missing id.
+    function getLastRateAuctionId() external view returns (uint256 lastAuctionId, uint256 lastBidId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return (s.lastRateAuctionId, s.lastAuctionBidId);
+    }
+
     /// @notice The ladder a highest rate makes: the step size and the number
     ///         of steps (AUC-014).
     function rateAuctionLadder(uint256 maxRateBps) external pure returns (uint16 stepBps, uint16 stepCount) {

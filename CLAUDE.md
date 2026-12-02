@@ -605,6 +605,31 @@ runs half of it on old code:
   `check-loan-start-term-writer.mjs`, pre-deploy step 1d4, refuses any other
   write. Reaches a chain by fresh deploy.
 
+- **RiskAccessFacet + LegalFacet + RiskPreviewFacet + LoanFacet + every
+  host inlining `LibOfferCreate` + RateAuctionSettleFacet — a rate auction's
+  committed party (#4132 AUC-064, AUC-065).** A party of a rate auction's
+  loan is held to the Terms version and the risk standing it had when it
+  committed (the open, the bid), and to nothing else: sanctions, pause, the
+  closing switch, the price guard, LTV, health factor, cadence and the
+  concentration cap are all asked at the settle as they stand then. The
+  exception is keyed to the commitment, not the wallet: the settle binds
+  (auction, bid) in transient storage around that one loan's parts and match
+  (`LibRateAuction.bindSettle`), so it never outlives the call, never applies
+  after the end time or to a withdrawn bid, and the same wallet's ordinary
+  steps elsewhere ask afresh. It lives in two hosts: the risk part in
+  `RiskAccessFacet.requireActorMayTransact`, which offer creation
+  (`LibOfferCreate`, inlined in OfferCreateFacet and OfferMaterializeFacet),
+  loan creation (LoanFacet) and the match gate
+  (`RiskPreviewFacet.assertMatchAllowed`) all self-call instead of inlining
+  `LibRiskAccess`; the Terms part in `LegalFacet.requireMayOpen`. A caller
+  refreshed without the host still runs the live check inline and refuses
+  every auction loan whose party changed its standing; a host refreshed
+  without the callers is never asked. The previews (`previewAccept`,
+  `previewMatch` and their risk mirrors) need no copy: the binding exists
+  only inside the settle, which no preview reaches, so outside it they and
+  the live check agree by construction. Reaches a chain by fresh deploy or
+  `RefreshAllFacetsInPlace`.
+
 - **The position state guard (#3710).** Every value-out marks the loan's
   position tokens through `LibPositionNFT` (a per-token state number, a wait
   before the token may move, an ERC-4906 refresh the core emits), and only
