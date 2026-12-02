@@ -66,10 +66,10 @@ The words credit, score, rating, trust, reputation, grade and worthiness are not
 
 ### 4.3 Where it is shown
 
-- **A borrower's request and a renter's request:** a one-line summary (loans repaid, loans closed by liquidation or default, first loan date) that opens the full record.
-- **A lender reviewing a fill, and a lender whose slot or offer was filled:** the same line for the counterparty.
+- **A borrower's request and a renter's request, only when that address has opted in (#4208):** a one-line summary (loans repaid, loans closed by liquidation or default, first loan date) that opens the full record. The setting is signed, kept with the wallet's preferences and changeable at any time. Without it the request shows nothing about history and says "not shown", never "none".
+- **A lender reviewing a fill, and a lender whose slot or offer was filled:** the same line for the counterparty, under the same opt-in.
 - **The address's own page,** with a link the owner can share.
-- **A filter in the app's request list:** "has repaid at least N loans". It is a filter on what the lender sees. It is not a condition on any offer and the chain does not enforce it.
+- **No filter on the record (owner decision 2026-12-02, #4208).** The app's request list offers no "has repaid at least N loans" filter, and no sort or ranking by the record. A filter on history is a platform score by another name. The record is a fact an address may choose to show: it appears on a request only when the address has opted in (#4208), and a lender reads it there.
 - **The public data feed:** one read per address, with the block and the derivation's version. It is the only read in the feed that takes an address. The feed has no route that lists, ranks, searches or filters addresses by their record, and every answer carries the statements of 4.2 and the number of loans it could not classify.
 
 ### 4.4 The derivation
@@ -86,7 +86,7 @@ The words credit, score, rating, trust, reputation, grade and worthiness are not
 - It cannot tell whether two addresses belong to one person.
 - It says nothing about a person's means, identity or conduct anywhere else.
 - It does not follow a person to a new address. A user who moves wallets starts an empty record.
-- It cannot be hidden by its owner, because every fact in it is already public. The app shows it only where it bears on a decision (4.3) and does not list addresses by record.
+- The record itself cannot be hidden by its owner, because every fact in it is already public: the address's own page and the feed's read by address always answer. What the owner chooses (#4208) is only whether the summary is shown beside their own request. The app does not list addresses by record.
 
 ## 6. Tests
 
@@ -98,6 +98,7 @@ The words credit, score, rating, trust, reputation, grade and worthiness are not
 6. An address with no history returns an empty record with the statement of 4.2, never an error and never a zero score.
 7. The feed's read carries the block and the version, and returns nothing the app keeps privately for a wallet.
 8. No view of the record shows a combined number, a rank or a colour.
+9. A request from an address that has not opted in shows "not shown" and makes no summary read; turning the setting on shows the line and turning it off removes it; the lookup by address answers in both states; the request list has no filter, sort or rank by the record.
 
 ## 7. Alternatives considered
 
@@ -105,7 +106,7 @@ The words credit, score, rating, trust, reputation, grade and worthiness are not
 2. **A token or badge that cannot be transferred.** It turns a count into an object people collect and display, and it invites the reading that the platform vouches for its holder. Rejected.
 3. **One score.** Easy to read and easy to misread. A score decides how the facts are weighed, on the reader's behalf, and it reads as an assessment of a person. Rejected.
 4. **Bring in a history from outside the platform.** The platform cannot check it, and it ties an address to an identity. Rejected.
-5. **Let the owner switch their record off.** The facts stay public and anyone can count them, so the switch would promise a privacy it cannot give. Rejected in favour of showing the record only where it bears on a decision.
+5. **Let the owner switch their record off.** The facts stay public and anyone can count them, so the switch would promise a privacy it cannot give. Rejected. The opt-in of #4208 is a different thing: it governs only the display beside the owner's own request, and the app says so; the lookup by address stays public.
 6. **Do nothing.** Lenders who care will count for themselves, each in their own way, and some will publish scores. A plain, stated count from the platform is the better starting point.
 
 ## 8. Recommendation
@@ -118,4 +119,4 @@ Build the record in the indexer and the app, as a count of facts with its limits
 2. Whether the one-line summary on a request is read with the request or fetched after it.
 3. How far back the numeraire value beside a total can be stated from prices the indexer already holds.
 
-Settled on 2026-11-19: item 1, fees paid (4.4) and the repayment's timing (`lateFeeFrom`, 4.4); item 2, the one-line summary is its own cached read made after the request, a request never waits on it or is hidden for it, and a line that could not be read says so; item 3, no money value (4.1).
+Settled on 2026-11-19: item 1, fees paid (4.4) and the repayment's timing (`lateFeeFrom`, 4.4); item 2, the one-line summary is its own cached read made after the request, and since #4208 only for an address that has opted in (an address that has not shows "not shown" and no read is made); a request never waits on it or is hidden for it, and a line that could not be read says so; item 3, no money value (4.1).
