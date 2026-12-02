@@ -1278,6 +1278,51 @@
     "SourceNeedsHolder": {
       "actor": "user",
       "message": "Only the position holder can sell through this buyer."
+    },
+    "OutflowLimitUnset": {
+      "actor": "operator",
+      "message": "The platform names no withdrawal limit settings, so withdrawals are refused rather than paid without a limit. The operator must name the settings in the protocol registry. Nothing moved."
+    },
+    "OutflowWaitsForPrice": {
+      "actor": "user",
+      "message": "This queued withdrawal waits until the asset's price is vouched for again; it is never valued at zero. Send the release again later. Nothing moved, and the withdrawal stays queued."
+    },
+    "OutflowWaitsForNumeraire": {
+      "actor": "operator",
+      "message": "The withdrawal limit settings are in another unit of account than the platform's, so valued withdrawals wait until they are set again. The withdrawal stays queued and nothing moved."
+    },
+    "OutflowRoomEmpty": {
+      "actor": "user",
+      "message": "The withdrawal limit has no room left for this asset now, in this vault or across all vaults. The room refills over time; send the release again later. The withdrawal stays queued with its place and nothing moved."
+    },
+    "OutflowLimitOnlyDiamondInternal": {
+      "actor": "nobody",
+      "message": "A step of the withdrawal limit that only the platform itself may call was called from outside. This is a fault in the caller, not in your account. Nothing changed.",
+      "internal": true
+    },
+    "LimitOutOfBounds": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting is outside its coded floor and ceiling, which the error states. Nothing changed."
+    },
+    "PlatformRoomBelowVaultRooms": {
+      "actor": "operator",
+      "message": "The room for all vaults together must be at least two vault rooms, so one vault can never use the whole line. Nothing changed."
+    },
+    "LimitUnchanged": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting already has this value. Nothing changed."
+    },
+    "LimitChangePending": {
+      "actor": "operator",
+      "message": "A loosening of this withdrawal limit setting is already waiting; apply or cancel it first. Nothing changed."
+    },
+    "NoLimitChange": {
+      "actor": "operator",
+      "message": "No change of this withdrawal limit setting is waiting. Nothing changed."
+    },
+    "LimitChangeTooEarly": {
+      "actor": "user",
+      "message": "This loosening of the withdrawal limit cannot apply before the time the error states. Nothing changed."
     }
   }
 }

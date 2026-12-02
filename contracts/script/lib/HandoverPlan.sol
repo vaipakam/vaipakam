@@ -156,7 +156,7 @@ library HandoverPlan {
     }
 
     /// @notice How many slots {_slotSpec} defines.
-    uint256 internal constant SLOT_COUNT = 17;
+    uint256 internal constant SLOT_COUNT = 18;
     /// @dev The reward messenger's slot, whose artifact key has a legacy
     ///      fallback (`rewardOApp`).
     uint256 private constant REWARD_MESSENGER_SLOT = 3;
@@ -230,6 +230,9 @@ library HandoverPlan {
     ///          under its delay; its guardian may only mute a source. Not
     ///          installed on a chain that declares it so (#3824: mainnet at
     ///          launch).
+    ///        - #3206 `outflowLimitConfig`: its owner sets the withdrawal
+    ///          limit (a loosening waits its own delay); its guardian may
+    ///          cancel a loosening.
     ///        - Deploy step 4 `collateralListingExecutor`: no guardian; its
     ///          owner upgrades it and edits its conduit list.
     ///      Every one of them moves to the Timelock.
@@ -258,6 +261,9 @@ library HandoverPlan {
         // guardian. Required everywhere, so a chain the deploy left without
         // one fails the gate.
         if (i == 15) return ("collateralListingExecutor", OwnableKind.OpenZeppelin, SlotScope.Everywhere, false);
+        // #3206: the withdrawal limit settings. Its owner tightens at once and
+        // loosens under its own delay; its guardian may cancel a loosening.
+        if (i == 16) return ("outflowLimitConfig", OwnableKind.OpenZeppelin, SlotScope.Everywhere, true);
         // Canonical VPFI only: on a mirror the local ERC-20 IS `vpfiMirror`.
         return ("vpfiToken", OwnableKind.OpenZeppelin, SlotScope.CanonicalToken, true);
     }

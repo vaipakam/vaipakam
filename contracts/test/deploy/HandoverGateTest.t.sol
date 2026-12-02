@@ -606,25 +606,26 @@ contract HandoverGateTest is Test {
     function test_PlanListsRequiredSlotsOnAnEmptyArtifact() public {
         vm.chainId(421614); // a mirror
         HandoverPlan.Target[] memory m = HandoverPlan.read("{}");
-        assertEq(m.length, 14, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard + rate reference + listing executor");
+        assertEq(m.length, 15, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard + rate reference + listing executor + withdrawal limit settings");
         for (uint256 i; i < m.length; ++i) {
             assertTrue(m[i].required && m[i].addr == address(0), "every listed slot is a required gap");
         }
         vm.chainId(84532); // canonical
         HandoverPlan.Target[] memory c = HandoverPlan.read("{}");
-        assertEq(c.length, 14, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, rate reference, listing executor, token");
+        assertEq(c.length, 15, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, rate reference, listing executor, withdrawal limit settings, token");
     }
 
     /// @notice #3824 — a chain that declares the platform token and the rate
     ///         reference not installed needs none of their slots: only the
-    ///         six governed contracts every chain carries are required
-    ///         (deploy step 4 added the collateral listing executor).
+    ///         seven governed contracts every chain carries are required
+    ///         (deploy step 4 added the collateral listing executor, #3206
+    ///         the withdrawal limit settings).
     function test_PlanOmitsDeclaredNotInstalledSlots() public {
         string memory declared = '{"notInstalled":["platform-token-and-transport","rate-reference"]}';
         vm.chainId(421614); // a mirror
-        assertEq(HandoverPlan.read(declared).length, 6, "mirror: feed registry, vault beacon, position NFT, protocol registry, price guard, listing executor");
+        assertEq(HandoverPlan.read(declared).length, 7, "mirror: feed registry, vault beacon, position NFT, protocol registry, price guard, listing executor, withdrawal limit settings");
         vm.chainId(84532); // canonical
-        assertEq(HandoverPlan.read(declared).length, 6, "canonical: the same six");
+        assertEq(HandoverPlan.read(declared).length, 7, "canonical: the same seven");
     }
 
     /// @notice #2880 — the handover rotates the feed registry's veto from the

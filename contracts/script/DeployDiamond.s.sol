@@ -89,6 +89,9 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {OutflowLimitConfig} from "../src/governance/OutflowLimitConfig.sol";
+import {IOutflowLimitConfig} from "../src/interfaces/IOutflowLimitConfig.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -207,6 +210,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
     address public priceGuard;
     /// @notice #3337 part 1 — the RateReference built with the registry.
     address public rateReference;
+    /// @notice #3206 — the withdrawal limit settings the registry names.
+    address public outflowLimitConfig;
     address public feedRegistry;
     bool internal feedRegistryCreated;
     /// @dev #3272 — the inputs {setPriceGuardInputs} names.
@@ -687,6 +692,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         PositionWorthFacet positionWorthFacet = PositionWorthFacet(ArtifactDeploy.deploy(type(PositionWorthFacet).name));
         FallbackMatchLegFacet fallbackMatchLegFacet =
             FallbackMatchLegFacet(ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name));
+        // #3206 — the withdrawal limit's host.
+        OutflowLimitFacet outflowLimitFacet = OutflowLimitFacet(ArtifactDeploy.deploy(type(OutflowLimitFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -761,7 +768,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -932,6 +939,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3667 part D — the one public read of a position's worth.
         cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
         cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        // #3206 — the withdrawal limit's host.
+        cuts[153] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1610,6 +1619,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
             Deployments.writeRateReference(rateReference);
             Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
         }
+        Deployments.writeOutflowLimitConfig(outflowLimitConfig);
         if (feedRegistryCreated) Deployments.writeFeedRegistry(feedRegistry);
         Deployments.writeTreasury(treasury);
         Deployments.writeAdmin(admin);
@@ -1742,6 +1752,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("lenderSideFacet", address(lenderSideFacet));
         Deployments.writeFacet("positionWorthFacet", address(positionWorthFacet));
         Deployments.writeFacet("fallbackMatchLegFacet", address(fallbackMatchLegFacet));
+        Deployments.writeFacet("outflowLimitFacet", address(outflowLimitFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -1977,10 +1988,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         if (withRateReference) _deployRateReference(admin);
         // #3569 — the treasury is not a registry pointer: it is the vault
         // code's immutable TREASURY, written nowhere else.
-        bytes32[] memory keys = new bytes32[](withRateReference ? 2 : 1);
+        _deployOutflowLimitConfig(admin);
+        bytes32[] memory keys = new bytes32[](withRateReference ? 3 : 2);
         address[] memory values = new address[](keys.length);
         keys[0] = RegistryKeys.PRICE_GUARD;
         values[0] = priceGuard;
+        // #3206 — OUTFLOW_LIMIT: the withdrawal limit settings. Every
+        // Withdraw, release and escape reads them; a registry that named
+        // none would refuse withdrawals.
+        keys[keys.length - 1] = RegistryKeys.OUTFLOW_LIMIT;
+        values[keys.length - 1] = outflowLimitConfig;
         if (withRateReference) {
             // #3337 part 1 — RATE_REFERENCE: the rate reference the Diamond
             // reads for market-linked rate limits and the warning band. Born
@@ -2006,6 +2023,33 @@ contract DeployDiamond is Script, ArtifactRootBase {
         require(
             IProtocolRegistryReader(protocolRegistry).requirePointer(RegistryKeys.PRICE_GUARD) == priceGuard,
             "DeployDiamond: the protocol registry does not name the price guard"
+        );
+    }
+
+    /// @dev #3206 — the withdrawal limit settings, owned and guarded by the
+    ///      admin until the handover moves the owner to the Timelock and the
+    ///      guardian to the Pauser Safe. The first values are the
+    ///      owner's numbers (2026-12-02): a $1,000 threshold over 24 hours,
+    ///      a 24-hour wait, $250,000 of room per vault per asset, 20 NFTs per
+    ///      vault, and per asset for all vaults $500,000 on a production chain
+    ///      (the mainnet launch line) or $2,000,000 on a testnet, each
+    ///      refilling over 24 hours, in the price guard's unit of account.
+    function _deployOutflowLimitConfig(address admin) internal {
+        IOutflowLimitConfig.Limits memory l = IOutflowLimitConfig.Limits({
+            threshold: 1_000e18,
+            delay: 24 hours,
+            vaultCap: 250_000e18,
+            vaultRefill: 24 hours,
+            platformCap: Deployments.requiresProductionGovernance() ? 500_000e18 : 2_000_000e18,
+            platformRefill: 24 hours,
+            nftCap: 20,
+            nftRefill: 24 hours,
+            numeraire: PriceGuard(priceGuard).NUMERAIRE_SYMBOL()
+        });
+        outflowLimitConfig = ArtifactDeploy.deploy(type(OutflowLimitConfig).name, abi.encode(admin, admin, l));
+        require(
+            OutflowLimitConfig(outflowLimitConfig).limits().numeraire == l.numeraire,
+            "DeployDiamond: the withdrawal limit settings do not read back"
         );
     }
 
@@ -2753,6 +2797,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `FallbackMatchLegFacet` — the fallback record's
     ///      side of an internal match leg on a FallbackPending loan, split off
     ///      RiskMatchLiquidationFacet for EIP-170. Diamond-internal.
+    /// @dev Selectors for `OutflowLimitFacet` (#3206) — the withdrawal
+    ///      limit's two Diamond-internal entries and its five reads.
+    function _getOutflowLimitSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = OutflowLimitFacet.limitWithdraw.selector;
+        s[1] = OutflowLimitFacet.limitRelease.selector;
+        s[2] = OutflowLimitFacet.outflowLimits.selector;
+        s[3] = OutflowLimitFacet.withdrawRoom.selector;
+        s[4] = OutflowLimitFacet.vaultWithdrawRoom.selector;
+        s[5] = OutflowLimitFacet.withdrawWindow.selector;
+        s[6] = OutflowLimitFacet.wouldWait.selector;
+    }
+
+    /// @dev Selectors for `FallbackMatchLegFacet` (see above).
     function _getFallbackMatchLegSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = FallbackMatchLegFacet.settleMatchLeg.selector;

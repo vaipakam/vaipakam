@@ -473,6 +473,10 @@
       "class": "user",
       "why": "the owner or the guardian applies a secondary-source removal it proposed once the fixed 48-hour wait has passed; a removal nobody executes leaves the source muted, still able to refuse a price"
     },
+    "OutflowLimitConfig.execute(uint8)": {
+      "class": "user",
+      "why": "governance applies a loosening of the withdrawal limit it proposed through the Timelock once the settings' own delay has passed; a change nobody executes leaves the current, tighter setting in place"
+    },
     "ProtocolRegistry.executeAdd(bytes32,address)": {
       "class": "user",
       "why": "governance applies a change it proposed through the Timelock once the registry's own delay has passed; a change nobody executes leaves the current entry in place"

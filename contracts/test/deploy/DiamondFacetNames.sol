@@ -176,7 +176,8 @@ abstract contract DiamondFacetNames {
     ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
     ///      side of an internal match leg, split off
     ///      RiskMatchLiquidationFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[153] memory) {
+    ///      153 → 154 with `OutflowLimitFacet` (#3206, the withdrawal limit).
+    function cutFacetNames() internal pure returns (string[154] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -511,7 +512,9 @@ abstract contract DiamondFacetNames {
             // #3843 — backstop Role B governance, split off BackstopFacet.
             "BackstopAbsorbFacet",
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
-            "IntentPreviewFacet"
+            "IntentPreviewFacet",
+            // #3206 — the withdrawal limit's host.
+            "OutflowLimitFacet"
         ];
     }
 }
