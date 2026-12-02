@@ -69,7 +69,7 @@ The words credit, score, rating, trust, reputation, grade and worthiness are not
 - **A borrower's request and a renter's request:** a one-line summary (loans repaid, loans closed by liquidation or default, first loan date) that opens the full record.
 - **A lender reviewing a fill, and a lender whose slot or offer was filled:** the same line for the counterparty.
 - **The address's own page,** with a link the owner can share.
-- **A filter in the app's request list:** "has repaid at least N loans". It is a filter on what the lender sees. It is not a condition on any offer and the chain does not enforce it.
+- **No filter on the record (owner decision 2026-12-02, #4208).** The app's request list offers no "has repaid at least N loans" filter, and no sort or ranking by the record. A filter on history is a platform score by another name. The record is a fact an address may choose to show: it appears on a request only when the address has opted in (#4208), and a lender reads it there.
 - **The public data feed:** one read per address, with the block and the derivation's version. It is the only read in the feed that takes an address. The feed has no route that lists, ranks, searches or filters addresses by their record, and every answer carries the statements of 4.2 and the number of loans it could not classify.
 
 ### 4.4 The derivation

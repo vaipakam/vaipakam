@@ -20,7 +20,12 @@ open questions are in §11. This design builds on #3204
 3. The caps live in **each vault's own storage**, enforced by the vault (the
    independent second line); the Diamond's check is the first line.
 4. A **protocol-wide brake** per asset per window, over outflows from vaults
-   and the Diamond, calls the existing auto-pause when exceeded.
+   and the Diamond. **Changed by the owner on 2026-12-02 (#4189):** an outflow
+   past the line **waits first**. It is held in the queue and released as the
+   room returns, and the brake itself calls no pause. A pause follows only if
+   the pressure persists, as one of the pause watcher's signals (#4190). The
+   decision of 2026-11-06 had the brake call the auto-pause at once; that let
+   one large withdrawal stop everyone.
 
 ## 2. What exists today
 
@@ -196,21 +201,22 @@ wallet only at the cap's rate, and above the threshold only after the delay. A
 **vault-code flaw** reached through the Diamond is still bounded by the
 Diamond's buckets.
 
-**The brake trips without reverting**, since a revert would roll back its own
-pause. When an outflow would take a brake bucket below zero,
-`LibOutflowLimiter` calls a new non-reverting `LibPausable.tryAutoPause` (the
-configured duration, reason "outflow brake"), and then:
-- an owner outflow is **held, not refused**: it becomes a queued vault row with
-  the full delay, as protected mode holds payouts today;
+**The brake holds, it does not pause (owner decision 2026-12-02, #4189).**
+When an outflow would take a brake bucket below zero, `LibOutflowLimiter`
+calls no pause and does not revert:
+- an owner outflow is **held, not refused**: it becomes a queued vault row,
+  as protected mode holds payouts today, and can be released once the bucket
+  has refilled enough to cover it. The pause wallet may release it early after
+  a look;
 - a Diamond push to a wallet is credited to the recipient's vault (the existing
   `creditIfProtected` path), and a treasury push is accrued at the Diamond;
-- treasury and incentive classes complete; the pause binds from the next
-  transaction.
+- treasury and incentive classes complete.
 
-During the cooldown, `tryAutoPause` reports no pause and the brake still holds.
-A drained bucket keeps holding owner outflows after the 30-minute window until
-it refills. This meets the card's "pauses in the same transaction and is
-refused" without a revert undoing the pause.
+A drained bucket keeps holding owner outflows until it refills. The brake emits
+an event each time it holds an outflow. Sustained holding on one asset is a
+signal the pause watcher reads (#4190), and the bounded auto-pause is the
+watcher's step, not the brake's. Repayments, settlements, claims into a vault
+and liquidation proceeds are never held, at any volume.
 
 ## 8. The large-withdrawal delay: queue, cancel by lock, release
 
