@@ -24,9 +24,8 @@ import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute }
 import { SAFE_ABI } from '../../chain/passkey/published';
 import { prepareOperation, signOperation, type OperationDraft, type OperationSigners } from '../../chain/passkey/operation';
 import { accountAddress, planOwners, type AccountPlan, type AddedOwner } from '../../chain/passkey/safeSetup';
-import { operationStatus } from '../../chain/passkey/tracker';
-import { readVault } from '../offers/reads';
-import { readRecovery } from '../protection/recovery';
+import { operationStatus, type SentOperation } from '../../chain/passkey/tracker';
+import { readRecovery, readVaultOf } from '../protection/recoveryState';
 import { passkeyControls } from './setup';
 
 type Address = `0x${string}`;
@@ -101,9 +100,9 @@ export async function ownerRefusal(
   if (plan.second !== null && candidate.toLowerCase() === plan.second.toLowerCase()) return 'already-owner';
   try {
     if (!isKeyWallet(await c.getCode({ address: candidate }))) return 'contract';
-    const vault = await readVault(c as PublicClient, args.diamond, account);
+    const vault = await readVaultOf(c, args.diamond, account);
     if (vault.toLowerCase() !== zeroAddress) {
-      const r = await readRecovery(c as PublicClient, vault);
+      const r = await readRecovery(c, vault);
       const hit = (a: Address | null) => a !== null && a.toLowerCase() === candidate.toLowerCase();
       if (hit(r.inForce) || hit(r.pending)) return 'recovery';
     }
@@ -150,6 +149,9 @@ export async function runOwnerChange(args: {
   signers: OperationSigners;
   routes: readonly BundlerRoute[];
   selfSend: (req: { to: Address; data: Hex; hash: Hex }) => Promise<void>;
+  /** Told the operation once it is signed, before it is sent, so the
+   *  account's next step waits for it (`withOperationSlot`). */
+  markSent?: (hash: Hex, op: SentOperation) => void;
   pause?: () => Promise<void>;
 }): Promise<OwnerChangeOutcome> {
   const { client, chainId, plan, draft } = args;
@@ -158,6 +160,8 @@ export async function runOwnerChange(args: {
   const fromBlock = await client.getBlockNumber();
   const signed = await signOperation(draft, args.signers);
   const hash = userOperationHash(chainId, signed);
+  const sent: SentOperation = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
+  args.markSent?.(hash, sent);
   let relayed = false;
   if (args.routes.length > 0) {
     try {
@@ -169,7 +173,6 @@ export async function runOwnerChange(args: {
   }
   if (!relayed) await args.selfSend({ hash, ...handleOpsRequest(signed, account) });
   const pause = args.pause ?? (() => new Promise<void>((r) => setTimeout(r, 4_000)));
-  const sent = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
   for (;;) {
     const s = await operationStatus(client, hash, sent);
     if (s.kind === 'expired') return { kind: 'failed', reason: 'expired' };

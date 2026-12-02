@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem';
 import { bundlerRoutes } from './bundler';
 import { NoConfirmation } from './confirm';
+import { withOperationSlot } from './slot';
 import { createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SAFE_ABI, SHARED_SIGNER_ABI } from './published';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -352,5 +353,23 @@ describe('who may be added as an owner (W3, W4)', () => {
   it('refuses when the chain cannot be read', async () => {
     const down = { getCode: async () => '0x' as Hex, readContract: async () => { throw new Error('rpc down'); } };
     expect(await ownerRefusal(down as never, { candidate: B, account: A, plan, diamond: DIAMOND })).toBe('unreadable');
+  });
+});
+
+describe('one operation at a time per account, across paths (#4217)', () => {
+  const quiet = { getBlock: async () => ({ number: 10n, timestamp: 100n }), getLogs: async () => [] };
+  it('refuses a second step while one is being confirmed', async () => {
+    let release = () => {};
+    const first = withOperationSlot(ME, () => quiet as never, () => new Promise<void>((r) => (release = r)));
+    await expect(withOperationSlot(ME, () => quiet as never, async () => 'second')).rejects.toThrow(PasskeyRefusal);
+    release();
+    await first;
+  });
+  it('refuses the next step while the last one sent is neither on chain nor ended, and lets it through after', async () => {
+    const acct: `0x${string}` = '0x6666666666666666666666666666666666666666';
+    await withOperationSlot(acct, () => quiet as never, async (sent) => sent(`0x${'aa'.repeat(32)}`, { chainId: 1, account: acct, validUntil: 200, fromBlock: 1n }));
+    await expect(withOperationSlot(acct, () => quiet as never, async () => 'next')).rejects.toThrow(/not on chain yet/);
+    const later = { getBlock: async () => ({ number: 20n, timestamp: 300n }), getLogs: async () => [] };
+    expect(await withOperationSlot(acct, () => later as never, async () => 'next')).toBe('next');
   });
 });

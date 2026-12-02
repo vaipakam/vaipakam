@@ -6,6 +6,7 @@ import { bundlerRoutes } from '../../chain/passkey/bundler';
 import { confirmer } from '../../chain/passkey/confirm';
 import { assertPasskey } from '../../chain/passkey/credential';
 import { PASSKEY_CONNECTOR_ID } from '../../chain/passkey/id';
+import { withOperationSlot } from '../../chain/passkey/slot';
 import type { AddedOwner } from '../../chain/passkey/safeSetup';
 import { addedOn, planOf, readRecord, withAdded, writeRecord } from '../../chain/passkey/store';
 import { SUPPORTED_CHAINS, type SupportedChain } from '../../chain/chains';
@@ -158,22 +159,30 @@ export function AddOwner() {
       // W1: the one call, shown before the passkey is asked (C5).
       const change: AddedOwner = { owner, threshold };
       const routes = bundlerRoutes(id, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(id));
-      const draft = await ownerChangeDraft(c, { chainId: id, plan, change, routes });
-      if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null }))) {
+      // The account's one operation slot, shared with the connector's steps:
+      // the change waits for any step still pending, and the next step waits
+      // for the change (they would carry the same nonce).
+      const clientOf = (cid: number) => getPublicClient(config, { chainId: cid }) as PublicClient;
+      const outcome = await withOperationSlot(account, clientOf, async (markSent) => {
+        const draft = await ownerChangeDraft(c, { chainId: id, plan, change, routes });
+        if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null }))) return null;
+        if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
+        return runOwnerChange({
+          client: c,
+          chainId: id,
+          plan,
+          change,
+          draft,
+          routes,
+          signers: { passkey: async (h) => (await assertPasskey(h, current.credentialId)).signature, second: null },
+          selfSend: (req) => confirmer().selfSend({ chainId: id, ...req }),
+          markSent,
+        });
+      });
+      if (outcome === null) {
         setRow(id, { kind: 'ready' });
         return;
       }
-      if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
-      const outcome = await runOwnerChange({
-        client: c,
-        chainId: id,
-        plan,
-        change,
-        draft,
-        routes,
-        signers: { passkey: async (h) => (await assertPasskey(h, current.credentialId)).signature, second: null },
-        selfSend: (req) => confirmer().selfSend({ chainId: id, ...req }),
-      });
       if (outcome.kind === 'refused') throw new Error(format('passkey.refused', { why: outcome.refusal.why }));
       if (outcome.kind === 'failed') throw new Error(text(outcome.reason === 'expired' ? 'passkey.expired' : 'passkey.callFailed'));
       // W7: read back and passed; only now does the device record change.
