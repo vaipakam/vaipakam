@@ -75,7 +75,9 @@ contract PositionWorthFacet {
     ///                         a principal surplus held for the holder.
     /// @param sellerClaimsAhead Lender: what earlier platform sellers of the
     ///                         position are owed out of its interest, paid
-    ///                         before the holder.
+    ///                         before the holder: their share of a recorded
+    ///                         terminal claim, else the gross interest their
+    ///                         open claims are owed now.
     /// @param advanceOpen      Lender: an advance against the position is
     ///                         open (#3760). The token cannot move while it is.
     /// @param advanceOwed      What the advance is owed now, paid ahead of the
@@ -201,6 +203,10 @@ contract PositionWorthFacet {
         if (recorded) {
             w.claimableNow = LibInterestLedger.holderClaimAmount(s, w.loanId);
             w.sellerClaimsAhead = row.amount - w.claimableNow;
+        } else {
+            // Before a terminal row: the open seller claims as they stand,
+            // which every later interest payment pays before the holder.
+            w.sellerClaimsAhead = LibInterestLedger.sellersPart(s, w.loanId, type(uint256).max);
         }
         if (s.advances[w.loanId].open) {
             (LibVaipakam.Advance memory a, uint256 interestNow) = LenderSideFacet(address(this)).getAdvance(w.loanId);

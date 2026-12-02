@@ -17,6 +17,7 @@ import {InstantTakeoverFacet} from "../src/facets/InstantTakeoverFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAdvance} from "../src/libraries/LibAdvance.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
@@ -68,6 +69,26 @@ contract LenderSideHarnessFacet {
     /// @dev The loan's terms allow a part repayment.
     function harnessAllowPartial(uint256 loanId) external {
         LibVaipakam.storageSlot().loans[loanId].allowsPartialRepay = true;
+    }
+
+    /// @dev Reserve `amount` of `asset` in the stored lender's vault for the
+    ///      holder's claim, as a VPFI slice's delivery does.
+    function harnessReserveProceeds(uint256 loanId, address asset, uint256 amount) external {
+        LibEncumbrance.encumberLenderProceeds(
+            loanId, LibVaipakam.storageSlot().loans[loanId].lender, asset, amount
+        );
+    }
+
+    /// @dev The holder's reservation on `loanId`'s proceeds.
+    function harnessReserved(uint256 loanId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().lenderProceedsEncumbered[loanId];
+    }
+
+    /// @dev An open seller claim on `loanId`, as a sale records one.
+    function harnessSellerClaim(uint256 loanId, address seller, uint256 grossOwed) external {
+        LibVaipakam.storageSlot().sellerInterestClaims[loanId].push(
+            LibVaipakam.SellerInterestClaim({seller: seller, grossOwed: grossOwed})
+        );
     }
 }
 
@@ -488,12 +509,15 @@ contract LenderAdvanceTest is InstantMarketBase {
 
     function _harness() internal {
         LenderSideHarnessFacet h = new LenderSideHarnessFacet();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](8);
         sel[0] = h.harnessRowInKind.selector;
         sel[1] = h.harnessSetFinalAmount.selector;
         sel[2] = h.harnessSettleInKind.selector;
         sel[3] = h.harnessParkLeg.selector;
         sel[4] = h.harnessAllowPartial.selector;
+        sel[5] = h.harnessReserveProceeds.selector;
+        sel[6] = h.harnessReserved.selector;
+        sel[7] = h.harnessSellerClaim.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(h), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel});
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
@@ -547,6 +571,25 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.inKindInterest, interest * 2, "the interest part, interest first");
         assertEq(kept, 2000 ether - owed * 2, "the holder keeps the rest");
         assertEq(a.shortfall, 0, "nothing short");
+    }
+
+    /// @dev W4 review (LenderCashOutDesign §6.4) — where the delivered slice
+    ///      was reserved whole for the holder (VPFI), the advance's part
+    ///      leaves that reservation as it takes its own lien: the holder's
+    ///      reservation is what the holder keeps, so the slot owner's payout
+    ///      never waits on the holder's claim.
+    function test_inKindSplitTakesTheAdvancePartOutOfTheHoldersReservation() public {
+        _open();
+        _take(300 ether);
+        _fallback(2, 1, 2000 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessReserveProceeds(loanId, mockCollateralERC20, 2000 ether);
+        uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertGt(a.inKindSetAside, 0, "the advance took its part");
+        assertEq(
+            LenderSideHarnessFacet(address(diamond)).harnessReserved(loanId), kept, "the holder's part stays reserved"
+        );
+        assertEq(kept + a.inKindSetAside, 2000 ether, "one reservation per unit");
     }
 
     /// @dev With no price the advance takes the whole slice.
@@ -820,6 +863,18 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertFalse(b.isLender, "borrower side");
         assertEq(b.holder, taker, "borrower holder");
         assertEq(b.owedNow, w.owedNow, "one figure for both sides");
+    }
+
+    /// @dev W4 review — before any terminal row, the open seller claims a
+    ///      sale left are stated as owed ahead of the holder.
+    function test_positionWorthStatesOpenSellerClaimsOnAnActiveLoan() public {
+        _open();
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessSellerClaim(loanId, makeAddr("seller1"), 7 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessSellerClaim(loanId, makeAddr("seller2"), 5 ether);
+        PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
+        assertEq(w.sellerClaimsAhead, 12 ether, "the open claims, ahead of the holder");
+        assertEq(w.claimableNow, 0, "nothing claimable yet");
     }
 
     /// @dev A price the platform cannot read is unknown, never a guess.

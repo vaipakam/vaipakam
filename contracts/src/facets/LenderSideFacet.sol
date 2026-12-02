@@ -422,6 +422,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         } else {
             _holdElsewhere(s, loanId, a, vault, part, ip);
         }
+        _leaveHolderReservation(loanId, loan, vault, asset, part);
         LibEncumbrance.lienAdvanceSetAside(vault, asset, part);
         // Record a flag seen now, so the set-aside stays held for a flagged
         // slot owner through a later oracle outage (never reverts).
@@ -510,7 +511,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             // its worth cannot be stated, so no shortfall is stated and the
             // interest part is in proportion to what was owed.
             uint256 owed = a.interestOwed + a.principalOwed;
-            _setAsideInKind(loan, a, asset, slice, owed == 0 ? 0 : Math.mulDiv(slice, a.interestOwed, owed));
+            _setAsideInKind(loanId, loan, a, asset, slice, owed == 0 ? 0 : Math.mulDiv(slice, a.interestOwed, owed));
             emit AdvanceInKindSplit(loanId, asset, slice, slice, a.inKindInterest, false);
             a.interestPaid += a.interestOwed;
             if (a.principalOwed != 0) _slot(loan, a, a.principalOwed, 0);
@@ -529,7 +530,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         uint256 ic = covered < a.interestOwed ? covered : a.interestOwed;
         uint256 icInKind = Math.mulDiv(ic, num, den);
         if (icInKind > toAdvance) icInKind = toAdvance;
-        _setAsideInKind(loan, a, asset, toAdvance, icInKind);
+        _setAsideInKind(loanId, loan, a, asset, toAdvance, icInKind);
         emit AdvanceInKindSplit(loanId, asset, slice, toAdvance, a.inKindInterest, true);
         uint256 pc = covered - ic;
         if (pc > a.principalOwed) pc = a.principalOwed;
@@ -540,9 +541,30 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         _close(s, loanId, a, true);
     }
 
+    /// @dev The advance's part of an arrival is the slot owner's, not the
+    ///      holder's: where the arrival was already reserved for the
+    ///      holder's claim (VPFI, which has a user-facing exit from the
+    ///      vault, #592), that part leaves the holder's reservation as it
+    ///      takes the advance's own lien, so the vault holds it under one
+    ///      reservation only. Otherwise the slot owner's payout could not
+    ///      withdraw it until the holder claimed, and a flagged holder could
+    ///      hold it there for good (LenderCashOutDesign §6.4). A no-op when
+    ///      nothing is reserved in `asset`, or the money is not in the
+    ///      stored lender's vault.
+    function _leaveHolderReservation(
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        address vault,
+        address asset,
+        uint256 part
+    ) private {
+        if (vault == loan.lender) LibEncumbrance.reduceLenderProceeds(loanId, vault, asset, part);
+    }
+
     /// @dev Set `toAdvance` of the collateral aside for the slot owner,
     ///      `interestPart` of it standing for interest.
     function _setAsideInKind(
+        uint256 loanId,
         LibVaipakam.Loan storage loan,
         LibVaipakam.Advance storage a,
         address asset,
@@ -552,6 +574,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         a.inKindInterest += interestPart;
         a.inKindSetAside += toAdvance;
         if (a.setAside == 0 && a.inKindSetAside == toAdvance) a.custody = loan.lender;
+        _leaveHolderReservation(loanId, loan, loan.lender, asset, toAdvance);
         LibEncumbrance.lienAdvanceSetAside(loan.lender, asset, toAdvance);
         LibSanctionedLock.mustFreezeParty(LibVaipakam.storageSlot(), a.slotOwner);
     }
