@@ -7,7 +7,7 @@
 ## 1. What was approved
 
 1. **The refactor's order of goals:** security, then a simple structure that reads well, then gas where it costs no clarity. Written into `RefactorRulesDesign.md`.
-2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with its early exits, NFT rentals and the safety features, on top-tier assets only, in one review. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them.
+2. **A phase 1 audit scope:** everything one lender and one borrower need for a complete loan on top-tier pairs, with its early exits, NFT rentals and the safety features, on top-tier assets only, in one review. Everything of the token follows as phase 2, in one review: hold discounts, recycling, fees paid in the token and the reward programme. Later features are left out of the deployed contracts, not switched off inside them. _Amended 2026-12-02 (owner decision): the two reviews are two passes of one engagement with one firm (section 7.1)._
 3. **A change table with locking in steps:** everything that can change is listed once, in one of four classes, and the audit checks that nothing can change by a route the table does not list. The lending logic launches replaceable under a long published wait and is locked later by one-way steps that are already in the audited code.
 4. **An audit pack** readable in ten minutes.
 
@@ -300,7 +300,10 @@ Estimates on 2026-11-30, each with what it depends on. They are estimates and no
 | The baseline tag before the refactor | early to mid February 2027 | Every wave of the November batch merged, every feature of the list below built and merged, the fresh testnet deploy and its rehearsal passing |
 | The end of the refactor (phase 1) | late April to mid May 2027 | About 62,000 lines rebuilt in a new structure under the differential run against the tag; no feature is built in it |
 | The freeze | about late May 2027 | The coverage pass and the register's tag rows closed on the refactored code |
-| The start of the review of phase 1 | about mid June 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
+| The start of the review of phase 1 (the first pass) | about mid June 2027 | The firm's calendar; phase 2 is rebuilt after phase 1 and does not hold its review |
+| Mainnet launch of phase 1 | on the first pass's published report | Every finding of that pass closed or accepted in writing, and the launch check passing |
+| The start of the review of phase 2 (the second pass, same engagement) | straight after the first pass | Phase 2 rebuilt and frozen at its own commit |
+| The token live | about two to three months after launch | The second pass's published report; the cut through the timelock under the long wait |
 
 **Amended 2026-12-02: every feature is built before the refactor (owner decision).** The estimates above replace those of 2026-11-30 (tag mid December 2026, refactor end late March to early April 2027, freeze mid to late April, review early to mid May). The owner's reason: the refactor rebuilds every rule in a new structure and proves it unchanged against the tag, so a feature that is in the tag has a reference and one built during the refactor has none. The rule is that anything that changes what a call does, refuses, pays or stores is built before the tag, and the refactor carries only structure: the shape of events and errors (#3925, #4107), names, the layout of facets, the gas shape of loan creation (#3851) and the lint renames.
 
@@ -312,7 +315,26 @@ The line figures of section 4 were counted before this amendment. About 9,000 li
 
 The largest uncertainty is the refactor: a rebuilt structure that fails the differential run in one area holds every date after it.
 
-### 7.1 Funding applications on the timeline
+### 7.1 One engagement, two passes, and the funding applications
+
+**One engagement with one firm covers both phases (owner decision 2026-12-02).** It is signed at the freeze and reviewed in two passes.
+
+- **The first pass** is phase 1, the lending core, at the frozen commit. The platform launches on that pass's published report.
+- **The second pass** is phase 2, the token and everything that uses it, at phase 2's own frozen commit. It starts straight after the first.
+- **Why one engagement.** The reviewers of the second pass already know the core the token attaches to: the three extension points, and the fee step of loan opening that phase 2 replaces (sections 4.3 and 4.6). Two engagements would pay for that learning twice and wait for a second place in a calendar.
+- **Why the token is not in the first pass.** Recycling and rewards are bookkeeping over fees already received, and at launch none have been received. About 25,400 lines would join the first review and move launch by an estimated two to three months. A reward programme is also better started on a platform that already has real use.
+
+What the engagement states, so that one contract does not blur two reviews:
+
+1. The scope of each pass is the phase manifest at a named commit. The second pass's commit is named when phase 2 freezes, inside a size range stated at signing.
+2. Each pass has its own published report and its own review of the fixes. Launch depends on the first report only.
+3. The second pass reads again every phase 1 file that phase 2 changes.
+4. The second pass's start is tied to phase 2's freeze, not to a calendar date.
+5. A finding of the second pass against code that is already live is handled as a finding on a live platform, by the incident runbook, and does not wait for that pass's report.
+
+_Alternatives considered._ (a) Two engagements, one for each phase, possibly with two firms: refused by the owner for the reasons above. A second firm's reading of the core is not ruled out for a later round. (b) The token inside the first pass: refused, for the reasons above. (c) One review of both phases after both are built: refused, because launch would wait for the token. (d) One engagement in two passes (the decision).
+
+**Funding applications on the timeline.**
 
 Which programmes are applied to, and their terms, are in the owner's private record (register row C5). The pack and this design carry only the order and the rules, so the same text serves every application.
 
@@ -323,7 +345,7 @@ Every step is tied to an event, not to a date, so a later timeline moves the app
 | First application: a programme that pays by milestones and accepts a project before launch. Proposed milestones: the baseline tag for the review, the published review report, the mainnet deployment on that programme's network | The baseline tag before the refactor, cut after the fresh testnet deploy | The first application's snapshot, below |
 | A programme that pays part of the first review and starts about a month after approval | The freeze, about a month before the review starts. The review's start is booked to leave that month | The firm on that programme's list |
 | A subsidy that pays a share of the review fee | The freeze | The firm on that subsidy's list |
-| A programme that can cover later phases, where it is closed today | Its next opening, aimed at the phase 2 review | The phase 1 review under way |
+| A programme that can cover later phases, where it is closed today | Its next opening, aimed at the second pass | The first pass under way |
 | Partner discounts | The fallback | None |
 
 **The first application's snapshot.** The pack of section 6 is generated on the refactored code, so it does not exist at the baseline tag, and the first application does not wait for it. It carries a snapshot made at that tag from the reports section 9 allows on today's tree: the phase manifest as a report (every contract placed in one phase, with line counts from the count script at the tagged commit), the scope table rendered from it, and the estimates of this section. The snapshot is labelled as taken before the refactor, says that the sizes are of the code as it stood then and that the review is of the refactored code at a later commit, and is replaced by the generated pack when that exists. It claims nothing the reports do not show: it has no change table and no results of the leave-out check, since both are built with the refactor. Register rows C1 and C4 stay tied to the tag the review is made at; the snapshot closes neither.
@@ -334,7 +356,9 @@ Rules, the same for every application:
 
 - Every application states all other funding applied for or received.
 - No cost is claimed twice. Where two programmes reduce the same fee, each is asked in writing whether it combines with the other; if they do not, the larger is taken.
-- A firm is engaged only if it is on the list of every programme that is to pay toward its fee.
+- A firm is engaged only if it is on the list of every programme that is to pay toward its fee. With one engagement the firm is the same for both passes, so this is checked for both before signing.
+- Before the engagement is signed, each programme that is to pay toward it is asked in writing whether an engagement in two passes counts as one first review, or whether only the first pass does. The answer decides how the fee is divided between the passes in the engagement. It never changes the scope of a pass.
+- The firm is chosen on the quality of its review and its calendar. A programme's share reduces the fee where it applies; it is not a reason to choose a firm.
 - No term may restrict the platform on any other network. A programme that asks for that is declined.
 - Line counts and dates in an application are the pack's, at a named commit.
 
