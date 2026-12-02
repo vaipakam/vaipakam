@@ -7816,12 +7816,19 @@ const copySource = {
     ),
     empty: 'Nothing is waiting to lend on this pair for this loan term.',
     emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
+    // The cap is checked when an offer is created and when a signed offer or
+    // an Auto-lend slice becomes an offer; a stored offer is not re-checked
+    // at match, so an offer listed before the cap fell can still open.
     capAbove: tmpl(
-      'This network’s longest loan term is {{days}} days, so no loan in this range can open now, whatever is listed.',
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots cannot open a loan in this range now. An offer already on the book from before the limit was lowered can still open one.',
       ['days'],
     ),
-    capWithin: tmpl('This network’s longest loan term is {{days}} days: only terms up to it can open a loan now.', ['days']),
-    capUnknown: 'This network’s longest loan term has not been read yet. No loan opens above it.',
+    capWithin: tmpl(
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots open loans only up to it. An offer already on the book from before the limit was lowered can still open a longer one.',
+      ['days'],
+    ),
+    capUnknown:
+      'This network’s longest loan term has not been read yet. New offers, signed offers and Auto-lend slots cannot open a loan above it.',
     rateHeading: 'Rate (yearly)',
     amountHeading: 'Amount',
     depthHeading: 'At this rate or lower',

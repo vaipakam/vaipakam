@@ -93,8 +93,9 @@ export function MarketView({
   const switches = useLendSwitches();
   const fees = useProtocolFees();
   if (pair === null) return null;
-  // The network's loan-term cap: no loan opens above it, whatever the slots
-  // or offers state. Stated beside a range it cuts, or stated unknown.
+  // The network's loan-term cap: new offers, signed offers and Auto-lend
+  // slices cannot open a loan above it; an offer listed before the cap fell
+  // still can. Stated beside a range it cuts, or stated unknown.
   const termRange = TERM_RANGES.find((r) => r.key === range)!;
   const cap = fees.ready ? fees.maxOfferDurationDays : null;
   const capNote =
