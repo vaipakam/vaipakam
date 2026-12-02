@@ -83,22 +83,28 @@ export type SwitchState = 'on' | 'off' | 'unknown';
  *  from the Diamond: Auto-lend, the instant market, and matching (the
  *  partial-fill switch). With matching off, neither a slot nor the instant
  *  market fills, whatever the other two say. */
+/** How often the market view re-reads the switches. The figures beside them
+ *  refresh every {@link REFRESH_MS}; staleness alone schedules no re-read, so
+ *  a switch turned off while the view stays open would otherwise keep
+ *  reading "on" beside fresh figures. */
+const SWITCH_REFRESH_MS = 60_000;
+
 export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState; matching: SwitchState } {
-  const matching = usePartialFillEnabled();
+  const matching = usePartialFillEnabled({ refetchInterval: idleAware(SWITCH_REFRESH_MS) });
   const { readChain } = useActiveChain();
   const intent = useReadContract({
     chainId: readChain.chainId,
     address: readChain.diamondAddress,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'isLenderIntentEnabled',
-    query: { staleTime: 60_000 },
+    query: { staleTime: 60_000, refetchInterval: idleAware(SWITCH_REFRESH_MS) },
   });
   const instant = useReadContract({
     chainId: readChain.chainId,
     address: readChain.diamondAddress,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getInstantMarketConfig',
-    query: { staleTime: 60_000 },
+    query: { staleTime: 60_000, refetchInterval: idleAware(SWITCH_REFRESH_MS) },
   });
   const flag = (v: unknown): SwitchState => (v === true ? 'on' : v === false ? 'off' : 'unknown');
   const instantOn = Array.isArray(instant.data) ? (instant.data as readonly unknown[])[0] : undefined;
