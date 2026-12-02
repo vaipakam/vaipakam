@@ -1,4 +1,4 @@
-## Lender offers: how long they took to fill, per pair (PR #<n>)
+## Lender offers: how long they took to fill, per pair (PR #4148)
 
 A lender posting an offer now sees what happened to lender offers on the same pair over the last 30 and 90 days: how long the filled ones took (the median and the middle half), beside how many were posted, filled, cancelled, expired or are still open, and how many different wallets posted them. The counts sit next to the times on purpose: the times describe only the offers that filled, so a pair where most offers never fill would otherwise read as fast. It is past facts only, and the panel says so; it never states an expected time, a forecast or a ranking.
 
