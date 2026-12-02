@@ -79,6 +79,27 @@ export function handleLendBookPreflight(): Response {
   });
 }
 
+/**
+ * The answer held back while an open lender offer's figures have no known
+ * block (`last_event_block` NULL, counted as `unread_offers` by each route's
+ * state read). Such a row was written from an unpinned read, which may already
+ * hold an edit or a fill past the scan cursor, and no event or pinned read has
+ * written it since. MAX() over `last_event_block` skips a NULL, so the routes
+ * count these rows apart. Stub rows are left out of every read and so of the
+ * count.
+ */
+export function offerReadUnplaced(route: 'lend-book' | 'asset-depth'): Response {
+  return json(
+    {
+      error: `${route}-offer-unplaced`,
+      reason:
+        'An open offer was recorded from a read whose block is not known, so its figures may be later than the block the index has scanned. The figures are held back until the index reads that offer again at a scanned block.',
+    },
+    503,
+    'no-store',
+  );
+}
+
 interface SlotDbRow {
   owner: string;
   slot: number;
@@ -186,7 +207,11 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1),
                   COALESCE((SELECT MAX(x.last_event_block) FROM signed_offers x
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1)
-                ) AS written_through
+                ) AS written_through,
+                (SELECT COUNT(*) FROM offers u
+                  WHERE u.chain_id = c.chain_id AND u.lending_asset = ?5 AND u.collateral_asset = ?6
+                    AND u.offer_type = 0 AND u.status = 'active' AND u.is_stub = 0
+                    AND u.last_event_block IS NULL) AS unread_offers
            FROM indexer_cursor c
           WHERE c.chain_id = ?3 AND c.kind = ?4`,
       ).bind(BOOK_SEED_CURSOR_KIND, INGESTED_BEFORE_TIME_KIND, chainId, CURSOR_KIND, lendingAsset, collateralAsset),
@@ -233,6 +258,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
           seeded: number | null;
           ingested_before: number | null;
           written_through: number;
+          unread_offers: number;
         }
       | undefined;
     if (!state || state.seeded !== 1) {
@@ -260,6 +286,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
         'no-store',
       );
     }
+    if (state.unread_offers > 0) return offerReadUnplaced('lend-book');
     const now = Math.floor(Date.now() / 1000);
     const judgedAt = Math.max(now, judgedFloor, state.chain_time ?? 0);
     const slots = (slotRes.results ?? []) as SlotDbRow[];
