@@ -111,7 +111,11 @@ brake keeps one bucket per asset protocol-wide, in the Diamond only.
 see section 9).** `tokens`, `capacity` and `rate` are values, not token
 amounts. A movement is valued once, with the price guard's Ok price at that
 moment, rounded up; that one value is checked against the delay meter and
-against each bucket, and is what each bucket is debited. For a release in
+against each bucket, and is what each bucket is debited. For a queued row at
+release the bucket debit is the value at release, while the meter entry stays
+the larger of the recorded value and the value at release, as stated below; a
+part released takes the same share of the recorded value as of the row's
+amount, rounded up, and the row keeps the rest of both. For a release in
 parts, the room left in the tightest bucket is converted back to a token amount
 at the same price, rounded down, and the row keeps the rest. A price not
 answered Ok makes the movement wait, as the meter already requires; the escape
