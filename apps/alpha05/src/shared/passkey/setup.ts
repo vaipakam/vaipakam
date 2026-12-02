@@ -1,0 +1,134 @@
+/**
+ * #4203 — creating a passkey account and finding one again, as steps the
+ * setup screen drives. No React here, so each step is tested on its own.
+ *
+ * Creation: the passkey is made first (its key is part of the account's
+ * address), the account's address is derived, the person funds it, and its
+ * first operation deploys it and makes one empty call to itself. The account
+ * pays for that from the coin it was sent. The account is used only after the
+ * chain's own state passes `checkAccount` (C3).
+ *
+ * Finding: one passkey signature, whose public key is recovered (two
+ * candidates) and whose user handle names the rest of the plan. A candidate is
+ * taken only when the chain shows that account configured with that key (C8),
+ * so a handle naming another account finds nothing.
+ */
+import type { Hex, PublicClient } from 'viem';
+import { checkAccount, type AccountRefusal } from '../../chain/passkey/accountCheck';
+import { candidatePlans, type PasskeyAssertion } from '../../chain/passkey/credential';
+import { handleOpsRequest, sendOperation, userOperationHash, type BundlerRoute } from '../../chain/passkey/bundler';
+import { prepareOperation, signOperation, type OperationDraft, type OperationSigners } from '../../chain/passkey/operation';
+import { PINNED, SHARED_SIGNER_ABI } from '../../chain/passkey/published';
+import { accountAddress, type AccountPlan, type PasskeyKey } from '../../chain/passkey/safeSetup';
+import { operationStatus } from '../../chain/passkey/tracker';
+
+type Address = `0x${string}`;
+
+/** The three ways to control the account (nothing is pre-selected). */
+export type Choice = 'alone' | 'protected' | 'second';
+
+/** The account's first operation: the deploy, with one empty call to itself. */
+export function deployDraft(c: Parameters<typeof prepareOperation>[0], chainId: number, plan: AccountPlan, routes: readonly BundlerRoute[]): Promise<OperationDraft> {
+  const account = accountAddress(plan);
+  return prepareOperation(c, { chainId, account, plan, calls: [{ to: account, value: 0n, data: '0x' }], deploy: true, routes });
+}
+
+/** Whether the account already holds enough coin for `draft`. */
+export async function funded(c: Pick<PublicClient, 'getBalance'>, draft: OperationDraft): Promise<{ balance: bigint; enough: boolean }> {
+  const balance = await c.getBalance({ address: draft.op.sender });
+  return { balance, enough: balance >= draft.maxCost };
+}
+
+/** Where the deploy ended. */
+export type DeployOutcome =
+  | { kind: 'ready' }
+  | { kind: 'refused'; refusal: AccountRefusal }
+  | { kind: 'failed'; reason: 'expired' | 'call-failed' };
+
+/**
+ * Signs and sends the deploy, waits for the EntryPoint's log of it, then reads
+ * the account from the chain. With no relay (or every relay refusing),
+ * `selfSend` is handed the transaction any ordinary wallet can send.
+ */
+export async function deployAccount(args: {
+  client: Pick<PublicClient, 'getBlockNumber' | 'getBlock' | 'getLogs' | 'getCode' | 'getStorageAt' | 'readContract'>;
+  chainId: number;
+  plan: AccountPlan;
+  draft: OperationDraft;
+  signers: OperationSigners;
+  routes: readonly BundlerRoute[];
+  selfSend: (req: { to: Address; data: Hex; hash: Hex }) => Promise<void>;
+  pause?: () => Promise<void>;
+}): Promise<DeployOutcome> {
+  const { client, chainId, plan, draft } = args;
+  const account = accountAddress(plan);
+  const fromBlock = await client.getBlockNumber();
+  const signed = await signOperation(draft, args.signers);
+  const hash = userOperationHash(chainId, signed);
+  let relayed = false;
+  if (args.routes.length > 0) {
+    try {
+      await sendOperation(args.routes, signed);
+      relayed = true;
+    } catch {
+      // Every relay refused; the any-wallet way follows.
+    }
+  }
+  if (!relayed) await args.selfSend({ hash, ...handleOpsRequest(signed, account) });
+  const pause = args.pause ?? (() => new Promise<void>((r) => setTimeout(r, 4_000)));
+  const sent = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
+  for (;;) {
+    const s = await operationStatus(client, hash, sent);
+    if (s.kind === 'expired') return { kind: 'failed', reason: 'expired' };
+    if (s.kind === 'included') {
+      if (!s.success) return { kind: 'failed', reason: 'call-failed' };
+      break;
+    }
+    await pause();
+  }
+  const check = await checkAccount(client, account, plan);
+  return check.ok ? { kind: 'ready' } : { kind: 'refused', refusal: check.refusal };
+}
+
+/** The account a passkey signature belongs to on this network, read from the
+ *  chain; null when no candidate passes. */
+export async function findAccount(
+  client: Pick<PublicClient, 'getCode' | 'getStorageAt' | 'readContract'>,
+  assertion: PasskeyAssertion,
+): Promise<{ account: Address; plan: AccountPlan } | null> {
+  for (const plan of candidatePlans(assertion)) {
+    const account = accountAddress(plan);
+    const check = await checkAccount(client, account, plan);
+    if (check.ok) return { account, plan };
+  }
+  return null;
+}
+
+/** Why a second signer or recovery address is refused (C11). */
+export type ControlRefusal = 'is-account' | 'is-signer-contract' | 'same-passkey';
+
+/**
+ * C11 — refuses an address this passkey already controls as the account's
+ * second signer or its recovery address: the account itself, the passkey
+ * signer contract, or another account whose configured key is this passkey.
+ * An address with no code (an ordinary key wallet) passes.
+ */
+export async function passkeyControls(
+  client: Pick<PublicClient, 'getCode' | 'readContract'>,
+  candidate: Address,
+  account: Address,
+  key: PasskeyKey,
+): Promise<ControlRefusal | null> {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  if (same(candidate, account)) return 'is-account';
+  if (same(candidate, PINNED.sharedSigner.address)) return 'is-signer-contract';
+  const code = await client.getCode({ address: candidate });
+  if (code === undefined || code === '0x') return null;
+  try {
+    const cfg = (await client.readContract({ address: PINNED.sharedSigner.address, abi: SHARED_SIGNER_ABI, functionName: 'getConfiguration', args: [candidate] })) as { x: bigint; y: bigint };
+    if (cfg.x === key.x && cfg.y === key.y) return 'same-passkey';
+  } catch {
+    // Not configured with the shared signer: not this passkey's account.
+  }
+  return null;
+}
