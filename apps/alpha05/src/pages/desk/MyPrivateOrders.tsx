@@ -1,0 +1,106 @@
+import type { SupportedChain } from '../../chain/chains';
+import type { OwnStateClient } from '../../chain/ownRail';
+import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
+import { lapseText, orderSentence, targetKey, type CancelTarget } from '../../shared/desk/cancelSigned';
+import { fillable, readSignedStandings, type SignedStanding } from '../../shared/desk/mySignedOrders';
+import { forgetPrivateOffer, usePrivateOffers, type KeptPrivateOffer } from '../../shared/desk/privateOffers';
+import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
+import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
+import { useOwnRead } from '../../shared/reads/useOwnRead';
+import { useStoredValue } from '../../shared/tx/txStore';
+import { CancelSigned } from './MySignedOrders';
+
+type Hex = `0x${string}`;
+
+const STANDING_TEXT: Readonly<Record<SignedStanding, CopyKey>> = {
+  open: 'privateLink.standingOpen',
+  // A private order fills whole; a part fill is not one it can have, and
+  // the rest would still be takeable.
+  'partly-filled': 'privateLink.standingOpen',
+  used: 'privateLink.standingUsed',
+  'nonce-cancelled': 'privateLink.standingCancelled',
+  'floor-cancelled': 'privateLink.standingCancelled',
+  lapsed: 'privateLink.standingLapsed',
+  unread: 'privateLink.standingUnread',
+};
+
+const OPEN_KEY = 'desk.privateOrders.open';
+const SHOWN_KEY = 'desk.privateOrders.shown';
+
+/**
+ * #4204 — the private orders this wallet signed here, on this network, from
+ * this device's own list (they are on no book), each with where the chain
+ * stands on it now, its link again, the on-chain cancel (the only way to stop
+ * one before it lapses, as for any signed order) and a way to forget it on
+ * this device, which changes nothing on the chain.
+ */
+export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; own: OwnStateClient; copy: CopyAccess }) {
+  const { text, format } = copy;
+  const kept = usePrivateOffers(own.chainId, own.account);
+  const assets = kept.flatMap((k) => [k.order.lendingAsset as Hex, k.order.collateralAsset as Hex]);
+  const meta = useTokenMeta(assets).data;
+  const amount = (asset: Hex, v: bigint, exact = false) => tokenAmount(v, asset, meta, format, exact);
+  const orders = kept.map((k) => ({ orderHash: k.orderHash, order: k.order, replayPending: false }));
+  const standing = useOwnRead(
+    ['privateStandings', chain.diamondAddress, ...orders.map((o) => o.orderHash)],
+    (c) => readSignedStandings(c, chain.diamondAddress, orders),
+    { enabled: orders.length > 0, perBlock: true },
+  );
+  const stale = standing.state === 'ready' && standing.error !== null;
+  const [open, setOpen] = useStoredValue<CancelTarget>(OPEN_KEY);
+  const [shown, setShown] = useStoredValue<Hex>(SHOWN_KEY);
+
+  const row = (k: KeptPrivateOffer) => {
+    const s = standing.data?.standings.get(k.orderHash) ?? 'unread';
+    const target: CancelTarget = { kind: 'order', order: { orderHash: k.orderHash, order: k.order, replayPending: false } };
+    const cancelling = open !== null && targetKey(open) === targetKey(target);
+    return (
+      <li key={k.orderHash} data-testid="desk-private-order" data-order-hash={k.orderHash} data-standing={s}>
+        <p>{orderSentence(k.order, amount, copy)}</p>
+        <p className="tier-b">{format('privateLink.yoursFor', { taker: k.order.allowedTaker })}</p>
+        <p className="tier-b">
+          {lapseText(k.order, copy)} {text(STANDING_TEXT[s])}
+        </p>
+        <p className="actions">
+          <button type="button" className="btn" onClick={() => setShown(shown === k.orderHash ? null : k.orderHash)} data-testid="desk-private-show">
+            {text(shown === k.orderHash ? 'privateLink.hideLink' : 'privateLink.showLink')}
+          </button>
+          {fillable(s) && open === null && !stale && standing.error === null && (
+            <button type="button" className="btn" onClick={() => setOpen(target)} data-testid="desk-private-cancel">
+              {text('privateLink.cancel')}
+            </button>
+          )}
+          {!cancelling && (
+            <button type="button" className="btn" onClick={() => forgetPrivateOffer(own.chainId, own.account, k.orderHash)} data-testid="desk-private-forget">
+              {text('privateLink.forget')}
+            </button>
+          )}
+        </p>
+        {shown === k.orderHash && <PrivateLinkShare offer={k} copy={copy} />}
+        {cancelling && <CancelSigned target={open} chain={chain} own={own} meta={meta} copy={copy} onClose={() => setOpen(null)} />}
+      </li>
+    );
+  };
+
+  return (
+    <section className="home-section" aria-labelledby="desk-private-title" data-testid="desk-private">
+      <h2 id="desk-private-title">{text('privateLink.yoursTitle')}</h2>
+      <p className="tier-b">{text('privateLink.yoursLead')}</p>
+      {kept.length === 0 ? (
+        <p className="tier-b home-empty" data-testid="desk-private-none">
+          {text('privateLink.none')}
+        </p>
+      ) : (
+        <>
+          {standing.state === 'failed' && <p className="tier-a">{format('privateLink.standingFailed', { reason: standing.error ?? '' })}</p>}
+          {stale && <p className="tier-a">{format('signedOrders.standingStale', { reason: standing.error ?? '' })}</p>}
+          <ul className="offer-rows">{kept.map(row)}</ul>
+        </>
+      )}
+      {open !== null && !kept.some((k) => targetKey(open) === targetKey({ kind: 'order', order: { orderHash: k.orderHash, order: k.order, replayPending: false } })) && (
+        // A cancel in flight outlives a row forgotten meanwhile.
+        <CancelSigned target={open} chain={chain} own={own} meta={meta} copy={copy} onClose={() => setOpen(null)} />
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { forgetPrivateOffer, keepPrivateOffer, keptFrom, PRIVATE_OFFERS_KEPT, resetPrivateOffersCache } from './privateOffers';
+import { signDraftFrom } from './signNew';
+import { checkTicket, DEFAULT_TICKET, ticketDraft } from './ticket';
+
+type Hex = `0x${string}`;
+
+const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as Hex;
+const WETH = '0x4200000000000000000000000000000000000006' as Hex;
+const ME = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex;
+const FRIEND = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' as Hex;
+const SIG = `0x${'cd'.repeat(65)}` as Hex;
+const market = { lending: USDC, collateral: WETH, durationDays: 30 };
+const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 80n, yearDays: 365n }, cancelFloor: 0n };
+
+function offer(nonce: bigint, taker: Hex | null = FRIEND) {
+  const input = { ...DEFAULT_TICKET, amount: '100', collateral: '1', rate: '5', mode: 'private' as const, taker: taker ?? undefined };
+  const c = checkTicket(taker === null ? { ...input, mode: 'sign' } : input, { connected: true, sameNetwork: true, market, config: { maxDurationDays: 365n }, decimals: { lending: 6, collateral: 18 }, terms: 'ready', viewer: ME });
+  if (!c.ok) throw new Error(c.blocker.code);
+  const d = signDraftFrom(ticketDraft(input, c, market, 1_800_000_000n), 84532, ME, TERMS, { nonce, taker: c.taker });
+  return { chainId: 84532, order: d.order, orderHash: d.orderHash, signature: SIG };
+}
+
+const store = new Map<string, string>();
+beforeEach(() => {
+  store.clear();
+  resetPrivateOffersCache();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } },
+  });
+});
+
+describe('private orders kept on this device (#4204)', () => {
+  it('keeps the newest first, once each, and forgets one without touching the rest', () => {
+    const a = offer(1n);
+    const b = offer(2n);
+    expect(keepPrivateOffer(a, 1)).toBe(true);
+    expect(keepPrivateOffer(b, 2)).toBe(true);
+    expect(keepPrivateOffer(a, 3)).toBe(true);
+    resetPrivateOffersCache();
+    const [raw] = [...store.values()];
+    const back = keptFrom(raw ?? null, 84532, ME);
+    expect(back.map((o) => [o.orderHash, o.madeAt])).toEqual([
+      [a.orderHash, 3],
+      [b.orderHash, 2],
+    ]);
+    forgetPrivateOffer(84532, ME, a.orderHash);
+    resetPrivateOffersCache();
+    expect(keptFrom([...store.values()][0] ?? null, 84532, ME).map((o) => o.orderHash)).toEqual([b.orderHash]);
+  });
+
+  it('reads back only private orders by this signer on this network, in canonical form', () => {
+    const a = offer(1n);
+    const row = { chainId: 84532, order: canonicalOrderJson(a.order), signature: SIG, madeAt: 1 };
+    expect(keptFrom(JSON.stringify([row]), 84532, ME)).toHaveLength(1);
+    expect(keptFrom(JSON.stringify([row]), 1, ME)).toHaveLength(0);
+    expect(keptFrom(JSON.stringify([row]), 84532, FRIEND)).toHaveLength(0);
+    expect(keptFrom(JSON.stringify([{ ...row, order: canonicalOrderJson(offer(2n, null).order) }]), 84532, ME)).toHaveLength(0);
+    expect(keptFrom(JSON.stringify([{ ...row, order: row.order.replace('{', '{ ') }]), 84532, ME)).toHaveLength(0);
+    expect(keptFrom(JSON.stringify([{ ...row, signature: 'nothex' }]), 84532, ME)).toHaveLength(0);
+    expect(keptFrom('not json', 84532, ME)).toEqual([]);
+    expect(keptFrom(null, 84532, ME)).toEqual([]);
+  });
+
+  it('keeps a bounded number, the oldest dropped first', () => {
+    for (let i = 0; i < PRIVATE_OFFERS_KEPT + 3; i++) keepPrivateOffer(offer(BigInt(i + 1)), i);
+    resetPrivateOffersCache();
+    const back = keptFrom([...store.values()][0] ?? null, 84532, ME);
+    expect(back).toHaveLength(PRIVATE_OFFERS_KEPT);
+    expect(back[0]!.madeAt).toBe(PRIVATE_OFFERS_KEPT + 2);
+  });
+
+  it('says when the browser would not store it', () => {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: () => null,
+          setItem: () => {
+            throw new Error('quota');
+          },
+        },
+      },
+    });
+    expect(keepPrivateOffer(offer(9n))).toBe(false);
+  });
+});
