@@ -76,6 +76,7 @@ import {
 import { handleApiIndex } from './apiIndex';
 import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
 import { handleStatement, handleStatementPreflight } from './statement/route';
+import { handleLenderShare } from './statement/lenderShareRoute';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
@@ -920,6 +921,18 @@ const worker = {
       if (m) {
         if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
         if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    // ─── /statements/{address}/lender-share ─────────────────────
+    // #4145 part 2b — the wallet's own share of money lent over the period,
+    // shown beside its statement.
+    {
+      const m = url.pathname.match(/^\/statements\/([^/]+)\/lender-share$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleStatementPreflight();
+        if (req.method === 'GET') return handleLenderShare(req, resolved, m[1]);
         return new Response('Not found', { status: 404 });
       }
     }

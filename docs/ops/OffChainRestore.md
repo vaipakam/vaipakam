@@ -1596,6 +1596,7 @@ DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
+DELETE FROM loan_principal_at_match; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \

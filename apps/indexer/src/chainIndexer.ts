@@ -7004,6 +7004,16 @@ export async function processLoanLogs(
           );
           throw err;
         }
+        // #4145 part 2b — keep the principal this read found, keyed by the
+        // match event: no event states a part leg's principal part, and the
+        // statement's lender share reads the principal on later days from
+        // here. Idempotent: a re-scan writes the same row.
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO loan_principal_at_match (chain_id, loan_id, block_number, log_index, principal)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+          .bind(chainId, loanId, Number(log.blockNumber), Number(log.logIndex), absPrincipal.toString())
+          .run();
         // #762 — decide the terminal status from the loan's ACTUAL on-chain
         // end-of-block status (this same block-pinned read returns the full
         // `Loan`, status included), NOT from the `principal == 0` heuristic. The
