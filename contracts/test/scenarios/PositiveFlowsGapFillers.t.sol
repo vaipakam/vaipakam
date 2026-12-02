@@ -196,7 +196,7 @@ contract PositiveFlowsGapFillers is Test {
         // #1352 HoldOnly LIF — the charge now runs inside the internal
         // `chargeBorrowerLifAndDeliver` cross-facet call, but the matcher
         // recipient is resolved correctly: this is the signed-offer fill path,
-        // so `s.signedOfferAcceptor` (the borrower) is the matcher and receives
+        // so the fill's carried taker (the borrower) is the matcher and receives
         // the 1% kickback (the diamond `msg.sender` inside the cross-facet call
         // is NOT used here). No borrower hold-tier consent in this fixture ⇒
         // full (undiscounted) LIF. Net: principal − 99% of LIF (treasury

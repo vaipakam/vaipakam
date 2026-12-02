@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
@@ -3031,7 +3032,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(address(diamond));
         vm.expectRevert(LoanFacet.InvalidOffer.selector);
         // `borrower` is the linked loan's borrower (from setUp).
-        LoanFacet(address(diamond)).initiateLoan(saleOfferId, borrower, true);
+        LoanFacet(address(diamond)).initiateLoan(saleOfferId, borrower, true, LibCarried.direct());
     }
 
     /// @dev #951 v2 (Codex #959 bind-to-live) — a collateral-only reduction after

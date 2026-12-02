@@ -66,11 +66,17 @@ library LibOfferRefund {
     ///         the creator as the funding-vault record); otherwise the
     ///         acceptor itself. A lender offer that carries no position token
     ///         of its own keeps its creator.
-    function acceptorSideOwner(address acceptor) internal view returns (address) {
+    /// @param  acceptor           The accept's resolved acceptor.
+    /// @param  matchLenderOfferId The matched lender offer when the fill is a
+    ///                            match (carried, #3851), else zero.
+    function acceptorSideOwner(address acceptor, uint256 matchLenderOfferId)
+        internal
+        view
+        returns (address)
+    {
+        if (matchLenderOfferId == 0) return acceptor;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.matchOverride.active) return acceptor;
-        uint256 lenderOfferId = s.matchLenderAuthOfferId;
-        if (lenderOfferId == 0) return acceptor;
+        uint256 lenderOfferId = matchLenderOfferId;
         LibVaipakam.Offer storage lo = s.offers[lenderOfferId];
         if (lo.creator != acceptor) return acceptor;
         return holder(lo);

@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCollateralSet} from "../libraries/LibCollateralSet.sol";
@@ -591,13 +592,13 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
 
     /// @dev Route the slice through the ordinary accept, as the caller.
     function _acceptSlice(uint256 slice, bool consent) private returns (uint256 loanId) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.signedOfferAcceptor = msg.sender;
+        // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(OfferAcceptFacet.acceptOfferInternal.selector, slice, consent),
+            abi.encodeWithSelector(
+                OfferAcceptFacet.acceptOfferInternal.selector, slice, consent, LibCarried.taken(msg.sender)
+            ),
             bytes4(0)
         );
-        s.signedOfferAcceptor = address(0);
         loanId = abi.decode(res, (uint256));
     }
 

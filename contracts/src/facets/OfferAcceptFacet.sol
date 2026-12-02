@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
@@ -296,6 +297,7 @@ contract OfferAcceptFacet is
             _acceptOffer(
                 offerId,
                 terms.riskAndTermsConsent,
+                LibCarried.direct(),
                 /*usePermit=*/ false,
                 _emptyPermit(),
                 ""
@@ -332,7 +334,8 @@ contract OfferAcceptFacet is
     /// @return loanId                 Newly initiated loan id.
     function acceptOfferInternal(
         uint256 offerId,
-        bool acceptorRiskAndTermsConsent
+        bool acceptorRiskAndTermsConsent,
+        LibCarried.Fill calldata fill
     ) external returns (uint256 loanId) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
@@ -341,6 +344,7 @@ contract OfferAcceptFacet is
             _acceptOffer(
                 offerId,
                 acceptorRiskAndTermsConsent,
+                fill,
                 /*usePermit=*/ false,
                 _emptyPermit(),
                 ""
@@ -404,6 +408,7 @@ contract OfferAcceptFacet is
             _acceptOffer(
                 offerId,
                 terms.riskAndTermsConsent,
+                LibCarried.direct(),
                 /*usePermit=*/ true,
                 permit,
                 permitSignature
@@ -463,14 +468,14 @@ contract OfferAcceptFacet is
     ///      ERC721/ERC1155 by OfferCreateFacet's
     ///      `LenderCollateralRangeNotAllowed` style invariants).
     ///
-    ///      No-op on the matchOffers path (`matchOverride.active`) —
+    ///      No-op on the matchOffers path (`fill.isMatch`) —
     ///      that path runs its own refund + dust-close accounting in
     ///      `OfferMatchFacet.matchOffers`.
     function _refundBorrowerCollateralResidualIfNeeded(
         LibVaipakam.Offer storage offer,
-        LibVaipakam.Storage storage s
+        bool isMatch
     ) private {
-        if (s.matchOverride.active) return;
+        if (isMatch) return;
         if (offer.offerType != LibVaipakam.OfferType.Borrower) return;
         // PR #187 Codex P2 — also gate on ERC-20 LENDING leg. Borrower
         // NFT rental offers (lendingAsset = NFT) vault prepay-only at
@@ -497,7 +502,7 @@ contract OfferAcceptFacet is
     ///      accept, before `initiateLoan` creates the loan-collateral lien
     ///      on the same `(borrower, collateralAsset, 0)` key (so the two
     ///      don't double-count the aggregate and block the residual
-    ///      refund). The match path (`matchOverride.active`) is excluded —
+    ///      refund). The match path (`fill.isMatch`) is excluded —
     ///      OfferMatchFacet decrements the lock per fill and releases the
     ///      remainder at dust-close. Gated to the ERC20-borrow +
     ///      ERC20-collateral shape (the only one that pre-vaults a
@@ -506,10 +511,10 @@ contract OfferAcceptFacet is
     function _releaseBorrowerOfferCollateralLockOnDirectAccept(
         uint256 offerId,
         LibVaipakam.Offer storage offer,
-        LibVaipakam.Storage storage s
+        bool isMatch
     ) private {
         if (
-            s.matchOverride.active ||
+            isMatch ||
             offer.offerType != LibVaipakam.OfferType.Borrower ||
             offer.assetType != LibVaipakam.AssetType.ERC20 ||
             offer.collateralAssetType != LibVaipakam.AssetType.ERC20
@@ -608,6 +613,7 @@ contract OfferAcceptFacet is
     function _acceptOffer(
         uint256 offerId,
         bool acceptorRiskAndTermsConsent,
+        LibCarried.Fill memory fill,
         bool usePermit,
         ISignatureTransfer.PermitTransferFrom memory permit,
         bytes memory signature
@@ -642,9 +648,9 @@ contract OfferAcceptFacet is
         // only valid path for a partially-filled offer. (Partial fills
         // exist only under `partialFillEnabled`; single-fill offers go
         // 0 → fully-consumed in one shot and never reach here with
-        // amountFilled > 0. The match path sets `matchOverride.active`, so
+        // amountFilled > 0. The match path sets `fill.isMatch`, so
         // this never fires on a match-routed accept.)
-        if (!s.matchOverride.active && offer.amountFilled > 0) {
+        if (!fill.isMatch && offer.amountFilled > 0) {
             revert OfferPartiallyFilled(offerId, offer.amountFilled);
         }
         // T-086 Round-8 (#358) §19.7b — terminal-state gate. If the
@@ -747,15 +753,15 @@ contract OfferAcceptFacet is
         //
         // No teardown call here; the listing carries through.
 
-        // ── Range Orders Phase 1 — address-resolution override ────────
-        // When matchOffers is in flight (matchOverride.active), msg.sender
+        // ── Range Orders Phase 1 — address resolution ────────────────
+        // When matchOffers is in flight (fill.isMatch), msg.sender
         // is the matcher (= bot, third party). The actual COUNTERPARTY
-        // to the offer being processed is matchOverride.counterparty (= the
+        // to the offer being processed is fill.counterparty (= the
         // borrower-offer's creator when the lender offer is being
         // processed via matchOffers). Sanctions/country/KYC checks +
         // role resolution must use the real party, not the bot. The
-        // matcher (= LIF kickback recipient) is matchOverride.matcher.
-        // On the legacy acceptOffer path, override.active = false; both
+        // matcher (= LIF kickback recipient) is fill.matcher.
+        // On the direct acceptOffer path (not a match), both
         // `acceptor` and `matcher` resolve to msg.sender (preserving
         // pre-Phase-1 behaviour byte-identically).
         // `acceptor` resolved here is consumed throughout the function;
@@ -763,18 +769,15 @@ contract OfferAcceptFacet is
         // two use sites (lender-asset LIF split + `loan.matcher`
         // recording) so we don't pay a stack slot for it. viaIR's
         // stack-too-deep budget is tight in this function.
-        // #396 v0.5 — a signed-offer fill routes through `SignedOfferFacet`,
-        // which cross-facet-calls `acceptOfferInternal` (so `msg.sender` is the
-        // diamond here). It injects the REAL counterparty into
-        // `s.signedOfferAcceptor` for exactly this resolution (set immediately
-        // before the call, cleared immediately after). Same shape as the
-        // `matchOverride` injection. Precedence: an explicit match override
-        // wins, then a signed-offer injection, else the direct caller.
-        address acceptor = s.matchOverride.active
-            ? s.matchOverride.counterparty
-            : (s.signedOfferAcceptor != address(0)
-                ? s.signedOfferAcceptor
-                : msg.sender);
+        // #396 v0.5 — a signed-offer (or collection-offer) fill routes
+        // through its facet, which cross-facet-calls `acceptOfferInternal`
+        // (so `msg.sender` is the Diamond here) with the REAL taker in the
+        // carried fill's `taker` (#3851; it used to be a stored injection).
+        // Precedence: a match fill's counterparty, then the carried taker,
+        // else the direct caller.
+        address acceptor = fill.isMatch
+            ? fill.counterparty
+            : (fill.taker != address(0) ? fill.taker : msg.sender);
         // #3205 part 2 — the vault outflow policy derives the new loan's
         // borrower from this record when it delivers the principal.
         LibAcceptContext.setAcceptor(offerId, acceptor);
@@ -867,7 +870,7 @@ contract OfferAcceptFacet is
         // #183 (Canonical Limit-Order Phase 2) — effective principal
         // for the loan being initiated. Precedence:
         //   1. matchOffers in flight → matcher-computed midpoint
-        //      stamped in `s.matchOverride.amount`.
+        //      stamped in `fill.amount`.
         //   2. ERC-20 direct-accept on a Lender offer → lender's
         //      headline max (`offer.amountMax` — what they're providing).
         //   3. ERC-20 direct-accept on a Borrower offer → borrower's
@@ -890,8 +893,8 @@ contract OfferAcceptFacet is
         // offer amount whenever the principal drifted since listing (over/
         // underpay). The bind guarantees the two now agree.
         uint256 _saleLoanId = s.saleOfferToLoanId[offerId];
-        uint256 effectivePrincipal = s.matchOverride.active
-            ? s.matchOverride.amount
+        uint256 effectivePrincipal = fill.isMatch
+            ? fill.amount
             : (_saleLoanId != 0
                 ? s.loans[_saleLoanId].principal
                 : (_isErc20
@@ -907,7 +910,7 @@ contract OfferAcceptFacet is
             // holder, the acceptor), plus in a match the holder of the lender
             // offer's token, which owns the acceptor's side.
             !LibCompliance.offerPartiesMeetKYC(offer.creator, LibOfferRefund.holder(offer), acceptor, valueNumeraire) ||
-            !ProfileFacet(address(this)).meetsKYCRequirement(LibOfferRefund.acceptorSideOwner(acceptor), valueNumeraire)
+            !ProfileFacet(address(this)).meetsKYCRequirement(LibOfferRefund.acceptorSideOwner(acceptor, fill.lenderOfferId), valueNumeraire)
         ) {
             revert KYCRequired();
         }
@@ -1028,7 +1031,7 @@ contract OfferAcceptFacet is
             // below underflow the counter (Solidity 0.8 `-=` panic).
             //
             // Skip the pull on the matching path
-            // (`matchOverride.active`): there the lender funded their
+            // (`fill.isMatch`): there the lender funded their
             // SIDE via a Lender offer's `amountMax` pre-vault at
             // create time, and the matched principal is debited from
             // that pool (with `amountFilled` accounting in
@@ -1048,7 +1051,7 @@ contract OfferAcceptFacet is
             // at create time and the counter is already correct here.
             if (
                 offer.offerType == LibVaipakam.OfferType.Borrower
-                && !s.matchOverride.active
+                && !fill.isMatch
             ) {
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
@@ -1071,19 +1074,19 @@ contract OfferAcceptFacet is
             // single-fill accept consumes the lender offer in full
             // (`effectivePrincipal == offer.amountMax`, the entire
             // pre-vaulted principal), so the whole lien is released
-            // here. The matching path (`matchOverride.active`) is
+            // here. The matching path (`fill.isMatch`) is
             // EXCLUDED: there the per-fill lien decrement / dust-close
             // release is owned by `OfferMatchFacet.matchOffers`, and a
             // full release here would wrongly free a partially-filled
             // lender's still-locked remaining principal. Mirrors the
-            // `!s.matchOverride.active` gate on the borrower-path deposit
+            // `!fill.isMatch` gate on the borrower-path deposit
             // just above. Must precede the treasury / matcher /
             // net-to-borrower withdraws or the vault-withdraw chokepoint
             // would treat the principal as still encumbered and block
             // the lender's own disbursement.
             if (
                 offer.offerType == LibVaipakam.OfferType.Lender &&
-                !s.matchOverride.active
+                !fill.isMatch
             ) {
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
@@ -1184,7 +1187,11 @@ contract OfferAcceptFacet is
                         effectivePrincipal,
                         lendingAssetLiquidity ==
                             LibVaipakam.LiquidityStatus.Liquid,
-                        msg.sender
+                        // The match-share recipient, resolved here in the
+                        // original call's context (#3851: carried, not stored).
+                        fill.isMatch
+                            ? fill.matcher
+                            : (fill.taker != address(0) ? fill.taker : msg.sender)
                     ),
                     VaultWithdrawFailed.selector
                 );
@@ -1278,9 +1285,9 @@ contract OfferAcceptFacet is
         // double-count the aggregate and the residual-collateral refund
         // below is blocked. The loan lien re-encumbers the backing
         // portion; the unused tail is refunded.
-        _releaseBorrowerOfferCollateralLockOnDirectAccept(offerId, offer, s);
+        _releaseBorrowerOfferCollateralLockOnDirectAccept(offerId, offer, fill.isMatch);
 
-        // Initiate loan. Pass the override-aware `acceptor` (resolved
+        // Initiate loan with the carried fill. Pass the resolved `acceptor` (resolved
         // at the top of this function) — under matchOffers msg.sender
         // is the bot/relayer, not the actual counterparty. Without
         // this, `LoanFacet._copyPartyFields` would record the bot as
@@ -1293,7 +1300,8 @@ contract OfferAcceptFacet is
                 LoanFacet.initiateLoan.selector,
                 offerId,
                 acceptor,
-                acceptorRiskAndTermsConsent
+                acceptorRiskAndTermsConsent,
+                fill
             ),
             LoanInitiationFailed.selector
         );
@@ -1303,18 +1311,16 @@ contract OfferAcceptFacet is
         // Range Orders Phase 1 — record the matcher on the loan. On the legacy
         // `acceptOffer` path, `matcher` resolves to `msg.sender` (the
         // acceptor — same person who triggered the match). Under
-        // `matchOffers`, `matcher` resolves via the matchOverride slot
+        // `matchOffers`, `matcher` resolves via the carried fill
         // to the bot/relayer that submitted the match (NOT the
         // borrower-offer's creator, which would otherwise be
         // `msg.sender` of the inner _acceptOffer call frame). The matcher
         // share itself was paid synchronously above, in the lending asset;
         // the address is recorded on every loan for attribution
         // (`getLoanDetails` reports it).
-        s.loans[loanId].matcher = s.matchOverride.active
-            ? s.matchOverride.matcher
-            : (s.signedOfferAcceptor != address(0)
-                ? s.signedOfferAcceptor
-                : msg.sender);
+        s.loans[loanId].matcher = fill.isMatch
+            ? fill.matcher
+            : (fill.taker != address(0) ? fill.taker : msg.sender);
 
         // #1347 (M2 PR-5a/5b) — per-party Full VPFI fee-entitlement tariff at
         // origination. ERC-20 originations ONLY: a rental pays no LIF, and a
@@ -1340,7 +1346,8 @@ contract OfferAcceptFacet is
                     loanId,
                     borrower,
                     lender,
-                    effectivePrincipal
+                    effectivePrincipal,
+                    fill.lenderOfferId
                 ),
                 FeeEntitlementChargeFailed.selector
             );
@@ -1354,12 +1361,12 @@ contract OfferAcceptFacet is
         // computes the borrower's remaining capacity post-match and flips
         // `accepted = true` only on dust-close — symmetric with how the
         // lender side already behaves on `matchOffers`. The legacy
-        // single-match `acceptOffer` path (matchOverride NOT active) still
+        // single-match `acceptOffer` path (not a match) still
         // flips unconditionally; same for lender offers under any flag
         // state; same for borrower offers when partial-fill is off
         // (Phase 1 single-fill rule preserved as a fallback).
         bool deferAcceptFlip =
-            s.matchOverride.active
+            fill.isMatch
             && offer.offerType == LibVaipakam.OfferType.Borrower
             && s.protocolCfg.partialFillEnabled;
         if (!deferAcceptFlip) {
@@ -1369,7 +1376,7 @@ contract OfferAcceptFacet is
             // `_acceptOffer`'s local count under viaIR's stack-too-deep
             // budget — adding the inline block here pushed compilation
             // over by 3 slots.
-            _refundBorrowerCollateralResidualIfNeeded(offer, s);
+            _refundBorrowerCollateralResidualIfNeeded(offer, fill.isMatch);
             offer.accepted = true;
             // Codex round-1 P1 — `LibMetricsHooks.onOfferAccepted`
             // mutates `activeOfferIdsList` + `assetPairActiveOfferIds`
@@ -1410,7 +1417,7 @@ contract OfferAcceptFacet is
             // #2349 — the ROUTE is stated, not inferred: with
             // partial-fill OFF a `matchOffers` fill also reaches this
             // block (the flip is not deferred), so an accept running
-            // under `matchOverride` is a matcher fill and chains into
+            // under a match fill is a matcher fill and chains into
             // `refinanceLoanFromMatch` (kill-switch gated); a plain
             // lender accept chains into `refinanceLoanFromAccept`
             // (never gated by it).
@@ -1419,7 +1426,7 @@ contract OfferAcceptFacet is
             if (LibRefinanceNetting.isRefinanceAccept(offer)) {
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
-                        s.matchOverride.active
+                        fill.isMatch
                             ? RefinanceFacet.refinanceLoanFromMatch.selector
                             : RefinanceFacet.refinanceLoanFromAccept.selector,
                         offer.refinanceTargetLoanId,
@@ -1479,7 +1486,7 @@ contract OfferAcceptFacet is
         // which equals the loan principal once accepted (post-#183 the
         // loan principal IS the role-aware effective principal computed
         // at the top of this function — `amountMax` for lender direct-
-        // accept, `amount` for borrower direct-accept, `matchOverride.amount`
+        // accept, `amount` for borrower direct-accept, `fill.amount`
         // for the matched path).
         uint256 effFilled = offer.accepted ? effectivePrincipal : offer.amountFilled;
         emit OfferAccepted(
@@ -1489,9 +1496,7 @@ contract OfferAcceptFacet is
             // `acceptOfferInternal`). The matchOffers path keeps emitting
             // `msg.sender` (the matcher/bot) and legacy direct keeps emitting
             // the caller — both unchanged, so indexer semantics don't shift.
-            s.signedOfferAcceptor != address(0)
-                ? s.signedOfferAcceptor
-                : msg.sender,
+            fill.taker != address(0) ? fill.taker : msg.sender,
             // #1503 item 26 (Codex #1825 r1) — on a lender-sale accept this
             // names the REAL loan whose position changed hands, not the
             // transitional vehicle the accept forged. The vehicle's id is

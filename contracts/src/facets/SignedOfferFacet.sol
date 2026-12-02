@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibPermit2, ISignatureTransfer} from "../libraries/LibPermit2.sol";
@@ -33,12 +34,11 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *             From`, the offer hash bound as the witness, so ONE Permit2
  *             signature authorizes the pull AND the terms (AON-only).
  *
- *         **Acceptor injection.** Filling routes through the cross-facet
+ *         **The taker.** Filling routes through the cross-facet
  *         `acceptOfferInternal`, where `msg.sender` is the diamond. The real
- *         counterparty is injected into `s.signedOfferAcceptor` immediately
- *         before that call and cleared immediately after, so `_acceptOffer`
- *         resolves the acceptor to the real caller (same mechanism the
- *         matcher's `matchOverride.counterparty` uses).
+ *         counterparty travels in the carried fill's `taker` (#3851,
+ *         `LibCarried`), so `_acceptOffer` resolves the acceptor to the real
+ *         caller (a match carries its counterparty the same way).
  *
  *         v0.5 is DIRECT counterparty accept = full consume (AON semantics);
  *         partial fills arrive with the matcher phase. `signedOfferFilled` is
@@ -481,25 +481,24 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         offerId = abi.decode(res, (uint256));
     }
 
-    /// @dev Inject the real acceptor, route the fill through the shared
-    ///      `acceptOfferInternal` plumbing, then ALWAYS clear the injection.
+    /// @dev Route the fill through the shared `acceptOfferInternal` plumbing
+    ///      with the real acceptor carried as the fill's `taker` (#3851).
     ///      `acceptOfferInternal` is gated `msg.sender == address(this)`; the
-    ///      self-call satisfies it. `_acceptOffer` reads `signedOfferAcceptor`
-    ///      and resolves the acceptor to `msg.sender` (the original caller).
+    ///      self-call satisfies it. `_acceptOffer` resolves the acceptor to
+    ///      the taker (the original caller).
     function _routeAccept(uint256 offerId, bool acceptorConsent)
         private
         returns (uint256 loanId)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.signedOfferAcceptor = msg.sender;
+        // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = _selfCall(
             abi.encodeWithSelector(
                 OfferAcceptFacet.acceptOfferInternal.selector,
                 offerId,
-                acceptorConsent
+                acceptorConsent,
+                LibCarried.taken(msg.sender)
             )
         );
-        s.signedOfferAcceptor = address(0);
         loanId = abi.decode(res, (uint256));
     }
 

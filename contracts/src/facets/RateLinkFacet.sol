@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibRateReference} from "../libraries/LibRateReference.sol";
 import {IRateReference} from "../interfaces/IRateReference.sol";
 import {IRateReferenceReads} from "../interfaces/IRateReferenceReads.sol";
@@ -299,7 +300,7 @@ contract RateLinkFacet {
     ///         link set it, and the taker's band check (#3635 A, #3713
     ///         section 6.4). Called once by `LoanFacet` for every loan it
     ///         opens, after it has booked `bookedRateBps`:
-    ///         - a match (the match override is active) keeps the match rate,
+    ///         - a match (the carried fill is a match) keeps the match rate,
     ///           already computed on both makers' effective bounds, and its
     ///           `rateFromLink`;
     ///         - a direct accept of a rate-linked offer opens at the offer's
@@ -312,7 +313,11 @@ contract RateLinkFacet {
     ///           acknowledgement. A third-party match asks for none.
     ///         A rental or a lender-sale offer returns `bookedRateBps`
     ///         unchanged: the band does not apply to it.
-    function originationRate(uint256 offerId, uint256 bookedRateBps)
+    /// @param  offerId       The accepted offer.
+    /// @param  bookedRateBps The rate loan creation booked before the link.
+    /// @param  m             Whether the fill is a match and whether its rate
+    ///                       came from a link (carried, #3851).
+    function originationRate(uint256 offerId, uint256 bookedRateBps, LibCarried.MatchRate calldata m)
         external
         view
         returns (uint256 rateBps, bool fromLink)
@@ -322,9 +327,9 @@ contract RateLinkFacet {
         if (!checked) return (rateBps, false);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
-        bool matched = s.matchOverride.active;
+        bool matched = m.isMatch;
         if (matched) {
-            fromLink = s.matchOverride.rateFromLink;
+            fromLink = m.rateFromLink;
         } else if (o.linkKind != 0) {
             bool lender = o.offerType == LibVaipakam.OfferType.Lender;
             (uint256 lo, uint256 hi, uint8 refusal) = offerRateBounds(offerId, o.durationDays);

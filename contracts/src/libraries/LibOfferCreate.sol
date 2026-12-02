@@ -834,7 +834,7 @@ library LibOfferCreate {
         // 2026-07-30 having covered the OTHER half — the matched-fill lender
         // Full gap (Codex #1366 r3 P2). That half is DONE: a matched fill
         // reads the lender's authorization off their own offer via
-        // `matchLenderAuthOfferId` (see `OfferMatchFacet`, `OfferAcceptFacet`
+        // the fill's `lenderOfferId` (see `OfferMatchFacet`, `OfferAcceptFacet`
         // and `FeeEntitlementFacet`, all of which cite #1369 as shipped
         // behaviour). So the old text was wrong twice over — it pointed at a
         // closed card, and it described the matched-fill case as an open gap

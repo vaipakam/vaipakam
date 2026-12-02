@@ -149,9 +149,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `LibVPFIDiscount`).
     /// @dev    Gated on the `partialFillEnabled` master flag (default
     ///         off on a fresh deploy). When active, validates via
-    ///         `LibOfferMatch.previewMatch`, sets the per-tx
-    ///         `matchOverride` slot with the match terms + counterparty
-    ///         + matcher addresses, calls into
+    ///         `LibOfferMatch.previewMatch`, carries the match terms,
+    ///         counterparty and matcher as a fill value (#3851), calls into
     ///         `OfferFacet.acceptOfferInternal` (cross-facet) reusing
     ///         the existing vault + LIF + NFT + LoanFacet plumbing,
     ///         then increments the lender offer's `amountFilled` and

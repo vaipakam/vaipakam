@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -100,7 +101,7 @@ contract PauseGatingTest is SetupTest {
     /// @custom:spec PLT-040 functional
     function test_pause_initiateLoan() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        LoanFacet(address(diamond)).initiateLoan(0, address(0), false);
+        LoanFacet(address(diamond)).initiateLoan(0, address(0), false, LibCarried.direct());
     }
 
     // ── RepayFacet ──────────────────────────────────────────────────────────

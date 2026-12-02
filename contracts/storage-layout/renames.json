@@ -672,6 +672,86 @@
       "from": "autoLendConsent",
       "to": "retiredAutoLendConsent",
       "reason": "#3691 (fresh deploy only): the old auto-lend opt-in marker and its switch are retired; Auto-lend is the funded standing intent. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 147,
+      "offset": 0,
+      "from": "matchOverride",
+      "to": "retiredMatchOverride",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 147,
+      "offset": 0,
+      "from": "matchOverride.amount",
+      "to": "retiredMatchOverride.amount",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 148,
+      "offset": 0,
+      "from": "matchOverride.rateBps",
+      "to": "retiredMatchOverride.rateBps",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 149,
+      "offset": 0,
+      "from": "matchOverride.collateralAmount",
+      "to": "retiredMatchOverride.collateralAmount",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 150,
+      "offset": 0,
+      "from": "matchOverride.counterparty",
+      "to": "retiredMatchOverride.counterparty",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 151,
+      "offset": 0,
+      "from": "matchOverride.matcher",
+      "to": "retiredMatchOverride.matcher",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 151,
+      "offset": 20,
+      "from": "matchOverride.active",
+      "to": "retiredMatchOverride.active",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 151,
+      "offset": 21,
+      "from": "matchOverride.rateFromLink",
+      "to": "retiredMatchOverride.rateFromLink",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 256,
+      "offset": 0,
+      "from": "signedOfferAcceptor",
+      "to": "retiredSignedOfferAcceptor",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 402,
+      "offset": 0,
+      "from": "matchLenderAuthOfferId",
+      "to": "retiredMatchLenderAuthOfferId",
+      "reason": "#3851 (same-call loan creation, fresh deploy only): the value now travels across the self-calls in the fill value (LibCarried.Fill) and is never stored. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }

@@ -189,23 +189,21 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         delivers `principal − fee` to the borrower — except on a
     ///         refinance accept, where it parks that amount in the new
     ///         lender's vault for the payoff instead (#3042,
-    ///         {LibRefinanceNetting}). Matcher resolves to
-    ///         the matchOverride bot / injected signed-offer filler /
-    ///         msg.sender — read at the ORIGINAL call's context via the stored
-    ///         match/signed-offer slots (this method's own `msg.sender` is the
-    ///         diamond).
+    ///         {LibRefinanceNetting}). The matcher is resolved by the
+    ///         accept in the ORIGINAL call's context (a match fill's matcher,
+    ///         an injected signed-offer filler, or the accept's caller) and
+    ///         passed in, since this method's own `msg.sender` is the Diamond.
     /// @param  offerId            The offer being accepted.
     /// @param  lendingAsset       The ERC-20 principal asset.
     /// @param  lender             The offer's lender (funds the principal + fee).
     /// @param  borrower           The borrowing party (LIF discount + net recipient).
     /// @param  effectivePrincipal The loan principal in lending-asset wei.
     /// @param  isLiquid           Accept-time liquidity of the principal asset.
-    /// @param originalCaller The ORIGINAL accept caller (`msg.sender` in
-    ///        `_acceptOffer`). It is threaded in because this method runs
-    ///        behind an `address(this).call`, so its own `msg.sender` is the
-    ///        diamond — using that as the direct-path matcher would send the
-    ///        1% LIF kickback to the diamond instead of the caller who brought
-    ///        the fill on-chain.
+    /// @param matcher The match-share recipient the accept resolved: the
+    ///        carried fill's matcher on a match (zero for none, #3656), else
+    ///        the injected signed-offer filler, else the accept's own caller.
+    ///        Threaded in because this method runs behind an
+    ///        `address(this).call`, so its own `msg.sender` is the Diamond.
     function chargeBorrowerLifAndDeliver(
         uint256 offerId,
         address lendingAsset,
@@ -213,7 +211,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         address borrower,
         uint256 effectivePrincipal,
         bool isLiquid,
-        address originalCaller
+        address matcher
     ) external {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
@@ -285,9 +283,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     integrator: isLenderOffer
                         ? (s.acceptAckActive ? s.acceptAckIntegrator : address(0))
                         : offer.integrator,
-                    matcher: s.matchOverride.active
-                        ? s.matchOverride.matcher
-                        : (s.signedOfferAcceptor != address(0) ? s.signedOfferAcceptor : originalCaller)
+                    matcher: matcher
                 })
             );
         }
