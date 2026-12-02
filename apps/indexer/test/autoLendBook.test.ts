@@ -380,6 +380,26 @@ describe('GET /market/lend-book', () => {
     expect(a.asOf.block).toBe(1_500);
   });
 
+  it('holds the answer back while an open offer was recorded from a read with no known block', async () => {
+    const t = setup();
+    const now = Math.floor(Date.now() / 1000);
+    const lc = (x: string) => x.toLowerCase();
+    t.h.db
+      .prepare(
+        `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
+           asset_type, collateral_asset_type, amount, amount_max, amount_filled, interest_rate_bps, collateral_amount,
+           duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, link_kind)
+         VALUES (?, 1, ?, 0, ?, ?, 0, 0, '100', '100', '0', 600, '200', 5, 1, ?, ?, ?, 'active', 0, 0)`,
+      )
+      .run(CHAIN, OWNER, lc(USDC), lc(WETH), now, now, now);
+    const held = await handleLendBook(new Request(url()), t.env);
+    expect(held.status).toBe(503);
+    expect(((await held.json()) as { error: string }).error).toBe('lend-book-offer-unplaced');
+    // A pinned read (or a later event) places it at a scanned block.
+    t.h.db.prepare('UPDATE offers SET last_event_block = 900 WHERE offer_id = 1').run();
+    expect((await handleLendBook(new Request(url()), t.env)).status).toBe(200);
+  });
+
   it('states each range, counts an owner balance once, and names no lender', async () => {
     const t = setup();
     const other = '0x' + 'dd'.repeat(20);
@@ -427,8 +447,9 @@ describe('GET /market/lend-book', () => {
     const offer = t.h.db.prepare(
       `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
          asset_type, collateral_asset_type, amount, amount_max, amount_filled, interest_rate_bps, collateral_amount,
-         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 0, '100', ?, ?, ?, '200', ?, 1, ?, ?, ?, ?, ?, ?)`,
+         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle,
+         last_event_block)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 0, '100', ?, ?, ?, '200', ?, 1, ?, ?, ?, ?, ?, ?, 1)`,
     );
     const lc = (a: string) => a.toLowerCase();
     // [id, type, amountMax, filled, rate, days, status, expiresAt, saleVehicle]
@@ -470,8 +491,9 @@ describe('GET /market/lend-book', () => {
     const offer = t.h.db.prepare(
       `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
          asset_type, collateral_asset_type, amount, amount_max, amount_filled, interest_rate_bps, collateral_amount,
-         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle, link_kind)
-       VALUES (?, ?, ?, 0, ?, ?, 0, 0, '100', ?, '0', 600, '200', 5, 1, ?, ?, ?, 'active', 0, 0, ?)`,
+         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle, link_kind,
+         last_event_block)
+       VALUES (?, ?, ?, 0, ?, ?, 0, 0, '100', ?, '0', 600, '200', 5, 1, ?, ?, ?, 'active', 0, 0, ?, 1)`,
     );
     offer.run(CHAIN, 1, OWNER, lc(USDC), lc(WETH), '100', now, now, now, 0); // fixed
     offer.run(CHAIN, 2, OWNER, lc(USDC), lc(WETH), '40', now, now, now, 2); // linked
