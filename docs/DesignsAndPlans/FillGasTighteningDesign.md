@@ -66,6 +66,7 @@ Five of the six launch networks are not the canonical one.
 3. **A refresh that changed nothing, for a party with no stake and no tier ever pushed, queues no push.** All three must hold. Any refresh in which the balance changed queues the party exactly as today, and that includes the change that ends a holding: the refresh that takes a balance to zero is the one call that both writes the change and queues the push that lowers the tier on the other networks, so it is never skipped. A party who has had a tier pushed before is still queued when nothing changed, so that a lowering not yet delivered on some lane is tried again as today; for a party with no stake that step is cheap, since the tier read returns at once. A party with a stake is still queued, because time alone can raise a tier, and the push step already sends only when the tier it would send differs from the one last sent.
 4. **Where the balance did change, the days since the last refresh are filled exactly as today.**
 5. **The first write of a day counts the balance carried into the day.** For a holding that continues, the day's lowest balance is the lower of the balance carried into the day and the new balance. For a holding that starts with this write, it is the new balance, as today. This is what today's code records whenever a refresh came first that day; the rule makes it hold always. Without this point, skipping an unchanged refresh (point 2) would lose the lower balance in exactly the case where today's code keeps it, and the party would reach the higher tier a day sooner.
+6. **A holding that starts writes no rows for the days before it.** Where the balance recorded before this write is zero, the days since the last refresh are not filled; only today's row is written. Today's code fills up to 29 rows with zero for a first-time holder, about 0.6 million gas (measured, #4186), and no read ever looks at them: both look-backs start at the first day of the current holding. Point 4 therefore applies to a holding that continues.
 
 **What stays equal, exactly.** For every history of balance changes and refreshes, the rows this rule leaves behind give the same result, for every tier read, as today's code gives when a refresh is run just before each change of balance. That is the reference the fuzz run compares against: the effective tier and its discount, the explanation view and the lender's entry reading. Against today's code driven without those refreshes, the result is equal or stricter, never more generous, and it differs only in the one sequence of point 5 (a rise that is the first write of its day), by at most one day of the look-back.
 
@@ -100,13 +101,57 @@ Estimates from the one trace, until measured:
 
 So two sources hold with about 4.8 million to spare for what joins the fill path before the tag (standard class fills, a return from an outside venue, the rate auction's walk), and a third source becomes possible there on the measured figure. The bound is restated from measurement, never from this table.
 
-## 4. The next two steps: measure before designing (#4186)
+## 4. The loan record, the lists and the fee legs, from the per-write trace
 
-**Loan record and running totals, about 1.1 million a loan.** Read from the storage layout: the loan record is 27 storage words, of which about 15 are written for a loan of one token against another. Several whole words hold a small value: the loan's own id, the offer id, the two token ids, the rate, the term, the start time. Packing them could save an estimated four or five words a loan, about 0.1 million. Every reader of the loan record is touched and no behaviour changes, so it is structure and belongs to the refactor. (`SameCallLoanCreationDesign.md` said the loan record was already packed. That was wrong and is corrected there.) The totals are three counters, two lists of open loans (all, and by pair) each with a position index, the first-seen marker of each party and the binding of the two tokens to the loan.
+The trace by storage write, event and vault call (#4186, same borrow, same commit) gives each write a figure. A slot written for the first time costs about 22,000; a slot written again costs a few hundred to 5,000. So the cost of opening a loan is, almost entirely, the count of new slots.
 
-**Fee and delivery, about 0.5 million a fill.** The fee and the net amount leave the lender's vault as two checked moves, each through the outflow policy with its own measurement of what arrived. One checked move with two payees is the candidate. It changes the outflow policy and the vault's code, which is the most security-sensitive seam on the platform, so it is not proposed on an estimate.
+| Part | New slots a loan | Gas a loan | Finding |
+| --- | --- | --- | --- |
+| Loan record | 16 | 344,000 | Small values each hold a whole slot; the loan's id is stored under its own key |
+| Lists and lookups | 13 to 16 | 271,000 to 331,000 | Most repeat a fact the chain already holds |
+| Counters and totals | 11 the first time, 1 after | 220,000, then 21,000 | A first-time cost of the platform, not of a loan |
+| Collateral lien and pledged total | 3 or 4 | 65,000 to 84,000 | Needed |
+| Interest ledger | 2 | 44,000 | Needed |
+| Fee entitlement | 5 | 106,000 | Left as it is |
+| Working value of the fee charge | 1 a fill | 20,000 | Used only inside the call |
+| Calls into user vaults | 97 calls a borrow | 438,000 and 244,000 | Falls with #3851; measure again |
 
-Neither is designed here. A trace by storage write, event, transfer and vault call (#4186) gives each write a figure for a first-time party and for a returning one. The design follows the figures, with one test for each candidate: it must remove a write, never a record that a party, a keeper or the app reads from the chain.
+**The test for every candidate:** it removes a write, never a fact that a party, a keeper or the app must read from the chain.
+
+### 4.1 Lists and lookups
+
+Read against the code, list by list:
+
+- **A wallet's loans** (`userLoanIds`, its membership map and its marker for older loans; 5 new slots a loan). The position tokens are enumerable by holder, each token carries its loan id, and one dashboard read already walks them. The wallet list repeats that and is the less truthful of the two: it only grows, so it goes on naming a wallet whose position has moved, and position moves append to it to keep up. **Remove, together with one complete list of a vault's assets.** A wallet's open loans are read from its tokens. The wallet list has one more reader that must keep a chain source: the app finds what may sit in a vault, and which approvals to show, by walking every loan the wallet was ever a party to, because a position that moved away can leave an asset in the old holder's vault that the deposit record's asset list does not name. The fix for that reader is at its root: the vault's asset list (`getDepositoryAssets`) becomes complete, recording an asset the first time it is credited to the vault by any route, a loan's collateral, a delivered principal and a claim included. That is one new slot for each new asset in a vault, not five for each loan, and the app then needs no loan history to find a vault's assets. The wallet list goes only in the same change that makes that list complete and moves both app readers to it. Closed history as a record of events comes through the indexer, as the statement does today.
+- **Token to loan** (`loanIdByPositionTokenId`; 2 new slots a loan). The token's own record holds the loan id. **Remove the copy.**
+- **Open loans by asset pair** (2 new slots a loan). **Keep.** A liquidation, a default and a lender's claim each try an internal match first, with no candidate named by the caller: the settlement path asks the chain for an opposing loan, and that read scans this list. Without it the scan would run over every open loan and grow with the platform, or the paths would miss matches. It is an on-chain reader, so the list passes the test.
+- **All open loans, with each loan's place** (2 new slots a loan). **Keep.** The liquidation and default passes must find open loans from the chain alone, and three settlement paths read a loan's place as "is open".
+- **Offer to loan.** Kept for a stored offer; not written at all for a loan built in the call (#3851).
+- **The first-borrow marker.** One slot once for each borrower; the referral rule reads it. Keep.
+
+Seven new slots a loan go, about 0.15 million.
+
+### 4.2 The loan record
+
+The loan's own id is not stored. The offer id, the two token ids, the start time, the term, the rate, the two risk figures stamped at opening and the fee's term origin share slots. The target is at most 9 new slots for a loan of one token against another, from 16: about 0.15 million a loan. Every reader of the record is touched and no answer changes. Only a field with a bound the code already enforces is narrowed (a counter-issued id, a timestamp, a term in days, a rate or a ratio in basis points under its ceiling); the build design states each field's width beside the bound that makes it safe, and an amount is never narrowed.
+
+### 4.3 The fee entitlement and the working value
+
+The entitlement's figures are kept at full width today and only the reward cap is deliberately capped. None of them has a coded ceiling: the kept fee is in the lending asset's own units, where a token of up to 36 decimals passes half a slot at an ordinary amount, and the two priced figures follow a principal that has no ceiling either. Packing any of them would cut a valid figure or refuse a valid loan, for a gain of one slot. **Left as it is.** The entitlement belongs to the token's reward rules, so in the phase 1 build it is an extension point that writes nothing.
+
+The fee charge leaves the loan id it charged for in storage for loan creation to read and clear in the same call. Stage 1 of #3851 passes figures between hosts as arguments, so this value travels the same way and the stored slot goes: about 20,000 a fill, with no shared slot, transient or stored, left behind.
+
+### 4.4 The vault calls
+
+A two-source borrow makes 97 calls into user vaults. Many belong to the temporary offers (liens placed and lifted, tokens) and go with #3851. What remains repeats small reads in each fill: the vault's platform address three times, the treasury address twice, the protection checks four times, about 25,000 a fill. Reading each once is a change to the outflow policy's call shape, the most security-sensitive seam on the platform, for a small gain. It is not proposed. The two checked moves of a fill (fee to the treasury, principal to the borrower) cost 34,000 for a returning party; joining them is not worth touching that seam either.
+
+### 4.5 Where each lands
+
+- **Before the tag:** the tier record's point 6 (in #4184) and the working value (in #3851 stage 1).
+- **In the refactor (#4198):** the wallet lists, the token copy and the loan record, as targets its differential run and gas suite check: at most 9 new slots in a loan's record, and no wallet list or token copy written. About 14 fewer new slots a loan, about 0.31 million.
+- **Measured again (#4199)** after #3851 stage 2 and #4184 are on main, for one, two and three sources, with the vault calls broken out. The source cap is restated from that.
+
+With all of it, two sources come to an estimated 8.0 million and each further source to about 2.8 million.
 
 ## 5. Alternatives considered
 
@@ -116,11 +161,14 @@ Neither is designed here. A trace by storage write, event, transfer and vault ca
 4. **Remove the refresh at loan start.** Not taken now. With the rule of section 2.3 it writes nothing, and what is left is the queue for a push when time has raised a tier. Removing that too would make a time-only rise reach other networks only when the party or a keeper refreshes it. It can be weighed again in the token's phase.
 5. **Shrink a daily row.** Refused: a first-time write costs the same whatever it holds.
 6. **Write nothing when nothing changed, and nothing where nothing is read (section 2.3).**
-7. **Pack the loan record, drop lists, or join the two vault moves now.** Refused on an estimate; measured first (#4186).
+7. **Pack the loan record and drop the repeated lists before the tag.** Not taken: every reader of the loan record and every dashboard read changes, which is the refactor's own work, and after #3851 and #4184 the fill is under the line with room. Carded as refactor targets (#4198).
+8. **Serve every list from the indexer.** Refused for the list of all open loans: a keeper that needs the indexer to find a loan to liquidate stops when the indexer does. Refused for the list by pair: settlement reads it on-chain.
+9. **Join the fee and the principal into one vault move, or cache the vault's repeated reads.** Refused: a small gain at the most sensitive seam.
+10. **Keep the fee charge's working value in transient storage.** Works, but a value passed as an argument leaves no shared slot at all, which is the rule #3851 already set.
 
 ## 6. Recommendation
 
-Build #4184 before the baseline tag: it is small, it changes a read only in the one sequence of point 5 and only toward the stricter result, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. Take the finer trace (#4186) now, and design the loan record, the lists and the fee and delivery legs from its figures. Build the bridging row (#4185) with the token's phase.
+Build #4184 before the baseline tag: it is small, it changes a read only in the one sequence of point 5 and only toward the stricter result, and with #3851 it brings two sources to about 8.6 million against a line of 13.42 million. The finer trace (#4186) is in and section 4 is designed from it: the repeated lists and the loan record are targets for the refactor (#4198), the fee charge's working value goes with #3851 stage 1, and the vault's call shape is left alone. Measure again once #3851 stage 2 and #4184 are merged (#4199). Build the bridging row (#4185) with the token's phase.
 
 **Order and owner.** #4184 is in the token's tier facet and does not touch the fill path's own code, so it does not wait for #3851 and does not block it; the proposed owner is the builder of the price read work on the same path. #4186 is a measurement for the local testing work. #4185 waits for the token's phase.
 
