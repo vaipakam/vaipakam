@@ -121,6 +121,9 @@ test('the market view states each source by term range, with its source and time
   // offers were not read, so the view does not say nothing is waiting.
   await view.getByRole('button', { name: '91–180 days', exact: true }).click();
   await expect(view.getByTestId('market-empty')).toContainText('from the sources that were read');
+  // Above the network's longest loan term the view says so (or that the cap is not read yet).
+  await view.getByRole('button', { name: 'Over 365 days', exact: true }).click();
+  await expect(view.getByTestId('market-term-cap')).toContainText('longest loan term');
 });
 
 test('Basic mode shows the simple view', async ({ launchWallet }) => {

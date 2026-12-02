@@ -7811,6 +7811,12 @@ const copySource = {
     tooMany: tmpl('{{source}}: not shown, because this pair has more than the view reads at once.', ['source']),
     empty: 'Nothing is waiting to lend on this pair for this loan term.',
     emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
+    capAbove: tmpl(
+      'This network’s longest loan term is {{days}} days, so no loan in this range can open now, whatever is listed.',
+      ['days'],
+    ),
+    capWithin: tmpl('This network’s longest loan term is {{days}} days: only terms up to it can open a loan now.', ['days']),
+    capUnknown: 'This network’s longest loan term has not been read yet. No loan opens above it.',
     rateHeading: 'Rate (yearly)',
     amountHeading: 'Amount',
     depthHeading: 'At this rate or lower',

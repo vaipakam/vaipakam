@@ -21,6 +21,7 @@ import { copy } from '../../content/copy';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount } from '../../lib/format';
 import { ladderRows, useLendBook, useLendSwitches, type MarketLadderRow } from '../../data/lendBook';
 import type { DeskPair } from '../../data/desk';
+import { useProtocolFees } from '../../data/fees';
 
 const ROWS_SHOWN = 12;
 
@@ -90,7 +91,20 @@ export function MarketView({
   const [range, setRange] = useState<TermRangeKey>('d8-30');
   const read = useLendBook(pair);
   const switches = useLendSwitches();
+  const fees = useProtocolFees();
   if (pair === null) return null;
+  // The network's loan-term cap: no loan opens above it, whatever the slots
+  // or offers state. Stated beside a range it cuts, or stated unknown.
+  const termRange = TERM_RANGES.find((r) => r.key === range)!;
+  const cap = fees.ready ? fees.maxOfferDurationDays : null;
+  const capNote =
+    cap === null
+      ? t.capUnknown
+      : termRange.minDays > cap
+        ? t.capAbove(String(cap))
+        : termRange.maxDays === null || termRange.maxDays > cap
+          ? t.capWithin(String(cap))
+          : null;
 
   let body: React.ReactNode;
   if (read.isPending) {
@@ -127,6 +141,11 @@ export function MarketView({
             {t.tooMany(name)}
           </p>
         ))}
+        {capNote ? (
+          <p className="muted" role="status" data-testid="market-term-cap">
+            {capNote}
+          </p>
+        ) : null}
         {shown.length === 0 ? (
           // "Nothing waiting" is said only when every source was read: a
           // source left out for size may hold money for this term.
