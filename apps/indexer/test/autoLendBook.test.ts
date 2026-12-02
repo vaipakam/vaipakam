@@ -17,10 +17,10 @@ import {
   type BookDb,
   type BookLog,
 } from '../src/autoLendBook';
-import { handleAutoLendBook } from '../src/autoLendBookRoute';
+import { handleLendBook } from '../src/lendBookRoute';
 import { CURSOR_KIND } from '../src/chainIndexer';
 import { INGESTED_BEFORE_TIME_KIND } from '../src/rewardLoopLedger';
-import { parseAutoLendBookAnswer } from '@vaipakam/lib/autoLendBookAnswer';
+import { parseLendBookAnswer } from '@vaipakam/lib/lendBookAnswer';
 import type { Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -292,10 +292,10 @@ describe('seedAutoLendBook', () => {
   });
 });
 
-describe('GET /market/auto-lend-book', () => {
+describe('GET /market/lend-book', () => {
   const OPEN = { limit: async () => ({ success: true }) };
   const url = (lending = USDC, collateral = WETH) =>
-    `https://x/market/auto-lend-book?chainId=${CHAIN}&lendingAsset=${lending}&collateralAsset=${collateral}`;
+    `https://x/market/lend-book?chainId=${CHAIN}&lendingAsset=${lending}&collateralAsset=${collateral}`;
   const setup = (seeded = true) => {
     const t = db();
     const ins = t.h.db.prepare('INSERT OR REPLACE INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, ?, ?, ?)');
@@ -328,9 +328,9 @@ describe('GET /market/auto-lend-book', () => {
 
   it('answers 503 until the book is seeded', async () => {
     const t = setup(false);
-    const res = await handleAutoLendBook(new Request(url()), t.env);
+    const res = await handleLendBook(new Request(url()), t.env);
     expect(res.status).toBe(503);
-    expect(((await res.json()) as { error: string }).error).toBe('auto-lend-book-building');
+    expect(((await res.json()) as { error: string }).error).toBe('lend-book-building');
   });
 
   it('states each range, counts an owner balance once, and names no lender', async () => {
@@ -351,16 +351,18 @@ describe('GET /market/auto-lend-book', () => {
       ],
       NOW,
     );
-    const res = await handleAutoLendBook(new Request(url()), t.env);
+    const res = await handleLendBook(new Request(url()), t.env);
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text.toLowerCase()).not.toContain(OWNER.toLowerCase().slice(2));
     expect(text).not.toContain(other.slice(2));
-    const a = parseAutoLendBookAnswer(JSON.parse(text), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
+    const a = parseLendBookAnswer(JSON.parse(text), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
     expect(a.asOf.block).toBe(1_000);
-    expect(a.activeSlots).toBe(3);
     expect(a.indexBehind).toBe(false);
-    const r1 = a.ranges[0]!;
+    if (a.autoLend.state !== 'shown') throw new Error('auto-lend not shown');
+    expect(a.autoLend.activeSlots).toBe(3);
+    const ranges = a.autoLend.ranges;
+    const r1 = ranges[0]!;
     // Owner: slot 0 has 600 of room and takes 600 of 1000; slot 1 takes the 400 left.
     expect(r1.levels.map((l) => [l.rateBps, l.amount, l.slots, l.instantAmount])).toEqual([
       [700, '600', 1, '0'],
@@ -368,14 +370,56 @@ describe('GET /market/auto-lend-book', () => {
     ]);
     expect(r1).toMatchObject({ total: '1300', lenders: 2 });
     // Only the 200-day slot serves 31 days and longer; it then takes the owner's whole balance.
-    expect(a.ranges.map((r) => r.total)).toEqual(['1300', '1300', '1000', '1000', '1000', '0']);
-    expect(a.ranges[3]!.levels[0]).toMatchObject({ rateBps: 900, longestMinDays: 200, longestMaxDays: 200 });
+    expect(ranges.map((r) => r.total)).toEqual(['1300', '1300', '1000', '1000', '1000', '0']);
+    expect(ranges[3]!.levels[0]).toMatchObject({ rateBps: 900, longestMinDays: 200, longestMaxDays: 200 });
+  });
+
+  it('states open on-book and signed lender offers apart, each at its own term', async () => {
+    const t = setup();
+    const now = Math.floor(Date.now() / 1000);
+    const offer = t.h.db.prepare(
+      `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
+         asset_type, collateral_asset_type, amount, amount_max, amount_filled, interest_rate_bps, collateral_amount,
+         duration_days, first_seen_block, first_seen_at, updated_at, created_at, status, expires_at, is_sale_vehicle)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 0, '100', ?, ?, ?, '200', ?, 1, ?, ?, ?, ?, ?, ?)`,
+    );
+    const lc = (a: string) => a.toLowerCase();
+    // [id, type, amountMax, filled, rate, days, status, expiresAt, saleVehicle]
+    const rows: Array<[number, number, string, string, number, number, string, number, number]> = [
+      [1, 0, '1000', '250', 600, 5, 'active', 0, 0],
+      [2, 0, '500', '0', 600, 30, 'active', now + 3_600, 0],
+      [3, 0, '500', '0', 500, 30, 'active', now - 10, 0], // expired
+      [4, 1, '500', '0', 500, 30, 'active', 0, 0], // a borrower offer
+      [5, 0, '500', '0', 500, 30, 'cancelled', 0, 0],
+      [6, 0, '500', '0', 500, 30, 'active', 0, 1], // a sale vehicle
+    ];
+    for (const [id, type, max, filled, rate, days, status, exp, sale] of rows) {
+      offer.run(CHAIN, id, OWNER, type, lc(USDC), lc(WETH), max, filled, rate, days, now, now, now, status, exp, sale);
+    }
+    const signed = t.h.db.prepare(
+      `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
+         lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
+         interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, ?, 0, 0, ?, 0, ?, ?, '1', '0', 0, 0, ?, '0', ?, ?, ?, ?)`,
+    );
+    signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 400, 700, '300', '0', 0, 'active', now, now, '100');
+    signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, lc(USDC), lc(WETH), 3, 700, '10', '90', 0, 'active', now, now, '0');
+    signed.run(CHAIN, '0x' + '03'.repeat(32), OWNER, lc(USDC), lc(WETH), 3, 650, '10', '90', now - 1, 'active', now, now, '0');
+    const res = await handleLendBook(new Request(url()), t.env);
+    const a = parseLendBookAnswer(await res.json(), { chainId: CHAIN, lendingAsset: USDC, collateralAsset: WETH });
+    if (a.offers.state !== 'shown' || a.signed.state !== 'shown') throw new Error('offers not shown');
+    expect(a.offers.count).toBe(2);
+    expect(a.offers.ranges.map((r) => r.total)).toEqual(['750', '500', '0', '0', '0', '0']);
+    expect(a.signed.count).toBe(2);
+    expect(a.signed.ranges.map((r) => r.total)).toEqual(['90', '0', '0', '0', '0', '200']);
+    expect(a.autoLend).toEqual({ state: 'shown', activeSlots: 0, ranges: expect.any(Array) });
   });
 
   it('refuses a malformed pair and a spent caller budget', async () => {
     const t = setup();
-    expect((await handleAutoLendBook(new Request(url('0x12')), t.env)).status).toBe(400);
+    expect((await handleLendBook(new Request(url('0x12')), t.env)).status).toBe(400);
     const spent = { ...t.env, LENDER_WAIT_RATELIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
-    expect((await handleAutoLendBook(new Request(url()), spent)).status).toBe(429);
+    expect((await handleLendBook(new Request(url()), spent)).status).toBe(429);
   });
 });

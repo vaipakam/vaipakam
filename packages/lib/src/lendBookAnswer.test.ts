@@ -2,17 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTO_LEND_BOOK_ALLOCATION,
   AUTO_LEND_BOOK_NOTICE,
-  AUTO_LEND_BOOK_SOURCE,
-  AutoLendBookAnswerError,
+  LEND_BOOK_SOURCE,
+  LendBookAnswerError,
   SLOT_ROOM_CAP,
   TERM_RANGES,
   autoLendRanges,
-  parseAutoLendBookAnswer,
+  offerRanges,
+  parseLendBookAnswer,
   slotLongestAt,
   slotRoomAt,
   termRangeOf,
   type BookSlot,
-} from './autoLendBookAnswer';
+} from './lendBookAnswer';
 
 const DAY = 86_400;
 const AT = 20_000 * DAY + 3_600; // 01:00 UTC on a day boundary + 1h
@@ -110,48 +111,89 @@ describe('autoLendRanges', () => {
   });
 });
 
-describe('parseAutoLendBookAnswer', () => {
-  const body = () => ({
-    chainId: 84532,
-    lendingAsset: A,
-    collateralAsset: B,
-    notice: AUTO_LEND_BOOK_NOTICE,
-    source: AUTO_LEND_BOOK_SOURCE,
-    allocation: AUTO_LEND_BOOK_ALLOCATION,
-    asOf: { block: 100, chainTime: AT - 10 },
-    judgedAt: AT,
-    indexBehind: false,
-    activeSlots: 3,
-    ranges: autoLendRanges(
-      [slot({ instant: true }), slot({ owner: B, minRateBps: 900, maxDurationDays: 20 }), slot({ owner: B, slot: 1 })],
-      new Map([[A, 500n], [B, 1_500n]]),
-      AT,
-    ),
+describe('offerRanges', () => {
+  it('places each offer in its own term range, by rate, skipping filled ones', () => {
+    const r = offerRanges([
+      { rateBps: 900, termDays: 30, remaining: 100n },
+      { rateBps: 700, termDays: 10, remaining: 50n },
+      { rateBps: 700, termDays: 20, remaining: 25n },
+      { rateBps: 600, termDays: 400, remaining: 5n },
+      { rateBps: 500, termDays: 5, remaining: 0n },
+    ]);
+    expect(r.map((x) => [x.key, x.total, x.count])).toEqual([
+      ['d1-7', '0', 0],
+      ['d8-30', '175', 3],
+      ['d31-90', '0', 0],
+      ['d91-180', '0', 0],
+      ['d181-365', '0', 0],
+      ['d366-plus', '5', 1],
+    ]);
+    expect(r[1]!.levels).toEqual([
+      { rateBps: 700, amount: '75', count: 2 },
+      { rateBps: 900, amount: '100', count: 1 },
+    ]);
   });
+});
 
-  it('accepts what the rule produces, checked against the request', () => {
-    const parsed = parseAutoLendBookAnswer(JSON.parse(JSON.stringify(body())), { chainId: 84532, lendingAsset: A.toUpperCase().replace('0X', '0x'), collateralAsset: B });
-    expect(parsed.ranges).toHaveLength(TERM_RANGES.length);
-    expect(parsed.ranges[0]!.total).toBe('2000');
+describe('parseLendBookAnswer', () => {
+  const body = () => {
+    const offers = offerRanges([
+      { rateBps: 700, termDays: 3, remaining: 50n },
+      { rateBps: 900, termDays: 3, remaining: 60n },
+    ]);
+    return {
+      chainId: 84532,
+      lendingAsset: A,
+      collateralAsset: B,
+      notice: AUTO_LEND_BOOK_NOTICE,
+      source: LEND_BOOK_SOURCE,
+      allocation: AUTO_LEND_BOOK_ALLOCATION,
+      asOf: { block: 100, chainTime: AT - 10 },
+      judgedAt: AT,
+      indexBehind: false,
+      autoLend: {
+        state: 'shown',
+        activeSlots: 3,
+        ranges: autoLendRanges(
+          [slot({ instant: true }), slot({ owner: B, minRateBps: 900, maxDurationDays: 20 }), slot({ owner: B, slot: 1 })],
+          new Map([[A, 500n], [B, 1_500n]]),
+          AT,
+        ),
+      },
+      offers: { state: 'shown', count: 2, ranges: offers },
+      signed: { state: 'too-many', cap: 2000 },
+    };
+  };
+  type Body = ReturnType<typeof body>;
+  const auto = (b: Body) => b.autoLend.ranges;
+
+  it('accepts what the rules produce, checked against the request', () => {
+    const parsed = parseLendBookAnswer(JSON.parse(JSON.stringify(body())), { chainId: 84532, lendingAsset: A.toUpperCase().replace('0X', '0x'), collateralAsset: B });
+    expect(parsed.autoLend.state === 'shown' && parsed.autoLend.ranges[0]!.total).toBe('2000');
+    expect(parsed.offers.state === 'shown' && parsed.offers.ranges[0]!.total).toBe('110');
+    expect(parsed.signed).toEqual({ state: 'too-many', cap: 2000 });
   });
 
   it.each([
-    ['a total its levels do not give', (b: ReturnType<typeof body>) => { b.ranges[0]!.total = '1'; }, 'ranges[0].total'],
-    ['levels out of rate order', (b: ReturnType<typeof body>) => { b.ranges[0]!.levels.reverse(); }, 'ranges[0].levels[1].rateBps'],
-    ['an instant part larger than the level', (b: ReturnType<typeof body>) => { b.ranges[0]!.levels[0]!.instantAmount = '99999'; }, 'ranges[0].levels[0].instantAmount'],
-    ['a range out of place', (b: ReturnType<typeof body>) => { b.ranges.reverse(); }, 'ranges[0]'],
-    ['a judged time before the chain time', (b: ReturnType<typeof body>) => { b.judgedAt = AT - 20; }, 'judgedAt'],
-    ['another pair', (b: ReturnType<typeof body>) => { b.collateralAsset = A; }, 'collateralAsset'],
-    ['a level longer than a slot can lend', (b: ReturnType<typeof body>) => { b.ranges[0]!.levels[0]!.longestMaxDays = 400; }, 'ranges[0].levels[0].longestDays'],
+    ['a total its levels do not give', (b: Body) => { auto(b)[0]!.total = '1'; }, 'autoLend.ranges[0].total'],
+    ['levels out of rate order', (b: Body) => { auto(b)[0]!.levels.reverse(); }, 'autoLend.ranges[0].levels[1].rateBps'],
+    ['an instant part larger than the level', (b: Body) => { auto(b)[0]!.levels[0]!.instantAmount = '99999'; }, 'autoLend.ranges[0].levels[0].instantAmount'],
+    ['a range out of place', (b: Body) => { auto(b).reverse(); }, 'autoLend.ranges[0]'],
+    ['a judged time before the chain time', (b: Body) => { b.judgedAt = AT - 20; }, 'judgedAt'],
+    ['another pair', (b: Body) => { b.collateralAsset = A; }, 'collateralAsset'],
+    ['a level longer than a slot can lend', (b: Body) => { auto(b)[0]!.levels[0]!.longestMaxDays = 400; }, 'autoLend.ranges[0].levels[0].longestDays'],
+    ['an offer count its ranges do not give', (b: Body) => { b.offers.count = 3; }, 'offers.count'],
+    ['offer levels out of rate order', (b: Body) => { b.offers.ranges[0]!.levels.reverse(); }, 'offers.ranges[0].levels[1].rateBps'],
+    ['an unknown source state', (b: Body) => { (b.signed as { state: string }).state = 'partial'; }, 'signed.state'],
   ])('refuses %s', (_name, mutate, part) => {
     const b = body();
     mutate(b);
     try {
-      parseAutoLendBookAnswer(JSON.parse(JSON.stringify(b)), { chainId: 84532, lendingAsset: A, collateralAsset: B });
+      parseLendBookAnswer(JSON.parse(JSON.stringify(b)), { chainId: 84532, lendingAsset: A, collateralAsset: B });
       expect.unreachable();
     } catch (e) {
-      expect(e).toBeInstanceOf(AutoLendBookAnswerError);
-      expect((e as AutoLendBookAnswerError).part).toBe(part);
+      expect(e).toBeInstanceOf(LendBookAnswerError);
+      expect((e as LendBookAnswerError).part).toBe(part);
     }
   });
 });

@@ -1,18 +1,21 @@
 /**
- * #4147 — the ONE shape of the Auto-lend book answer, and the ONE rule that
- * turns the slots and lending balances of a pair into ladder levels, shared
- * by the index that serves it and every app that reads it:
+ * #4147 — the ONE shape of the lend book answer, and the ONE rule that turns
+ * a pair's lending sources into ladder levels per term range, shared by the
+ * index that serves it and every app that reads it:
  *
- *   GET /market/auto-lend-book?chainId=&lendingAsset=0x..&collateralAsset=0x..
- *     → {@link AutoLendBookAnswer}
+ *   GET /market/lend-book?chainId=&lendingAsset=0x..&collateralAsset=0x..
+ *     → {@link LendBookAnswer}
  *
- * WHAT IT STATES. For one pair, per term range, what the Auto-lend slots
- * could lend at the time the answer is judged, by rate floor: the amount, how
- * many slots, how much of it also consents to the instant market, and the
- * longest terms of the slots in the level. No lender is named; an answer
- * counts lenders only.
+ * THREE SOURCES, each stated on its own and never merged into one figure by
+ * the answer, all as the index last recorded them (`asOf`):
+ *   - Auto-lend slots ({@link autoLendRanges}): what each slot could lend now.
+ *   - On-book lender offers ({@link offerRanges}): each offer's unfilled
+ *     amount, at its own term.
+ *   - Signed lender offers (the same rule): each order's unfilled amount, at
+ *     its own term. A signed order's money is checked only when it is taken.
+ * No lender is named; the answer counts lenders, slots and offers only.
  *
- * THE RULE ({@link autoLendRanges}), from the contracts' own figures:
+ * THE AUTO-LEND RULE, from the contracts' own figures:
  *   - A slot's room is its unused exposure (`maxExposure - live`), zero while
  *     inactive, once its fill window has closed (one day before its
  *     lend-until time, counted in UTC days as the market ledger counts it) or
@@ -34,14 +37,17 @@
  *   - The same money appears in every range the slot serves: ranges are
  *     separate views, never summed.
  *
- * Facts only: the amounts are what the last recorded events state, judged at
+ * An offer sits in the range of its own term only.
+ *
+ * Facts only: amounts are what the last recorded events state, judged at
  * `judgedAt`, never a forecast, a ranking or advice. Whether slots fill at all
  * also depends on the Auto-lend and instant-market switches, which the app
- * reads from the chain and states beside the figures.
+ * reads from the chain and states beside the figures. A source with more rows
+ * than the read takes is answered `too-many`, never from part of it.
  */
 
 export const AUTO_LEND_BOOK_NOTICE = 'facts-as-of-block';
-export const AUTO_LEND_BOOK_SOURCE = 'market-ledger-events';
+export const LEND_BOOK_SOURCE = 'indexed-events';
 export const AUTO_LEND_BOOK_ALLOCATION = 'balance-counted-once-lowest-floor-first';
 
 /** The longest term a slot fills (days). */
@@ -113,23 +119,79 @@ export interface AutoLendRange {
   idleSlots: number;
 }
 
-export interface AutoLendBookAnswer {
+export interface OfferLevel {
+  rateBps: number;
+  amount: string;
+  count: number;
+}
+
+export interface OfferRange {
+  key: TermRangeKey;
+  minDays: number;
+  maxDays: number | null;
+  /** Levels by rate, lowest first. */
+  levels: OfferLevel[];
+  total: string;
+  count: number;
+}
+
+/** A source too large for the read: no figure rather than part of one. */
+export interface TooMany {
+  state: 'too-many';
+  cap: number;
+}
+export type AutoLendPart = { state: 'shown'; activeSlots: number; ranges: AutoLendRange[] } | TooMany;
+export type OfferPart = { state: 'shown'; count: number; ranges: OfferRange[] } | TooMany;
+
+export interface LendBookAnswer {
   chainId: number;
   lendingAsset: string;
   collateralAsset: string;
   notice: typeof AUTO_LEND_BOOK_NOTICE;
-  source: typeof AUTO_LEND_BOOK_SOURCE;
+  source: typeof LEND_BOOK_SOURCE;
   allocation: typeof AUTO_LEND_BOOK_ALLOCATION;
-  /** The block the book's events are known through, and the latest chain
+  /** The block the index's events are known through, and the latest chain
    *  time the index holds at or below it (null when it holds none). */
   asOf: { block: number; chainTime: number | null };
-  /** The time windows and terms were judged at (seconds). */
+  /** The time windows, expiries and terms were judged at (seconds). */
   judgedAt: number;
   /** The index's caught-up time is older than it should be: figures may miss later events. */
   indexBehind: boolean;
-  /** Active slots on the pair. */
-  activeSlots: number;
-  ranges: AutoLendRange[];
+  autoLend: AutoLendPart;
+  offers: OfferPart;
+  signed: OfferPart;
+}
+
+/** One open lender offer as a level row: its rate, term and unfilled amount. */
+export interface OfferRow {
+  rateBps: number;
+  termDays: number;
+  remaining: bigint;
+}
+
+/** The ranges for a list of offers: each in its own term's range, by rate. */
+export function offerRanges(rows: readonly OfferRow[]): OfferRange[] {
+  return TERM_RANGES.map((range) => {
+    const byRate = new Map<number, { amount: bigint; count: number }>();
+    for (const r of rows) {
+      if (r.remaining <= 0n || termRangeOf(r.termDays) !== range.key) continue;
+      const lv = byRate.get(r.rateBps) ?? { amount: 0n, count: 0 };
+      lv.amount += r.remaining;
+      lv.count++;
+      byRate.set(r.rateBps, lv);
+    }
+    const levels = [...byRate.entries()]
+      .sort((x, y) => x[0] - y[0])
+      .map(([rateBps, lv]) => ({ rateBps, amount: lv.amount.toString(), count: lv.count }));
+    return {
+      key: range.key,
+      minDays: range.minDays,
+      maxDays: range.maxDays,
+      levels,
+      total: levels.reduce((t, l) => t + BigInt(l.amount), 0n).toString(),
+      count: levels.reduce((t, l) => t + l.count, 0),
+    };
+  });
 }
 
 /** UTC day number as the market ledger counts it (day 1 = 1970-01-01). */
@@ -236,12 +298,12 @@ export function autoLendRanges(
   });
 }
 
-export class AutoLendBookAnswerError extends Error {
+export class LendBookAnswerError extends Error {
   /** The part of the answer that failed. */
   readonly part: string;
   constructor(part: string) {
-    super(`auto-lend book answer: bad ${part}`);
-    this.name = 'AutoLendBookAnswerError';
+    super(`lend book answer: bad ${part}`);
+    this.name = 'LendBookAnswerError';
     this.part = part;
   }
 }
@@ -250,22 +312,34 @@ const UINT = /^(0|[1-9][0-9]*)$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, part: string): number => {
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new AutoLendBookAnswerError(part);
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new LendBookAnswerError(part);
   return v;
 };
 const amount = (v: unknown, part: string): string => {
-  if (typeof v !== 'string' || !UINT.test(v) || v.length > 78) throw new AutoLendBookAnswerError(part);
+  if (typeof v !== 'string' || !UINT.test(v) || v.length > 78) throw new LendBookAnswerError(part);
   return v;
 };
 const flag = (v: unknown, part: string): boolean => {
-  if (typeof v !== 'boolean') throw new AutoLendBookAnswerError(part);
+  if (typeof v !== 'boolean') throw new LendBookAnswerError(part);
   return v;
 };
 
-function parseLevel(v: unknown, p: string, range: (typeof TERM_RANGES)[number]): AutoLendLevel {
-  if (!isObj(v)) throw new AutoLendBookAnswerError(p);
+const tooMany = (v: Record<string, unknown>, part: string): TooMany => ({ state: 'too-many', cap: count(v.cap, `${part}.cap`) });
+
+function rangeAt(v: unknown, i: number, part: string): Record<string, unknown> & { levels: unknown[] } {
+  const range = TERM_RANGES[i]!;
+  const p = `${part}[${i}]`;
+  if (!isObj(v) || v.key !== range.key || v.minDays !== range.minDays || v.maxDays !== range.maxDays) {
+    throw new LendBookAnswerError(p);
+  }
+  if (!Array.isArray(v.levels)) throw new LendBookAnswerError(`${p}.levels`);
+  return v as Record<string, unknown> & { levels: unknown[] };
+}
+
+function parseAutoLevel(v: unknown, p: string, range: (typeof TERM_RANGES)[number]): AutoLendLevel {
+  if (!isObj(v)) throw new LendBookAnswerError(p);
   const rateBps = count(v.rateBps, `${p}.rateBps`);
-  if (rateBps > 10_000) throw new AutoLendBookAnswerError(`${p}.rateBps`);
+  if (rateBps > 10_000) throw new LendBookAnswerError(`${p}.rateBps`);
   const lv: AutoLendLevel = {
     rateBps,
     atLeast: flag(v.atLeast, `${p}.atLeast`),
@@ -276,85 +350,117 @@ function parseLevel(v: unknown, p: string, range: (typeof TERM_RANGES)[number]):
     longestMinDays: count(v.longestMinDays, `${p}.longestMinDays`),
     longestMaxDays: count(v.longestMaxDays, `${p}.longestMaxDays`),
   };
-  if (lv.slots === 0 || BigInt(lv.amount) === 0n) throw new AutoLendBookAnswerError(`${p}.amount`);
+  if (lv.slots === 0 || BigInt(lv.amount) === 0n) throw new LendBookAnswerError(`${p}.amount`);
   if (lv.instantSlots > lv.slots || BigInt(lv.instantAmount) > BigInt(lv.amount)) {
-    throw new AutoLendBookAnswerError(`${p}.instantAmount`);
+    throw new LendBookAnswerError(`${p}.instantAmount`);
   }
-  if ((lv.instantSlots === 0) !== (BigInt(lv.instantAmount) === 0n)) throw new AutoLendBookAnswerError(`${p}.instantSlots`);
-  if (
-    lv.longestMinDays < range.minDays ||
-    lv.longestMinDays > lv.longestMaxDays ||
-    lv.longestMaxDays > SLOT_MAX_TERM_DAYS
-  ) {
-    throw new AutoLendBookAnswerError(`${p}.longestDays`);
+  if ((lv.instantSlots === 0) !== (BigInt(lv.instantAmount) === 0n)) throw new LendBookAnswerError(`${p}.instantSlots`);
+  if (lv.longestMinDays < range.minDays || lv.longestMinDays > lv.longestMaxDays || lv.longestMaxDays > SLOT_MAX_TERM_DAYS) {
+    throw new LendBookAnswerError(`${p}.longestDays`);
   }
   return lv;
 }
 
-/** Parse an `/market/auto-lend-book` answer, checked against the request when `want` is given. */
-export function parseAutoLendBookAnswer(
+function parseAutoLend(v: unknown): AutoLendPart {
+  if (!isObj(v)) throw new LendBookAnswerError('autoLend');
+  if (v.state === 'too-many') return tooMany(v, 'autoLend');
+  if (v.state !== 'shown') throw new LendBookAnswerError('autoLend.state');
+  const activeSlots = count(v.activeSlots, 'autoLend.activeSlots');
+  if (!Array.isArray(v.ranges) || v.ranges.length !== TERM_RANGES.length) throw new LendBookAnswerError('autoLend.ranges');
+  const ranges = v.ranges.map((raw, i): AutoLendRange => {
+    const range = TERM_RANGES[i]!;
+    const p = `autoLend.ranges[${i}]`;
+    const r = rangeAt(raw, i, 'autoLend.ranges');
+    const levels = r.levels.map((l, j) => parseAutoLevel(l, `${p}.levels[${j}]`, range));
+    levels.forEach((l, j) => {
+      const prev = levels[j - 1];
+      if (prev && (l.rateBps < prev.rateBps || (l.rateBps === prev.rateBps && (prev.atLeast || !l.atLeast)))) {
+        throw new LendBookAnswerError(`${p}.levels[${j}].rateBps`);
+      }
+    });
+    const total = amount(r.total, `${p}.total`);
+    if (levels.reduce((t, l) => t + BigInt(l.amount), 0n) !== BigInt(total)) throw new LendBookAnswerError(`${p}.total`);
+    const lenders = count(r.lenders, `${p}.lenders`);
+    const idleSlots = count(r.idleSlots, `${p}.idleSlots`);
+    const slotCount = levels.reduce((t, l) => t + l.slots, 0);
+    if ((lenders === 0) !== (levels.length === 0) || lenders > slotCount) throw new LendBookAnswerError(`${p}.lenders`);
+    if (slotCount + idleSlots > activeSlots) throw new LendBookAnswerError(`${p}.idleSlots`);
+    return { key: range.key, minDays: range.minDays, maxDays: range.maxDays, levels, total, lenders, idleSlots };
+  });
+  return { state: 'shown', activeSlots, ranges };
+}
+
+function parseOffers(v: unknown, part: 'offers' | 'signed'): OfferPart {
+  if (!isObj(v)) throw new LendBookAnswerError(part);
+  if (v.state === 'too-many') return tooMany(v, part);
+  if (v.state !== 'shown') throw new LendBookAnswerError(`${part}.state`);
+  const all = count(v.count, `${part}.count`);
+  if (!Array.isArray(v.ranges) || v.ranges.length !== TERM_RANGES.length) throw new LendBookAnswerError(`${part}.ranges`);
+  let seen = 0;
+  const ranges = v.ranges.map((raw, i): OfferRange => {
+    const range = TERM_RANGES[i]!;
+    const p = `${part}.ranges[${i}]`;
+    const r = rangeAt(raw, i, `${part}.ranges`);
+    const levels = r.levels.map((l, j): OfferLevel => {
+      const q = `${p}.levels[${j}]`;
+      if (!isObj(l)) throw new LendBookAnswerError(q);
+      const lv = { rateBps: count(l.rateBps, `${q}.rateBps`), amount: amount(l.amount, `${q}.amount`), count: count(l.count, `${q}.count`) };
+      if (lv.rateBps > 10_000) throw new LendBookAnswerError(`${q}.rateBps`);
+      if (lv.count === 0 || BigInt(lv.amount) === 0n) throw new LendBookAnswerError(`${q}.amount`);
+      return lv;
+    });
+    levels.forEach((l, j) => {
+      if (j > 0 && l.rateBps <= levels[j - 1]!.rateBps) throw new LendBookAnswerError(`${p}.levels[${j}].rateBps`);
+    });
+    const total = amount(r.total, `${p}.total`);
+    if (levels.reduce((t, l) => t + BigInt(l.amount), 0n) !== BigInt(total)) throw new LendBookAnswerError(`${p}.total`);
+    const c = count(r.count, `${p}.count`);
+    if (levels.reduce((t, l) => t + l.count, 0) !== c) throw new LendBookAnswerError(`${p}.count`);
+    seen += c;
+    return { key: range.key, minDays: range.minDays, maxDays: range.maxDays, levels, total, count: c };
+  });
+  if (seen !== all) throw new LendBookAnswerError(`${part}.count`);
+  return { state: 'shown', count: all, ranges };
+}
+
+/** Parse an `/market/lend-book` answer, checked against the request when `want` is given. */
+export function parseLendBookAnswer(
   body: unknown,
   want?: { chainId: number; lendingAsset: string; collateralAsset: string },
-): AutoLendBookAnswer {
-  if (!isObj(body)) throw new AutoLendBookAnswerError('body');
-  if (body.notice !== AUTO_LEND_BOOK_NOTICE) throw new AutoLendBookAnswerError('notice');
-  if (body.source !== AUTO_LEND_BOOK_SOURCE) throw new AutoLendBookAnswerError('source');
-  if (body.allocation !== AUTO_LEND_BOOK_ALLOCATION) throw new AutoLendBookAnswerError('allocation');
+): LendBookAnswer {
+  if (!isObj(body)) throw new LendBookAnswerError('body');
+  if (body.notice !== AUTO_LEND_BOOK_NOTICE) throw new LendBookAnswerError('notice');
+  if (body.source !== LEND_BOOK_SOURCE) throw new LendBookAnswerError('source');
+  if (body.allocation !== AUTO_LEND_BOOK_ALLOCATION) throw new LendBookAnswerError('allocation');
   const chainId = count(body.chainId, 'chainId');
   const lendingAsset = body.lendingAsset;
   const collateralAsset = body.collateralAsset;
-  if (typeof lendingAsset !== 'string' || !ADDRESS.test(lendingAsset)) throw new AutoLendBookAnswerError('lendingAsset');
-  if (typeof collateralAsset !== 'string' || !ADDRESS.test(collateralAsset)) {
-    throw new AutoLendBookAnswerError('collateralAsset');
-  }
+  if (typeof lendingAsset !== 'string' || !ADDRESS.test(lendingAsset)) throw new LendBookAnswerError('lendingAsset');
+  if (typeof collateralAsset !== 'string' || !ADDRESS.test(collateralAsset)) throw new LendBookAnswerError('collateralAsset');
   if (want) {
-    if (want.chainId !== chainId) throw new AutoLendBookAnswerError('chainId');
-    if (want.lendingAsset.toLowerCase() !== lendingAsset) throw new AutoLendBookAnswerError('lendingAsset');
-    if (want.collateralAsset.toLowerCase() !== collateralAsset) throw new AutoLendBookAnswerError('collateralAsset');
+    if (want.chainId !== chainId) throw new LendBookAnswerError('chainId');
+    if (want.lendingAsset.toLowerCase() !== lendingAsset) throw new LendBookAnswerError('lendingAsset');
+    if (want.collateralAsset.toLowerCase() !== collateralAsset) throw new LendBookAnswerError('collateralAsset');
   }
-  if (!isObj(body.asOf)) throw new AutoLendBookAnswerError('asOf');
+  if (!isObj(body.asOf)) throw new LendBookAnswerError('asOf');
   const asOf = {
     block: count(body.asOf.block, 'asOf.block'),
     chainTime: body.asOf.chainTime === null ? null : count(body.asOf.chainTime, 'asOf.chainTime'),
   };
   const judgedAt = count(body.judgedAt, 'judgedAt');
-  if (asOf.chainTime !== null && judgedAt < asOf.chainTime) throw new AutoLendBookAnswerError('judgedAt');
-  const activeSlots = count(body.activeSlots, 'activeSlots');
-  if (!Array.isArray(body.ranges) || body.ranges.length !== TERM_RANGES.length) throw new AutoLendBookAnswerError('ranges');
-  const ranges = body.ranges.map((v, i): AutoLendRange => {
-    const range = TERM_RANGES[i]!;
-    const p = `ranges[${i}]`;
-    if (!isObj(v) || v.key !== range.key || v.minDays !== range.minDays || v.maxDays !== range.maxDays) {
-      throw new AutoLendBookAnswerError(p);
-    }
-    if (!Array.isArray(v.levels)) throw new AutoLendBookAnswerError(`${p}.levels`);
-    const levels = v.levels.map((l, j) => parseLevel(l, `${p}.levels[${j}]`, range));
-    levels.forEach((l, j) => {
-      const prev = levels[j - 1];
-      if (prev && (l.rateBps < prev.rateBps || (l.rateBps === prev.rateBps && (prev.atLeast || !l.atLeast)))) {
-        throw new AutoLendBookAnswerError(`${p}.levels[${j}].rateBps`);
-      }
-    });
-    const total = amount(v.total, `${p}.total`);
-    if (levels.reduce((t, l) => t + BigInt(l.amount), 0n) !== BigInt(total)) throw new AutoLendBookAnswerError(`${p}.total`);
-    const lenders = count(v.lenders, `${p}.lenders`);
-    const idleSlots = count(v.idleSlots, `${p}.idleSlots`);
-    const slotCount = levels.reduce((t, l) => t + l.slots, 0);
-    if ((lenders === 0) !== (levels.length === 0) || lenders > slotCount) throw new AutoLendBookAnswerError(`${p}.lenders`);
-    if (slotCount + idleSlots > activeSlots) throw new AutoLendBookAnswerError(`${p}.idleSlots`);
-    return { key: range.key, minDays: range.minDays, maxDays: range.maxDays, levels, total, lenders, idleSlots };
-  });
+  if (asOf.chainTime !== null && judgedAt < asOf.chainTime) throw new LendBookAnswerError('judgedAt');
   return {
     chainId,
     lendingAsset,
     collateralAsset,
     notice: AUTO_LEND_BOOK_NOTICE,
-    source: AUTO_LEND_BOOK_SOURCE,
+    source: LEND_BOOK_SOURCE,
     allocation: AUTO_LEND_BOOK_ALLOCATION,
     asOf,
     judgedAt,
     indexBehind: flag(body.indexBehind, 'indexBehind'),
-    activeSlots,
-    ranges,
+    autoLend: parseAutoLend(body.autoLend),
+    offers: parseOffers(body.offers, 'offers'),
+    signed: parseOffers(body.signed, 'signed'),
   };
 }

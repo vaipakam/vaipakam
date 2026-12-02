@@ -1,24 +1,29 @@
 /**
- * #4147 — the Auto-lend book read for the Rate Desk ladder.
+ * #4147 — the lend book read for the Rate Desk market view.
  *
- *   GET /market/auto-lend-book?chainId=&lendingAsset=0x..&collateralAsset=0x..
- *     → `AutoLendBookAnswer` (`@vaipakam/lib/autoLendBookAnswer`)
+ *   GET /market/lend-book?chainId=&lendingAsset=0x..&collateralAsset=0x..
+ *     → `LendBookAnswer` (`@vaipakam/lib/lendBookAnswer`)
  *
- * One pair's active slots and their owners' lending balances, as the market
- * ledger events last stated them (`autoLendBook.ts`), turned into ladder
- * levels per term range by the one rule in the shared answer module. The
- * answer names no lender: owners are read to count each balance once and
- * never leave this function.
+ * One pair's lending sources as the index last recorded them, each turned
+ * into ladder levels per term range by the rules in the shared answer
+ * module, and each stated on its own:
+ *   - Auto-lend: the pair's active slots and their owners' lending balances
+ *     (`autoLendBook.ts`). Owners are read to count each balance once and
+ *     never leave this function.
+ *   - On-book lender offers: open, unexpired, ERC-20 on both legs, not a sale
+ *     or offset vehicle, expiry known; the unfilled amount.
+ *   - Signed lender offers: open, unexpired, past any reorg re-read; the
+ *     unfilled amount.
  *
- * Until the chain's book is seeded from history the answer is
- * `auto-lend-book-building` (503), never a thin book. A pair with more active
- * slots than {@link BOOK_READ_CAP} is refused (`too-many-slots`) rather than
- * answered from part of the book.
+ * Until the chain's Auto-lend book is seeded from history the answer is
+ * `lend-book-building` (503), never a thin book. A source with more rows
+ * than its cap is answered `too-many` rather than from part of it.
  *
- * Windows and terms are judged at the later of the server clock and the chain
- * time the index holds, so a server clock behind the chain cannot show a slot
- * the chain already treats as closed. `indexBehind` states when the index's
- * caught-up time is old, so the app can say the figures may miss later events.
+ * Windows, expiries and terms are judged at the later of the server clock and
+ * the chain time the index holds, so a server clock behind the chain cannot
+ * show what the chain already treats as closed. `indexBehind` states when the
+ * index's caught-up time is old, so the app can say the figures may miss
+ * later events.
  */
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -26,11 +31,14 @@ import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import {
   AUTO_LEND_BOOK_ALLOCATION,
   AUTO_LEND_BOOK_NOTICE,
-  AUTO_LEND_BOOK_SOURCE,
+  LEND_BOOK_SOURCE,
   autoLendRanges,
-  type AutoLendBookAnswer,
+  offerRanges,
   type BookSlot,
-} from '@vaipakam/lib/autoLendBookAnswer';
+  type LendBookAnswer,
+  type OfferPart,
+  type OfferRow,
+} from '@vaipakam/lib/lendBookAnswer';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
 import { BOOK_SEED_CURSOR_KIND, instantConsentLive } from './autoLendBook';
@@ -40,6 +48,8 @@ import { INDEX_STALE_AFTER_SEC } from './lenderWaitRoutes';
 /** The most active slots one pair is answered from. The contracts allow 16
  *  active slots per owner and lending asset, so this is hundreds of lenders. */
 export const BOOK_READ_CAP = 5_000;
+/** The most open lender offers, of each book, one pair is answered from. */
+export const OFFER_READ_CAP = 5_000;
 
 const ASSET_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -54,7 +64,7 @@ function json(body: unknown, status = 200, cache = 'public, max-age=30'): Respon
   });
 }
 
-export function handleAutoLendBookPreflight(): Response {
+export function handleLendBookPreflight(): Response {
   return new Response(null, {
     status: 204,
     headers: {
@@ -83,6 +93,30 @@ interface SlotDbRow {
   terms_log: number | null;
 }
 
+interface BookOfferDbRow {
+  interest_rate_bps: number;
+  duration_days: number;
+  amount_max: string;
+  amount_filled: string;
+  expires_at: number;
+}
+interface SignedOfferDbRow {
+  interest_rate_bps: number;
+  duration_days: number;
+  amount: string;
+  amount_max: string;
+  filled_amount: string;
+  expires_at: number;
+  deadline: number;
+}
+
+/** One offer book as levels, or `too-many` when the read reached its cap. */
+function offerPart(read: number, rows: OfferRow[]): OfferPart {
+  if (read > OFFER_READ_CAP) return { state: 'too-many', cap: OFFER_READ_CAP };
+  const ranges = offerRanges(rows);
+  return { state: 'shown', count: ranges.reduce((t, r) => t + r.count, 0), ranges };
+}
+
 export function bookSlotOf(r: SlotDbRow): BookSlot {
   return {
     owner: r.owner,
@@ -98,7 +132,7 @@ export function bookSlotOf(r: SlotDbRow): BookSlot {
   };
 }
 
-export async function handleAutoLendBook(req: Request, env: Env): Promise<Response> {
+export async function handleLendBook(req: Request, env: Env): Promise<Response> {
   const refusal = slotRefusalStatus(await takeCallerSlot(req, env.LENDER_WAIT_RATELIMIT));
   if (refusal) return json({ error: refusal.error }, refusal.status, 'no-store');
   const url = new URL(req.url);
@@ -114,7 +148,11 @@ export async function handleAutoLendBook(req: Request, env: Env): Promise<Respon
   try {
     // One batch, so the slots, balances and the block they are known through
     // are one consistent read.
-    const [stateRes, slotRes, balanceRes] = await env.DB.batch([
+    // The server clock is the floor for expiry in the reads; the chain time,
+    // read in the same batch, can only move the judged time later, so the
+    // offers are filtered again below at the judged time.
+    const judgedFloor = Math.floor(Date.now() / 1000);
+    const [stateRes, slotRes, balanceRes, offerRes, signedRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT c.last_block AS last_block,
                 (SELECT a.block_at FROM activity_events a
@@ -139,6 +177,26 @@ export async function handleAutoLendBook(req: Request, env: Env): Promise<Respon
             AND b.owner IN (SELECT s.owner FROM auto_lend_slot s
                              WHERE s.chain_id = ?1 AND s.lending_asset = ?2 AND s.collateral_asset = ?3 AND s.active = 1)`,
       ).bind(chainId, lendingAsset, collateralAsset),
+      env.DB.prepare(
+        `SELECT interest_rate_bps, duration_days, amount_max, amount_filled, expires_at
+           FROM offers
+          WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
+            AND offer_type = 0 AND status = 'active'
+            AND asset_type = 0 AND collateral_asset_type = 0
+            AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND is_stub = 0
+            AND (expires_at = 0 OR expires_at > ?4)
+          LIMIT ?5`,
+      ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
+      env.DB.prepare(
+        `SELECT interest_rate_bps, duration_days, amount, amount_max, filled_amount, expires_at, deadline
+           FROM signed_offers
+          WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
+            AND offer_type = 0 AND status = 'active' AND replay_pending_through IS NULL
+            AND asset_type = 0 AND collateral_asset_type = 0
+            AND (expires_at = 0 OR expires_at > ?4)
+            AND (deadline = 0 OR deadline > ?4)
+          LIMIT ?5`,
+      ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
     ]);
     const state = stateRes.results?.[0] as
       | { last_block: number; chain_time: number | null; seeded: number | null; ingested_before: number | null }
@@ -146,35 +204,59 @@ export async function handleAutoLendBook(req: Request, env: Env): Promise<Respon
     if (!state || state.seeded !== 1) {
       return json(
         {
-          error: 'auto-lend-book-building',
+          error: 'lend-book-building',
           reason: 'The Auto-lend book for this network is still being filled from the events already indexed, so a ladder now could leave slots out.',
         },
         503,
         'no-store',
       );
     }
-    const rows = (slotRes.results ?? []) as SlotDbRow[];
-    if (rows.length > BOOK_READ_CAP) return json({ error: 'too-many-slots', cap: BOOK_READ_CAP }, 503, 'no-store');
+    const now = Math.floor(Date.now() / 1000);
+    const judgedAt = Math.max(now, judgedFloor, state.chain_time ?? 0);
+    const slots = (slotRes.results ?? []) as SlotDbRow[];
+    const offerRows = (offerRes.results ?? []) as BookOfferDbRow[];
+    const signedRows = (signedRes.results ?? []) as SignedOfferDbRow[];
     const balances = new Map<string, bigint>();
     for (const b of (balanceRes.results ?? []) as { owner: string; balance: string }[]) balances.set(b.owner, BigInt(b.balance));
-    const now = Math.floor(Date.now() / 1000);
-    const judgedAt = Math.max(now, state.chain_time ?? 0);
-    const answer: AutoLendBookAnswer = {
+    const answer: LendBookAnswer = {
       chainId,
       lendingAsset,
       collateralAsset,
       notice: AUTO_LEND_BOOK_NOTICE,
-      source: AUTO_LEND_BOOK_SOURCE,
+      source: LEND_BOOK_SOURCE,
       allocation: AUTO_LEND_BOOK_ALLOCATION,
       asOf: { block: state.last_block, chainTime: state.chain_time },
       judgedAt,
       indexBehind: state.ingested_before === null || now - state.ingested_before > INDEX_STALE_AFTER_SEC,
-      activeSlots: rows.length,
-      ranges: autoLendRanges(rows.map(bookSlotOf), balances, judgedAt),
+      autoLend:
+        slots.length > BOOK_READ_CAP
+          ? { state: 'too-many', cap: BOOK_READ_CAP }
+          : { state: 'shown', activeSlots: slots.length, ranges: autoLendRanges(slots.map(bookSlotOf), balances, judgedAt) },
+      offers: offerPart(
+        offerRows.length,
+        offerRows
+          .filter((r) => r.expires_at === 0 || r.expires_at > judgedAt)
+          .map((r) => ({
+            rateBps: r.interest_rate_bps,
+            termDays: r.duration_days,
+            remaining: BigInt(r.amount_max) - BigInt(r.amount_filled),
+          })),
+      ),
+      signed: offerPart(
+        signedRows.length,
+        signedRows
+          .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
+          .map((r) => ({
+            rateBps: r.interest_rate_bps,
+            termDays: r.duration_days,
+            // A zero range ceiling is a single-value order: its amount.
+            remaining: BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount),
+          })),
+      ),
     };
     return json(answer);
   } catch (err) {
-    console.error('[autoLendBook] read failed', redactedError(err));
-    return json({ error: 'auto-lend-book-failed' }, 500, 'no-store');
+    console.error('[lendBook] read failed', redactedError(err));
+    return json({ error: 'lend-book-failed' }, 500, 'no-store');
   }
 }
