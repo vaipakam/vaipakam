@@ -135,11 +135,10 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 4);
+        assertEq(r.length, 3);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
-        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -147,7 +146,6 @@ contract LaunchListTest is Test {
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.On);
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
-        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -241,14 +239,13 @@ contract LaunchListTest is Test {
     // ── The one comparison ──────────────────────────────────────────────
 
     /// @dev A main network as launched: both not-installed rows agree; the
-    ///      unanswered backstop and the unreadable floating switch differ.
+    ///      unanswered backstop differs (unknown is never a pass).
     function test_Compare_MainnetAsLaunched() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[0].compared && r[0].agrees, "platform token");
-        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network");
+        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network: unknown is never a pass");
         assertTrue(r[2].compared && r[2].agrees, "rate reference");
-        assertTrue(r[3].compared && !r[3].agrees, "unknown is never a pass");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
     }
 
