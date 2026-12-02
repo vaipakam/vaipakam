@@ -1,6 +1,6 @@
 # A loan agreed inside one call is created from its terms, not from two stored offers
 
-**Status:** design, 2026-12-02. It carries out the ruling on #3851 (2026-11-20) and moves it before the tag. Nothing here is built.
+**Status:** design, 2026-12-02. It carries out the ruling on #3851 (2026-11-20) and moves it before the tag. The security review approved it with conditions, which are written into sections 3, 4, 5 and 7 and listed in section 12. Stage 0 is in progress; nothing else here is built.
 
 **In one paragraph.** A fill that is agreed and completed inside one call (an instant borrow from an Auto-lend slot, a keeper's slot match, a signed offer, a collection fill) today writes two complete offers, matches them, and retires both before the call ends. About 2.2 million gas of each fill pays for records that no longer exist when the call returns. This design keeps the one creation rule and the one match core, and changes only what they are handed: the offer as a **value** in memory. An offer resting on the book is loaded into that same value. A same-call fill builds the value and never stores it.
 
@@ -18,7 +18,7 @@ By frame, one source: the two throwaway offers 2.19 million; loan creation 2.08 
 
 So two sources no longer fit on Ethereum, Base and OP Mainnet, and the contract's lowest settable bound is two. The price work still open on #3987 saves at most about 0.25 million a fill and about 1.2 million of held margin. It cannot close a gap of 2.8 million. The throwaway offers can.
 
-**Why before the tag.** The 2026-12-02 sweep left #3851 in the refactor as structure. That was a wrong classing, and it is corrected here. The change alters what a fill writes and emits (no offer ids on the loan, no offer events for the fill, a different bound), so it is behaviour. The owner's rule is that behaviour is built before the tag, so the refactor can be proved unchanged against it. Left in the refactor, the most delicate path on the platform would be the one place the comparison could not cover. It also comes first on the fill path: standard class fills (#4163), a return from an outside venue at a fill (#4168), the rate auction (#4132) and borrowing in parts all add to this path, and each is measured against its shape.
+**Why before the tag.** The 2026-12-02 sweep left #3851 in the refactor as structure. That was a wrong classing, and it is corrected here. The change alters what a fill writes and emits (no offer id on a loan whose accepted side was built in the call, no offer events for the fill, a different bound), so it is behaviour. The owner's rule is that behaviour is built before the tag, so the refactor can be proved unchanged against it. Left in the refactor, the most delicate path on the platform would be the one place the comparison could not cover. It also comes first on the fill path: standard class fills (#4163), a return from an outside venue at a fill (#4168), the rate auction (#4132) and borrowing in parts all add to this path, and each is measured against its shape.
 
 ## 2. What stays exactly as it is
 
@@ -51,7 +51,11 @@ So two sources no longer fit on Ethereum, Base and OP Mainnet, and the contract'
 - the signed-offer check, from a maker's verified signature;
 - the collection draw, from a live parent offer.
 
-Every entry that accepts a value is callable only by the platform's main address on itself. No entry open to a user takes one. This list is part of the acceptance, and the security review checks it.
+The list is closed. A fifth builder is a design change with its own security review.
+
+**What a builder may put in a value.** The party, the amount, the rate and the term of a value come from storage or from a checked signature, never from the caller's calldata. The one exception is a field the user chooses within a bound the builder itself checks, such as the amount within the slot's limit.
+
+**Who may pass a value.** Every entry that accepts a value is callable only by the platform's main address on itself, with no exception. No entry open to a user takes one. A check in the pre-deploy gate lists those entries from the compiler's output and fails when a value-typed parameter appears on any external function that lacks the gate, so a later entry cannot join the set unnoticed.
 
 ## 4. What a same-call fill writes, and what it no longer writes
 
@@ -70,17 +74,32 @@ Every entry that accepts a value is callable only by the platform's main address
 **Funds are never loose between the steps.** Today the lender's slice holds the principal under an offer lien and the borrower's slice holds the collateral under one, until the loan's own lien exists. Without the slices the rule is stated outright and tested:
 
 - The principal leaves the lending balance's lien only in the step that delivers it. It is not free in the lender's vault at any point of the call.
-- The collateral is under the loan's own lien from the moment it is funded, before any fee is charged. The case that matters is a collateral asset that is also an asset a fee is drawn in: the fee must never be paid from the collateral.
+- The collateral is under the loan's own lien from the moment it is funded, before any fee is charged. The case that matters is a collateral asset that is also an asset a fee is drawn in: the fee must never be paid from the collateral. The fee draw must not be able to spend collateral under a lien at all, so the test uses a vault that holds exactly the collateral plus the fee, with a token that takes a fee on transfer and with one that does not.
+- A refusal after the principal is delivered unwinds the whole call. There is no state in which the lien is gone and no loan exists.
+- A signed offer's fill ledger and its replay nonce are still written in the same call. With no offer resting on the book, they are the only thing that stops the same signature being filled twice.
 
 **One effect on parties, intended.** A slice's position token could not be moved in practice, but it existed. With no slice token, the parties to a same-call loan are the slot's owner (or the signer, or the parent's holder) and the taker, as checked in that call. The open-offer limit is not affected: it already counts only offers a user posts to the book, and the value floor applies to a fill as it does today.
 
 ## 5. Events and what readers see
 
-- **The loan's events stay** (`LoanInitiated` and its details). For a same-call loan the offer id is zero, and the details gain two fields: the **source kind** (an offer on the book, a slot, a signed offer, a collection parent) and the **source reference** (the slot's key, the signed offer's hash, the parent's id). They already carry the rate, whether it came from the link, the term, the collateral, the lifecycle terms, the fee rates and the holders on both sides.
+- **The loan's events stay** (`LoanInitiated` and its details). The details gain two fields, written on every loan: the **source kind** (an offer on the book, a slot, a signed offer, a collection parent) and the **source reference** (the offer's id, the slot's key, the signed offer's hash, the parent's id). They already carry the rate, whether it came from the link, the term, the collateral, the lifecycle terms, the fee rates and the holders on both sides.
+- **What the source names.** A side built in the call from a slot, a signature or a collection parent is always the source. Where the only side built in the call is the taker's own request (an instant borrow that fills from a lender's offer on the book), the source is that stored offer. A stored offer on the other side of a match is also named by the match event, as today. So a loan can be traced to where each side came from without its offer id.
 - **The instant market's events stay** as they are (one for each loan opened, one for the borrow).
 - **Gone for a same-call fill:** the creation, match and close events of the two slices, and the mint and retirement of their tokens. Each fact a reader needs from them is on the loan's event already or is added there, so one fact has one event.
 - **A slot matched against a borrower's offer on the book** (the keeper's match): the borrower's offer keeps all of its events. The match event names lender offer zero and the slot as the source.
-- **The loan record's offer id is zero** for a same-call loan. The readers of that field are few (the loan's own events, the NFT prepay listing's sibling check, consolidation's listing check), and each is checked for a loan with none.
+- **The loan record's offer id** is the stored offer that loan creation accepted, as today. In a match that is the borrower's offer. It is zero only when that side was built in the call. _Corrected 2026-12-02 from stage 0: the first text said zero for every same-call loan, which was too wide._ So:
+
+  | Fill | The loan's offer id | The source |
+  | --- | --- | --- |
+  | Instant borrow from a slot | Zero | The slot |
+  | Instant borrow from a lender's offer on the book | Zero (the borrower's side is the request in that call) | That offer |
+  | The keeper's slot match against a borrower's offer on the book | The borrower's offer, and the offer-to-loan entry for it is still written | The slot |
+  | A signed offer or a collection draw taken directly | Zero | The signature or the parent |
+  | A signed offer or a collection draw matched against a borrower's offer on the book | The borrower's offer | The signature or the parent |
+
+  Keeping the borrower offer's id is what lets a refinance request, a collateral sale listing or any other link kept on a stored offer still find its loan.
+- **Offer id zero never names a loan.** Offer ids start at 1. Loan creation skips the offer-to-loan entry when the id is zero, so that entry stays empty for good, and a test asserts it after a same-call fill.
+- **Every reader of a loan's offer id is listed.** Stage 0 produces the list of every place that reads a loan's offer id, the offer-to-loan entry or an offer reached from a loan or a position token, with what each does at zero. Stage 0's pull request adds it beside this design, as `SameCallLoanCreationOfferIdReads.md`. The checks it must cover: the refinance target, the offset and listing links, the sale vehicle checks, the collection's parent and draw bookkeeping, the claim paths, the position token's transfer checks, the self-trade and same-party checks that read an offer's creator, and the protected-account screens that read an offer token's holder. One reader changes: a position token's summary takes its creation time from the loan's start when the token's offer id is zero.
 
 ## 6. Stages
 
@@ -106,15 +125,17 @@ Stage 1 changes no behaviour, so it can be reviewed as a pure move, and stages 2
 2. Every refusal a fill through rested slices raises today is raised by the same fill after the change: one test for each refusal, on each of the four users.
 3. After stage 1 the events and stored records of every fill are identical to before.
 4. No point in a fill leaves the principal or the collateral free of a lien (4), tested with a collateral asset that a fee is also drawn in.
-5. Every entry that takes a value refuses any caller but the main address, and the list of builders in section 3 is complete.
+5. Every entry that takes a value refuses any caller but the main address: a test calls each one directly from an outside wallet and each call reverts. The pre-deploy check of section 3 is in the gate, and the list of builders is the four of section 3.
 6. An on-book offer's create, accept, match, edit and cancel are unchanged.
 7. The gas of one fill by frame is recorded before and after each stage, and the bound follows the measured figure.
-8. The indexer shows a same-call loan with its source and terms, and no slice offer.
+8. The indexer shows a same-call loan with its source and terms, and no slice offer. Two loans with offer id zero are never merged into one row or joined to one offer.
+9. The offer-to-loan entry for id zero is empty after every kind of same-call fill, and the list of readers (5) has a test or a stated reason for each row.
+10. A refusal after delivery leaves no partial state, and a signed offer filled without resting cannot be filled again past its stated amount (4).
 
 ## 8. Who is touched
 
 - **Contracts.** The creation rule (`LibOfferCreate`), the match core (`LibOfferMatch`, `LibOfferMatchExecute`), the accept path and its fee host, loan creation (`LoanFacet`), the slot rule (`LibIntentFill`), the four users' facets, and the stored match figures (retired, so the storage record is acknowledged as a break; every chain is deployed fresh). Several of these facets are close to the code size limit: the value-taking core stays on the host that already carries the match core, and each stage states the room it used.
-- **Indexer.** A loan with no offer id; the two new fields; slice offers no longer appear, so any row derived from a slice's events moves to the loan's event.
+- **Indexer.** A loan whose offer id may be zero, which must never be used as a join key; the two new fields; slice offers no longer appear, so any row derived from a slice's events moves to the loan's event.
 - **Keeper.** The slot match is cheaper and its gas ceilings are measured again. The match preview's result is unchanged.
 - **Apps.** They read the bound from the contract. A same-call loan's "from" line comes from the source fields.
 - **Shared packages.** The ABI exports, the error catalogue if a refusal gains a name, the event coverage check.
@@ -142,8 +163,14 @@ The Auto-lend builder owns the instant market and the slot rule, and owns stages
 
 Alternative 8, started now with stage 0, and stage 1 as the next change on the fill path. One creation rule and one match core remain throughout, a fill writes only what outlives its call, and the bound of two sources holds on every network with room for the features that join the path before the tag.
 
-## 12. Open for the security review
+## 12. Conditions from the security review
 
-- The list of who may build a value (3), and that no user entry reaches a value-taking entry.
-- The order of funding and liens without the slices (4), in particular the fee draw against a collateral asset.
-- Whether any later step reads a loan's offer id or an offer's token for a loan that now has neither (5).
+The review approved the design with conditions on three points. Each is part of the definition of done, and #3851 carries the full list.
+
+| Point | Condition | Where it is written |
+| --- | --- | --- |
+| Who may build a value | A closed list of builders; a value's party, amount, rate and term from storage or a checked signature; every value-taking entry closed to all but the main address; a pre-deploy check that lists those entries; a direct-call test | Section 3; acceptance 5 |
+| Funding and liens without the slices | Collateral under the loan's lien before any fee draw, tested with one asset as both and a vault holding exactly both; a refusal after delivery unwinds the call; a signed offer's fill ledger and nonce still written | Section 4; acceptance 4 and 10 |
+| Readers of an offer id or an offer token | The list of readers as stage 0 output; id zero never names a loan; the indexer never joins on zero; the details event carries the source | Section 5; acceptance 8 and 9 |
+
+Stage 1 still gets its own adversarial review on the code, as section 9 says.
