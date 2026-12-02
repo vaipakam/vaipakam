@@ -20,6 +20,7 @@ import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
@@ -150,6 +151,9 @@ contract RedeployFacets is Script {
     /// @notice #3412 - the target Diamond predates the required transaction
     ///         deadline on price-exposed entries; see {_requireValidUntilEntries}.
     error PredatesValidUntilEntries(address diamond);
+    /// @notice The target Diamond predates the split of the fallback record's
+    ///         side of a match leg; see {_requireFallbackMatchLegHost}.
+    error PredatesFallbackMatchLegHost(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -207,6 +211,7 @@ contract RedeployFacets is Script {
         PayoutRuleCrossing.requireRouted(diamond);
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
+        _requireFallbackMatchLegHost(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -997,6 +1002,19 @@ contract RedeployFacets is Script {
     ///      refresh. The marker is the routing of the re-signed
     ///      `offsetWithNewOffer`, read from the compiled facet. Called before
     ///      the broadcast starts, so a refused run sends nothing.
+    /// @dev RiskMatchLiquidationFacet self-calls
+    ///      `FallbackMatchLegFacet.settleMatchLeg` for every leg on a
+    ///      FallbackPending loan. This curated set refreshes the match facet
+    ///      but not that host, so on a Diamond that does not route it every
+    ///      such leg would revert `FunctionDoesNotExist`. Crossing the split
+    ///      is a fresh deploy or the all-facets refresh. Called before the
+    ///      broadcast starts, so a refused run sends nothing.
+    function _requireFallbackMatchLegHost(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FallbackMatchLegFacet.settleMatchLeg.selector) == address(0)) {
+            revert PredatesFallbackMatchLegHost(diamond);
+        }
+    }
+
     function _requireValidUntilEntries(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(PrecloseOffsetFacet.offsetWithNewOffer.selector) == address(0)) {
             revert PredatesValidUntilEntries(diamond);

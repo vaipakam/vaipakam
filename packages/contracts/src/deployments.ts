@@ -277,6 +277,8 @@ export interface DeploymentFacets {
   lenderAdvanceFacet?: HexAddress;
   lenderSideFacet?: HexAddress;
   positionWorthFacet?: HexAddress;
+  /** The fallback record's side of an internal match leg (EIP-170 split off the match facet). */
+  fallbackMatchLegFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */

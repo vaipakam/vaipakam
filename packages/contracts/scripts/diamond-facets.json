@@ -71,6 +71,7 @@
     "ReferralFacet",
     "LenderCashOutFacet",
     "PositionWorthFacet",
+    "FallbackMatchLegFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

@@ -42,10 +42,13 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
-contract LenderSideHarnessFacet {
+contract LenderSideHarnessFacet is DiamondReentrancyGuard {
     function harnessRowInKind(uint256 loanId, address asset, uint256 amount) external {
         LibVaipakam.ClaimInfo storage row = LibVaipakam.storageSlot().lenderClaims[loanId];
         row.asset = asset;
@@ -89,6 +92,17 @@ contract LenderSideHarnessFacet {
         LibVaipakam.storageSlot().sellerInterestClaims[loanId].push(
             LibVaipakam.SellerInterestClaim({seller: seller, grossOwed: grossOwed})
         );
+    }
+
+    /// @dev The match's self-call to the fallback leg host, made under the
+    ///      Diamond guard the match holds.
+    function harnessSettleMatchLeg(uint256 loanId, FallbackMatchLegFacet.MatchLeg calldata leg) external nonReentrant {
+        FallbackMatchLegFacet(address(this)).settleMatchLeg(loanId, 0, leg);
+    }
+
+    /// @dev The loan waits in the fallback.
+    function harnessFallbackPending(uint256 loanId) external {
+        LibVaipakam.storageSlot().loans[loanId].status = LibVaipakam.LoanStatus.FallbackPending;
     }
 }
 
@@ -509,7 +523,7 @@ contract LenderAdvanceTest is InstantMarketBase {
 
     function _harness() internal {
         LenderSideHarnessFacet h = new LenderSideHarnessFacet();
-        bytes4[] memory sel = new bytes4[](8);
+        bytes4[] memory sel = new bytes4[](10);
         sel[0] = h.harnessRowInKind.selector;
         sel[1] = h.harnessSetFinalAmount.selector;
         sel[2] = h.harnessSettleInKind.selector;
@@ -518,6 +532,8 @@ contract LenderAdvanceTest is InstantMarketBase {
         sel[5] = h.harnessReserveProceeds.selector;
         sel[6] = h.harnessReserved.selector;
         sel[7] = h.harnessSellerClaim.selector;
+        sel[8] = h.harnessFallbackPending.selector;
+        sel[9] = h.harnessSettleMatchLeg.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(h), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel});
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
@@ -590,6 +606,36 @@ contract LenderAdvanceTest is InstantMarketBase {
             LenderSideHarnessFacet(address(diamond)).harnessReserved(loanId), kept, "the holder's part stays reserved"
         );
         assertEq(kept + a.inKindSetAside, 2000 ether, "one reservation per unit");
+
+    /// @dev A match that leaves a FallbackPending loan's row unusable closes
+    ///      the loan in kind with no retry to wait for: the advance takes its
+    ///      part of the row at the fallback's own rate at once, and the
+    ///      holder keeps the rest (LenderCashOutDesign §6.6).
+    function test_matchClosingAFallbackInKindSplitsTheAdvance() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 3 days);
+        (LibVaipakam.Advance memory before, uint256 interest) = _advance();
+        uint256 owed = before.principalOwed + interest;
+        uint256 row = 1000 ether;
+        _fallback(2, 1, row);
+        LenderSideHarnessFacet(address(diamond)).harnessFallbackPending(loanId);
+        TestMutatorFacet(address(diamond)).setFallbackVaultCustodyRaw(loanId, row);
+
+        LenderSideHarnessFacet(address(diamond)).harnessSettleMatchLeg(
+            loanId,
+            FallbackMatchLegFacet.MatchLeg({
+                principal: 0, interestPaid: 0, owedLeft: PRINCIPAL, full: false, exhausted: true
+            })
+        );
+
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertFalse(a.open, "the advance closes with the loan");
+        assertEq(a.inKindSetAside, owed * 2, "collateral worth what is owed, at the fallback's 2 per 1");
+        (, uint256 kept,) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertEq(kept, row - owed * 2, "the holder keeps the rest of the row");
+        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        assertFalse(active, "the fallback record is retired");
     }
 
     /// @dev With no price the advance takes the whole slice.

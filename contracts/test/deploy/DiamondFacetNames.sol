@@ -173,7 +173,10 @@ abstract contract DiamondFacetNames {
     ///      extension's charge, split off AutoLifecycleFacet for EIP-170),
     ///      `LenderCashOutFacet`, `LenderAdvanceFacet` and `LenderSideFacet`
     ///      (#3760) and `PositionWorthFacet` (#3667 part D).
-    function cutFacetNames() internal pure returns (string[152] memory) {
+    ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
+    ///      side of an internal match leg, split off
+    ///      RiskMatchLiquidationFacet for EIP-170).
+    function cutFacetNames() internal pure returns (string[153] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -391,6 +394,9 @@ abstract contract DiamondFacetNames {
             "LenderSideFacet",
             // The one public read of a position's worth (#3667 part D).
             "PositionWorthFacet",
+            // The fallback record's side of an internal match leg (EIP-170
+            // split off RiskMatchLiquidationFacet).
+            "FallbackMatchLegFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",
