@@ -4637,6 +4637,7 @@
       "asOfBlockOnly": "Del registro indexado hasta el bloque {{block}}.",
       "behind": "El índice de esta red va atrasado, así que estas cifras pueden no incluir cambios recientes.",
       "tooMany": "{{source}}: no se muestra, porque este par tiene más de lo que la vista lee de una vez.",
+      "replayPending": "{{source}}: no se muestran mientras el índice vuelve a leer cuáles se tomaron o cancelaron, después de que la red sustituyera algunos bloques recientes.",
       "empty": "No hay nada esperando para prestar en este par para este plazo.",
       "emptyPartial": "No se puede mostrar ninguna tasa para este plazo con las fuentes leídas. Las fuentes no leídas pueden tener dinero para él.",
       "capAbove": "El plazo de préstamo más largo de esta red es de {{days}} días, así que ningún préstamo de este rango puede abrirse ahora, aparezca lo que aparezca.",

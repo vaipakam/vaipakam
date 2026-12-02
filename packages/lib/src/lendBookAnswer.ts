@@ -145,8 +145,18 @@ export interface TooMany {
   state: 'too-many';
   cap: number;
 }
+/** Signed lender orders a reorg rebuild kept whose fills and cancellations
+ *  the index has not re-read yet. Any of them may already be filled or
+ *  cancelled, so the signed source is not shown until the re-read is done:
+ *  no figure rather than one that may count spent orders, or leave them out
+ *  unsaid. Only the signed source can be in this state. */
+export interface ReplayPending {
+  state: 'replay-pending';
+  /** How many such orders the source has in scope (at least one). */
+  count: number;
+}
 export type AutoLendPart = { state: 'shown'; activeSlots: number; ranges: AutoLendRange[] } | TooMany;
-export type OfferPart = { state: 'shown'; count: number; ranges: OfferRange[] } | TooMany;
+export type OfferPart = { state: 'shown'; count: number; ranges: OfferRange[] } | TooMany | ReplayPending;
 
 export interface LendBookAnswer {
   chainId: number;
@@ -409,6 +419,11 @@ function parseAutoLend(v: unknown): AutoLendPart {
 function parseOffers(v: unknown, part: 'offers' | 'signed'): OfferPart {
   if (!isObj(v)) throw new LendBookAnswerError(part);
   if (v.state === 'too-many') return tooMany(v, part);
+  if (v.state === 'replay-pending' && part === 'signed') {
+    const pending = count(v.count, `${part}.count`);
+    if (pending < 1) throw new LendBookAnswerError(`${part}.count`);
+    return { state: 'replay-pending', count: pending };
+  }
   if (v.state !== 'shown') throw new LendBookAnswerError(`${part}.state`);
   const all = count(v.count, `${part}.count`);
   if (!Array.isArray(v.ranges) || v.ranges.length !== TERM_RANGES.length) throw new LendBookAnswerError(`${part}.ranges`);

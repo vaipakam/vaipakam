@@ -521,6 +521,33 @@ describe('GET /market/lend-book', () => {
     ]);
   });
 
+  it('states the signed source as not shown while a reorg re-read of its orders is pending', async () => {
+    const t = setup();
+    const now = Math.floor(Date.now() / 1000);
+    const lc = (a: string) => a.toLowerCase();
+    const signed = t.h.db.prepare(
+      `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
+         lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
+         interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
+         replay_pending_through)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '0', '1', '0', 0, ?, 0, '0', 'active', ?, ?, '0', ?)`,
+    );
+    signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 0, now, now, null);
+    // Kept by a reorg rebuild, its fills and cancellations not re-read yet.
+    signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, lc(USDC), lc(WETH), 0, now, now, 900);
+    // Expired: a pending re-read of it changes nothing the view could show.
+    signed.run(CHAIN, '0x' + '03'.repeat(32), OWNER, lc(USDC), lc(WETH), now - 5, now, now, 900);
+    const res = await handleLendBook(new Request(url()), t.env);
+    expect(res.status).toBe(200);
+    const a = parseLendBookAnswer(await res.json());
+    expect(a.signed).toEqual({ state: 'replay-pending', count: 1 });
+    expect(a.offers.state).toBe('shown');
+    t.h.db.prepare('UPDATE signed_offers SET replay_pending_through = NULL').run();
+    const after = parseLendBookAnswer(await (await handleLendBook(new Request(url()), t.env)).json());
+    expect(after.signed.state === 'shown' && after.signed.count).toBe(2);
+  });
+
   it('refuses a malformed pair and a spent caller budget', async () => {
     const t = setup();
     expect((await handleLendBook(new Request(url('0x12')), t.env)).status).toBe(400);

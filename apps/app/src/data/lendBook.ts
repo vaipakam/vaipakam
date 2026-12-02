@@ -130,11 +130,15 @@ export interface MarketLadderRow {
   cumulative: bigint;
 }
 
-/** Which sources the ladder could include: a source answered `too-many` is
- *  left out and said so, never shown from part of it. */
+/** Why a source is left out of the ladder, or `null` when it is in it. A
+ *  source answered `too-many` is left out rather than shown from part of it;
+ *  the signed source is left out while a reorg rebuild's re-read of its
+ *  fills and cancellations is pending (`replay-pending`). Each is said. */
+export type LeftOutReason = 'too-many' | 'replay-pending' | null;
+
 export interface MarketLadder {
   rows: MarketLadderRow[];
-  left: { autoLend: boolean; offers: boolean; signed: boolean };
+  left: { autoLend: LeftOutReason; offers: LeftOutReason; signed: LeftOutReason };
   idleSlots: number;
   lenders: number;
   /** Money in linked ("at least") rows: kept out of every running total. */
@@ -205,9 +209,9 @@ export function ladderRows(answer: LendBookAnswer, range: TermRangeKey): MarketL
   return {
     rows: out,
     left: {
-      autoLend: answer.autoLend.state !== 'shown',
-      offers: answer.offers.state !== 'shown',
-      signed: answer.signed.state !== 'shown',
+      autoLend: answer.autoLend.state === 'shown' ? null : answer.autoLend.state,
+      offers: answer.offers.state === 'shown' ? null : answer.offers.state,
+      signed: answer.signed.state === 'shown' ? null : answer.signed.state,
     },
     idleSlots,
     lenders,
