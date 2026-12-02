@@ -117,7 +117,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
     /// A replacement moves the authority over a held position to the
     /// controller: the retired wallet can neither extend the loan nor give
     /// extension consent, the consent it gave before stops counting, and the
-    /// controller gives it afresh and extends.
+    /// controller gives it afresh (a raise, so it waits the delay) and extends.
     function testRetiredBorrowerLosesExtensionAuthorityToTheController() public {
         uint256 loanId = _openLoan(false);
         uint64 farExpiry = uint64(block.timestamp + 400 days);
@@ -133,24 +133,31 @@ contract ProtectedLoanAuthorityTest is SetupTest {
 
         address nominee = makeAddr("borrowerController");
         _retire(borrower, nominee);
-        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
-        vm.warp(opensAt);
 
         // The retired wallet's consent no longer counts.
         assertFalse(_s().getAutoExtendBorrowerCaps(loanId).enabled, "old consent voided");
-        // The old wallet can neither extend nor consent again.
-        vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        // The old wallet cannot consent again.
         vm.prank(borrower);
         vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
 
-        // The controller consents and extends; the charge comes from the
-        // account's reserve.
+        // The controller consents afresh. On a protected account switching
+        // the limits on is a raise, so it waits the account's delay (the
+        // renewal-limits rule of #4096); the limits in force stay off
+        // meanwhile.
         vm.prank(nominee);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
-        assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "controller consent counts");
+        assertFalse(_s().getAutoExtendBorrowerCaps(loanId).enabled, "a raise waits the delay");
+        uint256 readyAt = block.timestamp + DELAY;
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
+        vm.warp(opensAt > readyAt ? opensAt : readyAt);
+        assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "controller consent counts after the delay");
+
+        // The old wallet cannot extend; the controller extends, and the
+        // charge comes from the account's reserve.
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        _f().extendLoanInPlace(loanId, 500, 30);
         uint256 startBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).startTime;
         vm.prank(nominee);
         _f().extendLoanInPlace(loanId, 500, 30);
