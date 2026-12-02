@@ -17,7 +17,16 @@
  *
  * The read is one indexed query. A network whose index or pass is behind is
  * answered `indexer-behind` with no figure, never with a stale one as if it
- * were current.
+ * were current. "Behind" is the ingest's own caught-up time watermark
+ * (`ingested-before-time`, stamped only when a scan reaches the head) and a
+ * signed-book reorg rebuild still pending, never the scan cursor's write
+ * time, which moves on a partial scan too.
+ *
+ * The index has not always kept every cancelled offer: before #4145 it
+ * dropped one cancelled longer ago than its retention. The first pass on a
+ * network records the earliest time from which it holds every lender offer
+ * (`lender-wait-history-from`), and a window reaching before it is answered
+ * `history-incomplete`, with no counts and no figure.
  */
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -30,7 +39,7 @@ import {
   type LenderWaitWindow,
 } from '@vaipakam/lib/lenderWaitAnswer';
 import { chainNotServed, requestedChainId } from './servedChain';
-import { CURSOR_KIND } from './chainIndexer';
+import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { DAY, MIN_POSTED, WAIT_WINDOWS, waitFigures, type WaitFigure, type WaitOffer } from './lenderWait';
 
 /** Row caps on the pass's scans. Past a cap the pass writes nothing for the
@@ -40,17 +49,24 @@ export const OFFER_SCAN_CAP = 20_000;
 export const LOAN_SCAN_CAP = 40_000;
 export const FILL_EVENT_SCAN_CAP = 20_000;
 
-/** The pass's D1 statements per chain: book offers, signed offers, loans,
- *  signed fills, the one write. */
-export const LENDER_WAIT_D1_PER_CHAIN = 5;
+/** The pass's D1 statements per chain: the gate batch (history marker
+ *  insert, ingest watermark, pending reorg rebuild, history marker read),
+ *  book offers, signed offers, loans, fill events, and the write batch
+ *  (delete, insert). */
+export const LENDER_WAIT_D1_PER_CHAIN = 10;
 
-/** The index is behind when its cursor has not moved for this long. */
+/** The index is behind when its caught-up time watermark is older than this. */
 export const INDEX_STALE_AFTER_SEC = 30 * 60;
 /** The pass is behind when its newest row is older than this. */
 export const PASS_STALE_AFTER_SEC = 3 * 3600;
 
-/** The signed-book fill events and the field naming the loan each opened. */
-const SIGNED_FILL_KINDS = ['SignedOfferFilled', 'SignedOfferMatched'] as const;
+/** The fill events read: the signed book's two, and the on-chain match,
+ *  whose loan records the BORROWER offer, so a matched lender offer's fill
+ *  is found only from this event. */
+const FILL_KINDS = ['SignedOfferFilled', 'SignedOfferMatched', 'OfferMatched'] as const;
+
+/** The marker recording from when the index holds every lender offer. */
+export const HISTORY_FROM_KIND = 'lender-wait-history-from';
 
 /** The rule as every answer states it. */
 export const LENDER_WAIT_RULE: LenderWaitRule = {
@@ -103,6 +119,7 @@ interface LoanRow {
 }
 
 interface FillEventRow {
+  kind: string;
   args_json: string;
   block_at: number | null;
 }
@@ -157,11 +174,11 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
     .all<LoanRow>();
   const fillRes = await db
     .prepare(
-      `SELECT args_json, block_at FROM activity_events
-        WHERE chain_id = ? AND kind IN (${SIGNED_FILL_KINDS.map(() => '?').join(', ')}) AND block_at > ?
+      `SELECT kind, args_json, block_at FROM activity_events
+        WHERE chain_id = ? AND kind IN (${FILL_KINDS.map(() => '?').join(', ')}) AND block_at > ?
         LIMIT ?`,
     )
-    .bind(chainId, ...SIGNED_FILL_KINDS, since, FILL_EVENT_SCAN_CAP + 1)
+    .bind(chainId, ...FILL_KINDS, since, FILL_EVENT_SCAN_CAP + 1)
     .all<FillEventRow>();
 
   const book = bookRes.results ?? [];
@@ -178,15 +195,44 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
   }
 
   const borrowerOf = (l: LoanRow) => lc(l.init_borrower) ?? lc(l.borrower);
-  // Each offer's first loan (earliest start, then lowest id).
-  const firstLoanByOffer = new Map<number, LoanRow>();
   const loanById = new Map<number, LoanRow>();
-  for (const l of loans) {
-    loanById.set(l.loan_id, l);
-    const prev = firstLoanByOffer.get(l.offer_id);
-    if (!prev || l.start_at < prev.start_at || (l.start_at === prev.start_at && l.loan_id < prev.loan_id)) {
-      firstLoanByOffer.set(l.offer_id, l);
+  for (const l of loans) loanById.set(l.loan_id, l);
+
+  // The fill events, parsed once: a signed offer's by order hash, an
+  // on-chain match's by the lender offer it filled.
+  const signedFills: Array<{ hash: string; loanId: number; at: number }> = [];
+  const matchedLoans: Array<{ offerId: number; loanId: number }> = [];
+  for (const f of fills) {
+    let args: Record<string, unknown>;
+    try {
+      args = JSON.parse(f.args_json) as Record<string, unknown>;
+    } catch {
+      continue;
     }
+    const loanId = Number(args.loanId);
+    if (!Number.isSafeInteger(loanId)) continue;
+    if (f.kind === 'OfferMatched') {
+      const offerId = Number(args.lenderOfferId);
+      if (Number.isSafeInteger(offerId)) matchedLoans.push({ offerId, loanId });
+      continue;
+    }
+    const hash = lc(typeof args.orderHash === 'string' ? args.orderHash : null);
+    if (hash && f.block_at !== null) signedFills.push({ hash, loanId, at: f.block_at });
+  }
+
+  // Each book offer's first loan (earliest start, then lowest id): the loans
+  // that record it (an accepted offer) and the loans a match opened from it.
+  const firstLoanByOffer = new Map<number, LoanRow>();
+  const consider = (offerId: number, l: LoanRow) => {
+    const prev = firstLoanByOffer.get(offerId);
+    if (!prev || l.start_at < prev.start_at || (l.start_at === prev.start_at && l.loan_id < prev.loan_id)) {
+      firstLoanByOffer.set(offerId, l);
+    }
+  };
+  for (const l of loans) consider(l.offer_id, l);
+  for (const m of matchedLoans) {
+    const l = loanById.get(m.loanId);
+    if (l) consider(m.offerId, l);
   }
 
   const out: WaitOffer[] = [];
@@ -210,18 +256,9 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
 
   // A signed offer's fills, from its fill events: the earliest.
   const firstSignedFill = new Map<string, { at: number; loanId: number }>();
-  for (const f of fills) {
-    let args: Record<string, unknown>;
-    try {
-      args = JSON.parse(f.args_json) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-    const hash = lc(typeof args.orderHash === 'string' ? args.orderHash : null);
-    const loanId = Number(args.loanId);
-    if (!hash || !Number.isSafeInteger(loanId) || f.block_at === null) continue;
-    const prev = firstSignedFill.get(hash);
-    if (!prev || f.block_at < prev.at) firstSignedFill.set(hash, { at: f.block_at, loanId });
+  for (const f of signedFills) {
+    const prev = firstSignedFill.get(f.hash);
+    if (!prev || f.at < prev.at) firstSignedFill.set(f.hash, { at: f.at, loanId: f.loanId });
   }
   for (const o of signed) {
     const fill = firstSignedFill.get(o.order_hash.toLowerCase()) ?? null;
@@ -267,12 +304,77 @@ function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
   };
 }
 
-/** Recompute today's rows for one chain. */
+/** What the gate reads: the ingest's caught-up time, whether a reorg
+ *  rebuild is pending, and from when the history is whole. */
+export interface IngestGate {
+  ingestedBefore: number | null;
+  replayPending: boolean;
+  historyFrom: number | null;
+}
+
+/** True when the network's index is not caught up, so no figure is current. */
+export function ingestBehind(g: IngestGate, now: number): boolean {
+  return g.ingestedBefore === null || now - g.ingestedBefore > INDEX_STALE_AFTER_SEC || g.replayPending;
+}
+
+/** The three gate reads, as statements to run in one batch. */
+function gateStatements(db: D1Database, chainId: number): D1PreparedStatement[] {
+  return [
+    db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, INGESTED_BEFORE_TIME_KIND),
+    db
+      .prepare('SELECT 1 AS pending FROM signed_offers WHERE chain_id = ? AND replay_pending_through IS NOT NULL LIMIT 1')
+      .bind(chainId),
+    db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, HISTORY_FROM_KIND),
+  ];
+}
+
+function gateOf(results: ReadonlyArray<D1Result<unknown>>): IngestGate {
+  const num = (r: D1Result<unknown> | undefined) => {
+    const v = (r?.results?.[0] as { last_block?: number } | undefined)?.last_block;
+    return typeof v === 'number' ? v : null;
+  };
+  return {
+    ingestedBefore: num(results[0]),
+    replayPending: (results[1]?.results?.length ?? 0) > 0,
+    historyFrom: num(results[2]),
+  };
+}
+
+/**
+ * Recompute today's rows for one chain. `retentionDays` is the cancelled-
+ * offer retention the index ran with before #4145: the first pass records
+ * that the history is whole from that far back only.
+ */
 export async function refreshLenderWaitForChain(
   db: D1Database,
   chainId: number,
   now: number,
-): Promise<{ rows: number } | { capped: true }> {
+  retentionDays: number,
+): Promise<{ rows: number } | { capped: true } | { behind: true }> {
+  const gate = gateOf(
+    await db.batch([
+      // From when the history is whole. The old prune removed only offers
+      // cancelled longer ago than the retention, so it is whole from that
+      // far back. On a Diamond whose epoch the indexer earned by a reset
+      // (not adopted blind) after that point, the old prune never reached
+      // into the epoch, so it is whole from the start: 0. (The one residue:
+      // an offer posted and cancelled before the indexer adopted a Diamond
+      // deployed over a retention period earlier.)
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO indexer_cursor (chain_id, kind, last_block, updated_at)
+           SELECT ?1, ?2,
+                  CASE WHEN EXISTS (SELECT 1 FROM indexer_deployment
+                                     WHERE chain_id = ?1 AND adopted_blind = 0 AND adopted_at > ?3)
+                       THEN 0 ELSE ?3 END,
+                  ?4`,
+        )
+        .bind(chainId, HISTORY_FROM_KIND, now - retentionDays * DAY, now),
+      ...gateStatements(db, chainId),
+    ]).then((r) => r.slice(1)),
+  );
+  // A figure from a partial index would be a wrong one: write nothing.
+  if (ingestBehind(gate, now)) return { behind: true };
   const longest = Math.max(...WAIT_WINDOWS);
   const offers = await readWaitOffers(db, chainId, now - longest * DAY);
   if (offers === null) return { capped: true };
@@ -302,11 +404,18 @@ export async function refreshLenderWaitForChain(
 }
 
 /** The pass over every served chain; one chain's failure never stops the next. */
-export async function refreshLenderWait(db: D1Database, chainIds: number[], now: number): Promise<void> {
+export async function refreshLenderWait(
+  db: D1Database,
+  chainIds: number[],
+  now: number,
+  retentionDays: number,
+): Promise<void> {
   for (const chainId of chainIds) {
     try {
-      const r = await refreshLenderWaitForChain(db, chainId, now);
-      if ('capped' in r) {
+      const r = await refreshLenderWaitForChain(db, chainId, now, retentionDays);
+      if ('behind' in r) {
+        console.log(`[lenderWait] chain ${chainId}: index not caught up; nothing written this run`);
+      } else if ('capped' in r) {
         console.warn(`[lenderWait] chain ${chainId}: a scan reached its cap; nothing written this run`);
       } else {
         console.log(`[lenderWait] chain ${chainId}: ${r.rows} rows`);
@@ -360,7 +469,10 @@ interface StoredRow {
   computed_at: number;
 }
 
-const emptyWindow = (windowDays: number, state: 'not-computed' | 'indexer-behind'): LenderWaitWindow => ({
+const emptyWindow = (
+  windowDays: number,
+  state: 'not-computed' | 'indexer-behind' | 'history-incomplete',
+): LenderWaitWindow => ({
   windowDays,
   state,
   reason: null,
@@ -396,29 +508,35 @@ function windowOf(r: StoredRow): LenderWaitWindow {
 }
 
 /**
- * The answer from the stored rows of the latest written day and the index's
- * cursor. Pure, so the tests run real rows through the shared parser.
+ * The answer from the stored rows of the latest written day and the gate.
+ * Pure, so the tests run real rows through the shared parser.
  */
 export function lenderWaitAnswerOf(
   scope: { chainId: number; lendingAsset: string; collateralAsset: string },
   rows: readonly StoredRow[],
-  cursorUpdatedAt: number | null,
+  gate: IngestGate,
   now: number,
 ): LenderWaitAnswer {
   const asOf = rows.length ? Math.max(...rows.map((r) => r.computed_at)) : null;
-  const behind =
-    cursorUpdatedAt === null ||
-    now - cursorUpdatedAt > INDEX_STALE_AFTER_SEC ||
-    (asOf !== null && now - asOf > PASS_STALE_AFTER_SEC);
+  const behind = ingestBehind(gate, now) || (asOf !== null && now - asOf > PASS_STALE_AFTER_SEC);
   const byWindow = new Map(rows.map((r) => [r.window_days, r]));
+  // A window reaches back from when it was computed (or from now when there
+  // is no row); it is whole only if the history is whole from its start.
+  const from = asOf ?? now;
+  // No marker means the pass has not run on this network (it writes the
+  // marker before any row); a row without one is not trusted as whole.
+  const incomplete = (w: number) =>
+    gate.historyFrom === null ? rows.length > 0 : from - w * DAY < gate.historyFrom;
   return {
     ...scope,
     notice: LENDER_WAIT_NOTICE,
     day: rows[0]?.day ?? null,
     asOf,
+    historyFrom: gate.historyFrom,
     rule: LENDER_WAIT_RULE,
     windows: LENDER_WAIT_WINDOWS.map((w) => {
       if (behind) return emptyWindow(w, 'indexer-behind');
+      if (incomplete(w)) return emptyWindow(w, 'history-incomplete');
       const r = byWindow.get(w);
       return r ? windowOf(r) : emptyWindow(w, 'not-computed');
     }),
@@ -441,7 +559,7 @@ export async function handleLenderWait(req: Request, env: Env): Promise<Response
   if (notServed) return notServed;
   const scope = { chainId, lendingAsset: lending.toLowerCase(), collateralAsset: collateral.toLowerCase() };
   try {
-    const [rowsRes, cursorRes] = await env.DB.batch([
+    const [rowsRes, ...gateRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT window_days, day, state, reason, posted, filled, cancelled, expired, open_count,
                 one_address, lenders, p25_sec, median_sec, p75_sec, computed_at
@@ -450,11 +568,10 @@ export async function handleLenderWait(req: Request, env: Env): Promise<Response
             AND day = (SELECT MAX(day) FROM lender_pair_wait_daily
                         WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3)`,
       ).bind(scope.chainId, scope.lendingAsset, scope.collateralAsset),
-      env.DB.prepare('SELECT updated_at FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, CURSOR_KIND),
+      ...gateStatements(env.DB, chainId),
     ]);
     const rows = (rowsRes.results ?? []) as StoredRow[];
-    const cursor = (cursorRes.results?.[0] as { updated_at?: number } | undefined)?.updated_at ?? null;
-    return json(lenderWaitAnswerOf(scope, rows, cursor, Math.floor(Date.now() / 1000)));
+    return json(lenderWaitAnswerOf(scope, rows, gateOf(gateRes), Math.floor(Date.now() / 1000)));
   } catch (err) {
     console.error('[lenderWait] read failed', redactedError(err));
     return json({ error: 'lender-wait-failed' }, 500, 'no-store');

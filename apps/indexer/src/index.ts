@@ -120,6 +120,7 @@ import {
 } from './subrequestBudget';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
+  cancelledRetentionDays,
   pruneOldCancelledOffers,
   pruneOldWebhookDeliveries,
 } from './cancelledOfferRetention';
@@ -428,7 +429,12 @@ const worker = {
             console.warn('[indexer] lender wait skipped this hour: ingest left too little of the allowance.');
             return;
           }
-          return refreshLenderWait(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+          return refreshLenderWait(
+            resolved.DB,
+            curveChains,
+            Math.floor(Date.now() / 1000),
+            cancelledRetentionDays(resolved),
+          ).catch((err) => {
             // eslint-disable-next-line no-console
             console.error('[indexer] lender wait pass failed:', redactedError(err));
           });

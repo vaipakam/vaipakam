@@ -4574,6 +4574,7 @@
       "withheld": "Zu wenig Aktivität für eine Angabe: weniger als {{min}} Angebote wurden eingestellt.",
       "notComputed": "Noch keine Angabe für dieses Paar: hier wurde noch kein Kreditgeber-Angebot gezählt.",
       "behind": "Der Index dieses Netzwerks hinkt hinterher, daher wird keine Zahl gezeigt.",
+      "historyIncomplete": "Nicht gezeigt: Die Aufzeichnung der Kreditgeber-Angebote in diesem Netzwerk reicht nicht bis zum Beginn dieses Zeitraums zurück, daher wären die Zahlen unvollständig.",
       "unavailable": "Die Angabe konnte gerade nicht gelesen werden.",
       "malformed": "Die Angabe kam in einer Form zurück, die die App nicht prüfen kann, daher wird sie nicht gezeigt.",
       "leftOut": "Nicht gezählt: {{oneAddress}} Angebote, deren erste Ausführung die einstellende Wallet selbst übernahm, Angebote, die im Moment ihrer Ausführung entstanden, sowie Verkaufs-, Verrechnungs- und Refinanzierungsangebote.",

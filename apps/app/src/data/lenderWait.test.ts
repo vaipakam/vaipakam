@@ -11,6 +11,7 @@ const body = () => ({
   notice: 'past-facts-not-a-forecast',
   day: 20_000,
   asOf: 1_800_000_000,
+  historyFrom: 0,
   rule: { minPosted: 10, counts: 'offers-posted-in-window', quantile: 'nearest-rank', excludes: [], books: [] },
   windows: [
     { windowDays: 30, state: 'shown', reason: null, posted: 10, filled: 4, cancelled: 3, expired: 2, open: 1,
@@ -31,6 +32,10 @@ describe('lender wait read (#4145)', () => {
     b.windows[1].medianSec = 5 as unknown as null;
     expect(checkLenderWait(b, 84532, A, B)).toEqual({ kind: 'malformed', part: 'windows[1].medianSec' });
     expect(checkLenderWait(body(), 1, A, B)).toEqual({ kind: 'malformed', part: 'chainId' });
+    // A window the index's record does not wholly cover carries no counts.
+    const c = body();
+    Object.assign(c.windows[1], { state: 'history-incomplete', reason: null });
+    expect(checkLenderWait(c, 84532, A, B)).toEqual({ kind: 'malformed', part: 'windows[1].counts' });
   });
 
   it('asks only for two distinct addresses', () => {
