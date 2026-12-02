@@ -1002,4 +1002,25 @@ contract RateAuctionTest is SetupTest {
         _settle().closeRateAuction(id);
         assertEq(_settleBids(id, b), 1, "committed at level 1, the loan opens");
     }
+
+    /// AUC-056a: gas for the largest settle the cap allows: at a cap of 16
+    /// the smallest bid is 12.5% of the amount, so at most 8 loans.
+    function test_gas_settleEightLoans() public {
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(16);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.smallestBid = WANT / 8;
+        uint256 id = _open(r);
+        uint256[] memory ids = new uint256[](8);
+        for (uint256 i; i < 8; ++i) {
+            ids[i] = _bid(bidderA, id, WANT / 8, 1_000 - i * 5);
+        }
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        uint256 g = gasleft();
+        assertEq(_settle().settleRateAuction(id, ids), 8);
+        emit log_named_uint("settleRateAuction, 8 loans", g - gasleft());
+        assertEq(BorrowingFacet(address(diamond)).getBorrowingLoans(_view(id).auction.borrowingId).length, 8);
+    }
 }
+
