@@ -136,7 +136,9 @@ function earliestExpiry(a: number, b: number): number | null {
  */
 export async function readWaitOffers(db: D1Database, chainId: number, since: number): Promise<WaitOffer[] | null> {
   // Lender offers (offer_type 0) with ERC-20 legs, not a sale, offset or
-  // refinance vehicle, not a stub. The posting time is the offer's on-chain
+  // refinance vehicle, not a stub. A refinance target of 0 means "not a
+  // refinance request" (0068); null means the tag was not read, which on a
+  // lender offer is still not one (a refinance request is a borrower offer). The posting time is the offer's on-chain
   // creation time (first seen where the creation stamp is missing).
   const bookRes = await db
     .prepare(
@@ -146,7 +148,7 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
         WHERE chain_id = ? AND offer_type = 0 AND created_at > ?
           AND asset_type = 0 AND collateral_asset_type = 0
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0
-          AND refinance_target_loan_id IS NULL AND is_stub = 0
+          AND (refinance_target_loan_id = 0 OR refinance_target_loan_id IS NULL) AND is_stub = 0
         LIMIT ?`,
     )
     .bind(chainId, since, OFFER_SCAN_CAP + 1)
@@ -254,14 +256,22 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
     });
   }
 
-  // A signed offer's fills, from its fill events: the earliest.
-  const firstSignedFill = new Map<string, { at: number; loanId: number }>();
+  // A signed offer's fills, from its fill events, by order hash.
+  const fillsByHash = new Map<string, Array<{ at: number; loanId: number }>>();
   for (const f of signedFills) {
-    const prev = firstSignedFill.get(f.hash);
-    if (!prev || f.at < prev.at) firstSignedFill.set(f.hash, { at: f.at, loanId: f.loanId });
+    const list = fillsByHash.get(f.hash) ?? [];
+    list.push({ at: f.at, loanId: f.loanId });
+    fillsByHash.set(f.hash, list);
   }
   for (const o of signed) {
-    const fill = firstSignedFill.get(o.order_hash.toLowerCase()) ?? null;
+    // The earliest fill AT OR AFTER its posting. A ranged order can fill in
+    // part before its remainder is posted to the book (the book stamps the
+    // remainder's posting time); a fill before that is not a fill of what
+    // was posted, so it is never read as a wait.
+    let fill: { at: number; loanId: number } | null = null;
+    for (const f of fillsByHash.get(o.order_hash.toLowerCase()) ?? []) {
+      if (f.at >= o.created_at && (!fill || f.at < fill.at)) fill = f;
+    }
     const loan = fill ? loanById.get(fill.loanId) ?? null : null;
     const ended = o.status === 'cancelled' || o.status === 'nonce_burned';
     out.push({

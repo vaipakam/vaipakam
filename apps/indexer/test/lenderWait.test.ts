@@ -183,8 +183,9 @@ describe('lender wait against the migrated schema', () => {
     const insertOffer = h.db.prepare(
       `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
          asset_type, collateral_asset_type, amount, interest_rate_bps, collateral_amount, duration_days,
-         first_seen_block, first_seen_at, updated_at, created_at, cancelled_at, is_sale_vehicle)
-       VALUES (?, ?, ?, 0, ?, ?, 0, 0, '1000', 500, '2000', 30, ?, ?, ?, ?, ?, ?)`,
+         first_seen_block, first_seen_at, updated_at, created_at, cancelled_at, is_sale_vehicle,
+         refinance_target_loan_id)
+       VALUES (?, ?, ?, 0, ?, ?, 0, 0, '1000', 500, '2000', 30, ?, ?, ?, ?, ?, ?, 0)`,
     );
     const insertLoan = h.db.prepare(
       `INSERT INTO loans (chain_id, loan_id, offer_id, status, lender, borrower, principal,
@@ -321,6 +322,19 @@ describe('lender wait against the migrated schema', () => {
     const a = parseLenderWaitAnswer(await (await read(h)).json());
     // Counted as filled (12 before it), never as still open.
     expect(a.windows[0]).toMatchObject({ posted: 13, filled: 12, open: 0 });
+  });
+
+  it('never reads a fill before a signed remainder was posted as its wait', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded(now);
+    cursor(h, now);
+    // The signed order filled 30 minutes after posting; republish it as a
+    // remainder posted after that fill.
+    h.db.prepare(`UPDATE signed_offers SET created_at = ?, status = 'active' WHERE chain_id = ?`).run(now - DAY, BASE);
+    await pass(h, now);
+    const a = parseLenderWaitAnswer(await (await read(h)).json());
+    // Ten book fills and the slice-free offers; the remainder is open, not filled at zero.
+    expect(a.windows[0]).toMatchObject({ posted: 12, filled: 10, open: 1 });
   });
 
   it('writes nothing while a signed-book reorg rebuild is pending', async () => {
