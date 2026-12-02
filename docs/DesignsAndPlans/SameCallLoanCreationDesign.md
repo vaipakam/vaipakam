@@ -87,7 +87,7 @@ _Alternatives considered._ (a) A transient slot written by the builders and read
 - The principal leaves the lending balance's lien only in the step that delivers it. It is not free in the lender's vault at any point of the call.
 - The collateral is under the loan's own lien from the moment it is funded, before any fee is charged. The case that matters is a collateral asset that is also an asset a fee is drawn in: the fee must never be paid from the collateral. The fee draw must not be able to spend collateral under a lien at all, so the test uses a vault that holds exactly the collateral plus the fee, with a token that takes a fee on transfer and with one that does not.
 - A refusal after the principal is delivered unwinds the whole call. There is no state in which the lien is gone and no loan exists.
-- A signed offer's fill ledger and its replay nonce are still written in the same call. With no offer resting on the book, they are the only thing that stops the same signature being filled twice.
+- A signed offer's replay protection is kept exactly as it is, in the same call. The fill ledger, kept by the offer's hash, is written with the amount filled, and it is what stops a signature being filled past its stated amount. The maker's cancellation state (a burned nonce, the nonce floor) is checked and is not written by a fill, so a fill in part leaves the rest fillable and leaves the other offers signed under the same nonce standing. The taker's own accept nonce and any permit nonce are consumed as today. With no offer resting on the book, these are the only things that stop a replay.
 
 **One effect on parties, intended.** A slice's position token could not be moved in practice, but it existed. With no slice token, the parties to a same-call loan are the slot's owner (or the signer, or the parent's holder) and the taker, as checked in that call. The open-offer limit is not affected: it already counts only offers a user posts to the book, and the value floor applies to a fill as it does today.
 
@@ -181,7 +181,7 @@ The review approved the design with conditions on three points. Each is part of 
 | Point | Condition | Where it is written |
 | --- | --- | --- |
 | Who may build a value | A closed list of builders; a value's party, amount, rate and term from storage or a checked signature; every value-taking entry closed to all but the main address; a pre-deploy check that lists those entries; a direct-call test | Section 3; acceptance 5 |
-| Funding and liens without the slices | Collateral under the loan's lien before any fee draw, tested with one asset as both and a vault holding exactly both; a refusal after delivery unwinds the call; a signed offer's fill ledger and nonce still written | Section 4; acceptance 4 and 10 |
+| Funding and liens without the slices | Collateral under the loan's lien before any fee draw, tested with one asset as both and a vault holding exactly both; a refusal after delivery unwinds the call; a signed offer's fill ledger still written, its cancellation state still checked, and the taker's nonces still consumed | Section 4; acceptance 4 and 10 |
 | Readers of an offer id or an offer token | The list of readers as stage 0 output; id zero never names a loan; the indexer never joins on zero; the details event carries the source | Section 5; acceptance 8 and 9 |
 
 Stage 1 still gets its own adversarial review on the code, as section 9 says.
