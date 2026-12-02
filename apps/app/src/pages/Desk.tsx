@@ -42,6 +42,7 @@ import { MarketFreshnessNote } from '../components/MarketFreshnessNote';
 import { DeskHeader } from '../components/desk/DeskHeader';
 import { RateLadder } from '../components/desk/RateLadder';
 import { MarketView } from '../components/desk/MarketView';
+import { AssetDepthView } from '../components/desk/AssetDepthView';
 import { LenderWaitFacts } from '../components/LenderWaitFacts';
 import { useMode } from '../app/ModeContext';
 import { signedDepthOf } from '../data/signedDepth';
@@ -221,6 +222,13 @@ export function Desk() {
         decimals={lendingMeta.data?.decimals}
         symbol={lendingMeta.data?.symbol}
         simple={!isAdvanced}
+      />
+      {/* #4147 — the same lending asset across every pair on this network:
+          waiting to lend and already lent, each from its own source. */}
+      <AssetDepthView
+        lendingAsset={pair?.lendingAsset ?? null}
+        decimals={lendingMeta.data?.decimals}
+        symbol={lendingMeta.data?.symbol}
       />
       {!isAdvanced && pair !== null ? (
         <LenderWaitFacts

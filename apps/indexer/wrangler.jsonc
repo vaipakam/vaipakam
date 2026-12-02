@@ -278,7 +278,7 @@
       },
       // #4145 — per-IP cap on the public lender market reads
       // (`GET /lenders/wait`, `/lenders/auto-lend-share`, and #4147's
-      // `/market/lend-book`). Indexed reads, cached; 120 a minute covers
+      // `/market/lend-book` and `/market/asset-depth`). Indexed reads, cached; 120 a minute covers
       // a lender page that reads several pairs. Fails closed like every
       // limiter here.
       {

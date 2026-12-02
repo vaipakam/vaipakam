@@ -96,6 +96,7 @@ import {
   refreshLenderWait,
 } from './lenderWaitRoutes';
 import { handleLendBook, handleLendBookPreflight } from './lendBookRoute';
+import { handleAssetDepth } from './assetDepthRoute';
 import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
@@ -913,6 +914,14 @@ const worker = {
     if (url.pathname === '/market/lend-book') {
       if (req.method === 'OPTIONS') return handleLendBookPreflight();
       if (req.method === 'GET') return handleLendBook(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4147 — the open lender offers in one asset on one network, on-book and
+    // signed apart (assetDepthRoute.ts); the app reads the Auto-lend and
+    // already-lent figures from the chain's market ledger beside it.
+    if (url.pathname === '/market/asset-depth') {
+      if (req.method === 'OPTIONS') return handleLendBookPreflight();
+      if (req.method === 'GET') return handleAssetDepth(req, resolved);
       return new Response('Not found', { status: 404 });
     }
     if (url.pathname === '/lenders/wait') {
