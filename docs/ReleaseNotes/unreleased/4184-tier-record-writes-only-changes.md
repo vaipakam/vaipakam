@@ -1,0 +1,11 @@
+## Rate reference thread — the fee-discount tier record writes only what a read needs
+
+Refreshing a party's VPFI fee-discount tier record used to write daily rows on every refresh, even when nothing had changed. Loan creation refreshes both parties, so each fill paid for rows no read ever looks at. That was up to 29 rows for a party not refreshed in the last month, and the same rows were written on networks that never read them.
+
+On the networks that are not the token's canonical network, a refresh now does nothing. The tier applied there is always the one the canonical network last pushed, so nothing is written, queued or announced. On the canonical network, a refresh whose balance equals the last recorded balance writes nothing. A party with no stake, for whom no tier was ever pushed, is not queued for a cross-network push when nothing changed. Any real change of balance is still written and pushed as before. That includes the withdrawal that ends a holding, and a party who had a tier pushed before is still queued, so a lowering that was not yet delivered is tried again. A holding that starts writes only its own day, not the days before it, which no read looks at.
+
+One behaviour moves toward the functional specification. When the first write of a day was a rise in balance, the day's lowest balance used to be recorded as the new, higher balance. It is now the lower of the balance carried into the day and the new one, as the specification asks. Before, that result depended on whether something else had refreshed the record earlier that day. This divergence was found and closed: the same holding now gets the same tier whatever ran first. The effect is at most one day of the look-back, and only in the stricter direction.
+
+A differential fuzz test drives the same tier reads (the effective tier and discount, the tier explanation and the lender's entry reading) over random balance histories. It runs them against today's rule with a refresh before every change and requires equality. It runs them against today's rule as driven and requires the new rule to be never more generous. Two cross-network tests cover a holder who withdraws everything: in one the other networks receive tier zero at once, in the other the first delivery fails and a later refresh delivers it.
+
+Closes #4184.

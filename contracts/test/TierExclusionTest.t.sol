@@ -188,6 +188,7 @@ contract TierExclusionTest is SetupTest {
         returns (MockSanctionsList sanctions)
     {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
         sanctions = _moveThenFlag(BORROWER_TOKEN, holder);
         _repayAsStoredBorrower();
@@ -200,6 +201,7 @@ contract TierExclusionTest is SetupTest {
     ///         stored borrower's tier, and the stamp reflects it immediately.
     function test_repay_VpfiCollateralOwedToFlaggedHolder_LeavesStoredBorrowerTier() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
         _moveThenFlag(BORROWER_TOKEN, makeAddr("flaggedBorrowerHolder"));
         // The change is stated on-chain, not only applied.
@@ -234,6 +236,7 @@ contract TierExclusionTest is SetupTest {
     ///         holder leave the stored lender's tier on a plain repay.
     function test_repay_VpfiProceedsOwedToFlaggedLenderHolder_LeavesStoredLenderTier() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(principalAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(0);
         _moveThenFlag(LENDER_TOKEN, makeAddr("flaggedLenderHolder"));
         _repayAsStoredBorrower();
@@ -296,6 +299,7 @@ contract TierExclusionTest is SetupTest {
     ///         returns it. A self-held repay starts with no exclusion.
     function test_postTerminalTransfer_MovesExclusion_AndBack() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
         _repayAsStoredBorrower();
 
@@ -329,6 +333,7 @@ contract TierExclusionTest is SetupTest {
     ///         the loan goes terminal (see `LibTierExclusion`'s scope note).
     function test_liveLoanTransfer_NoExclusion() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
 
         LibTestPositionNFT.waitOutCooldown(address(diamond), BORROWER_TOKEN);
@@ -368,6 +373,7 @@ contract TierExclusionTest is SetupTest {
     ///         at the ledger amount — not the ledger amount plus the legacy one.
     function test_legacyFreezeRecord_FoldedNotDoubleCounted() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
         _repayAsStoredBorrower();
 
@@ -395,6 +401,7 @@ contract TierExclusionTest is SetupTest {
     ///      exclusion record exists.
     function _preUpgradeTerminalLoan() internal {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(address(collateralAsset));
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         _scaffold(OWN_VPFI);
         _moveThenFlag(BORROWER_TOKEN, makeAddr("preUpgradeHolder"));
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);

@@ -80,19 +80,31 @@ contract VPFIDiscountAccumulatorFacet {
     ///         `FunctionDoesNotExist()`, so that selector, seen by
     ///         {LibTierRecord.refresh}, can only mean this facet is not cut.
     function syncTierRecord(address user) external onlyInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // #4184 rule 1 — a network that is not the token's canonical one
+        // keeps no tier history: every tier read there takes the tier the
+        // canonical network last pushed, and nothing reads the local rows,
+        // markers or queue. Keyed on the same setting the tier reads key on.
+        if (!s.isCanonicalVpfiChain) return;
         // A move under a fixed gas allowance defers the rollup to its caller
         // (LibTierRecord deferral, #3669).
         if (LibTierRecord.deferring()) {
             LibTierRecord.defer(user);
             return;
         }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        _rollupCore(
+        bool changed = _rollupCore(
             s,
             user,
             LibVPFIDiscount.tierVpfiBalance(user, LibVPFIDiscount.trackedVpfiBalance(user))
         );
         if (s.rewardMessenger == address(0)) return;
+        // #4184 rule 3 — nothing changed, no stake and no tier ever pushed:
+        // the push would resolve tier 0 against a committed tier 0 and owe
+        // no lane, so it is not queued. Any change (the one that ends a
+        // holding included) is queued; so is a party with a stake (time
+        // alone can raise a tier) and one with a tier pushed before (an
+        // undelivered lowering is tried again).
+        if (!changed && s.currentStakeStartSec[user] == 0 && s.userTierPushNonce[user] == 0) return;
         if (LibReentrancyGuard.entered() || LibFillLock.heldBy() != bytes32(0)) {
             LibTierRecord.enqueue(user);
             return;
@@ -111,46 +123,51 @@ contract VPFIDiscountAccumulatorFacet {
         }
     }
 
-    /// @dev The local-write body of {syncTierRecord}: ring-buffer advance,
-    ///      staker-lifecycle maintenance, and the projected tier-expiry stamp.
+    /// @dev The local-write body of {syncTierRecord}: staker-lifecycle
+    ///      maintenance and the ring-buffer advance. Returns whether the
+    ///      balance changed.
+    ///
+    ///      #4184 rule 2 — a refresh whose balance equals the last balance
+    ///      recorded writes nothing. No read needs it: every read takes a day
+    ///      with no row of its own from the last recorded balance, so the
+    ///      rows such a refresh would write change no result. The projected
+    ///      expiry is not written either: it is a constant, and every reader
+    ///      treats an unwritten one as that constant ({getTierExpirySec},
+    ///      the push commit).
     function _rollupCore(
         LibVaipakam.Storage storage s,
         address user,
         uint256 balPostMutation
-    ) private {
-        uint16 today = _todayId();
+    ) private returns (bool changed) {
         uint16 prevUpdateDay = s.lastUpdateDayId[user];
         uint120 prevBal = _readLastKnownBalance(s, user, prevUpdateDay);
-        _maintainStakerLifecycle(s, user, prevBal, balPostMutation, today);
-        _advanceRingBuffer(s, user, balPostMutation, today, prevBal, prevUpdateDay);
-        // T-087 Sub 2.A — replace the old `type(uint40).max` sentinel
-        // (which Sub 1.B / 1.C wrote unconditionally as a placeholder)
-        // with the actual projected expiry. The scan walks the future
-        // trajectory of the ring buffer assuming the user holds the
-        // current balance forever, and finds the first day on which
-        // the projected TWA crosses below the current EFFECTIVE_TIER
-        // boundary. The mirror cache's freshness gate now has a
-        // meaningful timestamp to compare against (design §4.3 +
-        // round-3 P1 #1).
-        s.tierExpirySec[user] = _computeProjectedTierExpiry(
-            s,
-            user,
-            today,
-            uint120(balPostMutation)
-        );
+        uint120 newBal = uint120(balPostMutation);
+        if (newBal == prevBal) return false;
+        uint16 today = _todayId();
+        _maintainStakerLifecycle(s, user, prevBal, newBal, today);
+        _advanceRingBuffer(s, user, newBal, today, prevBal, prevUpdateDay);
+        return true;
     }
 
     /// @notice T-087 Sub 2.A — read the user's projected tier-expiry
-    ///         timestamp. Computed at every rollup pass; the value
-    ///         is what the Sub 2.B `TierUpdated` CCIP payload will
-    ///         carry and what mirror caches enforce locally
-    ///         (`block.timestamp < cache.tierExpirySec` per Sub 1.C
-    ///         freshness gate). Returns `type(uint40).max` when no
-    ///         decay is projected within the 30-day ring buffer
-    ///         window — the "no expiry" sentinel (round-6 P1 #9).
+    ///         timestamp: what the `TierUpdated` CCIP payload carries and
+    ///         what mirror caches enforce locally. Always
+    ///         `type(uint40).max`, the "no expiry" sentinel (round-6 P1 #9).
     /// @dev    Public read; off-chain monitoring + tests both consume
     ///         this. NOT `onlyInternal` because there's no security
     ///         posture against reading a public timestamp.
+    ///
+    ///         Why the projection is a constant (Codex Sub 2.A round-1 P1):
+    ///         the min-tier-over-history clamp already lowers the
+    ///         effective tier the day a fall in balance is recorded, so a
+    ///         projection that holds the current balance forever can never
+    ///         forecast a lower tier. Mirror freshness rests on the other
+    ///         three gates (`_mirrorEffectiveTierAndBps`: a non-zero pushed
+    ///         tier, a matching tier-table version, the maximum-age
+    ///         backstop). Since #4184 the rollup no longer writes the
+    ///         constant on every refresh; the slot stays unwritten and
+    ///         every reader (this view, the push commit) reads an unwritten
+    ///         one as the sentinel.
     function getTierExpirySec(address user) external view returns (uint40) {
         // Codex Sub 2.A round-3 P2 — fall through to the sentinel
         // when storage reads 0. A never-rolled-up user (state
@@ -424,81 +441,57 @@ contract VPFIDiscountAccumulatorFacet {
         return snap.dayId == prevUpdateDay ? snap.dayClose : 0;
     }
 
+    /// @dev Write a change of balance into the day rows. Reached only when
+    ///      the balance changed (#4184 rule 2).
+    ///
+    ///      A holding that CONTINUES (`prevBal > 0`):
+    ///        - rule 4: each day since the last write (at most the last 29)
+    ///          gets a row holding `prevBal`, the balance held through it,
+    ///          so the change does not lose those days;
+    ///        - rule 5: today's lowest balance is the lower of the balance
+    ///          carried into the day and the new one, also when this is the
+    ///          day's first write. Before #4184 a rise that was the day's
+    ///          first write recorded the higher balance as the day's lowest,
+    ///          while the same rise after an earlier refresh that day kept
+    ///          the lower one. The functional specification asks for the
+    ///          day's lowest balance, so the stricter result now holds
+    ///          always (a divergence found and closed). Same-day writes keep
+    ///          the minimum so dust-then-bulk cannot erase the dust morning
+    ///          (round-10 P1 #5); `dayClose` takes the latest balance so the
+    ///          next gap extends what the holder holds now (Sub 1.B round-3
+    ///          P2 #3).
+    ///      A holding that STARTS (`prevBal == 0`), rule 6: only today's
+    ///      row, with the new balance as both figures. No row is written for
+    ///      the days before it: both look-backs start at the holding's first
+    ///      day, so no read ever looks at them.
     function _advanceRingBuffer(
         LibVaipakam.Storage storage s,
         address user,
-        uint256 balPostMutation,
+        uint120 newBal,
         uint16 today,
         uint120 prevBal,
         uint16 prevUpdateDay
     ) private {
-        // Gap-fill condition uses `prevUpdateDay < today` only — NOT
-        // `prevUpdateDay != 0 && ...`. The original `!= 0` guard
-        // intended to skip the gap-fill on the very first interaction
-        // (when no prior write existed) but mis-fired for a user
-        // whose legitimate first stake landed on `dayId == 0`:
-        // a later rollup at `today = N` would skip the gap-fill,
-        // leaving slots 1..N-1 as default `dayId = 0` snapshots, and
-        // `_effectiveBalanceForDay` would return 0 for those days
-        // because the fallback branch reads `lastUpdate >= d` as
-        // "no extension available" (Codex Sub 1.B P2 #2).
-        //
-        // The 30-iteration lower bound below caps the loop, so a
-        // true first-ever stake on `today = 20 000+` doesn't loop
-        // 20 000 times. For a fresh user the gap-fill writes
-        // `prevBal = 0` into the pre-stake slots, which is correct
-        // (the user actually had 0 balance on those days), and the
-        // TWA scanner filters them via the `currentStakeStartDayId`
-        // floor (round-10 P1 #2) so they don't enter the average.
-        if (prevUpdateDay < today) {
-            uint16 gapStart = prevUpdateDay + 1;
-            uint16 lowerBound = today > 29 ? today - 29 : 0;
-            if (gapStart < lowerBound) gapStart = lowerBound;
-            for (uint16 d = gapStart; d < today; d++) {
-                // Balance was unchanged during the gap, so the day's
-                // min and close are identical (= the prior day's
-                // close).
-                s.dayBalances[user][d % 30] = LibVaipakam.DaySnapshot({
-                    dayId: d,
-                    dayMin: prevBal,
-                    dayClose: prevBal
-                });
+        uint120 dayMin = newBal;
+        if (prevBal > 0) {
+            if (prevUpdateDay < today) {
+                // The 29-day lower bound caps the loop and is all a read
+                // reaches (the ring holds 30 days, today included).
+                uint16 gapStart = prevUpdateDay + 1;
+                uint16 lowerBound = today > 29 ? today - 29 : 0;
+                if (gapStart < lowerBound) gapStart = lowerBound;
+                for (uint16 d = gapStart; d < today; d++) {
+                    s.dayBalances[user][d % 30] =
+                        LibVaipakam.DaySnapshot({dayId: d, dayMin: prevBal, dayClose: prevBal});
+                }
+                if (prevBal < dayMin) dayMin = prevBal;
+            } else {
+                uint120 lo = s.dayBalances[user][today % 30].dayMin;
+                if (lo < dayMin) dayMin = lo;
             }
         }
-        // Sub 1.C — split the slot into (dayMin, dayClose):
-        //   - `dayMin` is what the min-tier-over-history clamp
-        //     scans. Same-day rollups KEEP THE MINIMUM so a
-        //     dust-then-bulk attacker (round-10 P1 #5 + Sub 1.B
-        //     round-2 P1) can't erase their dust morning by topping
-        //     up before midnight.
-        //   - `dayClose` is what TWA + future gap-fill read. Same-
-        //     day rollups OVERWRITE dayClose with the latest
-        //     balance, so the next day's gap-fill extends the
-        //     user's actual current balance forward, not the
-        //     historical min. Without this split a legitimate user
-        //     who staked 1 wei dust then immediately topped up to
-        //     a real tier stayed stuck at 1 wei in every future
-        //     read until any later-day mutation (Sub 1.B round-3
-        //     P2 #3).
-        //
-        // The "first write of the day vs. same-day overwrite"
-        // disambiguation still gates on `prevUpdateDay == today &&
-        // prevBal > 0` (the default-zero slot on epoch day 0 with a
-        // fresh user has `prevBal == 0`, which routes to the
-        // overwrite branch — preserves the Sub 1.B round-2 P2 fix).
-        uint120 newBal = uint120(balPostMutation);
-        LibVaipakam.DaySnapshot storage todaySlot =
-            s.dayBalances[user][today % 30];
-        if (prevUpdateDay == today && prevBal > 0) {
-            if (newBal < todaySlot.dayMin) {
-                todaySlot.dayMin = newBal;
-            }
-            todaySlot.dayClose = newBal;
-        } else {
-            todaySlot.dayId = today;
-            todaySlot.dayMin = newBal;
-            todaySlot.dayClose = newBal;
-        }
+        s.dayBalances[user][today % 30] =
+            LibVaipakam.DaySnapshot({dayId: today, dayMin: dayMin, dayClose: newBal});
         s.lastUpdateDayId[user] = today;
     }
 
@@ -631,46 +624,5 @@ contract VPFIDiscountAccumulatorFacet {
             anyHit = true;
         }
         return anyHit ? minTier : 0;
-    }
-
-    // ─── T-087 Sub 2.A — projected tierExpirySec ─────────────────────
-
-    /// @dev Forecasted EFFECTIVE_TIER expiry timestamp.
-    ///
-    ///      Architectural note (Codex Sub 2.A round-1 P1): under the
-    ///      integrated design, this scan is INERT. The min-tier-over-
-    ///      history clamp added later (Codex round-10 P1 #5) already
-    ///      catches every decay scenario on Base — the user's
-    ///      effective tier drops the same day a partial unstake's
-    ///      `dayMin` enters the min-history window. Once the clamp
-    ///      has dropped the effective tier, the projection under
-    ///      "constant balance held forever" can never produce a
-    ///      tier BELOW that value, because future days' projected
-    ///      `dayMin = currentBalance` and the projected min-tier-
-    ///      over-history equals the current min-tier-over-history.
-    ///
-    ///      So the scan would always return `type(uint40).max` for
-    ///      every realistic input. Rather than burn ~900 SLOADs per
-    ///      rollup computing a sentinel, write it directly.
-    ///
-    ///      The mirror cache's freshness is enforced by the OTHER
-    ///      three gates wired in Sub 1.C
-    ///      (`_mirrorEffectiveTierAndBps`):
-    ///        - effective tier non-zero (push wrote a real value)
-    ///        - `tierTableVersion` match (governance hasn't moved)
-    ///        - `cfgMirrorTierMaxAgeSec` backstop (60-day default)
-    ///      These three are load-bearing; the expiry field remains
-    ///      a storage slot Sub 2.B will populate with the sentinel
-    ///      on every CCIP push so the receive-side decode shape stays
-    ///      stable. If a future design change reintroduces a scenario
-    ///      the projection could meaningfully forecast, this helper
-    ///      is the natural extension point.
-    function _computeProjectedTierExpiry(
-        LibVaipakam.Storage storage /* s */,
-        address /* user */,
-        uint16 /* today */,
-        uint120 /* currentBalance */
-    ) private pure returns (uint40) {
-        return type(uint40).max;
     }
 }
