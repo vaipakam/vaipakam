@@ -112,5 +112,7 @@
   "0133_terms_acceptance.sql",
   "0134_statement_prices.sql",
   "0136_lender_pair_wait_daily.sql",
-  "0137_auto_lend_share_daily.sql"
+  "0137_auto_lend_share_daily.sql",
+  "0138_loan_principal_at_match.sql",
+  "0139_offer_position_token.sql"
 ]
