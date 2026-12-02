@@ -11,6 +11,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {MockERC1271Wallet} from "./mocks/MockERC1271Wallet.sol";
 
 /**
  * @title AcceptTermBindingTest
@@ -200,6 +201,33 @@ contract AcceptTermBindingTest is SetupTest {
             abi.encodeWithSelector(LibTiming.DeadlinePassed.selector, t.deadline)
         );
         _accept(offerId, t, sig);
+    }
+
+    // ── #3349 — a contract-wallet acceptor (ERC-1271) ─────────────────────────
+
+    /// @dev A contract wallet accepts in its own name: its terms are signed by
+    ///      the key it trusts and verified through its ERC-1271 answer. A key
+    ///      it does not accept is refused; the right one opens the loan.
+    function test_ContractWalletAcceptorSignsThroughErc1271() public {
+        (address walletKeyAddr, uint256 walletKey) = makeAddrAndKey("walletOwner");
+        address wallet = address(new MockERC1271Wallet(walletKeyAddr));
+        ERC20Mock(mockCollateralERC20).mint(wallet, 10000 ether);
+        vm.prank(wallet);
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+
+        uint256 offerId = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), wallet, offerId, true, 0);
+
+        bytes memory wrong = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        vm.expectRevert(OfferAcceptFacet.AcceptSignatureInvalid.selector);
+        vm.prank(wallet);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, wrong);
+
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, walletKey);
+        vm.prank(wallet);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        assertGt(loanId, 0, "the wallet's accept opens the loan");
     }
 
     // ── Nonce single-use (replay) ─────────────────────────────────────────────
