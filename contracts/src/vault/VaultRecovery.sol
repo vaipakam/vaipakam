@@ -57,6 +57,87 @@ contract VaultRecovery is VaultProtectionBase {
     bytes32 public constant RECOVERY_CLAIM_RUN_TYPEHASH =
         keccak256("RecoveryClaimRun(bytes32 assets,uint64 requestedAt,uint256 nonce,uint64 expiry)");
 
+    /// @notice #3350 — the bounds of the replacement delay (0 = unset).
+    uint32 public constant REPLACE_DELAY_MIN = 7 days;
+    uint32 public constant REPLACE_DELAY_MAX = 28 days;
+    /// @notice #3350 — the settings action that sets the replacement delay,
+    ///         signed in the {SETTINGS_TYPEHASH} shape on the settings lane.
+    uint8 public constant SETTINGS_REPLACE_DELAY = 5;
+
+    // ─── #3350 — the replacement delay ──────────────────────────────────
+
+    /**
+     * @notice Set how long a replacement of the owner wallet that a signer
+     *         majority carries waits (the owner). `delay` is 0 (unset: the
+     *         payout delay applies, as before) or between {REPLACE_DELAY_MIN}
+     *         and {REPLACE_DELAY_MAX}. A raise applies at once; a lowering
+     *         waits the replacement wait in force, then counts by itself
+     *         ({P.replaceDelayInForce}). Setting the value in force withdraws
+     *         a pending lowering. The owner's own proposal and the payout
+     *         delay are unchanged.
+     * @dev    Refused while locked (a stolen owner key cannot slow a
+     *         recovery a signer's lock has started) and while a replacement
+     *         is proposed (an open recovery's wait never moves). A lowering is
+     *         also refused in a cool-down, and dies with a lock, a
+     *         replacement, a switch-off or a clawback.
+     */
+    function setReplacementDelay(uint32 delay, Auth calldata auth) external onlyDelegateCall {
+        P.Layout storage l = _enabled();
+        if (delay != 0 && (delay < REPLACE_DELAY_MIN || delay > REPLACE_DELAY_MAX)) revert BadReplacementDelay(delay);
+        if (l.locked) revert Locked();
+        if (l.nominee != address(0)) revert ReplacementOpen();
+        _asOwner(
+            auth,
+            PURPOSE_SETTINGS,
+            keccak256(
+                abi.encode(
+                    SETTINGS_TYPEHASH,
+                    SETTINGS_REPLACE_DELAY,
+                    uint256(delay),
+                    _nonce(auth.key, PURPOSE_SETTINGS),
+                    auth.expiry
+                )
+            )
+        );
+        _settleReplaceDelay(l);
+        uint32 current = l.replaceDelay;
+        if (delay >= current) {
+            // A raise, or the value in force: a pending lowering is withdrawn.
+            if (l.pendingReplaceDelayAt != 0 && l.pendingReplaceDelayEpoch == l.epoch) {
+                emit ReplacementDelayLoweringDropped(_account(), l.pendingReplaceDelay);
+                l.pendingReplaceDelayAt = 0;
+            }
+            if (delay != current) {
+                l.replaceDelay = delay;
+                emit ReplacementDelaySet(_account(), current, delay);
+            }
+            return;
+        }
+        _noCooldown(l);
+        uint64 at = uint64(block.timestamp) + P.replacementWait(l);
+        l.pendingReplaceDelay = delay;
+        l.pendingReplaceDelayAt = at;
+        l.pendingReplaceDelayEpoch = l.epoch;
+        emit ReplacementDelayRequested(_account(), delay, at);
+    }
+
+    /// @notice #3350 — the replacement delay in force (0 = unset), the wait a
+    ///         signer-majority replacement takes now, and a pending lowering
+    ///         (`pendingAt` 0 = none).
+    function replacementDelayState()
+        external
+        view
+        returns (uint32 inForce, uint64 wait, uint32 pending, uint64 pendingAt)
+    {
+        P.Layout storage l = P.layout();
+        inForce = P.replaceDelayInForce(l);
+        wait = P.replacementWait(l);
+        uint64 at = l.pendingReplaceDelayAt;
+        if (at != 0 && l.pendingReplaceDelayEpoch == l.epoch && block.timestamp < at) {
+            (pending, pendingAt) = (l.pendingReplaceDelay, at);
+        }
+    }
+
     // ─── #3246 part 2 — the recovery address ────────────────────────────
 
     /**

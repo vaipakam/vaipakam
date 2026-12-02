@@ -1044,6 +1044,14 @@
     "UrgentApprovalNotPending": {
       "actor": "operator",
       "message": "There is no pending urgent approval for this governance change. Nothing was changed."
+    },
+    "BadReplacementDelay": {
+      "actor": "user",
+      "message": "The replacement delay must be zero (unset) or between 7 and 28 days."
+    },
+    "ReplacementOpen": {
+      "actor": "user",
+      "message": "A replacement of this account's owner is proposed. The replacement delay cannot change until that proposal is completed or withdrawn."
     }
   }
 }

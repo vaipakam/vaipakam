@@ -388,15 +388,15 @@ contract RecoveryClawbackTest is SetupTest {
     }
 
     /// The selectors VaultRecovery adds to the shared base are exactly the
-    /// twelve the fallback forwards (#3756 adds the recovery claim's five),
+    /// fourteen the fallback forwards (#3756 adds the recovery claim's five, #3350 the replacement delay's two),
     /// and none of them is carried by
     /// VaultProtection or by the vault itself.
-    function test_recoverysOwnSelectorsAreTheForwardedTwelve_andCollideWithNothing() public view {
+    function test_recoverysOwnSelectorsAreTheForwardedFourteen_andCollideWithNothing() public view {
         bytes4[] memory rec_ = _ids("VaultRecovery");
         bytes4[] memory base = _ids("VaultProtectionBase");
         bytes4[] memory prot = _ids("VaultProtection");
         bytes4[] memory vlt = _ids("VaipakamVaultImplementation");
-        bytes4[12] memory forwarded = [
+        bytes4[14] memory forwarded = [
             VaultRecovery.requestRecoveryAddress.selector,
             VaultRecovery.cancelRecoveryAddress.selector,
             VaultRecovery.clearRecoveryAddress.selector,
@@ -408,12 +408,14 @@ contract RecoveryClawbackTest is SetupTest {
             VaultRecovery.cancelRecoveryClaimSetting.selector,
             VaultRecovery.requestRecoveryClaim.selector,
             VaultRecovery.cancelRecoveryClaim.selector,
-            VaultRecovery.runRecoveryClaim.selector
+            VaultRecovery.runRecoveryClaim.selector,
+            VaultRecovery.setReplacementDelay.selector, // #3350
+            VaultRecovery.replacementDelayState.selector // #3350
         ];
         // #3756 — the recovery claim's constants are read on the recovery
         // code itself (kept out of the shared base so VaultProtection carries
         // none of their getters); they are not vault endpoints.
-        bytes4[11] memory constants = [
+        bytes4[14] memory constants = [
             bytes4(keccak256("PURPOSE_RECOVERY_CLAIM_SETTING()")),
             bytes4(keccak256("PURPOSE_RECOVERY_CLAIM()")),
             bytes4(keccak256("CLAIM_MIN_WAIT()")),
@@ -424,7 +426,11 @@ contract RecoveryClawbackTest is SetupTest {
             bytes4(keccak256("RECOVERY_CLAIM_SETTING_CANCEL_TYPEHASH()")),
             bytes4(keccak256("RECOVERY_CLAIM_REQUEST_TYPEHASH()")),
             bytes4(keccak256("RECOVERY_CLAIM_CANCEL_TYPEHASH()")),
-            bytes4(keccak256("RECOVERY_CLAIM_RUN_TYPEHASH()"))
+            bytes4(keccak256("RECOVERY_CLAIM_RUN_TYPEHASH()")),
+            // #3350 — the replacement delay's bounds and settings action.
+            bytes4(keccak256("REPLACE_DELAY_MIN()")),
+            bytes4(keccak256("REPLACE_DELAY_MAX()")),
+            bytes4(keccak256("SETTINGS_REPLACE_DELAY()"))
         ];
         uint256 own;
         for (uint256 i; i < rec_.length; ++i) {
@@ -446,7 +452,7 @@ contract RecoveryClawbackTest is SetupTest {
             assertFalse(_has(prot, rec_[i]), "collides with VaultProtection");
             assertFalse(_has(vlt, rec_[i]), "collides with the vault");
         }
-        assertEq(own, forwarded.length, "VaultRecovery's own endpoints are the forwarded twelve");
+        assertEq(own, forwarded.length, "VaultRecovery's own endpoints are the forwarded fourteen");
     }
 
     /// Any other selector reaching the fallback is refused by name.
