@@ -78,7 +78,7 @@ library FacetSelectors {
         // the recovery of an unreadable-sequencer episode.
         s[20] = OracleFacet.sequencerHealthyRecording.selector;
         // #3987 — keeps the guard's answer for the rest of the transaction.
-        s[21] = OracleFacet.warmPrices.selector;
+        s[21] = OracleFacet.warmPricePair.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).

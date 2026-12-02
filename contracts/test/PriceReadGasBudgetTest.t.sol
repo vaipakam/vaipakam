@@ -197,11 +197,18 @@ contract PriceReadGasBudgetTest is SetupTest {
     ///      factor of zero; it now reverts by name and nothing is added.
     function test_addCollateral_shortForTheHealthRead_revertsByName() public {
         _createLoan();
+        // The shared fixture answers the health factor and LTV from a mock,
+        // which reads no price. Since #3987 the check before the self-call
+        // is only the kept-answer budget, and the guard read inside makes
+        // the whole-budget check itself, so the real reads must run here.
+        vm.clearMockedCalls();
+        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
+        mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
         uint256 before = LoanFacet(address(diamond)).getLoanDetails(LOAN).collateralAmount;
         // A limit of SELF_READ_GAS covers the top-up (about 67k here) but can
-        // never reach the read, which needs more than that left at its own
-        // point. A fixed figure (700k) went stale when the top-up got cheaper:
-        // the read is reached from about 684k on this fixture.
+        // never reach the guard read, which needs more than that left at its
+        // own point. A fixed figure (700k) went stale when the top-up got
+        // cheaper: the read is reached from about 684k on this fixture.
         vm.prank(borrower);
         (bool ok, bytes memory ret) = address(diamond).call{gas: LibPriceGuard.SELF_READ_GAS}(
             abi.encodeCall(AddCollateralFacet.addCollateral, (LOAN, 100 ether))

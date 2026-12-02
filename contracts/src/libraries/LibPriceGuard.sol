@@ -271,23 +271,34 @@ library LibPriceGuard {
         g = guard();
     }
 
-    /// @notice {requireSelfReadGas}, sized for a transaction that has kept
-    ///         the guard's answers when `kept` is true ({KEPT_SELF_READ_GAS}).
-    ///         Every read inside the call still checks its own budget and
-    ///         reverts by name, which the caller passes on.
-    function requireSelfReadGasFor(bool kept) internal view {
-        uint256 need = kept ? KEPT_SELF_READ_GAS : SELF_READ_GAS;
-        if (gasleft() < (need * 64) / 63 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
+    /// @notice Revert {PriceReadOutOfGas} unless a Diamond self-call made now
+    ///         is sure to receive {KEPT_SELF_READ_GAS}: enough for a read
+    ///         answered from a kept answer. Every read inside the call that
+    ///         needs the guard still requires the whole budget and reverts by
+    ///         name, which the caller passes on ({passOnShort}).
+    function requireKeptSelfReadGas() internal view {
+        if (gasleft() < (KEPT_SELF_READ_GAS * 64) / 63 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
     }
 
-    /// @notice Revert {PriceReadOutOfGas} when a self-call that failed with
-    ///         empty revert data left this frame with no more than the share
-    ///         the 63/64 rule keeps back from a call that spent everything it
-    ///         was given: the call ran out of gas, which must never read as
-    ///         a refusal. `before` is `gasleft()` just before the call.
-    function passOnStarved(bytes memory reason, uint256 before) internal view {
-        if (reason.length == 0 && gasleft() <= before / 31 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
+    /// @notice Pass on, by name, a self-call that failed for want of gas or
+    ///         with empty revert data; never a refusal (Security, 2026-12-02).
+    ///         {PriceReadOutOfGas} when the call reverted with it, or failed
+    ///         empty and left this frame no more than the share the 63/64 rule
+    ///         keeps back from a call that spent everything it was given;
+    ///         {PriceReadEmptyRevert} when it failed empty with gas left.
+    ///         Returns otherwise. `before` is `gasleft()` just before the call.
+    function passOnShort(bytes memory reason, uint256 before) internal view {
+        uint256 len = reason.length;
+        if (len == 4 && bytes4(reason) == PriceReadOutOfGas.selector) revert PriceReadOutOfGas();
+        if (len != 0) return;
+        if (gasleft() <= before / 31 + CALL_OVERHEAD_GAS) revert PriceReadOutOfGas();
+        revert PriceReadEmptyRevert();
     }
+
+    /// @notice A self-call that reads a price failed with no revert data and
+    ///         with gas left, so what went wrong is unknown. It is never kept
+    ///         and never read as a price or as a refusal; the step refuses.
+    error PriceReadEmptyRevert();
 
     /// @notice Revert {PriceReadOutOfGas} unless a Diamond self-call made now
     ///         to a facet that reads the guard is sure to receive

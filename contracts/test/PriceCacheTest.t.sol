@@ -125,6 +125,20 @@ contract PriceCacheHarness {
         LibPriceCache.warmPair(a, b);
     }
 
+    /// @dev `OracleFacet.warmPricePair`'s body, so {LibPriceCache.warmPair}'s
+    ///      self-call reaches it here as it does on the Diamond.
+    function warmPricePair(address a, address b) external returns (address notKept) {
+        require(msg.sender == address(this), "self only");
+        if (!LibPriceCache.warm(a)) return a;
+        if (!LibPriceCache.warm(b)) return b;
+    }
+
+    function warmPairThenRead(address a, address b) external returns (bool hitA, bool hitB) {
+        LibPriceCache.warmPair(a, b);
+        hitA = LibPriceCache.read(LibPriceGuard.guard(), a).hit;
+        hitB = LibPriceCache.read(LibPriceGuard.guard(), b).hit;
+    }
+
     /// @dev Warm, then look the guard up `n` more times.
     function warmThenLookups(address asset, uint256 n) external returns (bool kept) {
         kept = LibPriceCache.warm(asset);
@@ -176,13 +190,37 @@ contract PriceCacheHarness {
         revert();
     }
 
+    function dataRevert() external pure {
+        revert("refused");
+    }
+
+    function outOfGasRevert() external pure {
+        revert LibPriceGuard.PriceReadOutOfGas();
+    }
+
+    /// @dev A self-call that refuses with PriceReadOutOfGas: passed on.
+    function namedShort() external view returns (bool ok) {
+        uint256 before = gasleft();
+        bytes memory ret;
+        (ok, ret) = address(this).staticcall(abi.encodeCall(this.outOfGasRevert, ()));
+        LibPriceGuard.passOnShort(ret, before);
+    }
+
+    /// @dev A self-call that refuses with data: passOnShort returns.
+    function starvedData() external view returns (bool ok) {
+        uint256 before = gasleft();
+        bytes memory ret;
+        (ok, ret) = address(this).staticcall(abi.encodeCall(this.dataRevert, ()));
+        LibPriceGuard.passOnShort(ret, before);
+    }
+
     /// @dev A self-call that fails with empty data, passed through
-    ///      {LibPriceGuard.passOnStarved}.
+    ///      {LibPriceGuard.passOnShort}.
     function starved(bool spendAll) external view returns (bool ok) {
         uint256 before = gasleft();
         bytes memory ret;
         (ok, ret) = address(this).staticcall(abi.encodeCall(spendAll ? this.burn : this.emptyRevert, ()));
-        LibPriceGuard.passOnStarved(ret, before);
+        LibPriceGuard.passOnShort(ret, before);
     }
 }
 
@@ -335,9 +373,14 @@ contract PriceCacheTest is Test {
     }
 
     function test_WarmPairNamesTheAssetItCouldNotKeep() public {
-        // Not on a Diamond: the self-call has no warm entry, so it reverts.
-        vm.expectRevert();
-        h.warmPairFor(asset, address(0));
+        g.setStamp(0); // a zero stamp keeps nothing
+        vm.expectRevert(abi.encodeWithSelector(LibPriceCache.PriceNotKept.selector, asset));
+        h.warmPairFor(asset, makeAddr("other"));
+    }
+
+    function test_WarmPairKeepsBothAssets() public {
+        (bool a, bool b) = h.warmPairThenRead(asset, makeAddr("other"));
+        assertTrue(a && b);
     }
 
     // ─── Views never keep ────────────────────────────────────────────────
@@ -388,8 +431,18 @@ contract PriceCacheTest is Test {
         h.starved{gas: 2_000_000}(true);
     }
 
-    function test_AnEmptyRefusalWithGasLeftIsARefusal() public view {
-        assertFalse(h.starved{gas: 2_000_000}(false));
+    function test_AnEmptyRevertWithGasLeftIsPassedOnByName() public {
+        vm.expectRevert(LibPriceGuard.PriceReadEmptyRevert.selector);
+        h.starved{gas: 2_000_000}(false);
+    }
+
+    function test_ANamedShortReadIsPassedOn() public {
+        vm.expectRevert(LibPriceGuard.PriceReadOutOfGas.selector);
+        h.namedShort();
+    }
+
+    function test_ADataRevertIsLeftToTheCaller() public view {
+        assertFalse(h.starvedData());
     }
 
     function test_AWarmInsideAStaticFrameFails() public view {

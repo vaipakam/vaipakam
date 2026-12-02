@@ -551,6 +551,10 @@
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
     },
+    "PriceReadEmptyRevert": {
+      "actor": "nobody",
+      "message": "A price read inside this step failed without saying why, so the step was refused rather than carrying on without the price. Nothing moved. Try again; if it keeps happening, operators should look at the price settings."
+    },
     "PriceReadOutOfGas": {
       "actor": "user",
       "message": "The transaction did not carry enough gas to read the price sources in full, so nothing was read. Send it again with a higher gas limit."

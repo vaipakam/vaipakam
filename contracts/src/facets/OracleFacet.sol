@@ -633,18 +633,17 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         return guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
     }
 
-    /// @notice #3987 — keep the guard's answer for each of `assets` for the
-    ///         rest of this transaction ({LibPriceCache}). Diamond-only: a
-    ///         state-changing entry self-calls it before it prices anything.
-    /// @return kept One flag per asset: whether an answer with the guard's
-    ///         current stamp is kept. The caller refuses by name, or skips
-    ///         what needed the price, where one is false.
-    function warmPrices(address[] calldata assets) external returns (bool[] memory kept) {
+    /// @notice #3987 — keep the guard's answers for the two assets `a` and
+    ///         `b` for the rest of this transaction ({LibPriceCache}).
+    ///         Diamond-only: a state-changing entry self-calls it, through
+    ///         {LibPriceCache.warmPair}, before it prices anything.
+    /// @return notKept The first of the two whose answer could not be kept,
+    ///         or the zero address when both are kept. The caller refuses
+    ///         by name ({LibPriceCache.PriceNotKept}).
+    function warmPricePair(address a, address b) external returns (address notKept) {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        kept = new bool[](assets.length);
-        for (uint256 i; i < assets.length; ++i) {
-            kept[i] = LibPriceCache.warm(assets[i]);
-        }
+        if (!LibPriceCache.warm(a)) return a;
+        if (!LibPriceCache.warm(b)) return b;
     }
 
     /// @notice The live secondary sources (Tellor, API3, DIA) for `asset`,

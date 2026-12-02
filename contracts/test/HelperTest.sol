@@ -975,7 +975,7 @@ contract HelperTest {
         // the recovery of an unreadable-sequencer episode.
         selectors[20] = OracleFacet.sequencerHealthyRecording.selector;
         // #3987 — keeps the guard's answer for the rest of the transaction.
-        selectors[21] = OracleFacet.warmPrices.selector;
+        selectors[21] = OracleFacet.warmPricePair.selector;
         return selectors;
     }
 

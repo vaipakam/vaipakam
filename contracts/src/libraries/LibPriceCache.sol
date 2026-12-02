@@ -41,9 +41,6 @@ library LibPriceCache {
     /// @dev The namespace every kept answer's slots are hashed from.
     bytes32 private constant DOMAIN = keccak256("vaipakam.price.cache.v1");
 
-    /// @dev Set once any answer is kept in this transaction ({warmed}).
-    bytes32 private constant WARMED = keccak256("vaipakam.price.cache.warmed.v1");
-
     /// @notice The gas the guard's stamp read is given: the guard's epoch
     ///         and the feed registry's epoch, read by the guard's safe read,
     ///         rounded up well past their cost.
@@ -66,23 +63,21 @@ library LibPriceCache {
     ///         priced; nothing moved.
     error PriceNotKept(address asset);
 
-    /// @dev `OracleFacet.warmPrices(address[])`, named by signature so a
-    ///      facet that warms does not compile the oracle facet in.
-    bytes4 private constant WARM_SELECTOR = bytes4(keccak256("warmPrices(address[])"));
+    /// @dev `OracleFacet.warmPricePair(address,address)`, named by signature
+    ///      so a facet that warms does not compile the oracle facet in.
+    bytes4 private constant WARM_SELECTOR = bytes4(keccak256("warmPricePair(address,address)"));
 
     /// @notice Keep the guard's answers for the two assets of a loan before
     ///         an entry prices anything, through the oracle facet's one
     ///         warm entry; revert {PriceNotKept} naming the asset when one
     ///         could not be kept. For a state-changing entry only.
+    /// @dev    Kept small on purpose: every entry facet that warms inlines
+    ///         it, and several sit near EIP-170.
     function warmPair(address a, address b) internal {
-        address[] memory xs = new address[](2);
-        xs[0] = a;
-        xs[1] = b;
-        (bool ok, bytes memory ret) = address(this).call(abi.encodeWithSelector(WARM_SELECTOR, xs));
+        (bool ok, bytes memory ret) = address(this).call(abi.encodeWithSelector(WARM_SELECTOR, a, b));
         if (!ok) bubble(ret);
-        bool[] memory kept = abi.decode(ret, (bool[]));
-        if (!kept[0]) revert PriceNotKept(a);
-        if (!kept[1]) revert PriceNotKept(b);
+        address notKept = abi.decode(ret, (address));
+        if (notKept != address(0)) revert PriceNotKept(notKept);
     }
 
     /// @notice A kept answer.
@@ -141,9 +136,7 @@ library LibPriceCache {
             if (bytes4(ret) == LibPriceGuard.PriceReadOutOfGas.selector) return false;
             meta = ret.length << 16;
         }
-        bytes32 w = WARMED;
         assembly ("memory-safe") {
-            tstore(w, 1)
             tstore(k, stamp)
             tstore(add(k, 1), meta)
             tstore(add(k, 2), price)
@@ -156,18 +149,6 @@ library LibPriceCache {
             }
         }
         return true;
-    }
-
-    /// @notice Whether this transaction has kept any guard answer: reads in
-    ///         it may then be answered from a kept answer, so a caller holds
-    ///         only {LibPriceGuard.KEPT_SELF_READ_GAS} before a self-call that
-    ///         reads prices ({LibPriceRead}). A read that turns out to be a
-    ///         miss still requires the whole budget and reverts by name.
-    function warmed() internal view returns (bool w) {
-        bytes32 slot = WARMED;
-        assembly ("memory-safe") {
-            w := tload(slot)
-        }
     }
 
     /// @notice The answer kept for `asset` from guard `g`, if one was kept
