@@ -24,7 +24,7 @@ import { prepareOperation, signOperation, type OperationSigners } from './operat
 import { PINNED } from './published';
 import { encodeWebAuthnSignature, packSafeSignatures, type OwnerSignature, type WebAuthnSignature } from './safeOp';
 import { planOf, type PasskeyAccountRecord } from './store';
-import { recordSentOperation } from './tracker';
+import { operationStatus, recordSentOperation, type SentOperation } from './tracker';
 
 type Address = `0x${string}`;
 
@@ -102,8 +102,34 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     };
   }
 
+  // One operation at a time. Each draft takes the account's next nonce from
+  // the chain, so a second draft made while the first is unsent or not yet
+  // on chain would carry the same nonce, and whichever lands second could
+  // never run. A step is refused, in words, until the one before it is on
+  // chain or its validity has ended.
+  let inFlight = false;
+  let previous: { hash: Hex; op: SentOperation } | null = null;
+
   async function sendTransaction(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
+    if (inFlight) throw new PasskeyRefusal('Another step from this account is still being confirmed. Finish or decline it first.');
+    inFlight = true;
+    try {
+      return await sendOne(tx);
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  async function sendOne(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
     if (tx.from !== undefined && !same(tx.from, account)) throw new PasskeyRefusal('That step is from another account.');
+    if (previous !== null) {
+      const s = await operationStatus(d.client(previous.op.chainId), previous.hash, previous.op);
+      if (s.kind === 'waiting') {
+        const until = new Date(previous.op.validUntil * 1000).toISOString().slice(11, 16);
+        throw new PasskeyRefusal(`Your previous step from this account is not on chain yet. Send it, or wait until it ends at ${until} UTC, before the next one.`);
+      }
+      previous = null;
+    }
     if (tx.to === undefined || !isAddress(tx.to)) throw new PasskeyRefusal('A passkey account cannot create a contract.');
     const chainId = d.chainId();
     await verify(chainId);
@@ -119,7 +145,9 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: plan.second }))) throw new DeclinedInApp();
     const signed = await signOperation(draft, await signers());
     const hash = userOperationHash(chainId, signed);
-    recordSentOperation(hash, { chainId, account, validUntil: draft.validity.validUntil, fromBlock });
+    const sent: SentOperation = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
+    recordSentOperation(hash, sent);
+    previous = { hash, op: sent };
     let relayed = false;
     if (routes.length > 0) {
       try {

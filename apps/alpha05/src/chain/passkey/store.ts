@@ -37,9 +37,19 @@ function isRecord(v: unknown): v is PasskeyAccountRecord {
   return !!r && hex(r.account) && typeof r.credentialId === 'string' && num(r.x) && num(r.y) && num(r.salt) && (r.second === null || hex(r.second));
 }
 
-export function readRecord(storage: Pick<Storage, 'getItem'> | null = safeStorage()): PasskeyAccountRecord | null {
+/**
+ * The record this tab last wrote. The connector reads the record straight
+ * after setup writes it, so a browser that refuses the write (storage
+ * disabled, quota full) must not leave it reading nothing, or an older record
+ * for another account: this copy is what the tab hands over, and storage only
+ * carries it to the next visit.
+ */
+let held: { value: PasskeyAccountRecord | null } | null = null;
+
+export function readRecord(storage?: Pick<Storage, 'getItem'> | null): PasskeyAccountRecord | null {
+  if (storage === undefined && held !== null) return held.value;
   try {
-    const raw = storage?.getItem(KEY);
+    const raw = (storage === undefined ? safeStorage() : storage)?.getItem(KEY);
     if (!raw) return null;
     const v: unknown = JSON.parse(raw);
     return isRecord(v) ? v : null;
@@ -48,13 +58,19 @@ export function readRecord(storage: Pick<Storage, 'getItem'> | null = safeStorag
   }
 }
 
-export function writeRecord(r: PasskeyAccountRecord | null, storage: Pick<Storage, 'setItem' | 'removeItem'> | null = safeStorage()): void {
+/** Writes the record; returns whether storage kept it for the next visit. */
+export function writeRecord(r: PasskeyAccountRecord | null, storage?: Pick<Storage, 'setItem' | 'removeItem'> | null): boolean {
+  if (storage === undefined) held = { value: r };
+  const target = storage === undefined ? safeStorage() : storage;
   try {
-    if (r === null) storage?.removeItem(KEY);
-    else storage?.setItem(KEY, JSON.stringify(r));
+    if (target === null) return false;
+    if (r === null) target.removeItem(KEY);
+    else target.setItem(KEY, JSON.stringify(r));
+    return true;
   } catch {
-    // A browser that refuses storage still works; the account is found again
-    // from the passkey next time.
+    // Refused: this tab still uses the record above; the next visit finds
+    // the account again from the passkey.
+    return false;
   }
 }
 

@@ -130,7 +130,10 @@ export async function passkeyControls(
     const cfg = (await client.readContract({ address: PINNED.sharedSigner.address, abi: SHARED_SIGNER_ABI, functionName: 'getConfiguration', args: [candidate] })) as { x: bigint; y: bigint };
     if (cfg.x === key.x && cfg.y === key.y) return 'same-passkey';
   } catch {
-    // Not configured with the shared signer: not this passkey's account.
+    // The shared signer answers for every address (an account it does not
+    // know reads as zeros), so a failed read is the network, not an answer:
+    // refuse rather than call the address independent of this passkey.
+    return 'unreadable';
   }
   return null;
 }

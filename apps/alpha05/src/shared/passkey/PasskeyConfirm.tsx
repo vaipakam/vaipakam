@@ -3,7 +3,7 @@ import { formatEther } from 'viem';
 import { getSupportedChain } from '../../chain/chains';
 import { setConfirmer, type ConfirmRequest, type MessageRequest, type SelfSendRequest } from '../../chain/passkey/confirm';
 import { useCopy } from '../copy/useCopy';
-import { formatUtc, shortAddress } from '../ui/format';
+import { formatUtc } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { describeCall } from './describeCall';
 
@@ -126,8 +126,9 @@ function ConfirmDialog({ pending, finish }: { pending: Pending; finish: (ok: boo
         <>
           <h2 id="passkey-confirm-title">{text('passkey.selfSendTitle')}</h2>
           <p className="tier-a">{format('passkey.selfSendLead', { chain: chain?.name ?? `chain ${chainId}` })}</p>
-          <p className="tier-b" title={pending.req.to}>
-            {format('passkey.selfSendTo', { to: shortAddress(pending.req.to) })}
+          <p className="tier-b">{text('passkey.selfSendTo')}</p>
+          <p className="passkey-data mono" data-testid="passkey-self-send-to">
+            {pending.req.to}
           </p>
           <textarea className="passkey-data" readOnly rows={4} value={pending.req.data} aria-label={text('passkey.copyData')} data-testid="passkey-self-send-data" />
           <p className="actions">
@@ -140,6 +141,16 @@ function ConfirmDialog({ pending, finish }: { pending: Pending; finish: (ok: boo
               }}
             >
               {text('passkey.copyData')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="passkey-self-send-copy-to"
+              onClick={() => {
+                void navigator.clipboard?.writeText(pending.req.to).then(() => setCopied(true), () => setCopied(false));
+              }}
+            >
+              {text('passkey.copyTo')}
             </button>
             {copied && <span role="status">{text('passkey.copied')}</span>}
             <button type="button" className="btn btn-primary" onClick={() => answer(true)} data-testid="passkey-self-send-done">

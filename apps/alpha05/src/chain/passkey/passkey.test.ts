@@ -10,6 +10,7 @@ import { readPending, readRecord, recordOf, writePending, writeRecord } from './
 import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
 import { describeCall } from '../../shared/passkey/describeCall';
+import { passkeyControls } from '../../shared/passkey/setup';
 
 const A: `0x${string}` = '0x1111111111111111111111111111111111111111';
 const B: `0x${string}` = '0x2222222222222222222222222222222222222222';
@@ -102,6 +103,30 @@ describe('the device’s record', () => {
     expect(readRecord(storage)).toBeNull();
     writeRecord(null, storage);
     expect(readRecord(storage)).toBeNull();
+  });
+});
+
+describe('the record this tab hands to the connector', () => {
+  it('is kept in memory when storage refuses the write, so no older record is read instead', () => {
+    const refusing = { setItem: () => { throw new Error('quota'); }, removeItem: () => {} };
+    const r = recordOf(A, 'cred', { key: { x: 1n, y: 2n }, salt: 3n, second: null });
+    expect(writeRecord(r, refusing)).toBe(false);
+    expect(writeRecord(r)).toBe(typeof window !== 'undefined');
+    expect(readRecord()).toEqual(r);
+    writeRecord(null);
+    expect(readRecord()).toBeNull();
+  });
+});
+
+describe('an address this passkey may control (C11)', () => {
+  it('is refused when its configuration cannot be read', async () => {
+    const client = { getCode: async () => '0x60' as Hex, readContract: async () => { throw new Error('rpc down'); } };
+    expect(await passkeyControls(client as never, B, A, { x: 1n, y: 2n })).toBe('unreadable');
+  });
+  it('is refused when it is configured with the same passkey, and passes otherwise', async () => {
+    const reading = (x: bigint) => ({ getCode: async () => '0x60' as Hex, readContract: async () => ({ x, y: 2n }) });
+    expect(await passkeyControls(reading(1n) as never, B, A, { x: 1n, y: 2n })).toBe('same-passkey');
+    expect(await passkeyControls(reading(9n) as never, B, A, { x: 1n, y: 2n })).toBeNull();
   });
 });
 
