@@ -12,11 +12,13 @@
  * is shown to anyone: the caller shows the decoded calls and the most the
  * operation can cost before asking for the first signature (C5).
  */
-import type { Hex, PublicClient } from 'viem';
-import { ENTRY_POINT_ABI, PINNED } from './published';
-import { deployCall, type AccountPlan } from './safeSetup';
+import { encodeFunctionData, type Hex, type PublicClient } from 'viem';
+import { ENTRY_POINT_ABI, PINNED, SAFE_ABI } from './published';
+import { deployCall, type AccountPlan, type AddedOwner } from './safeSetup';
 import {
   assertOperationCall,
+  assertOwnerChangeCall,
+  ownerChangeCallData,
   encodeWebAuthnSignature,
   maxOperationCost,
   operationCallData,
@@ -38,6 +40,9 @@ type Address = `0x${string}`;
 /** An operation ready to be shown and signed. */
 export interface OperationDraft {
   chainId: number;
+  /** `calls` for an ordinary step; `owner-change` only for the #4217 flow,
+   *  whose one call is checked by its own rule. */
+  kind: 'calls' | 'owner-change';
   op: UserOperation;
   validity: Validity;
   /** The calls the account will make, decoded from the operation itself. */
@@ -84,9 +89,9 @@ export function stubWebAuthnSignature(): WebAuthnSignature {
   };
 }
 
-function stubOwners(plan: AccountPlan): Hex {
+function stubOwners(second: Address | null): Hex {
   const sigs: OwnerSignature[] = [{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(stubWebAuthnSignature()) }];
-  if (plan.second !== null) sigs.push({ owner: plan.second, kind: 'ecdsa', data: `0x${'11'.repeat(64)}1b` });
+  if (second !== null) sigs.push({ owner: second, kind: 'ecdsa', data: `0x${'11'.repeat(64)}1b` });
   return packSafeSignatures(sigs);
 }
 
@@ -107,8 +112,14 @@ export async function prepareOperation(
      *  signed execution limit is never below it: a limit under the call's
      *  need would run the call out of gas inside a mined operation. */
     callGas?: bigint;
+    /** Who signs with the passkey (default: the plan's second signer). */
+    cosigner?: Address | null;
+    /** #4217 only: the owner change, built and checked by its own rule;
+     *  `calls` must then be empty. */
+    ownerChange?: AddedOwner;
   },
 ): Promise<OperationDraft> {
+  if (args.ownerChange !== undefined && (args.calls.length > 0 || args.deploy)) throw new Error('an owner change is an operation of its own');
   const [nonce, fees, block] = await Promise.all([
     args.deploy
       ? Promise.resolve(0n)
@@ -118,8 +129,9 @@ export async function prepareOperation(
   ]);
   const validity = validityFrom(Number(block.timestamp));
   const { factory, factoryData } = args.deploy ? deployCall(args.plan) : { factory: null, factoryData: null };
-  const callData = operationCallData(args.calls);
-  const decoded = assertOperationCall(callData, args.account);
+  const kind: OperationDraft['kind'] = args.ownerChange === undefined ? 'calls' : 'owner-change';
+  const callData = args.ownerChange === undefined ? operationCallData(args.calls) : ownerChangeCallData(args.account, args.ownerChange);
+  const decoded = draftCalls(kind, callData, args.account);
   const op: UserOperation = {
     sender: args.account,
     nonce,
@@ -131,7 +143,7 @@ export async function prepareOperation(
     preVerificationGas: DEFAULT_GAS.preVerification,
     maxFeePerGas: fees.maxFeePerGas,
     maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-    signature: operationSignature(validity, stubOwners(args.plan)),
+    signature: operationSignature(validity, stubOwners(args.cosigner === undefined ? args.plan.second : args.cosigner)),
   };
   let gasSource: OperationDraft['gasSource'] = 'default';
   if (args.routes.length > 0) {
@@ -148,7 +160,15 @@ export async function prepareOperation(
     }
   }
   op.signature = '0x';
-  return { chainId: args.chainId, op, validity, calls: decoded, maxCost: maxOperationCost(op), gasSource };
+  return { chainId: args.chainId, kind, op, validity, calls: decoded, maxCost: maxOperationCost(op), gasSource };
+}
+
+/** The calls a draft makes, by the rule for its kind. An owner change is
+ *  shown as the one call it is: to the account, no value. */
+function draftCalls(kind: OperationDraft['kind'], callData: Hex, account: Address): AccountCall[] {
+  if (kind === 'calls') return assertOperationCall(callData, account);
+  const change = assertOwnerChangeCall(callData, account);
+  return [{ to: account, value: 0n, data: encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [change.owner, change.threshold] }) }];
 }
 
 /** Who signs an operation: the passkey always; the second signer with
@@ -161,7 +181,7 @@ export interface OperationSigners {
 /** Signs the draft; returns the operation with its signature. The calls are
  *  checked again here, so nothing reaches a signer unchecked. */
 export async function signOperation(draft: OperationDraft, signers: OperationSigners): Promise<UserOperation> {
-  assertOperationCall(draft.op.callData, draft.op.sender);
+  draftCalls(draft.kind, draft.op.callData, draft.op.sender);
   const hash = safeOpHash(draft.chainId, draft.op, draft.validity);
   const sigs: OwnerSignature[] = [{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(await signers.passkey(hash)) }];
   if (signers.second !== null) {

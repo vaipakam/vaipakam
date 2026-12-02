@@ -23,20 +23,15 @@ import { DeclinedInApp, confirmer } from './confirm';
 import { prepareOperation, signOperation, type OperationSigners } from './operation';
 import { PINNED } from './published';
 import { encodeWebAuthnSignature, packSafeSignatures, type OwnerSignature, type WebAuthnSignature } from './safeOp';
-import { planOf, type PasskeyAccountRecord } from './store';
-import { operationStatus, recordSentOperation, type SentOperation } from './tracker';
+import { addedOn, planOf, type PasskeyAccountRecord } from './store';
+import { cosigner } from './safeSetup';
+import { PasskeyRefusal } from './errors';
+import { withOperationSlot } from './slot';
+import { type SentOperation } from './tracker';
 
 type Address = `0x${string}`;
 
-/** A refusal in the provider's own words, with an EIP-1193 code. */
-export class PasskeyRefusal extends Error {
-  readonly code: number;
-  constructor(message: string, code = 4100) {
-    super(message);
-    this.name = 'PasskeyRefusal';
-    this.code = code;
-  }
-}
+export { PasskeyRefusal };
 
 /** Refused: the account on this network is not the one this app built. */
 export class AccountNotVerified extends PasskeyRefusal {
@@ -62,8 +57,9 @@ export interface PasskeyProviderDeps {
   client(chainId: number): PublicClient;
   routes(chainId: number): BundlerRoute[];
   passkey(challenge: Hex): Promise<WebAuthnSignature>;
-  /** The second signer, connected; refuses when it is not. */
-  second(): Promise<SecondSigner>;
+  /** The co-signing wallet `address` (choice 3's second signer, or an owner
+   *  added at threshold 2), connected; refuses when it is not. */
+  second(address: Address): Promise<SecondSigner>;
 }
 
 export interface PasskeyProvider {
@@ -89,47 +85,30 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
   // Read from the chain before every step, never remembered (C3): a state
   // that changed since the last step is caught before the next signature.
   async function verify(chainId: number): Promise<void> {
-    const res = await checkAccount(d.client(chainId), account, plan);
+    const res = await checkAccount(d.client(chainId), account, plan, addedOn(d.record, chainId));
     if (!res.ok) throw new AccountNotVerified(chainId, res.refusal);
   }
 
-  async function signers(): Promise<OperationSigners> {
-    const second = plan.second === null ? null : await d.second();
-    if (second !== null && !same(second.address, plan.second!)) throw new PasskeyRefusal('The connected second signer is not this account’s second signer.');
+  const cosignerOn = (chainId: number) => cosigner(plan, addedOn(d.record, chainId));
+
+  async function signers(chainId: number): Promise<OperationSigners> {
+    const want = cosignerOn(chainId);
+    const second = want === null ? null : await d.second(want);
+    if (second !== null && !same(second.address, want!)) throw new PasskeyRefusal('The connected wallet is not this account’s co-signer.');
     return {
       passkey: d.passkey,
       second: second === null ? null : { address: second.address, signTypedData: (td) => second.signTypedData(td as TypedDataDefinition) },
     };
   }
 
-  // One operation at a time. Each draft takes the account's next nonce from
-  // the chain, so a second draft made while the first is unsent or not yet
-  // on chain would carry the same nonce, and whichever lands second could
-  // never run. A step is refused, in words, until the one before it is on
-  // chain or its validity has ended.
-  let inFlight = false;
-  let previous: { hash: Hex; op: SentOperation } | null = null;
-
+  // One operation at a time per account, shared with the owner change
+  // (`slot.ts`): a second draft would carry the same nonce.
   async function sendTransaction(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
-    if (inFlight) throw new PasskeyRefusal('Another step from this account is still being confirmed. Finish or decline it first.');
-    inFlight = true;
-    try {
-      return await sendOne(tx);
-    } finally {
-      inFlight = false;
-    }
+    if (tx.from !== undefined && !same(tx.from, account)) throw new PasskeyRefusal('That step is from another account.');
+    return withOperationSlot(account, d.client, (sent) => sendOne(tx, sent));
   }
 
-  async function sendOne(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
-    if (tx.from !== undefined && !same(tx.from, account)) throw new PasskeyRefusal('That step is from another account.');
-    if (previous !== null) {
-      const s = await operationStatus(d.client(previous.op.chainId), previous.hash, previous.op);
-      if (s.kind === 'waiting') {
-        const until = new Date(previous.op.validUntil * 1000).toISOString().slice(11, 16);
-        throw new PasskeyRefusal(`Your previous step from this account is not on chain yet. Send it, or wait until it ends at ${until} UTC, before the next one.`);
-      }
-      previous = null;
-    }
+  async function sendOne(tx: { to?: string; value?: string; data?: string; gas?: string }, markSent: (hash: Hex, op: SentOperation) => void): Promise<Hex> {
     if (tx.to === undefined || !isAddress(tx.to)) throw new PasskeyRefusal('A passkey account cannot create a contract.');
     const chainId = d.chainId();
     await verify(chainId);
@@ -140,14 +119,14 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     // The step's own gas: the app's margined limit when it sent one, else an
     // estimate made here as the account, with the same margin.
     const callGas = tx.gas !== undefined ? BigInt(tx.gas) : gasLimitFromEstimate(await c.estimateGas({ account, ...call }));
-    const draft = await prepareOperation(c, { chainId, account, plan, calls: [call], deploy: false, routes, callGas });
+    const co = cosignerOn(chainId);
+    const draft = await prepareOperation(c, { chainId, account, plan, calls: [call], deploy: false, routes, callGas, cosigner: co });
     const ui = confirmer();
-    if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: plan.second }))) throw new DeclinedInApp();
-    const signed = await signOperation(draft, await signers());
+    if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: co }))) throw new DeclinedInApp();
+    const signed = await signOperation(draft, await signers(chainId));
     const hash = userOperationHash(chainId, signed);
     const sent: SentOperation = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
-    recordSentOperation(hash, sent);
-    previous = { hash, op: sent };
+    markSent(hash, sent);
     let relayed = false;
     if (routes.length > 0) {
       try {
@@ -168,10 +147,11 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     const chainId = d.chainId();
     await verify(chainId);
     const messageHash = safeMessageHash(chainId, account, hash);
-    const s = await signers();
+    const s = await signers(chainId);
     const sigs: OwnerSignature[] = [{ owner: PINNED.sharedSigner.address, kind: 'contract', data: encodeWebAuthnSignature(await s.passkey(messageHash)) }];
-    if (s.second !== null) {
-      const second = await d.second();
+    const co = cosignerOn(chainId);
+    if (s.second !== null && co !== null) {
+      const second = await d.second(co);
       const data = await second.signTypedData({
         domain: { chainId, verifyingContract: account },
         types: { SafeMessage: [{ name: 'message', type: 'bytes' }] },

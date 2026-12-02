@@ -8,7 +8,8 @@ import { injectedSecond, PASSKEY_CONNECTOR_ID } from '../../chain/passkey/connec
 import { assertPasskey, candidatePlans, createPasskey, passkeyRpId, randomSalt } from '../../chain/passkey/credential';
 import type { OperationDraft } from '../../chain/passkey/operation';
 import { accountAddress, type AccountPlan } from '../../chain/passkey/safeSetup';
-import { planOf, readPending, readRecord, recordOf, writePending, writeRecord, type PasskeyAccountRecord } from '../../chain/passkey/store';
+import { planOf, readPending, readRecord, recordOf, withAdded, writePending, writeRecord, type PasskeyAccountRecord } from '../../chain/passkey/store';
+import { readAddedOwner } from './ownerChange';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { getSupportedChain, SUPPORTED_CHAINS } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
@@ -40,6 +41,7 @@ type Step =
   | { kind: 'fund'; plan: AccountPlan; credentialId: string; draft: OperationDraft; balance: bigint | null }
   | { kind: 'deploying' }
   | { kind: 'done'; choice: Choice | null }
+  | { kind: 'owner-found'; record: PasskeyAccountRecord; owner: `0x${string}`; threshold: 1n | 2n }
   | { kind: 'error'; message: string };
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -123,6 +125,15 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       const assertion = await assertPasskey(`0x${crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}`, null);
       const found = await findAccount(client, assertion);
       if (!found) {
+        // An account with an added owner (#4217) is found from the chain
+        // too, in the one shape the app makes, and shown before it is used.
+        for (const plan of candidatePlans(assertion)) {
+          const chainOwner = await readAddedOwner(client, { account: accountAddress(plan), plan, diamond: chain.diamondAddress });
+          if (chainOwner.kind === 'found') {
+            setStep({ kind: 'owner-found', record: recordOf(accountAddress(plan), assertion.credentialId, plan), owner: chainOwner.added.owner, threshold: chainOwner.added.threshold });
+            return;
+          }
+        }
         // Not created yet: an address of this passkey that holds coin and has
         // no code is a setup to resume (the other candidate's address is
         // empty). It is resumed, never taken as an account.
@@ -362,6 +373,30 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
           </Notice>
           {step.choice === 'protected' && <p className="tier-a">{text('passkey.protectedNext')}</p>}
         </>
+      )}
+      {step.kind === 'owner-found' && (
+        <div data-testid="passkey-owner-found">
+          <p className="tier-a">
+            {format('passkey.foundOwner', { chain: chain.name, owner: step.owner, threshold: String(step.threshold) })}{' '}
+            {text(step.threshold === 1n ? 'passkey.ownerThreshold1' : 'passkey.ownerThreshold2')}
+          </p>
+          <p className="actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await adopt(withAdded(step.record, chain.chainId, { owner: step.owner, threshold: step.threshold }));
+                  setStep({ kind: 'done', choice: null });
+                })
+              }
+              data-testid="passkey-owner-found-continue"
+            >
+              {text('passkey.continue')}
+            </button>
+          </p>
+        </div>
       )}
       {step.kind === 'error' && (
         <Notice tone="danger" tier="A">

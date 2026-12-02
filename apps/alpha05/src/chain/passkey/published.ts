@@ -72,6 +72,7 @@ export const SAFE_ABI = parseAbi([
   'function getStorageAt(uint256 offset, uint256 length) view returns (bytes)',
   'function nonce() view returns (uint256)',
   'function isOwner(address owner) view returns (bool)',
+  'function addOwnerWithThreshold(address owner, uint256 _threshold)',
 ]);
 
 export const PROXY_FACTORY_ABI = parseAbi([
