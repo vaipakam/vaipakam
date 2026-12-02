@@ -1,4 +1,4 @@
-## Indexer — per-caller limit on the wallet statement reads (PR #TBD)
+## Indexer — per-caller limit on the wallet statement reads (PR #4177)
 
 The indexer's two wallet statement reads, the activity statement and the lender's own share shown beside it, now take a per-caller budget before they do any work. Every other public read already took one. Each statement read runs several bounded queries, so a single request is cheap, but until now nothing limited how many requests one caller could send.
 
