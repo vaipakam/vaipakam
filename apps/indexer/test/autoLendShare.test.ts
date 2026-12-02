@@ -12,6 +12,7 @@ import {
   captureAutoLendShare,
   handleAutoLendShare,
   refreshAutoLendShare,
+  rotatedForHour,
 } from '../src/autoLendShare';
 import {
   AutoLendShareAnswerError,
@@ -47,6 +48,16 @@ describe('auto-lend share: the rule', () => {
     ).toEqual({ daysCounted: 2, daysWithoutMoney: 1, shareBps: 5000 });
     expect(autoLendShareOf([{ lentFromSlots: '1', available: '2' }]).shareBps).toBe(3333);
     expect(autoLendShareOf([]).shareBps).toBeNull();
+  });
+});
+
+describe('auto-lend share: the order networks are tried in', () => {
+  it('starts one further along each hour, so a failing network never holds the rest back', () => {
+    const H = 3600 * 1000;
+    expect(rotatedForHour([1, 2, 3], H * 3)).toEqual([1, 2, 3]);
+    expect(rotatedForHour([1, 2, 3], H * 3 + 3600)).toEqual([2, 3, 1]);
+    expect(rotatedForHour([1, 2, 3], H * 3 + 7200)).toEqual([3, 1, 2]);
+    expect(rotatedForHour([], 0)).toEqual([]);
   });
 });
 

@@ -124,10 +124,20 @@ export async function captureAutoLendShare(env: Env, chainId: number, assets: re
   return rows.length;
 }
 
+/** The networks in order, starting one further along each hour. */
+export function rotatedForHour<T>(items: readonly T[], now: number): T[] {
+  if (items.length === 0) return [];
+  const start = Math.floor(now / 3600) % items.length;
+  return [...items.slice(start), ...items.slice(0, start)];
+}
+
 /**
- * The hourly pass: the first network (in order) that still lacks a reading
- * today gets one capture of up to {@link MAX_ASSETS_PER_CAPTURE} assets.
- * `affordsCapture` is asked before the external reads are sent.
+ * The hourly pass: the first network that still lacks a reading today gets
+ * one capture of up to {@link MAX_ASSETS_PER_CAPTURE} assets. The order the
+ * networks are tried in starts one further along each hour, so a network
+ * whose reads keep failing takes its turn and no more: it never holds every
+ * later network's readings back. `affordsCapture` is asked before the
+ * external reads are sent.
  */
 export async function refreshAutoLendShare(
   env: Env,
@@ -136,7 +146,7 @@ export async function refreshAutoLendShare(
   affordsCapture: (cost: Cost) => boolean,
 ): Promise<void> {
   const day = Math.floor(now / DAY);
-  for (const chainId of chainIds) {
+  for (const chainId of rotatedForHour(chainIds, now)) {
     try {
       const assets = (await assetsToRead(env.DB, chainId, day)).slice(0, MAX_ASSETS_PER_CAPTURE);
       if (assets.length === 0) continue;
