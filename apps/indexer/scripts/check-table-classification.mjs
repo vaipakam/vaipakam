@@ -359,6 +359,11 @@ export const CLASSIFICATION = {
     reason:
       'accepted private sends awaiting a possible public copy (#3408); an empty table only forgets the public fallback for sends still pending, which lasts minutes, far less than a restore takes',
   },
+  safety_relayer_send: {
+    class: 'replay-derived',
+    reason:
+      "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
+  },
   keeper_ops_alert: {
     class: 'replay-derived',
     reason:

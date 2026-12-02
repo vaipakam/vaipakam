@@ -76,6 +76,19 @@ A chain with no RPC set is skipped, and the line
 `[keeper] chains resolved: …` printed every tick names the chains that did
 resolve.
 
+## The fee relayer mode (#4201)
+
+`keeper-host.mjs --safety-relayer` runs the fee relayer for signed safety
+steps instead of the keeper: its own minute clock, its own lease
+(`safety-relayer`), its own env file (`deploy/safety-relayer.env.example`) and
+its own key, `SAFETY_RELAYER_PRIVATE_KEY`. It refuses to start while
+`KEEPER_PRIVATE_KEY` is set, and the keeper mode refuses to start while
+`SAFETY_RELAYER_PRIVATE_KEY` is set. It sends nothing unless
+`SAFETY_RELAYER_ENABLED=true`, a limits row exists for the network, and the
+build carries the safety-step facet's binding (none does yet). `--check`
+works as for the keeper. The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4b.
+
 ## Installing it on a machine
 
 [`deploy/`](deploy/) is the install kit for an Ubuntu machine: an

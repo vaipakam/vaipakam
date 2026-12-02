@@ -48,7 +48,7 @@ export const RELAYER_REPORT_FRESH_SEC = 10 * 60;
 
 /** Where a queued row stands. Written by this route (`queued`) and by the
  *  relayer (every other value). Mirrors the migration's comment. */
-export const SAFETY_STEP_STATUSES = ['queued', 'sending', 'landed', 'refused', 'expired', 'failed'] as const;
+export const SAFETY_STEP_STATUSES = ['queued', 'sending', 'landed', 'refused', 'expired', 'failed', 'unknown'] as const;
 
 export interface SafetyStepIntakeDeps {
   nowSec(): bigint;
@@ -219,7 +219,7 @@ export async function handleSafetyStepRead(env: Env, digest: string, corsOrigin:
 export async function handleSafetyRelayerStatus(env: Env, corsOrigin: string, nowSec: number = Math.floor(Date.now() / 1000)): Promise<Response> {
   try {
     const { results } = await env.DB.prepare(
-      `SELECT chain_id, relayer, armed, balance_wei, spent_today_wei, spend_day, limits_json, updated_at
+      `SELECT chain_id, relayer, armed, balance_wei, spent_today_wei, spend_day, limits_json, note, updated_at
          FROM safety_relayer_status ORDER BY chain_id`,
     ).all<{
       chain_id: number;
@@ -229,6 +229,7 @@ export async function handleSafetyRelayerStatus(env: Env, corsOrigin: string, no
       spent_today_wei: string;
       spend_day: string;
       limits_json: string;
+      note: string | null;
       updated_at: number;
     }>();
     const networks = (results ?? []).map((r) => {
@@ -248,6 +249,7 @@ export async function handleSafetyRelayerStatus(env: Env, corsOrigin: string, no
         spentTodayWei: r.spent_today_wei,
         spendDay: r.spend_day,
         limits,
+        note: r.note,
         reportedAt: r.updated_at,
       };
     });

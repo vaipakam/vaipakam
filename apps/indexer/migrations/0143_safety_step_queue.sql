@@ -15,13 +15,17 @@
 -- the entry spends a nonce once, so a second message on the same nonce could
 -- never run as well.
 --
--- status: queued -> sending -> landed | refused | expired | failed
+-- status: queued -> sending -> landed | failed | unknown
+--         queued -> refused | expired
 --   queued   admitted, not yet taken by the relayer
 --   sending  the relayer sent it; tx_hash is the transaction
 --   landed   the transaction succeeded
 --   refused  a check, a limit or the simulation stopped it; reason says which
 --   expired  the deadline passed before it was sent
 --   failed   the transaction was sent and reverted; reason says why
+--   unknown  the relayer stopped between taking the row and recording its
+--            transaction, and the nonce is spent: the step ran or was
+--            cancelled, but whether by this relayer's send is not recorded
 --
 -- safety_relayer_status: the relayer's display copy, one row per network,
 -- for the agent's GET /safety-step/status. The relayer's limits and its spend
@@ -65,5 +69,7 @@ CREATE TABLE IF NOT EXISTS safety_relayer_status (
   spent_today_wei  TEXT    NOT NULL DEFAULT '0',
   spend_day        TEXT    NOT NULL,
   limits_json      TEXT    NOT NULL,
+  -- Why the relayer sends nothing on this network now, in words, or NULL.
+  note             TEXT,
   updated_at       INTEGER NOT NULL
 );
