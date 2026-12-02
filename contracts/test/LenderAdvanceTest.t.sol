@@ -594,6 +594,66 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.shortfall, 0, "nothing short");
     }
 
+    /// @dev W4 review — the fallback's in-kind end parks a refused lender
+    ///      slice (the dated finish) and closes the snapshot in the same step;
+    ///      the slice's later release splits at the fallback's recorded rate,
+    ///      never at one read then (LenderCashOutDesign §6.6).
+    function test_parkedFallbackSliceKeepsTheFallbacksRate() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 3 days);
+        (LibVaipakam.Advance memory before, uint256 interest) = _advance();
+        uint256 owed = before.principalOwed + interest;
+        _fallback(2, 1, 2000 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, taker);
+        LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertTrue(a.open, "nothing split while parked");
+        assertTrue(a.inKindRateRead, "the fallback's rate is fixed at its in-kind end");
+        _closeSnapshot(2, 1);
+
+        LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, address(0)); // released
+        uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
+        (a,) = _advance();
+        assertFalse(a.open, "split on arrival");
+        assertEq(a.inKindSetAside, owed * 2, "at the fallback's 2 per 1, not the oracle's rate");
+        assertEq(kept, 2000 ether - owed * 2);
+    }
+
+    /// @dev The same with a fallback that recorded no price: the release
+    ///      keeps "no price" and does not read the oracle.
+    function test_parkedFallbackSliceKeepsARecordedNoPrice() public {
+        _open();
+        _take(300 ether);
+        _fallback(0, 0, 2000 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, taker);
+        LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
+        _closeSnapshot(0, 0);
+        LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, address(0));
+        LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertEq(a.inKindRateNum, 0, "still no price");
+        assertEq(a.inKindRateDen, 0, "still no price");
+    }
+
+    function _closeSnapshot(uint256 rateNum, uint256 rateDen) internal {
+        TestMutatorFacet(address(diamond)).setFallbackSnapshotRaw(
+            loanId,
+            LibVaipakam.FallbackSnapshot({
+                lenderCollateral: 2000 ether,
+                treasuryCollateral: 0,
+                borrowerCollateral: 0,
+                lenderPrincipalDue: 0,
+                treasuryPrincipalDue: 0,
+                active: false,
+                retryAttempted: true,
+                rateNum: rateNum,
+                rateDen: rateDen,
+                lenderBonusDue: 0
+            })
+        );
+    }
+
     /// @dev W4 review (LenderCashOutDesign §6.4) — where the delivered slice
     ///      was reserved whole for the holder (VPFI), the advance's part
     ///      leaves that reservation as it takes its own lien: the holder's

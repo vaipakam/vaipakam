@@ -10,6 +10,7 @@ import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -318,6 +319,17 @@ contract RecoveryClawbackTest is SetupTest {
             vm.warp(block.timestamp + 31 days);
             try core.executeUnlock(acct) {} catch {}
         }
+        assertFalse(core.isLocked(acct), "the core's holder lock is lifted");
+        // The worth read states the gate's refusal from the gate's own rule
+        // (LibPositionMoveVerdict), for a move to any wallet.
+        PositionWorthFacet.PositionWorth memory w = PositionWorthFacet(address(diamond)).positionWorth(901);
+        bytes memory refusal =
+            abi.encodeWithSelector(VaipakamNFTFacet.TransferFromRecoveredAccount.selector, acct, address(0));
+        bool stated;
+        for (uint256 i; i < w.blocks.length; ++i) {
+            if (keccak256(w.blocks[i]) == keccak256(refusal)) stated = true;
+        }
+        assertTrue(stated, "the worth read states the recovered account's block");
         vm.prank(acct);
         vm.expectRevert(abi.encodeWithSelector(VaipakamNFTFacet.TransferFromRecoveredAccount.selector, acct, stranger));
         core.transferFrom(acct, stranger, 901);

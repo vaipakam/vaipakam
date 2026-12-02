@@ -13,6 +13,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
+import {LibPositionMoveVerdict} from "../libraries/LibPositionMoveVerdict.sol";
 
 /// @dev The position record's own lock read and its refusal (#3205).
 interface IPositionLockRead {
@@ -93,7 +94,11 @@ contract PositionWorthFacet {
     ///                         left it (`positionState`).
     /// @param openRoute        The route open on the token, if any.
     /// @param blocks           Every reason the token cannot move now, each as
-    ///                         the custom error the transfer check raises.
+    ///                         the custom error the transfer check raises:
+    ///                         the gate's own verdict for a move to any
+    ///                         wallet (`LibPositionMoveVerdict`, in its
+    ///                         order), then the core's holder lock and the
+    ///                         flagged-payee note on an advance lock.
     struct PositionWorth {
         uint256 tokenId;
         uint256 loanId;
@@ -242,36 +247,37 @@ contract PositionWorthFacet {
     ///      raises it: the wait after value left it, its holder's lock, an
     ///      advance against the position, a flagged holder.
     function _blocks(uint256 tokenId, PositionWorth memory w) private view returns (bytes[] memory out) {
-        out = new bytes[](5);
+        // THE move rule, the one the transfer gate reverts with
+        // (LibPositionMoveVerdict), for a move to any wallet; then the
+        // PositionNFT core's own holder lock, and a note on an advance lock
+        // with no end date.
+        bytes[] memory gate = LibPositionMoveVerdict.refusals(tokenId, w.holder, LibPositionMoveVerdict.ANY);
+        out = new bytes[](gate.length + 2);
         uint256 n;
-        (, uint64 valueOutBlock, uint64 readyAt) = LibPositionNFT.stateOf(tokenId);
-        if (valueOutBlock != 0 && (block.number <= valueOutBlock || block.timestamp < readyAt)) {
-            out[n++] = abi.encodeWithSelector(
-                VaipakamNFTFacet.PositionCoolingDown.selector, tokenId, valueOutBlock, readyAt
-            );
+        for (; n < gate.length; ++n) {
+            out[n] = gate[n];
         }
         if (IPositionLockRead(address(LibPositionNFT.core())).isLocked(w.holder)) {
             out[n++] = abi.encodeWithSelector(IPositionLockRead.HolderIsLocked.selector, w.holder);
         }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (w.loanId != 0 && w.isLender && s.loans[w.loanId].lenderTokenId == tokenId && LibAdvance.locked(s, w.loanId)) {
-            out[n++] = abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, w.loanId);
-            // Stated apart: a set-aside waiting for a flagged slot owner keeps
-            // the lock with no end date until the flag clears.
-            if (LibAdvance.waitsOnFlaggedPayee(s, w.loanId)) {
-                out[n++] = abi.encodeWithSelector(
-                    LibAdvance.AdvancePayeeFlagged.selector, w.loanId, s.advances[w.loanId].slotOwner
-                );
-            }
-        }
-        // The transfer check's own predicate: a confirmed flag still blocks
-        // while the list cannot be read.
-        if (LibVaipakam.positionMovePartyBlocked(w.holder)) {
-            out[n++] = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, w.holder);
+        // Stated apart: a set-aside waiting for a flagged slot owner keeps
+        // the advance's lock with no end date until the flag clears.
+        if (_lists(gate, LibAdvance.AdvanceLocksPosition.selector) && LibAdvance.waitsOnFlaggedPayee(LibVaipakam.storageSlot(), w.loanId)) {
+            out[n++] = abi.encodeWithSelector(
+                LibAdvance.AdvancePayeeFlagged.selector, w.loanId, LibVaipakam.storageSlot().advances[w.loanId].slotOwner
+            );
         }
         assembly ("memory-safe") {
             mstore(out, n)
         }
+    }
+
+    /// @dev Whether `list` holds an error with `selector`.
+    function _lists(bytes[] memory list, bytes4 selector) private pure returns (bool) {
+        for (uint256 i; i < list.length; ++i) {
+            if (bytes4(list[i]) == selector) return true;
+        }
+        return false;
     }
 
     /// @notice A recorded claim as it is owed: what it is in and how much.

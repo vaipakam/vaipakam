@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibPositionNFT, IPositionNFTCore} from "../libraries/LibPositionNFT.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibPositionMoveVerdict} from "../libraries/LibPositionMoveVerdict.sol";
 import {VPFIDiscountAccumulatorFacet} from "./VPFIDiscountAccumulatorFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -161,33 +160,21 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
      */
     function checkPositionTransfer(address, address from, address to, uint256 tokenId) external nonReentrant {
         if (msg.sender != LibPositionNFT._storage().core) revert NotAuthorized();
-        (, uint64 valueOutBlock, uint64 readyAt) = LibPositionNFT.stateOf(tokenId);
-        if (valueOutBlock != 0 && (block.number <= valueOutBlock || block.timestamp < readyAt)) {
-            revert PositionCoolingDown(tokenId, valueOutBlock, readyAt);
+        // THE move rule (LibPositionMoveVerdict): the worth read lists the
+        // same refusals from the same function, so the two cannot drift.
+        bytes[] memory refused = LibPositionMoveVerdict.refusals(tokenId, from, to);
+        if (refused.length != 0) {
+            bytes memory first = refused[0];
+            // `first` is a memory bytes this function holds; the block reads
+            // only inside it and ends the call.
+            assembly ("memory-safe") {
+                revert(add(first, 0x20), mload(first))
+            }
         }
+        // The writing half of the sanctions screen: refuses exactly when the
+        // verdict's read-only predicate did (so never here), and self-heals a
+        // stale registry entry on a clean read.
         LibVaipakam.assertPositionMoveNotSanctioned(from, to);
-        // A position held by a user vault has no wallet that can claim it, so
-        // every payout to it would be stranded: no position moves into one.
-        if (LibVaipakam.storageSlot().vaultUserOf[to] != address(0)) revert PositionToVault(to);
-        // #3526 — the retired wallet has lost every right over the account:
-        // no transfer out of it, by the wallet or by any operator it approved,
-        // except the recovery move to the replacement wallet (the core's
-        // `recover`, which the core itself checks against the vault).
-        LibProtectedAccount.Core memory c = LibProtectedAccount.core(from);
-        // #3246 part 2 — and no position leaves a recovered account at all,
-        // not even to its replacement wallet: its payouts must keep reaching
-        // the account's vault, and from there the recovery address (4.4).
-        // Read from the account's own record, not the core's holder lock.
-        if (c.enabled && c.locked && LibProtectedAccount.isRecovered(from)) revert TransferFromRecoveredAccount(from, to);
-        if (c.retired && to != c.manager) revert TransferFromRetiredAccount(from, to);
-        // #3760 — a lender position under an advance does not move, except
-        // the replacement move of a retired account to its new wallet, which
-        // follows the person and carries the advance with it (§6.5).
-        {
-            uint256 loanId = LibPositionNFT._storage().loanIds[tokenId];
-            LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
-            if (st.loans[loanId].lenderTokenId == tokenId && !c.retired) LibAdvance.requireUnlocked(st, loanId);
-        }
         _syncTierExclusion(LibPositionNFT._storage().loanIds[tokenId]);
         _stampLenderEntry(tokenId, to, true);
     }

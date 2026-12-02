@@ -172,7 +172,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibVaipakam.Advance storage a = s.advances[loanId];
         LibVaipakam.ClaimInfo storage row = s.lenderClaims[loanId];
         bool inKindRow = row.asset != loan.principalAsset || row.assetType != LibVaipakam.AssetType.ERC20;
-        if (inKindRow && a.open) _fixInKindRate(s, loanId, a);
+        if (inKindRow && a.open) _fixInKindRate(s, loanId, a, inKind);
 
         if (s.parkedLenderLeg[loanId].payer != address(0)) {
             // Not arrived (a leg parked in the payer's vault, cash or in
@@ -620,12 +620,23 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     ///      permissionless default can never choose "no price" and hand the
     ///      advance the whole lender slice. The flag is set only after the
     ///      read returned.
-    function _fixInKindRate(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Advance storage a)
-        private
-    {
+    ///      The fallback's rate (a recorded "no price" included) is copied
+    ///      while its snapshot stands, and FIXED once the fallback's in-kind
+    ///      end is final (`final_`: the slice settles in kind, the episode
+    ///      ends in this step). A slice parked then is released after the
+    ///      snapshot has closed, and its release splits at that fixed rate,
+    ///      never one read later (LenderCashOutDesign §6.6). Before that end
+    ///      the copy stays unfixed, so a cured fallback whose loan later ends
+    ///      another way reads its own rate then.
+    function _fixInKindRate(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        LibVaipakam.Advance storage a,
+        bool final_
+    ) private {
         LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
         if (snap.active) {
-            (a.inKindRateNum, a.inKindRateDen, a.inKindRateRead) = (snap.rateNum, snap.rateDen, false);
+            (a.inKindRateNum, a.inKindRateDen, a.inKindRateRead) = (snap.rateNum, snap.rateDen, final_);
             return;
         }
         if (a.inKindRateRead) return;
