@@ -242,6 +242,13 @@ describe('lender own share: the daily samples', () => {
     expect(a.assets[0]).toMatchObject({ daysCounted: 2, lentSum: '950' });
   });
 
+  it('leaves out a sample at the index cursor\'s own second', () => {
+    const events = [ev(T0 - 10, 'OfferCreatedDetails', { offerId: '3', creator: ME, lendingAsset: USDC, fields: { offerType: 0, assetType: 0, amount: '100', amountMax: '0', expiresAt: 0 } })];
+    const a = checked(input({ events, readTo: T0 + DAY, to: T0 + 2 * DAY }));
+    expect(a.daysLeftOut).toEqual([{ reason: 'index-not-past', days: 1 }]);
+    expect(a.assets[0]).toMatchObject({ daysCounted: 1 });
+  });
+
   it('leaves an offer\'s days out when its token id is not recorded', () => {
     const fields = { offerType: 0, assetType: 0, amount: '100', amountMax: '0', expiresAt: T0 + DAY };
     const events = [ev(T0 - 10, 'OfferCreatedDetails', { offerId: '3', creator: ME, lendingAsset: USDC, fields })];
@@ -321,7 +328,7 @@ describe('lender own share: the daily samples', () => {
   });
 
   it('leaves the whole day out when a held loan\'s asset is unknown, and every day past the index', () => {
-    const a = checked(input({ events: [opened(T0 + 1)], acquisitions: [held], readTo: T0 + 2 * DAY }));
+    const a = checked(input({ events: [opened(T0 + 1)], acquisitions: [held], readTo: T0 + 2 * DAY + 1 }));
     expect(a.daysLeftOut).toEqual([
       { reason: 'loan-asset-unknown', days: 2 },
       { reason: 'index-not-past', days: 1 },

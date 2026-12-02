@@ -96,7 +96,11 @@ export interface ShareInput {
   wallet: string;
   from: number;
   to: number;
-  /** The time the index has read the chain to; null when not known. */
+  /**
+   * The index holds every block timestamped strictly before this time (the
+   * `ingested-before-time` cursor); null when not known. A sample at or after
+   * it is left out: a later block can share that second.
+   */
   readTo: number | null;
   /** The lending asset (and kind) of each loan, from its opening. */
   loanAssets: ReadonlyMap<number, { asset: string | null; assetType: number | null }>;
@@ -452,7 +456,8 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
       const e = events[next++]!;
       if (!SIGNED_KINDS.has(e.kind)) apply(e);
     }
-    if (input.readTo === null || t > input.readTo) {
+    // The cursor's own second is not claimed: a later block can share it.
+    if (input.readTo === null || t >= input.readTo) {
       bump(wholeLeftOut, 'index-not-past');
       continue;
     }
