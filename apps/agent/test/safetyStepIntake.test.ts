@@ -76,7 +76,9 @@ function setup(opts: { report?: { armed: number; at: number } | null; reader?: P
   const deps: SafetyStepIntakeDeps = {
     nowSec: () => BigInt(NOW),
     readerFor: () => ({
-      accountAccepts: async (...a) => (reads.push('account'), opts.reader?.accountAccepts ? opts.reader.accountAccepts(...a) : false),
+      checkSignature: async (...a) =>
+        (reads.push('account'), opts.reader?.checkSignature ? opts.reader.checkSignature(...a) : { ok: false, reason: 'mismatch' }),
+      hasCode: async (...a) => (reads.push('code'), opts.reader?.hasCode ? opts.reader.hasCode(...a) : true),
       nonceUsed: async (...a) => (reads.push('nonce'), opts.reader?.nonceUsed ? opts.reader.nonceUsed(...a) : false),
     }),
   };

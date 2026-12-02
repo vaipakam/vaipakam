@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { privateKeyToAccount } from 'viem/accounts';
-import { getAddress, type Address, type Hex } from 'viem';
+import { getAddress, serializeErc6492Signature, type Address, type Hex } from 'viem';
 import { safetyStepTypedData, type SafetyStep } from './safetyStep';
 import {
   MAX_SAFETY_DEADLINE_AHEAD_SEC,
@@ -32,7 +32,10 @@ function reader(over: Partial<SafetyStepReader> = {}): SafetyStepReader & { call
   const calls: string[] = [];
   return {
     calls,
-    accountAccepts: over.accountAccepts ?? (async () => (calls.push('account'), false)),
+    checkSignature: async (s, d, sig) => (
+      calls.push('account'), over.checkSignature ? over.checkSignature(s, d, sig) : { ok: false, reason: 'mismatch' }
+    ),
+    hasCode: async (s) => (calls.push('code'), over.hasCode ? over.hasCode(s) : true),
     nonceUsed: async (s, n) => (calls.push('nonce'), over.nonceUsed ? over.nonceUsed(s, n) : false),
   };
 }
@@ -54,14 +57,14 @@ describe('admitting a signed safety step (#4201)', () => {
   it('asks the account when the signature is not the signer key, and refuses on its no', async () => {
     const s = await step({ by: other });
     expect(code(await admitSafetyStep(s, ctx(reader())))).toBe('bad-signature');
-    const yes = await admitSafetyStep(s, ctx(reader({ accountAccepts: async () => true })));
+    const yes = await admitSafetyStep(s, ctx(reader({ checkSignature: async () => ({ ok: true, via: 'chain' }) })));
     expect(yes.ok && yes.via).toBe('account');
   });
 
   it('lets a contract wallet with an empty signature through its own check', async () => {
     const s = await step({ signer: SAFE, signature: '0x' });
     let asked: Hex | null = null;
-    const a = await admitSafetyStep(s, ctx(reader({ accountAccepts: async (_s, d) => ((asked = d), true) })));
+    const a = await admitSafetyStep(s, ctx(reader({ checkSignature: async (_s, d) => ((asked = d), { ok: true, via: 'chain' }) })));
     expect(a.ok && a.digest).toBe(asked);
   });
 
@@ -87,7 +90,8 @@ describe('admitting a signed safety step (#4201)', () => {
       throw new Error('rpc down');
     };
     expect(code(await admitSafetyStep(await step(), ctx(reader({ nonceUsed: down }))))).toBe('unavailable');
-    expect(code(await admitSafetyStep(await step({ by: other }), ctx(reader({ accountAccepts: down }))))).toBe('unavailable');
+    const blind = async () => ({ ok: false, reason: 'unavailable' }) as const;
+    expect(code(await admitSafetyStep(await step({ by: other }), ctx(reader({ checkSignature: blind }))))).toBe('unavailable');
   });
 
   it('makes no chain read once the caller budget is spent', async () => {
@@ -95,6 +99,54 @@ describe('admitting a signed safety step (#4201)', () => {
     const a = await admitSafetyStep(await step({ by: other }), ctx(r, { chainReadAllowed: async () => false }));
     expect(code(a)).toBe('limited');
     expect(r.calls).toEqual([]);
+  });
+
+  describe('an EIP-6492 wrapped signature', () => {
+    const FACTORY = getAddress('0x00000000000000000000000000000000000000fa');
+    const wrap = (inner: Hex) => serializeErc6492Signature({ address: FACTORY, data: '0x1234', signature: inner });
+
+    it('checks and queues the inner signature once the account has code', async () => {
+      const plain = await step({ signer: SAFE, signature: '0x' });
+      const inner = await holder.signTypedData(safetyStepTypedData(plain) as never);
+      let checked: Hex | null = null;
+      const r = reader({ checkSignature: async (_s, _d, sig) => ((checked = sig), { ok: true, via: 'chain' }) });
+      const a = await admitSafetyStep({ ...plain, signature: wrap(inner) }, ctx(r));
+      expect(a.ok && a.signature).toBe(inner);
+      expect(checked).toBe(inner);
+      expect(r.calls).toEqual(['code', 'account', 'nonce']);
+    });
+
+    it('never takes the free path for a wrapped signature', async () => {
+      const plain = await step();
+      const r = reader({ hasCode: async () => false });
+      const a = await admitSafetyStep({ ...plain, signature: wrap(plain.signature) }, ctx(r));
+      expect(code(a)).toBe('account-not-set-up');
+    });
+
+    it('refuses an account with no code here in words', async () => {
+      const plain = await step({ signer: SAFE, signature: '0x' });
+      const r = reader({ hasCode: async () => false });
+      const a = await admitSafetyStep({ ...plain, signature: wrap(`0x${'11'.repeat(65)}`) }, ctx(r));
+      expect(code(a)).toBe('account-not-set-up');
+      expect(!a.ok && describeSafetyRefusal(a.refused)).toContain('not set up on this network yet');
+      expect(r.calls).toEqual(['code']);
+    });
+
+    it('reports a failed code read as unavailable', async () => {
+      const plain = await step({ signer: SAFE, signature: '0x' });
+      const r = reader({
+        hasCode: async () => {
+          throw new Error('rpc down');
+        },
+      });
+      expect(code(await admitSafetyStep({ ...plain, signature: wrap('0x') }, ctx(r)))).toBe('unavailable');
+    });
+
+    it('refuses a malformed wrapper as a bad signature', async () => {
+      const plain = await step({ signer: SAFE, signature: '0x' });
+      const bad = `0xdeadbeef${'6492'.repeat(16)}` as Hex;
+      expect(code(await admitSafetyStep({ ...plain, signature: bad }, ctx(reader())))).toBe('bad-signature');
+    });
   });
 
   it('says every refusal in words', async () => {

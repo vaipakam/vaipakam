@@ -18,20 +18,17 @@
  * Chain access is injected ({@link SafetyStepReader}), so the rule is plain
  * and testable; {@link rpcSafetyStepReader} is the real reader.
  */
+import { createPublicClient, http, isAddressEqual, type Address, type Hex } from 'viem';
 import {
-  BaseError,
-  ExecutionRevertedError,
-  createPublicClient,
-  encodeDeployData,
-  http,
-  isAddressEqual,
-  recoverTypedDataAddress,
-  universalSignatureValidatorAbi,
-  universalSignatureValidatorByteCode,
-  type Address,
-  type Hex,
-} from 'viem';
-import { safetyStepDigest, safetyStepTypedData, type SafetyStep } from './safetyStep';
+  ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS,
+  hasDeployedCode,
+  isErc6492Wrapped,
+  recoversTo,
+  unwrapErc6492,
+  verifyHashSignature,
+  type HashSignatureVerdict,
+} from './hashSignature';
+import { safetyStepDigest, type SafetyStep } from './safetyStep';
 
 /** The furthest ahead a deadline may be for the queue to take the message.
  *  The app signs a ten-minute deadline by default; an hour leaves room for a
@@ -40,7 +37,8 @@ import { safetyStepDigest, safetyStepTypedData, type SafetyStep } from './safety
 export const MAX_SAFETY_DEADLINE_AHEAD_SEC = 60 * 60;
 
 /** Why a step was not admitted. Each names what to do next:
- *  `unavailable` and `limited` mean try again, every other code means the
+ *  `unavailable` and `limited` mean try again, `account-not-set-up` means
+ *  set the account up on the network first, every other code means the
  *  message itself will never be admitted. */
 export type SafetyStepRefusal =
   | { code: 'unknown-network'; chainId: number }
@@ -48,20 +46,30 @@ export type SafetyStepRefusal =
   | { code: 'expired'; deadline: bigint; now: bigint }
   | { code: 'deadline-too-far'; deadline: bigint; latest: bigint }
   | { code: 'bad-signature'; signer: Address }
+  | { code: 'account-not-set-up'; signer: Address }
   | { code: 'nonce-used'; signer: Address; nonce: bigint }
   | { code: 'limited' }
   | { code: 'unavailable'; what: string };
 
-export type SafetyStepAdmission = { ok: true; digest: Hex; via: 'ecdsa' | 'account' } | { ok: false; refused: SafetyStepRefusal };
+/** An admitted step. `signature` is the one to store and send: for an
+ *  EIP-6492 wrapped signature it is the INNER signature, because the entry
+ *  checks contract wallets through EIP-1271 only and an account that has
+ *  code needs no wrapper. Otherwise it is the signature as given. */
+export type SafetyStepAdmission =
+  | { ok: true; digest: Hex; via: 'ecdsa' | 'account'; signature: Hex }
+  | { ok: false; refused: SafetyStepRefusal };
 
-/** The chain reads the rule needs. Each throws when it gets no answer, which
- *  the rule reports as `unavailable`, never as a refusal of the message. */
+/** The chain reads the rule needs. */
 export interface SafetyStepReader {
-  /** Does the account at `signer` accept `signature` over `digest`? The
-   *  universal validator (ERC-1271, and ERC-6492 for an undeployed account).
-   *  A revert is a no. */
-  accountAccepts(signer: Address, digest: Hex, signature: Hex): Promise<boolean>;
-  /** `isSafetyStepNonceUsed(signer, nonce)` on the Diamond. */
+  /** The shared signature rule (`@vaipakam/lib/hashSignature`): ECDSA, then
+   *  the account's own check through the universal validator. Never throws:
+   *  no answer is the verdict `unavailable`. */
+  checkSignature(signer: Address, digest: Hex, signature: Hex): Promise<HashSignatureVerdict>;
+  /** Does `signer` have code on the step's network? Throws when it gets no
+   *  answer, which the rule reports as `unavailable`. */
+  hasCode(signer: Address): Promise<boolean>;
+  /** `isSafetyStepNonceUsed(signer, nonce)` on the Diamond. Throws when it
+   *  gets no answer, which the rule reports as `unavailable`. */
   nonceUsed(signer: Address, nonce: bigint): Promise<boolean>;
 }
 
@@ -82,6 +90,11 @@ export interface SafetyStepAdmissionContext {
  * Admit `step` or say why not. Free checks first (network, Diamond,
  * deadline, a plain wallet's signature), then the chain reads (a contract
  * wallet's signature, the nonce), behind the caller's budget.
+ *
+ * An EIP-6492 wrapped signature is admitted only for an account that already
+ * has code on the network, and then by its inner signature, which is what is
+ * stored and sent: the entry does not deploy accounts. An account with no
+ * code is refused as not set up on this network yet.
  */
 export async function admitSafetyStep(step: SafetyStep, ctx: SafetyStepAdmissionContext): Promise<SafetyStepAdmission> {
   const no = (refused: SafetyStepRefusal): SafetyStepAdmission => ({ ok: false, refused });
@@ -95,27 +108,33 @@ export async function admitSafetyStep(step: SafetyStep, ctx: SafetyStepAdmission
   if (deadline > latest) return no({ code: 'deadline-too-far', deadline, latest });
 
   const digest = safetyStepDigest(step);
-  let via: 'ecdsa' | 'account' | null = null;
-  if ((step.signature.length - 2) / 2 === 65) {
-    try {
-      const recovered = await recoverTypedDataAddress({ ...(safetyStepTypedData(step) as object), signature: step.signature } as never);
-      if (isAddressEqual(recovered, signer)) via = 'ecdsa';
-    } catch {
-      // Not a plain wallet's signature; the account decides below.
-    }
-  }
+  const wrapped = isErc6492Wrapped(step.signature);
+  const free = !wrapped && (await recoversTo(digest, step.signature, signer));
 
   if (ctx.chainReadAllowed && !(await ctx.chainReadAllowed())) return no({ code: 'limited' });
 
-  if (via === null) {
-    let accepts: boolean;
-    try {
-      accepts = await ctx.reader.accountAccepts(signer, digest, step.signature);
-    } catch {
-      return no({ code: 'unavailable', what: 'the signature check' });
+  let signature: Hex = step.signature;
+  let via: 'ecdsa' | 'account' = 'ecdsa';
+  if (!free) {
+    if (wrapped) {
+      let deployed: boolean;
+      try {
+        deployed = await ctx.reader.hasCode(signer);
+      } catch {
+        return no({ code: 'unavailable', what: 'the account read' });
+      }
+      if (!deployed) return no({ code: 'account-not-set-up', signer });
+      const inner = unwrapErc6492(step.signature);
+      if (inner === null) return no({ code: 'bad-signature', signer });
+      signature = inner;
     }
-    if (!accepts) return no({ code: 'bad-signature', signer });
-    via = 'account';
+    const verdict = await ctx.reader.checkSignature(signer, digest, signature);
+    if (!verdict.ok) {
+      return verdict.reason === 'unavailable'
+        ? no({ code: 'unavailable', what: 'the signature check' })
+        : no({ code: 'bad-signature', signer });
+    }
+    via = verdict.via === 'ecdsa' ? 'ecdsa' : 'account';
   }
 
   let used: boolean;
@@ -125,16 +144,13 @@ export async function admitSafetyStep(step: SafetyStep, ctx: SafetyStepAdmission
     return no({ code: 'unavailable', what: 'the nonce read' });
   }
   if (used) return no({ code: 'nonce-used', signer, nonce });
-  return { ok: true, digest, via };
+  return { ok: true, digest, via, signature };
 }
 
-/** Per-call budget for the real reader. Below the app's request deadline so
- *  the agent never writes a row after the browser gave up on the answer. */
-const RPC_CALL_TIMEOUT_MS = 2500;
-
 /**
- * The real reader over one network's RPC. `expectedChainId` is checked once
- * per reader: a crossed endpoint must not answer for the wrong network.
+ * The real reader over one network's RPC, built on the shared signature
+ * rule. Every read checks that the endpoint serves `expectedChainId`: a
+ * crossed endpoint must not answer for the wrong network.
  *
  * `nonceUsed` is passed in until the facet exists (#4201: the ABI is bound
  * last, from the compiled facet, never typed by hand). Without it the reader
@@ -145,7 +161,7 @@ export function rpcSafetyStepReader(
   expectedChainId: number,
   nonceUsed?: (client: ReturnType<typeof createPublicClient>, signer: Address, nonce: bigint) => Promise<boolean>,
 ): SafetyStepReader {
-  const client = createPublicClient({ transport: http(rpcUrl, { timeout: RPC_CALL_TIMEOUT_MS, retryCount: 0 }) });
+  const client = createPublicClient({ transport: http(rpcUrl, { timeout: ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS, retryCount: 0 }) });
   let served: Promise<void> | null = null;
   const onRightNetwork = () => {
     served ??= client.getChainId().then((id) => {
@@ -154,22 +170,8 @@ export function rpcSafetyStepReader(
     return served;
   };
   return {
-    async accountAccepts(signer, digest, signature) {
-      await onRightNetwork();
-      const data = encodeDeployData({
-        abi: universalSignatureValidatorAbi,
-        bytecode: universalSignatureValidatorByteCode,
-        args: [signer, digest, signature],
-      });
-      try {
-        const { data: result } = await client.call({ data });
-        return result !== undefined && BigInt(result) === 1n;
-      } catch (err) {
-        // A revert is the account's no; any other failure is no answer.
-        if (err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)) return false;
-        throw err;
-      }
-    },
+    checkSignature: (signer, digest, signature) => verifyHashSignature(rpcUrl, expectedChainId, signer, digest, signature),
+    hasCode: (signer) => hasDeployedCode(rpcUrl, expectedChainId, signer),
     async nonceUsed(signer, nonce) {
       if (!nonceUsed) throw new Error('the safety-step facet is not bound yet');
       await onRightNetwork();
@@ -191,6 +193,8 @@ export function describeSafetyRefusal(r: SafetyStepRefusal): string {
       return `the deadline ${r.deadline} is later than the queue takes (${r.latest})`;
     case 'bad-signature':
       return `the signature is not ${r.signer}'s`;
+    case 'account-not-set-up':
+      return `this account is not set up on this network yet (${r.signer} has no code here); set it up, then sign again`;
     case 'nonce-used':
       return `nonce ${r.nonce} of ${r.signer} is already used or cancelled`;
     case 'limited':

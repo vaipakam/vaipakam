@@ -92,7 +92,8 @@ function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) =
     relayer: RELAYER,
     unbound: null,
     reader: {
-      accountAccepts: async () => false,
+      checkSignature: async () => ({ ok: false, reason: 'mismatch' }),
+      hasCode: async () => true,
       nonceUsed: async (_s, n) => over.nonces?.has(n) ?? false,
     },
     balance: async () => 10n ** 18n,
@@ -252,7 +253,7 @@ describe('the fee relayer (#4201)', () => {
 
     const down = setup();
     enqueue(down.shared.db, await signed(1n));
-    const d = fakeChain({ reader: { accountAccepts: async () => false, nonceUsed: async () => { throw new Error('down'); } } });
+    const d = fakeChain({ reader: { checkSignature: async () => ({ ok: false, reason: 'mismatch' }), hasCode: async () => true, nonceUsed: async () => { throw new Error('down'); } } });
     await down.run(d.chain);
     expect(down.queue()[0].status).toBe('queued');
   });

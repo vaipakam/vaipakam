@@ -136,7 +136,10 @@ export async function handleSafetyStepPost(
     return json({ error: r.code, message: describeSafetyRefusal(r) }, status, corsOrigin);
   }
 
-  return queueStep(env, step, admission.digest, now, corsOrigin);
+  // The row keeps the signature the entry will check: for an EIP-6492
+  // wrapped signature, the inner one (the entry takes EIP-1271 only, and
+  // admission has confirmed the account already has code).
+  return queueStep(env, { ...step, signature: admission.signature }, admission.digest, now, corsOrigin);
 }
 
 async function queueStep(env: Env, step: SafetyStep, digest: string, now: bigint, corsOrigin: string): Promise<Response> {

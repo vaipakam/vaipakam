@@ -8,9 +8,13 @@ fee relayer that sends a queued message and pays its network fee. Design:
 `docs/DesignsAndPlans/SignedSafetyStepDesign.md`. Advances #4201.
 
 The agent takes a message at `POST /safety-step`, checks its shape,
-recomputes its digest, checks the signature (a contract wallet's through a
-read call), its deadline (at most an hour ahead) and that its nonce is unused,
-and queues it. It is metered per address of origin and per signer, and stores
+recomputes its digest, checks the signature with the shared off-chain rule (a contract wallet's
+through a read call), its deadline (at most an hour ahead) and that its nonce is unused,
+and queues it. A signature wrapped for an account that is not deployed yet
+(EIP-6492) is accepted only once the account has code on that network: the
+wrapper is removed and the inner signature is checked and queued, because the
+contracts read only that one. Before then the intake answers that the account
+is not set up on this network yet. It is metered per address of origin and per signer, and stores
 no address of origin. It refuses to queue, saying the relayer is not running,
 unless the relayer reported itself armed on that network in the last ten
 minutes, so the app never tells a holder a message is on its way when nothing
