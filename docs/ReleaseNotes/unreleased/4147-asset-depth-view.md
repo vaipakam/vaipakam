@@ -1,4 +1,4 @@
-## Rate Desk: lending in one asset on one network (PR #TBD)
+## Rate Desk: lending in one asset on one network (PR #4159)
 
 Beside the pair view, the Rate Desk now shows the lending asset across every pair on the active network. Under "waiting to lend" it shows what Auto-lend slots could lend now, the money set aside in lending balances, the open offers on the book and the signed offers. Under "already lent" it shows what is lent on every route, and the parts lent from Auto-lend slots and through the instant market.
 
