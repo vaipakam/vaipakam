@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { usePublicClient, useAccount } from 'wagmi';
+import { usePublicClient, useAccount, type Config } from 'wagmi';
+import { getAccount, getPublicClient } from 'wagmi/actions';
 import type { PublicClient } from 'viem';
 import { PASSKEY_CONNECTOR_ID } from '../../chain/passkey/id';
 import { planOf, readRecord } from '../../chain/passkey/store';
@@ -34,4 +35,23 @@ export function usePasskeyRecoveryRefusal(candidate: `0x${string}` | null): { re
   }, [passkey, candidate, client, address, key]);
   if (!passkey || candidate === null) return { refusal: null, checking: false };
   return state.for === key ? { refusal: state.refusal, checking: false } : { refusal: null, checking: true };
+}
+
+/**
+ * The same refusal read once, now, for a step about to be sent: a review can
+ * be kept across navigation, and an owner can be added meanwhile (Codex
+ * #4235), so admission to the review is not enough. Null for any wallet but
+ * a connected passkey account.
+ */
+export async function passkeyRecoveryRefusalNow(config: Config, candidate: `0x${string}`): Promise<RecoveryRefusal | null> {
+  const { connector, chainId, address } = getAccount(config);
+  const record = readRecord();
+  if (connector?.id !== PASSKEY_CONNECTOR_ID || chainId === undefined || !address || record === null) return null;
+  const client = getPublicClient(config, { chainId }) as PublicClient | undefined;
+  if (!client) return 'unreadable';
+  try {
+    return await recoveryCandidateRefusal(client, candidate, address, planOf(record));
+  } catch {
+    return 'unreadable';
+  }
 }
