@@ -17,7 +17,7 @@ const filled: TicketInput = { ...DEFAULT_TICKET, amount: '1.5', collateral: '300
 
 describe('checkTicket (OFF-74)', () => {
   it('parses every figure exactly when nothing is in the way', () => {
-    expect(checkTicket(filled, ready)).toEqual({ ok: true, amount: 15n * 10n ** 17n, minFill: 15n * 10n ** 17n, collateral: 3_000_000_000n, rateBps: 725n });
+    expect(checkTicket(filled, ready)).toEqual({ ok: true, amount: 15n * 10n ** 17n, minFill: 15n * 10n ** 17n, collateral: 3_000_000_000n, rateBps: 725n, taker: null });
   });
 
   it('reports only the first blocker, in the fixed order', () => {
@@ -111,5 +111,34 @@ describe('fill to balance', () => {
     expect(stakeField('borrower')).toBe('collateral');
     expect(balanceText(1_234_567_890_123_456_789n, 18)).toBe('1.234567890123456789');
     expect(balanceText(5_000_000n, 6)).toBe('5');
+  });
+});
+
+describe('a private ticket (#4204)', () => {
+  const ME = '0x00000000000000000000000000000000000000c3' as const;
+  const FRIEND = '0x00000000000000000000000000000000000000D4';
+  const at = { ...ready, viewer: ME };
+  const priv: TicketInput = { ...filled, mode: 'private', fillMode: 'partial', minFill: '1' };
+
+  it('names one other wallet, lowercased, and fills whole', () => {
+    const checked = checkTicket({ ...priv, taker: ` ${FRIEND} ` }, at);
+    expect(checked).toMatchObject({ ok: true, taker: FRIEND.toLowerCase(), minFill: 15n * 10n ** 17n });
+    if (!checked.ok) throw new Error('expected ok');
+    expect(ticketDraft({ ...priv, taker: FRIEND }, checked, market, 1n).parsed.fillMode).toBe('aon');
+  });
+
+  it('refuses no taker, a non-address, the zero address and the signer itself', () => {
+    expect(checkTicket(priv, at)).toEqual({ ok: false, blocker: { code: 'taker', error: 'empty' } });
+    expect(checkTicket({ ...priv, taker: '0x1234' }, at)).toEqual({ ok: false, blocker: { code: 'taker', error: 'invalid' } });
+    expect(checkTicket({ ...priv, taker: `0x${'0'.repeat(40)}` }, at)).toEqual({ ok: false, blocker: { code: 'taker', error: 'zero' } });
+    expect(checkTicket({ ...priv, taker: ME.toUpperCase().replace('0X', '0x') }, at)).toEqual({ ok: false, blocker: { code: 'taker', error: 'self' } });
+  });
+
+  it('must lapse, like any signed order', () => {
+    expect(checkTicket({ ...priv, taker: FRIEND, expiry: 'never' }, at)).toEqual({ ok: false, blocker: { code: 'sign-never' } });
+  });
+
+  it('reads no taker outside private mode', () => {
+    expect(checkTicket({ ...filled, mode: 'sign', taker: 'junk' }, at)).toMatchObject({ ok: true, taker: null });
   });
 });

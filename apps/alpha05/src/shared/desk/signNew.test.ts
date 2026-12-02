@@ -150,7 +150,7 @@ describe('randomNonce and the domain', () => {
 });
 
 describe('the review', () => {
-  const sign = signDraftFrom(draftOf(), 84532, ME, TERMS, 9n);
+  const sign = signDraftFrom(draftOf(), 84532, ME, TERMS, { nonce: 9n });
   const read = (free: SignReview['free'], chainNow = NOW + 10n): SignReview => ({ chainNow, free, readAt: 1 });
 
   it('is built once, for one wallet on one network', () => {
@@ -194,7 +194,7 @@ describe('the review', () => {
 });
 
 describe('listing on the offer book', () => {
-  const sign = signDraftFrom(draftOf(), 84532, ME, TERMS, 9n);
+  const sign = signDraftFrom(draftOf(), 84532, ME, TERMS, { nonce: 9n });
   const rec = { identity: sign.identity, chainId: 84532, order: sign.order, orderHash: sign.orderHash, signature: '0xabcd' as Hex };
   const poster = (answer: () => Promise<{ status: number; body: unknown; reference?: string | null }>, seen: unknown[] = []): IndexerPoster => ({
     origin: 'https://index.test',
@@ -309,3 +309,27 @@ describe('listing on the offer book', () => {
     expect(refusalSentence('ranged-collateral-ratio', copy)).toBe('signNew.refusedCode(ranged-collateral-ratio)');
   });
 });
+
+describe('a private order’s review (#4204)', () => {
+  const FRIEND = '0x00000000000000000000000000000000000000d4' as Hex;
+  const sign = signDraftFrom(draftOf(), 84532, ME, TERMS, { nonce: 9n, taker: FRIEND });
+  const me = identityOf(84532, ME);
+  const read: SignReview = { chainNow: NOW + 10n, free: { kind: 'read', amount: 10n ** 18n }, readAt: 1 };
+
+  it('names the taker in the order it signs', () => {
+    expect(sign.order.allowedTaker).toBe(FRIEND);
+    expect(signDraftFrom(draftOf(), 84532, ME, TERMS, { nonce: 9n }).order.allowedTaker).toBe(`0x${'0'.repeat(40)}`);
+  });
+
+  it('needs no offer book, since it is never listed', () => {
+    expect(signBlockers(sign, read, { identity: me, bookConfigured: false })).toEqual([]);
+  });
+
+  it('states the one wallet, that it is not listed, and that the platform vouches for neither', () => {
+    const r = signNewReceipt(sign, read, amount, copy);
+    expect(r.title).toBe('privateLink.reviewTitle');
+    expect(r.rows[1]).toMatchObject({ label: 'signNew.rowTaker', value: { kind: 'text', text: `signNew.takerOnly(${FRIEND})` }, binding: true });
+    expect(r.consequences).toEqual(expect.arrayContaining(['privateLink.notListed', 'privateLink.vouch']));
+  });
+});
+

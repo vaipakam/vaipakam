@@ -124,6 +124,14 @@ export async function postSignedOrder(body: {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
+/** Every order the stand-in offer book holds, by hash and signer, in any
+ *  market (#4204: a private order must never reach it). */
+export async function signedBookOrders(): Promise<{ orderHash: string; signer: string }[]> {
+  const res = await fetch(`${STUB_ORIGIN}/__stub/signed-offers`);
+  if (!res.ok) throw new Error(`stub refused the signed-book listing: ${res.status}`);
+  return ((await res.json()) as { orders: { orderHash: string; signer: string }[] }).orders;
+}
+
 /** Hold the stand-in book behind the chain (`true`: it keeps serving orders
  *  the chain has cancelled) or let it follow the chain again (`false`). */
 export async function setSignedBookLag(lag: boolean): Promise<void> {

@@ -70,6 +70,9 @@ importers:
       ox:
         specifier: 0.14.20
         version: 0.14.20(typescript@6.0.3)(zod@4.4.3)
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       react:
         specifier: ^19.2.4
         version: 19.2.6
