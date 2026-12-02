@@ -1,4 +1,4 @@
-## alpha05 — Depositing and safety settings never ask for the Terms (PR #TBD)
+## alpha05 — Depositing and safety settings never ask for the Terms (PR #4244)
 
 The Terms of Service are asked only at a step that takes on a new position
 (PLT-071). Depositing moves the wallet's own money into its own vault and
