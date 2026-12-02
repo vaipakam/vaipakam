@@ -128,6 +128,10 @@ export function BatchRefinancePanel({
   const queryClient = useQueryClient();
   const { write } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
+  // #4240 — the Terms check can wait for a read that has not landed yet;
+  // the review and send buttons stay off meanwhile, so a second click
+  // cannot plan or send the batch twice.
+  const [checkingTerms, setCheckingTerms] = useState(false);
   const fees = useProtocolFees();
   const { posture } = useAutoRefinancePosture();
   const meta = useTokenMeta(group.loans[0]?.lendingAsset);
@@ -162,15 +166,21 @@ export function BatchRefinancePanel({
   /** The Terms gate, said before any read: a request is not an exit, so
    *  the write would be refused at submission, after an approval the
    *  borrower could not use (#1961). */
-  function termsBlocked(): string | null {
-    const verdict = termsVerdict();
+  async function termsBlocked(): Promise<string | null> {
+    setCheckingTerms(true);
+    let verdict;
+    try {
+      verdict = await termsVerdict();
+    } finally {
+      setCheckingTerms(false);
+    }
     if (verdict === 'ok') return null;
     return verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted;
   }
 
   async function plan() {
     if (!ctx || rateBps === null || !rateValid || durationDays === null || !durationValid) return;
-    const blocked = disabledBySwitch ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = disabledBySwitch ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -209,7 +219,7 @@ export function BatchRefinancePanel({
 
   async function confirm(terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
     if (!ctx || !walletClient || !walletChain || !address || !consent.given) return;
-    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -508,7 +518,7 @@ export function BatchRefinancePanel({
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={!ready || !rateValid || !durationValid || disabledBySwitch}
+              disabled={!ready || !rateValid || !durationValid || disabledBySwitch || checkingTerms}
               onClick={() => void plan()}
             >
               {copy.batchRefinance.review}
@@ -538,7 +548,7 @@ export function BatchRefinancePanel({
           consentGiven={consent.given}
           onConsent={consent.set}
           consentNote={<ConsentWithdrawnNote consent={consent} />}
-          confirmDisabled={!ready || !consent.given || disabledBySwitch}
+          confirmDisabled={!ready || !consent.given || disabledBySwitch || checkingTerms}
           onConfirm={() => void confirm(stage.terms, stage.fees, stage.plans)}
           onCancel={exit}
         />

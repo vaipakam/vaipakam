@@ -93,6 +93,10 @@ export function BatchSaleListingCard({
   const queryClient = useQueryClient();
   const { write } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
+  // #4240 — the Terms check can wait for a read that has not landed yet;
+  // the review and send buttons stay off meanwhile, so a second click
+  // cannot plan or send the batch twice.
+  const [checkingTerms, setCheckingTerms] = useState(false);
   const meta = useTokenMeta(group.loans[0]?.lendingAsset);
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [error, setError] = useState<string | null>(null);
@@ -120,15 +124,21 @@ export function BatchSaleListingCard({
 
   /** The Terms gate, said before any read: a listing is not an exit, so
    *  the write would be refused at submission (#1961). */
-  function termsBlocked(): string | null {
-    const verdict = termsVerdict();
+  async function termsBlocked(): Promise<string | null> {
+    setCheckingTerms(true);
+    let verdict;
+    try {
+      verdict = await termsVerdict();
+    } finally {
+      setCheckingTerms(false);
+    }
     if (verdict === 'ok') return null;
     return verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted;
   }
 
   async function plan() {
     if (!ctx || !listingLive || rateBps === null || !rateValid) return;
-    const blocked = disabledBySwitch ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = disabledBySwitch ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -156,7 +166,7 @@ export function BatchSaleListingCard({
 
   async function confirm(terms: SaleListingTerms, plans: SaleListingPlan[]) {
     if (!ctx || !walletClient || !walletChain || !consent.given) return;
-    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : termsBlocked();
+    const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
     if (blocked) {
       setError(blocked);
       return;
@@ -299,7 +309,7 @@ export function BatchSaleListingCard({
             type="button"
             className="btn btn-secondary"
             style={{ marginTop: 12 }}
-            disabled={!ready || !rateValid || disabledBySwitch}
+            disabled={!ready || !rateValid || disabledBySwitch || checkingTerms}
             onClick={() => void plan()}
           >
             {copy.batchSale.listAll}
@@ -321,7 +331,7 @@ export function BatchSaleListingCard({
           consentGiven={consent.given}
           onConsent={consent.set}
           consentNote={<ConsentWithdrawnNote consent={consent} />}
-          confirmDisabled={!ready || !consent.given || disabledBySwitch}
+          confirmDisabled={!ready || !consent.given || disabledBySwitch || checkingTerms}
           onConfirm={() => void confirm(stage.terms, stage.plans)}
           onCancel={toIdle}
         />
