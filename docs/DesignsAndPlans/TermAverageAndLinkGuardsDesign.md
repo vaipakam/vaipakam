@@ -1,6 +1,7 @@
 # Term average and link guards — design
 
 **Status:** owner approved, 2026-11-17. Cards #3713 (contracts), #3714 (funded slots in the instant market), #3715 (app). #3714 and the acknowledgement field on instant borrow are built on the batch branch; the rest follows with #3337 part 1 and #3635 part A. Reviewed 2026-11-17 after the build: sections 6.4 and 7 state what was built and the wording settled for the prompt.
+**Amended 2026-12-02 (owner decision): floating-rate loans are not adopted for now.** Nothing more of them is built, and the parts on main that exist only for them are removed (#4173, #4174, #4175); the design stays on record. The rate reference and the market link on fixed rates stay (`MarketLinkedRateLimitsDesign.md` section 4, `TermAverageAndLinkGuardsDesign.md`). Standard lending classes are defined on the market link (`StandardLendingClassesDesign.md`), and a lender's waiting money may be held in an outside venue at the lender's own choice (`OutsideVenueHoldingDesign.md`). The term average, the link guards and the warning band of this document are built and stay.
 **Amends:** `MarketLinkedRateLimitsDesign.md` (#3635) before its part A is built; adds to `RateReferenceDesign.md` (#3337 part 1); amends `InstantMarketDesign.md` section 8.
 **Related:** `FloatingRateCapFloorLevelsDesign.md`, #3637 (rate-rise illustration, "fix my rate").
 
