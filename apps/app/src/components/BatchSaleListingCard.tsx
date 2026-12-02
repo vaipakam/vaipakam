@@ -18,7 +18,7 @@
  * Which loans were listed is read from the transaction's own logs, never
  * assumed from its status (`batchSale.ts`).
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle, Store } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
@@ -97,6 +97,17 @@ export function BatchSaleListingCard({
   // the review and send buttons stay off meanwhile, so a second click
   // cannot plan or send the batch twice.
   const [checkingTerms, setCheckingTerms] = useState(false);
+  // Bumped by anything that ends the review a click was made on: going
+  // back, changing the consent tick, or the card unmounting. A plan or
+  // send that waited for the Terms check stops if it moved meanwhile, so
+  // the wait can never act on a review the user has already left.
+  const reviewEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      reviewEpoch.current += 1;
+    },
+    [],
+  );
   const meta = useTokenMeta(group.loans[0]?.lendingAsset);
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +149,9 @@ export function BatchSaleListingCard({
 
   async function plan() {
     if (!ctx || !listingLive || rateBps === null || !rateValid) return;
+    const epoch = reviewEpoch.current;
     const blocked = disabledBySwitch ? copy.killSwitch.disabled : await termsBlocked();
+    if (reviewEpoch.current !== epoch) return;
     if (blocked) {
       setError(blocked);
       return;
@@ -158,6 +171,7 @@ export function BatchSaleListingCard({
   }
 
   const toIdle = () => {
+    reviewEpoch.current += 1;
     setError(null);
     consent.clear();
     setStage({ kind: 'idle' });
@@ -166,7 +180,9 @@ export function BatchSaleListingCard({
 
   async function confirm(terms: SaleListingTerms, plans: SaleListingPlan[]) {
     if (!ctx || !walletClient || !walletChain || !consent.given) return;
+    const epoch = reviewEpoch.current;
     const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
+    if (reviewEpoch.current !== epoch) return;
     if (blocked) {
       setError(blocked);
       return;
@@ -329,7 +345,10 @@ export function BatchSaleListingCard({
           plans={stage.plans}
           amount={amount}
           consentGiven={consent.given}
-          onConsent={consent.set}
+          onConsent={(given) => {
+            reviewEpoch.current += 1;
+            consent.set(given);
+          }}
           consentNote={<ConsentWithdrawnNote consent={consent} />}
           confirmDisabled={!ready || !consent.given || disabledBySwitch || checkingTerms}
           onConfirm={() => void confirm(stage.terms, stage.plans)}
