@@ -98,6 +98,8 @@ interface SlotDbRow {
 
 interface BookOfferDbRow {
   interest_rate_bps: number;
+  /** The offer's market link (0 = fixed); null = not recorded. */
+  link_kind: number | string | null;
   duration_days: number;
   amount_max: string;
   amount_filled: string;
@@ -105,12 +107,24 @@ interface BookOfferDbRow {
 }
 interface SignedOfferDbRow {
   interest_rate_bps: number;
+  /** The order's market link, from its signed JSON (0 = fixed); null = absent. */
+  link_kind: number | string | null;
   duration_days: number;
   amount: string;
   amount_max: string;
   filled_amount: string;
   expires_at: number;
   deadline: number;
+}
+
+/**
+ * Whether an offer's rate is only a floor: linked to a market rate, or its link
+ * not recorded. Only a recorded 0 is a fixed rate the running totals may add.
+ */
+export function offerLinked(v: number | string | null): boolean {
+  if (v === null) return true;
+  const n = Number(v);
+  return !Number.isInteger(n) || n !== 0;
 }
 
 /** One offer book as levels, or `too-many` when the read reached its cap. */
@@ -191,7 +205,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                              WHERE s.chain_id = ?1 AND s.lending_asset = ?2 AND s.collateral_asset = ?3 AND s.active = 1)`,
       ).bind(chainId, lendingAsset, collateralAsset),
       env.DB.prepare(
-        `SELECT interest_rate_bps, duration_days, amount_max, amount_filled, expires_at
+        `SELECT interest_rate_bps, link_kind, duration_days, amount_max, amount_filled, expires_at
            FROM offers
           WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
             AND offer_type = 0 AND status = 'active'
@@ -201,7 +215,8 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
           LIMIT ?5`,
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
       env.DB.prepare(
-        `SELECT interest_rate_bps, duration_days, amount, amount_max, filled_amount, expires_at, deadline
+        `SELECT interest_rate_bps, json_extract(order_json, '$.linkKind') AS link_kind,
+                duration_days, amount, amount_max, filled_amount, expires_at, deadline
            FROM signed_offers
           WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
             AND offer_type = 0 AND status = 'active' AND replay_pending_through IS NULL
@@ -274,6 +289,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
             rateBps: r.interest_rate_bps,
             termDays: r.duration_days,
             remaining: BigInt(r.amount_max) - BigInt(r.amount_filled),
+            linked: offerLinked(r.link_kind),
           })),
       ),
       signed: offerPart(
@@ -285,6 +301,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
             termDays: r.duration_days,
             // A zero range ceiling is a single-value order: its amount.
             remaining: BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount),
+            linked: offerLinked(r.link_kind),
           })),
       ),
     };

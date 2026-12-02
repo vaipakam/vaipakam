@@ -37,7 +37,9 @@
  *   - The same money appears in every range the slot serves: ranges are
  *     separate views, never summed.
  *
- * An offer sits in the range of its own term only.
+ * An offer sits in the range of its own term only. An offer linked to a market
+ * rate is in its own "at least" level, like a linked slot; an offer whose link
+ * was not recorded is read the same way, never as a fixed rate.
  *
  * Facts only: amounts are what the last recorded events state, judged at
  * `judgedAt`, never a forecast, a ranking or advice. Whether slots fill at all
@@ -121,6 +123,9 @@ export interface AutoLendRange {
 
 export interface OfferLevel {
   rateBps: number;
+  /** The level's offers are linked to a market rate (or their link is not
+   *  recorded): each lends at the higher of this floor and its linked rate. */
+  atLeast: boolean;
   amount: string;
   count: number;
 }
@@ -129,7 +134,7 @@ export interface OfferRange {
   key: TermRangeKey;
   minDays: number;
   maxDays: number | null;
-  /** Levels by rate, lowest first. */
+  /** Levels by rate, lowest first; at one rate a fixed level before a linked one. */
   levels: OfferLevel[];
   total: string;
   count: number;
@@ -167,22 +172,25 @@ export interface OfferRow {
   rateBps: number;
   termDays: number;
   remaining: bigint;
+  /** Linked to a market rate, or its link is not known: its rate is a floor. */
+  linked: boolean;
 }
 
 /** The ranges for a list of offers: each in its own term's range, by rate. */
 export function offerRanges(rows: readonly OfferRow[]): OfferRange[] {
   return TERM_RANGES.map((range) => {
-    const byRate = new Map<number, { amount: bigint; count: number }>();
+    const byLevel = new Map<string, { rateBps: number; atLeast: boolean; amount: bigint; count: number }>();
     for (const r of rows) {
       if (r.remaining <= 0n || termRangeOf(r.termDays) !== range.key) continue;
-      const lv = byRate.get(r.rateBps) ?? { amount: 0n, count: 0 };
+      const key = `${r.rateBps}:${r.linked ? 1 : 0}`;
+      const lv = byLevel.get(key) ?? { rateBps: r.rateBps, atLeast: r.linked, amount: 0n, count: 0 };
       lv.amount += r.remaining;
       lv.count++;
-      byRate.set(r.rateBps, lv);
+      byLevel.set(key, lv);
     }
-    const levels = [...byRate.entries()]
-      .sort((x, y) => x[0] - y[0])
-      .map(([rateBps, lv]) => ({ rateBps, amount: lv.amount.toString(), count: lv.count }));
+    const levels = [...byLevel.values()]
+      .sort((x, y) => x.rateBps - y.rateBps || Number(x.atLeast) - Number(y.atLeast))
+      .map((lv) => ({ rateBps: lv.rateBps, atLeast: lv.atLeast, amount: lv.amount.toString(), count: lv.count }));
     return {
       key: range.key,
       minDays: range.minDays,
@@ -412,13 +420,23 @@ function parseOffers(v: unknown, part: 'offers' | 'signed'): OfferPart {
     const levels = r.levels.map((l, j): OfferLevel => {
       const q = `${p}.levels[${j}]`;
       if (!isObj(l)) throw new LendBookAnswerError(q);
-      const lv = { rateBps: count(l.rateBps, `${q}.rateBps`), amount: amount(l.amount, `${q}.amount`), count: count(l.count, `${q}.count`) };
+      if (typeof l.atLeast !== 'boolean') throw new LendBookAnswerError(`${q}.atLeast`);
+      const lv = {
+        rateBps: count(l.rateBps, `${q}.rateBps`),
+        atLeast: l.atLeast,
+        amount: amount(l.amount, `${q}.amount`),
+        count: count(l.count, `${q}.count`),
+      };
       if (lv.rateBps > 10_000) throw new LendBookAnswerError(`${q}.rateBps`);
       if (lv.count === 0 || BigInt(lv.amount) === 0n) throw new LendBookAnswerError(`${q}.amount`);
       return lv;
     });
     levels.forEach((l, j) => {
-      if (j > 0 && l.rateBps <= levels[j - 1]!.rateBps) throw new LendBookAnswerError(`${p}.levels[${j}].rateBps`);
+      const prev = levels[j - 1];
+      // Strictly ordered by (rate, fixed before linked): no level twice.
+      if (prev && (l.rateBps < prev.rateBps || (l.rateBps === prev.rateBps && (prev.atLeast || !l.atLeast)))) {
+        throw new LendBookAnswerError(`${p}.levels[${j}].rateBps`);
+      }
     });
     const total = amount(r.total, `${p}.total`);
     if (levels.reduce((t, l) => t + BigInt(l.amount), 0n) !== BigInt(total)) throw new LendBookAnswerError(`${p}.total`);

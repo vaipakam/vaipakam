@@ -109,7 +109,8 @@ export function useLendSwitches(): { autoLend: SwitchState; instant: SwitchState
  *  and the running depth from the lowest rate. Amounts in base units. */
 export interface MarketLadderRow {
   rateBps: number;
-  /** A linked Auto-lend slot is in the row: it lends at this floor or a higher linked rate. */
+  /** The row's money is linked to a market rate (slots or offers, or offers
+   *  whose link is not recorded): it lends at this floor or a higher rate. */
   atLeast: boolean;
   autoLend: bigint;
   autoLendSlots: number;
@@ -142,8 +143,8 @@ export interface MarketLadder {
 
 /**
  * The ladder for one term range: the three sources' levels at each rate,
- * lowest rate first. At one rate a linked Auto-lend level is its own row
- * ("at least"), after the plain one, and carries no offers.
+ * lowest rate first. At one rate the linked money (slots and offers) is its
+ * own row ("at least"), after the fixed one.
  */
 export function ladderRows(answer: LendBookAnswer, range: TermRangeKey): MarketLadder {
   const rows = new Map<string, MarketLadderRow>();
@@ -189,7 +190,7 @@ export function ladderRows(answer: LendBookAnswer, range: TermRangeKey): MarketL
   ] as const) {
     if (part.state !== 'shown') continue;
     for (const lv of part.ranges.find((x) => x.key === range)?.levels ?? []) {
-      put(row(lv.rateBps, false), BigInt(lv.amount), lv.count);
+      put(row(lv.rateBps, lv.atLeast), BigInt(lv.amount), lv.count);
     }
   }
   const out = [...rows.values()].sort((a, b) => a.rateBps - b.rateBps || Number(a.atLeast) - Number(b.atLeast));

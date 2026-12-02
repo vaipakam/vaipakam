@@ -76,7 +76,7 @@ function answer() {
         judgedAt,
       ),
     },
-    offers: { state: 'shown', count: 1, ranges: offerRanges([{ rateBps: 800, termDays: 14, remaining: E18 }]) },
+    offers: { state: 'shown', count: 1, ranges: offerRanges([{ rateBps: 800, termDays: 14, remaining: E18, linked: false }]) },
     signed: { state: 'too-many', cap: 5000 },
   };
 }
@@ -117,9 +117,10 @@ test('the market view states each source by term range, with its source and time
   await expect(rows.nth(2).locator('td').last()).toHaveText('—');
   await expect(view.getByTestId('market-linked-note')).toContainText('left out of the running totals');
 
-  // No slot lends past 60 days and no offer sits there.
+  // No slot lends past 60 days and no offer read sits there; the signed
+  // offers were not read, so the view does not say nothing is waiting.
   await view.getByRole('button', { name: '91–180 days', exact: true }).click();
-  await expect(view.getByTestId('market-empty')).toBeVisible();
+  await expect(view.getByTestId('market-empty')).toContainText('from the sources that were read');
 });
 
 test('Basic mode shows the simple view', async ({ launchWallet }) => {
