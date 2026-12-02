@@ -766,16 +766,18 @@ export async function handleSignedOfferPost(
         // order stands (a Safe that changed its owners, say), and the maker
         // re-posts the same order with a fresh one. That fresh signature has
         // just passed the same check the contracts run, so it replaces the
-        // stored one; nothing else on the row changes. An ordinary wallet's
+        // stored one, together with the set placement it was checked over
+        // (the two only work as a pair: the placement decides the digest).
+        // Nothing else on the row changes. An ordinary wallet's
         // signature is never replaced: its stored one cannot stop working,
         // and a second encoding of it is not guaranteed to be one the
         // contracts accept.
         if (verdict.via === 'chain') {
           await env.DB.prepare(
-            `UPDATE signed_offers /* last-event: unchanged — a re-posted signature, no chain event or figure moves */ SET signature = ?
-              WHERE chain_id = ? AND order_hash = ? AND status = 'active' AND signature <> ?`,
+            `UPDATE signed_offers /* last-event: unchanged — a re-posted signature, no chain event or figure moves */ SET signature = ?, offer_set = ?
+              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
           )
-            .bind(signature, chainId, orderHash, signature)
+            .bind(signature, placement === null ? null : canonicalPlacementJson(placement), chainId, orderHash)
             .run();
         }
         return accepted(200);

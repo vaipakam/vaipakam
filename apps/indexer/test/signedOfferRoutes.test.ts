@@ -1397,6 +1397,35 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
     ).toEqual({ signature: fresh, status: 'active', filled_amount: '300' });
   });
 
+  it('moves the set placement with the refreshed signature, so the two still make one digest', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = makeOrder({ signer: SMART });
+    const postWith = (signature: string, set?: unknown) =>
+      handleSignedOfferPost(
+        new Request('http://indexer.test/signed-offers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chainId: CHAIN_ID, order, signature, ...(set === undefined ? {} : { set }) }),
+        }),
+        env,
+        async () => true,
+        async () => true,
+      );
+    const set = { others: [`0x${'1'.repeat(64)}`], index: 0 };
+    expect((await postWith(`0x${'11'.repeat(65)}`, set)).status).toBe(201);
+    // Re-signed alone: the stored placement goes with the old signature.
+    expect((await postWith(`0x${'22'.repeat(65)}`)).status).toBe(200);
+    expect(db.prepare(`SELECT signature, offer_set FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toEqual({
+      signature: `0x${'22'.repeat(65)}`,
+      offer_set: null,
+    });
+    // And signed in a set again: the new placement is stored with it.
+    expect((await postWith(`0x${'33'.repeat(65)}`, set)).status).toBe(200);
+    const row = db.prepare(`SELECT offer_set FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order)) as { offer_set: string };
+    expect(JSON.parse(row.offer_set)).toEqual(set);
+  });
+
   it('never calls the chain for an ordinary wallet signature', async () => {
     let calls = 0;
     const env = makeEnv('active');
