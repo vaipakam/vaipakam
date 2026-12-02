@@ -1356,15 +1356,9 @@ EOF
         2>&1 | grep -E "^status" | head -1 || true
     done
     echo "  Final partial-fill flag: $(cast call $DIAMOND_FOR_FLAGS 'getPartialFillEnabled()(bool)' --rpc-url $RPC | tr '\n' ' ')"
-    # #4129 — flash lending follows its launch list row: `on` on test
-    # networks (every feature runs there), `off` on main networks, which
-    # never reach this block. The daily launch check compares the switch.
-    if [ "$(launch_list_value "$CHAIN_ID" 0 flash-lending)" = "on" ]; then
-      echo "  cast send setFlashLendingEnabled(true) on $DIAMOND_FOR_FLAGS (launch list: on)"
-      vk_cast_send ADMIN "$DIAMOND_FOR_FLAGS" "setFlashLendingEnabled(bool)" true \
-        --rpc-url "$RPC" \
-        2>&1 | grep -E "^status" | head -1 || true
-    fi
+    # #4129 — DeployDiamond step 5h switches flash lending on where its
+    # launch list row is `on` (every network, owner decision 2026-12-02).
+    # Read it back here; the daily launch check compares it.
     echo "  Final flash lending switch: $(cast call $DIAMOND_FOR_FLAGS 'getFlashLendingConfig()(bool,uint16,uint16,uint8)' --rpc-url $RPC | head -1)"
   fi
 

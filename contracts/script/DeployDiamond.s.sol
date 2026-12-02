@@ -23,6 +23,7 @@ import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchSettings} from "./lib/LaunchSettings.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -1462,6 +1463,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         //     one sitting, so the deploy always sets it.
         _setRiskAccessWait();
 
+        // 5h. #4129 / #3937 — flash lending follows its launch list row
+        //     (owner decision 2026-12-02: on at launch on every network).
+        _setFlashLending();
+
         // ── Step 6: Handover to admin (only when admin != deployer) ─────
         // Phase-1 testnet pattern: deployer EOA signs the deploy but the
         // long-lived privileged EOA is a separate admin address. After the
@@ -2008,14 +2013,38 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      installed, and the handover gate then refuses it on a main
     ///      network until it is answered).
     function _launchListInstalls(string memory id) internal view returns (bool) {
+        return _launchListState(id) != LaunchList.State.NotInstalled;
+    }
+
+    /// @dev What the launch list expects of row `id` on this chain.
+    function _launchListState(string memory id) internal view returns (LaunchList.State) {
         LaunchList.Row[] memory rows =
             LaunchList.rows(LaunchList.load(), block.chainid, Deployments.requiresProductionGovernance());
         for (uint256 i; i < rows.length; ++i) {
-            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) {
-                return rows[i].expected != LaunchList.State.NotInstalled;
-            }
+            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) return rows[i].expected;
         }
         revert(string.concat("DeployDiamond: the launch list has no row ", id));
+    }
+
+    /// @dev Step 5h, in its own frame (runWith is at the viaIR budget). The
+    ///      flash lending switch defaults off; the deploy turns it on where
+    ///      the launch list's `flash-lending` row is `on` (every network
+    ///      since the owner's decision of 2026-12-02), while the deployer
+    ///      still holds ADMIN_ROLE, and sets the lender fee bounds to the
+    ///      governed values in `script/launch/launch-settings.json` (5/5 bps
+    ///      at launch), the same file the launch check compares. Lending
+    ///      still needs each lender's own consent. The handover gate and the
+    ///      daily launch check report a chain that disagrees.
+    function _setFlashLending() internal {
+        if (_launchListState(LaunchRows.FLASH_LENDING) != LaunchList.State.On) {
+            console.log("Flash lending left off (launch list)");
+            return;
+        }
+        (uint16 minBps, uint16 maxBps,) =
+            LaunchSettings.flashFeeBounds(LaunchSettings.load(), Deployments.requiresProductionGovernance());
+        FlashLoanFacet(diamond).setFlashFeeBounds(minBps, maxBps);
+        FlashLoanFacet(diamond).setFlashLendingEnabled(true);
+        console.log("Flash lending switched on (launch list); lender fee bounds (bps):", uint256(minBps), uint256(maxBps));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin

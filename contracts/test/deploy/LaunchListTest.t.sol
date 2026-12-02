@@ -163,7 +163,7 @@ contract LaunchListTest is Test {
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
-        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
@@ -284,14 +284,16 @@ contract LaunchListTest is Test {
         assertEq(uint8(m), uint8(LaunchRows.Observed.Unknown));
     }
 
-    /// @notice Flash lending: on differs on a main network (off at launch);
-    ///         off differs on a test network (every feature on there).
-    function test_Compare_FlashLendingOnDiffers() public {
-        diamond.setSwitches(true, false);
+    /// @notice Flash lending is on at launch everywhere (owner decision
+    ///         2026-12-02): off differs on both classes, on agrees.
+    function test_Compare_FlashLendingOffDiffers() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
-        assertTrue(r[4].compared && !r[4].agrees, "mainnet");
-        assertEq(h.publicLine(r[4]), "flash-lending: expected off, observed on");
+        assertTrue(r[4].compared && !r[4].agrees, "mainnet off");
+        assertEq(h.publicLine(r[4]), "flash-lending: expected on, observed off");
+        diamond.setSwitches(true, false);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && r[4].agrees, "mainnet on");
         vm.chainId(TESTNET);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
         assertTrue(r[4].compared && r[4].agrees, "testnet on");
@@ -300,18 +302,67 @@ contract LaunchListTest is Test {
         assertTrue(r[4].compared && !r[4].agrees, "testnet off");
     }
 
+    // ── F5: a feature on beside flash lending names its review ──────────
+
+    function test_FlashReach_RefusesAnOnRowWithoutReview() public {
+        vm.expectRevert(
+            bytes("LaunchList: the row a is on beside flash lending with no flash-reach review (flashReach)")
+        );
+        h.rows(
+            '{"schema":1,"rows":[{"id":"flash-lending","launch":{"mainnet":"on"}},{"id":"a","launch":{"mainnet":"on"}}]}',
+            MAINNET,
+            true
+        );
+    }
+
+    function test_FlashReach_RefusesAnEmptyReview() public {
+        vm.expectRevert(
+            bytes("LaunchList: the row a is on beside flash lending with no flash-reach review (flashReach)")
+        );
+        h.rows(
+            '{"schema":1,"rows":[{"id":"a","launch":{"chains":{"8453":"on"}},"flashReach":""},{"id":"flash-lending","launch":{"mainnet":"on"}}]}',
+            MAINNET,
+            true
+        );
+    }
+
+    function test_FlashReach_AcceptsANamedReview() public view {
+        LaunchList.Row[] memory r = h.rows(
+            '{"schema":1,"rows":[{"id":"flash-lending","launch":{"mainnet":"on"}},{"id":"a","launch":{"mainnet":"on"},"flashReach":"review 2026-12-10"},{"id":"b","launch":{"mainnet":"off"}}]}',
+            MAINNET,
+            true
+        );
+        assertEq(r.length, 3);
+    }
+
+    /// @dev Off rows, flash lending off, and test networks need no review.
+    function test_FlashReach_NotAskedWhereFlashIsOffOrOnATestNetwork() public view {
+        h.rows(
+            '{"schema":1,"rows":[{"id":"flash-lending","launch":{"mainnet":"off","testnet":"on"}},{"id":"a","launch":{"mainnet":"on","testnet":"on"}}]}',
+            MAINNET,
+            true
+        );
+        h.rows(
+            '{"schema":1,"rows":[{"id":"flash-lending","launch":{"mainnet":"off","testnet":"on"}},{"id":"a","launch":{"mainnet":"on","testnet":"on"}}]}',
+            TESTNET,
+            false
+        );
+    }
+
     // ── The one comparison ──────────────────────────────────────────────
 
     /// @dev A main network as launched: both not-installed rows agree; the
-    ///      unanswered backstop and the unreadable floating switch differ.
+    ///      unanswered backstop and the unreadable floating switch differ;
+    ///      flash lending is on, the internal match off.
     function test_Compare_MainnetAsLaunched() public {
+        diamond.setSwitches(true, false);
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[0].compared && r[0].agrees, "platform token");
         assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network");
         assertTrue(r[2].compared && r[2].agrees, "rate reference");
         assertTrue(r[3].compared && !r[3].agrees, "unknown is never a pass");
-        assertTrue(r[4].compared && r[4].agrees, "flash lending off");
+        assertTrue(r[4].compared && r[4].agrees, "flash lending on");
         assertTrue(r[5].compared && r[5].agrees, "internal match off");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
     }
