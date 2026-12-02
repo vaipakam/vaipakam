@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{units}} وحدة أساسية من {{token}} (لم تُقرأ تفاصيل الرمز)",
       "baseUnits": "{{units}} وحدة أساسية (الأصل غير معروف)",
       "kinds": {
+        "advanceLent": "تقديم سلفة",
+        "advanceReceived": "استلام سلفة",
+        "advanceRepaid": "سداد السلفة",
+        "advanceRepaidFromPayment": "سداد السلفة من دفعة قرض",
+        "advanceRepaidInCollateral": "سداد السلفة بالضمان",
+        "advanceRepaymentReceived": "استلام سداد السلفة",
         "collateralBought": "شراء ضمان",
         "collateralHandedOver": "تسليم ضمان",
         "collateralHandedOverMatch": "تسليم ضمان (مطابقة)",

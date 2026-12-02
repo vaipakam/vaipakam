@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{token}} இன் {{units}} அடிப்படை அலகுகள் (டோக்கன் விவரங்கள் படிக்கப்படவில்லை)",
       "baseUnits": "{{units}} அடிப்படை அலகுகள் (சொத்து தெரியவில்லை)",
       "kinds": {
+        "advanceLent": "முன்பணம் வழங்கப்பட்டது",
+        "advanceReceived": "முன்பணம் பெறப்பட்டது",
+        "advanceRepaid": "முன்பணம் திருப்பிச் செலுத்தப்பட்டது",
+        "advanceRepaidFromPayment": "கடன் செலுத்துதலிலிருந்து முன்பணம் திருப்பிச் செலுத்தப்பட்டது",
+        "advanceRepaidInCollateral": "பிணையத்தில் முன்பணம் திருப்பிச் செலுத்தப்பட்டது",
+        "advanceRepaymentReceived": "முன்பணத் திருப்பிச் செலுத்துதல் பெறப்பட்டது",
         "collateralBought": "பிணையம் வாங்கப்பட்டது",
         "collateralHandedOver": "பிணையம் ஒப்படைக்கப்பட்டது",
         "collateralHandedOverMatch": "பிணையம் ஒப்படைக்கப்பட்டது (பொருத்தம்)",

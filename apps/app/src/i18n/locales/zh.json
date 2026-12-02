@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{token}} 的 {{units}} 个基本单位（未读取代币信息）",
       "baseUnits": "{{units}} 个基本单位（资产未知）",
       "kinds": {
+        "advanceLent": "提供预支",
+        "advanceReceived": "收到预支",
+        "advanceRepaid": "偿还预支",
+        "advanceRepaidFromPayment": "以贷款还款偿还预支",
+        "advanceRepaidInCollateral": "以抵押品偿还预支",
+        "advanceRepaymentReceived": "收到预支还款",
         "collateralBought": "购入抵押品",
         "collateralHandedOver": "交出抵押品",
         "collateralHandedOverMatch": "交出抵押品（撮合）",

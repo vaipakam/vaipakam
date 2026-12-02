@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{units}} unidades base de {{token}} (datos del token no leídos)",
       "baseUnits": "{{units}} unidades base (activo desconocido)",
       "kinds": {
+        "advanceLent": "Anticipo prestado",
+        "advanceReceived": "Anticipo recibido",
+        "advanceRepaid": "Anticipo devuelto",
+        "advanceRepaidFromPayment": "Anticipo devuelto con un pago del préstamo",
+        "advanceRepaidInCollateral": "Anticipo devuelto en garantía",
+        "advanceRepaymentReceived": "Devolución de anticipo recibida",
         "collateralBought": "Garantía comprada",
         "collateralHandedOver": "Garantía entregada",
         "collateralHandedOverMatch": "Garantía entregada (emparejamiento)",

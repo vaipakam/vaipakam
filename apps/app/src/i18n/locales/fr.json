@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{units}} unités de base de {{token}} (détails du jeton non lus)",
       "baseUnits": "{{units}} unités de base (actif inconnu)",
       "kinds": {
+        "advanceLent": "Avance prêtée",
+        "advanceReceived": "Avance reçue",
+        "advanceRepaid": "Avance remboursée",
+        "advanceRepaidFromPayment": "Avance remboursée par un paiement du prêt",
+        "advanceRepaidInCollateral": "Avance remboursée en garantie",
+        "advanceRepaymentReceived": "Remboursement d’avance reçu",
         "collateralBought": "Garantie achetée",
         "collateralHandedOver": "Garantie remise",
         "collateralHandedOverMatch": "Garantie remise (appariement)",

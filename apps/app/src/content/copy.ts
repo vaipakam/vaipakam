@@ -8716,6 +8716,12 @@ const copySource = {
     baseUnitsOf: tmpl('{{units}} base units of {{token}} (token details not read)', ['units', 'token']),
     baseUnits: tmpl('{{units}} base units (asset unknown)', ['units']),
     kinds: {
+      advanceLent: 'Advance lent',
+      advanceReceived: 'Advance received',
+      advanceRepaid: 'Advance repaid',
+      advanceRepaidFromPayment: 'Advance repaid from a loan payment',
+      advanceRepaidInCollateral: 'Advance repaid in collateral',
+      advanceRepaymentReceived: 'Advance repayment received',
       collateralBought: 'Collateral bought',
       collateralHandedOver: 'Collateral handed over',
       collateralHandedOverMatch: 'Collateral handed over (match)',

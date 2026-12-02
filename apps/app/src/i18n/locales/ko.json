@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{token}}의 기본 단위 {{units}}(토큰 정보 미확인)",
       "baseUnits": "기본 단위 {{units}}(자산 불명)",
       "kinds": {
+        "advanceLent": "선지급 제공",
+        "advanceReceived": "선지급 수령",
+        "advanceRepaid": "선지급 상환",
+        "advanceRepaidFromPayment": "대출 상환금으로 선지급 상환",
+        "advanceRepaidInCollateral": "담보로 선지급 상환",
+        "advanceRepaymentReceived": "선지급 상환금 수령",
         "collateralBought": "담보 매입",
         "collateralHandedOver": "담보 인도",
         "collateralHandedOverMatch": "담보 인도(매칭)",

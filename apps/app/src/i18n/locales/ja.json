@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{token}} の基本単位で {{units}}（トークン情報は未読込）",
       "baseUnits": "基本単位で {{units}}（資産不明）",
       "kinds": {
+        "advanceLent": "前払いを供与",
+        "advanceReceived": "前払いを受領",
+        "advanceRepaid": "前払いを返済",
+        "advanceRepaidFromPayment": "ローン支払いから前払いを返済",
+        "advanceRepaidInCollateral": "担保で前払いを返済",
+        "advanceRepaymentReceived": "前払いの返済を受領",
         "collateralBought": "担保を購入",
         "collateralHandedOver": "担保を引き渡し",
         "collateralHandedOverMatch": "担保を引き渡し（マッチ）",

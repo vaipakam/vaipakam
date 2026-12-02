@@ -4470,6 +4470,12 @@
       "baseUnitsOf": "{{token}} की {{units}} मूल इकाइयाँ (टोकन विवरण नहीं पढ़ा गया)",
       "baseUnits": "{{units}} मूल इकाइयाँ (परिसंपत्ति अज्ञात)",
       "kinds": {
+        "advanceLent": "अग्रिम दिया",
+        "advanceReceived": "अग्रिम प्राप्त",
+        "advanceRepaid": "अग्रिम चुकाया",
+        "advanceRepaidFromPayment": "ऋण भुगतान से अग्रिम चुकाया",
+        "advanceRepaidInCollateral": "कोलैटरल से अग्रिम चुकाया",
+        "advanceRepaymentReceived": "अग्रिम की वापसी प्राप्त",
         "collateralBought": "कोलैटरल खरीदा",
         "collateralHandedOver": "कोलैटरल सौंपा",
         "collateralHandedOverMatch": "कोलैटरल सौंपा (मिलान)",
