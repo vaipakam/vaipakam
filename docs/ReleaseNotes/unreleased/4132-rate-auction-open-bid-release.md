@@ -56,17 +56,26 @@ network's sequencer is down or recovering. A settle call names only how many
 loans to open, never which: it takes the next filled bids in the close's own
 order (lowest rate first, and on each rate in the order the bids joined), so
 no caller can choose an outcome. How many one call may open is a bounded
-admin setting (1 to 8, default 3), readable on chain, and a larger or zero
-count is refused by name with the limit and the count sent. The call reports
-how many loans it opened and whether the settle is complete, and the last
-call states the loans opened and the bids skipped. Each filled bid becomes
+admin setting (1 to 2, default 2, because one loan costs about 5 million
+gas; it rises only after the fill gas work is re-measured), readable on
+chain, and a larger or zero count is refused by name with the limit and the
+count sent; a caller may always settle fewer. The call returns each bid's
+outcome (loan opened, skipped with its reason, or waiting with its reason),
+the same as its events, and whether the settle is complete; the last call
+states the loans opened and the bids skipped. Each filled bid becomes
 its own loan at the one clearing rate, whatever rate the bid named: its
 principal is lent from the bidder's vault to the borrower's through the
 ordinary match, with no matcher share, its collateral is that loan's share of
 the posted collateral, and the part of a bid that was not filled is released
-in the same step. A bid that cannot open (a flagged party, the price guard, a
-health check) is skipped and its reason reported, the rest go on, and the
-skip is final: its turn is spent and its money can be released at once. Once
+in the same step. A bid that cannot open for a reason of its own (its money,
+its bidder flagged, its Terms or risk standing, its own limits) is skipped
+and its reason reported, the rest go on, and the skip is final: its turn is
+spent and its money can be released at once. A refusal the bid shares with
+the auction (the pair's price, the borrower, a paused asset, or any refusal
+not known to be the bid's own) spends no turn: the settle reports the bid
+waiting and stops there, and the next call tries it again once the condition
+clears. At the end time whatever is still unsettled lapses and every held
+amount can be released. Once
 the settle is complete the borrower can release the collateral no loan took.
 The first loan opens a borrowing for the borrower and the rest join it; until
 the end time the borrowing keeps a place for every loan still to open (a

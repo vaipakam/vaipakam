@@ -73,9 +73,22 @@ library LibRateAuction {
     ///         the most loans one auction can open (half the borrowing cap's
     ///         ceiling of 16), and the default keeps a call within the
     ///         per-transaction gas cap at the measured cost of each loan.
+    /// @dev What one bid's turn in a settle call came to (AUC-063a): its
+    ///      loan opened; skipped, because the refusal was the bid's own (its
+    ///      money, its bidder flagged, its Terms or risk standing, its own
+    ///      limits) and its turn is spent; or waiting, because the refusal is
+    ///      shared (the pair's price, the borrower, a pause, anything not
+    ///      known to be the bid's own), no turn is spent and the next call
+    ///      tries the same bid again.
+    uint8 internal constant SETTLE_OPENED = 1;
+    uint8 internal constant SETTLE_SKIPPED = 2;
+    uint8 internal constant SETTLE_WAITING = 3;
+    /// @dev Bounded at 2 until a settled loan costs less (#3851, #4184,
+    ///      re-measured on #4199): 2 loans take about 10.7M gas, 3 about
+    ///      14.9M.
     uint8 internal constant MIN_SETTLE_BATCH = 1;
-    uint8 internal constant MAX_SETTLE_BATCH = 8;
-    uint8 internal constant DEFAULT_SETTLE_BATCH = 3;
+    uint8 internal constant MAX_SETTLE_BATCH = 2;
+    uint8 internal constant DEFAULT_SETTLE_BATCH = 2;
     /// @notice A bid or improvement this close to the closing time moves it
     ///         (AUC-039).
     uint64 internal constant LATE_WINDOW = 10 minutes;

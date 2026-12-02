@@ -11,6 +11,9 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -92,11 +95,20 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         uint256 borrowingId
     );
 
-    /// @notice A filled bid's loan did not open in its turn (AUC-063):
-    ///         `reason` is the refusal as raised. Nothing moved; the settle
-    ///         goes on to the next bid, and this bid's money may be released
-    ///         at once.
+    /// @notice A filled bid's loan did not open for a reason that is the
+    ///         bid's own (AUC-063a): its money, its bidder flagged, its Terms
+    ///         or risk standing, its own limits. `reason` is the refusal as
+    ///         raised. Nothing moved; its turn is spent, the settle goes on
+    ///         to the next bid, and this bid's money may be released at once.
     event RateAuctionBidSkipped(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
+
+    /// @notice A filled bid's loan could not open for a reason the bid
+    ///         shares with the auction (the pair's price, the borrower, a
+    ///         paused asset, or any refusal not known to be the bid's own):
+    ///         no turn is spent, the settle stops here and the next call
+    ///         tries this bid again (AUC-063a). `reason` is the refusal as
+    ///         raised.
+    event RateAuctionSettleWaiting(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
 
     /// @notice Every filled bid has had its turn: `loansOpened` loans opened
     ///         and `bidsSkipped` were skipped. The collateral no loan took may
@@ -121,6 +133,17 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     error RateAuctionSettleBatchTooLarge(uint256 limit, uint256 count);
     /// @notice The per-bid settle is the Diamond's own step.
     error RateAuctionSettleOnlyDiamond(address caller);
+
+    /// @notice One bid's turn in a settle call: `outcome` is
+    ///         `LibRateAuction.SETTLE_OPENED` (with `loanId`),
+    ///         `SETTLE_SKIPPED` or `SETTLE_WAITING` (with the refusal in
+    ///         `reason`, as the matching event states it).
+    struct SettleOutcome {
+        uint256 bidId;
+        uint8 outcome;
+        uint256 loanId;
+        bytes reason;
+    }
 
     /// @notice No auction has this id.
     error RateAuctionNotFound(uint256 auctionId);
@@ -265,17 +288,20 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     ///         end time. The bids are taken in the close's order, from the
     ///         lowest rate up to the clearing step and on each step earliest
     ///         first, so the caller chooses only how many, never which. A
-    ///         bid whose loan cannot open in its turn is skipped and reported
-    ///         with its refusal, and the call goes on (AUC-063). A call takes
-    ///         at most the governed batch ({getRateAuctionSettleBatch}); the
-    ///         next call goes on from where it stopped.
-    /// @return opened How many loans opened.
-    /// @return done   Whether every filled bid has now had its turn.
+    ///         bid whose loan cannot open for a reason of its own is skipped
+    ///         and reported, and the call goes on; a refusal it shares with
+    ///         the auction spends no turn, and the call stops at that bid
+    ///         for the next call to try again (AUC-063a). A call takes at
+    ///         most the governed batch ({getRateAuctionSettleBatch}), and
+    ///         fewer if asked; the next call goes on from where it stopped.
+    /// @return opened   How many loans opened.
+    /// @return done     Whether every filled bid has now had its turn.
+    /// @return outcomes Each turn taken, in order, as its event states it.
     function settleRateAuction(uint256 auctionId, uint256 count)
         external
         nonReentrant
         whenNotPaused
-        returns (uint256 opened, bool done)
+        returns (uint256 opened, bool done, SettleOutcome[] memory outcomes)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = _auction(s, auctionId);
@@ -288,29 +314,73 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             (, uint256 windowEnd) = LibLoanClock.outageWindow();
             revert RateAuctionSequencerOutage(windowEnd);
         }
-        for (uint256 i; i < count; ++i) {
+        outcomes = new SettleOutcome[](count);
+        uint256 n;
+        for (; n < count; ++n) {
             uint256 bidId = _nextFilledBid(s, a, auctionId);
             if (bidId == 0) break;
+            outcomes[n].bidId = bidId;
             // Each loan in its own call, so one that cannot open undoes only
             // its own steps.
             // slither-disable-next-line low-level-calls
-            (bool ok, bytes memory reason) =
+            (bool ok, bytes memory ret) =
                 address(this).call(abi.encodeCall(this.settleAuctionBid, (auctionId, bidId)));
             if (ok) {
                 ++opened;
-            } else {
+                outcomes[n].outcome = LibRateAuction.SETTLE_OPENED;
+                outcomes[n].loanId = abi.decode(ret, (uint256));
+            } else if (_bidAtFault(ret, s.auctionBids[bidId].bidder)) {
                 // Its turn is spent: the borrowing gives up the place it kept
                 // for this loan, and the bid's money may be released.
                 s.auctionBids[bidId].state = LibRateAuction.BID_SKIPPED;
                 ++a.bidsSkipped;
-                emit RateAuctionBidSkipped(auctionId, bidId, reason);
+                outcomes[n].outcome = LibRateAuction.SETTLE_SKIPPED;
+                outcomes[n].reason = ret;
+                emit RateAuctionBidSkipped(auctionId, bidId, ret);
+            } else {
+                // Shared: the cursor goes back to this bid, no turn is spent.
+                a.settleNext = uint64(bidId);
+                outcomes[n].outcome = LibRateAuction.SETTLE_WAITING;
+                outcomes[n].reason = ret;
+                emit RateAuctionSettleWaiting(auctionId, bidId, ret);
+                ++n;
+                break;
             }
+        }
+        // slither-disable-next-line assembly
+        assembly ("memory-safe") {
+            mstore(outcomes, n)
         }
         if (!a.settleDone) _nextFilledBid(s, a, auctionId, false);
         done = a.settleDone;
         if (done) {
             emit RateAuctionSettleFinished(auctionId, a.loansOpened, a.bidsSkipped);
         }
+    }
+
+    /// @dev Whether a refusal is the bid's own (AUC-063a): one of the
+    ///      refusals that name a wallet, naming the bidder. Every other
+    ///      refusal, including those naming the borrower and any not listed
+    ///      here, is shared, so a bid is never skipped for a reason that is
+    ///      not its own.
+    function _bidAtFault(bytes memory ret, address bidder) private pure returns (bool) {
+        if (ret.length < 36) return false;
+        bytes4 sel = bytes4(ret);
+        if (
+            sel != bytes4(keccak256("SanctionedAddress(address)")) && sel != LibTerms.TermsNotAccepted.selector
+                && sel != LibRiskAccess.RiskTierTooLow.selector
+                && sel != LibRiskAccess.IlliquidPairNotConsented.selector
+                && sel != LibRiskAccess.MidTierPairNotAcknowledged.selector
+                && sel != LibEncumbrance.LendingBalanceInsufficient.selector
+                && sel != LibLendingBalance.LendingSlotLimitReached.selector
+                && sel != LibLendingBalance.LendingClosingDayLimitReached.selector
+        ) return false;
+        uint256 who;
+        // The first argument, the wallet the refusal names.
+        assembly ("memory-safe") {
+            who := mload(add(ret, 36))
+        }
+        return who == uint256(uint160(bidder));
     }
 
     /// @dev The next filled bid in the close's order, taken (the cursor moves

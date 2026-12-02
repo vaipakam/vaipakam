@@ -762,7 +762,7 @@ contract RateAuctionTest is SetupTest {
 
     /// The next `count` filled bids in the close's order.
     function _settleNext(uint256 id, uint256 count) internal returns (uint256 opened) {
-        (opened,) = _settle().settleRateAuction(id, count);
+        (opened,,) = _settle().settleRateAuction(id, count);
     }
 
     function _loan(uint256 loanId) internal view returns (LibVaipakam.Loan memory) {
@@ -781,7 +781,7 @@ contract RateAuctionTest is SetupTest {
         _settle().closeRateAuction(id);
         assertEq(_view(id).auction.loansToFill, 2, "two loans to fill");
         uint256 before = _vaultBal(taker, mockERC20);
-        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        (uint256 opened, bool done,) = _settle().settleRateAuction(id, 2);
         assertEq(opened, 2, "both open");
         assertTrue(done, "every filled bid had its turn");
 
@@ -841,11 +841,20 @@ contract RateAuctionTest is SetupTest {
         vm.prank(owner);
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(bidderA, true);
-        vm.expectEmit(true, true, false, false, address(diamond));
-        emit RateAuctionSettleFacet.RateAuctionBidSkipped(id, cheap, "");
-        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        bytes memory reason = abi.encodeWithSignature("SanctionedAddress(address)", bidderA);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit RateAuctionSettleFacet.RateAuctionBidSkipped(id, cheap, reason);
+        (uint256 opened, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) =
+            _settle().settleRateAuction(id, 2);
         assertEq(opened, 1, "the next bid still opens");
         assertTrue(done);
+        assertEq(out.length, 2);
+        assertEq(out[0].bidId, cheap);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_SKIPPED, "the bidder's own refusal");
+        assertEq(out[0].reason, reason, "the reason the event states");
+        assertEq(out[1].bidId, dear);
+        assertEq(out[1].outcome, LibRateAuction.SETTLE_OPENED);
+        assertEq(out[1].loanId, RateAuctionFacet(address(diamond)).getAuctionBid(dear).loanId);
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(cheap).state, LibRateAuction.BID_SKIPPED);
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(dear).state, LibRateAuction.BID_LOAN_OPENED);
         assertEq(_view(id).auction.bidsSkipped, 1);
@@ -857,20 +866,84 @@ contract RateAuctionTest is SetupTest {
         assertEq(left, COLL - 4_000 ether * COLL / WANT, "the collateral no loan took");
     }
 
-    /// AUC-060: one call takes at most the governed batch (default 3); the
-    /// caller names how many, never which, and the next call goes on.
+    /// AUC-063a: a shared refusal (the pair's price) spends no turn: the
+    /// settle reports the bid waiting, stops, and opens it once the price
+    /// is back; the bids behind it keep their order.
+    function test_settle_sharedRefusalWaitsAndResumes() public {
+        uint256 id = _open(_req());
+        uint256 cheap = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 4_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        bytes memory fault = abi.encodeWithSignature("PriceNotOk(address)", mockCollateralERC20);
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(NumeraireValueFacet.getNumeraireValue.selector), fault
+        );
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit RateAuctionSettleFacet.RateAuctionSettleWaiting(id, cheap, fault);
+        (uint256 opened, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) =
+            _settle().settleRateAuction(id, 2);
+        assertEq(opened, 0);
+        assertFalse(done);
+        assertEq(out.length, 1, "the call stops at the waiting bid");
+        assertEq(out[0].bidId, cheap);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_WAITING);
+        assertEq(out[0].reason, fault, "the reason the event states");
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(cheap).state, LibRateAuction.BID_STANDING);
+        assertEq(_view(id).auction.bidsSkipped, 0, "no turn spent");
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.AuctionBidNotReleasable.selector, cheap));
+        _settle().releaseAuctionBid(cheap);
+        vm.clearMockedCalls();
+        (opened, done, out) = _settle().settleRateAuction(id, 2);
+        assertEq(opened, 2, "the same bid, then the next");
+        assertTrue(done);
+        assertEq(out[0].bidId, cheap);
+        assertEq(out[1].bidId, dear);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(cheap).state, LibRateAuction.BID_LOAN_OPENED);
+    }
+
+    /// AUC-063a: a refusal naming the borrower is shared, not the bid's own:
+    /// the bid waits, and at the end time the rest lapses and every held
+    /// amount comes back.
+    function test_settle_waitingUntilEndReleasesEverything() public {
+        uint256 id = _open(_req());
+        uint256 cheap = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 4_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(taker, true);
+        (, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) = _settle().settleRateAuction(id, 2);
+        assertFalse(done);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_WAITING, "the borrower's refusal is shared");
+        assertEq(out[0].reason, abi.encodeWithSignature("SanctionedAddress(address)", taker));
+        vm.warp(_view(id).endAt);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotSettleable.selector, id));
+        _settleNext(id, 1);
+        assertEq(_settle().releaseAuctionBid(cheap), 6_000 ether);
+        assertEq(_settle().releaseAuctionBid(dear), 4_000 ether);
+        assertEq(_settle().releaseRateAuctionCollateral(id), COLL);
+        assertEq(_held(bidderA, mockERC20) + _held(bidderB, mockERC20), 0);
+        assertEq(_held(taker, mockCollateralERC20), 0, "nothing left held");
+    }
+
+    /// AUC-060, AUC-056a: one call takes at most the governed batch (1 to 2,
+    /// default 2); the caller names how many, never which, may take fewer,
+    /// and the next call goes on.
     function test_settle_batchBoundAndOrder() public {
         (uint8 batch, uint8 lo, uint8 hi) = _settle().getRateAuctionSettleBatch();
-        assertEq(batch, 3);
+        assertEq(batch, 2);
         assertEq(lo, 1);
-        assertEq(hi, 8);
+        assertEq(hi, 2);
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("rateAuctionSettleBatch"), 9, 1, 8
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("rateAuctionSettleBatch"), 3, 1, 2
             )
         );
-        _settle().setRateAuctionSettleBatch(9);
+        _settle().setRateAuctionSettleBatch(3);
         vm.prank(bidderA);
         vm.expectRevert();
         _settle().setRateAuctionSettleBatch(2);
@@ -882,20 +955,27 @@ contract RateAuctionTest is SetupTest {
         uint256 b4 = _bid(bidderA, id, 2_500 ether, 850);
         vm.warp(_view(id).auction.closeAt);
         _settle().closeRateAuction(id);
-        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 3, 4));
-        _settle().settleRateAuction(id, 4);
-        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 3, 0));
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 2, 3));
+        _settle().settleRateAuction(id, 3);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleBatchTooLarge.selector, 2, 0));
         _settle().settleRateAuction(id, 0);
-        (uint256 opened, bool done) = _settle().settleRateAuction(id, 2);
+        (uint256 opened, bool done,) = _settle().settleRateAuction(id, 2);
         assertEq(opened, 2);
         assertFalse(done);
         // Lowest rate first, then each step earliest first.
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b2).state, LibRateAuction.BID_LOAN_OPENED);
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b4).state, LibRateAuction.BID_LOAN_OPENED);
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b1).state, LibRateAuction.BID_STANDING);
-        (opened, done) = _settle().settleRateAuction(id, 3);
-        assertEq(opened, 2);
+        // A call for fewer than the bound.
+        (opened, done,) = _settle().settleRateAuction(id, 1);
+        assertEq(opened, 1);
+        assertFalse(done);
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b1).state, LibRateAuction.BID_LOAN_OPENED);
+        RateAuctionSettleFacet.SettleOutcome[] memory out;
+        (opened, done, out) = _settle().settleRateAuction(id, 2);
+        assertEq(opened, 1);
         assertTrue(done);
+        assertEq(out.length, 1, "only the turns taken are reported");
         assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(b3).state, LibRateAuction.BID_LOAN_OPENED);
     }
 
@@ -1094,16 +1174,14 @@ contract RateAuctionTest is SetupTest {
 
     /// AUC-056a: settle gas for 1, 3 and 8 loans (8 is the largest auction
     /// the cap allows: at a cap of 16 the smallest bid is 12.5%).
-    function test_gas_settleOneThreeEight() public {
+    function test_gas_settleOneAndTwo() public {
         vm.prank(owner);
         BorrowingFacet(address(diamond)).setBorrowingConfig(16);
         vm.prank(owner);
-        _settle().setRateAuctionSettleBatch(8);
-        vm.prank(owner);
         RateAuctionFacet(address(diamond)).setRateAuctionSettings(1_000, 100, 72 hours, 6 hours, 1_000, 3);
-        uint256[3] memory sizes = [uint256(1), 3, 8];
-        string[3] memory labels = ["settleRateAuction, 1 loan", "settleRateAuction, 3 loans", "settleRateAuction, 8 loans"];
-        for (uint256 k; k < 3; ++k) {
+        uint256[2] memory sizes = [uint256(1), 2];
+        string[2] memory labels = ["settleRateAuction, 1 loan", "settleRateAuction, 2 loans"];
+        for (uint256 k; k < 2; ++k) {
             uint256 n = sizes[k];
             RateAuctionFacet.OpenRequest memory r = _req();
             r.amountWanted = n * (WANT / 8);
@@ -1117,7 +1195,7 @@ contract RateAuctionTest is SetupTest {
             vm.warp(_view(id).auction.closeAt);
             _settle().closeRateAuction(id);
             uint256 g = gasleft();
-            (uint256 opened,) = _settle().settleRateAuction(id, n);
+            (uint256 opened,,) = _settle().settleRateAuction(id, n);
             emit log_named_uint(labels[k], g - gasleft());
             assertEq(opened, n);
         }
