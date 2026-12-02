@@ -296,10 +296,14 @@ describe('listing on the offer book', () => {
     expect(bookAnswer(429, { error: 'rate-limited' }, sign.orderHash)).toMatchObject({ kind: 'unknown' });
     expect(bookAnswer(408, { error: 'timeout' }, sign.orderHash)).toMatchObject({ kind: 'unknown' });
     expect(bookAnswer(400, { error: 'bad-signature' }, sign.orderHash)).toEqual({ kind: 'refused', code: 'bad-signature' });
+    // An account not set up on the network is a refusal; a chain check that could not run is not an answer.
+    expect(bookAnswer(409, { error: 'account-not-deployed' }, sign.orderHash)).toEqual({ kind: 'refused', code: 'account-not-deployed' });
+    expect(bookAnswer(503, { error: 'signature-check-unavailable' }, sign.orderHash)).toMatchObject({ kind: 'unknown', reason: expect.stringContaining('could not check the signature') });
   });
 
   it('names the refusals the book shares with the chain, and quotes any other', () => {
     expect(refusalSentence('bad-signature', copy)).toBe('signNew.refusedSignature');
+    expect(refusalSentence('account-not-deployed', copy)).toBe('signNew.refusedNotSetUp');
     expect(refusalSentence('order-consumed', copy)).toBe('signNew.refusedUsed');
     expect(refusalSentence('expired', copy)).toBe('signNew.refusedLapsed');
     expect(refusalSentence('ranged-collateral-ratio', copy)).toBe('signNew.refusedCode(ranged-collateral-ratio)');

@@ -4230,6 +4230,7 @@ export const copy = {
     alreadyListed: A('The offer book already listed this order. Nothing has moved. It shows under Your signed orders, where a cancel on the chain stops it.'),
     orderHash: B('Order {{hash}}.'),
     refusedSignature: A('The offer book could not match the signature to your wallet, so it listed nothing.'),
+    refusedNotSetUp: A('This account is not set up on this network yet, so the offer book listed nothing. Set it up first: an account wallet usually does this with its first transaction on this network, and a passkey account by finding it with the passkey here. Then sign the order again.'),
     refusedUsed: A('The chain already holds this order as used or cancelled, so the offer book listed nothing.'),
     refusedLapsed: A('The offer book holds this order as already lapsed, so it listed nothing.'),
     refusedCancelFloor: A('This order falls under a cancel-all you made earlier, so it was cancelled before it could be listed. Edit the ticket and sign again.'),
