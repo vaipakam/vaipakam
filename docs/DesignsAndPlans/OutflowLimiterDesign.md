@@ -103,10 +103,23 @@ deliberately minimal and not upgradeable, so neither is the Default (Q1).
 **Caps and the brake are token buckets, as in the CCIP pools.** Each keeps
 `tokens`, `lastUpdated`, `capacity` and `rate`; it refills by `rate × elapsed`
 up to `capacity`; a movement passes only if its amount is at most `tokens`, and
-is debited. Units are the asset's base units, so no bucket needs a price or an
-oracle. The vault and the Diamond each keep, independently, one bucket per vault
-per ERC-20 and one NFT count bucket per vault (one unit per token id). The brake
-keeps one bucket per asset protocol-wide, in the Diamond only.
+is debited. The vault and the Diamond each keep, independently, one bucket per
+vault per ERC-20 and one NFT count bucket per vault (one unit per token id). The
+brake keeps one bucket per asset protocol-wide, in the Diamond only.
+
+**An ERC-20 bucket is kept in the unit of account (design ruling 2026-12-02;
+see section 9).** `tokens`, `capacity` and `rate` are values, not token
+amounts. A movement is valued once, with the price guard's Ok price at that
+moment, rounded up; that one value is checked against the delay meter and
+against each bucket, and is what each bucket is debited. For a release in
+parts, the room left in the tightest bucket is converted back to a token amount
+at the same price, rounded down, and the row keeps the rest. A price not
+answered Ok makes the movement wait, as the meter already requires; the escape
+withdrawal, which may run without a price, empties the buckets it touches as it
+saturates the meter. An ERC-20 with no price has no value bucket. Where
+governance sets the optional unit entry for an asset, that is one more bucket
+in the asset's base units, which needs no price and binds beside the value
+buckets. The NFT bucket counts ids and needs no price.
 
 **The delay meter is a strict rolling 24 hours, not a bucket.** A $1000 bucket
 can pass up to twice that within some 24-hour span, against the owner's wording.
