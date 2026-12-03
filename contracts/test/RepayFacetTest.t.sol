@@ -653,6 +653,82 @@ contract RepayFacetTest is Test {
         RepayFacet(address(diamond)).repayPartial(1, 1000);
     }
 
+    // ─── #3299 — the partial repayment preview reads the entry's own rule ───
+
+    /// @dev The preview's refusal is the exact revert the entry raises.
+    function _assertPreviewRefusalMatches(uint256 loanId, uint256 amount, bytes memory expected) internal {
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, amount);
+        assertEq(p.refusal, expected, "preview names the entry's refusal");
+        assertEq(p.payerTotal, 0, "no figures on a refusal");
+        vm.prank(borrower);
+        vm.expectRevert(expected);
+        RepayFacet(address(diamond)).repayPartial(loanId, amount);
+    }
+
+    function test_3299_previewRefusalsMatchEntry() public {
+        helperOfferLoan();
+        _assertPreviewRefusalMatches(1, 0, abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector));
+        _assertPreviewRefusalMatches(
+            1, 1000, abi.encodeWithSelector(RepayFacet.PartialWouldRetireFullPrincipal.selector)
+        );
+        _assertPreviewRefusalMatches(2, 31, abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector));
+        vm.warp(block.timestamp + 30 days + 3 days + 1);
+        _assertPreviewRefusalMatches(1, 500, abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector));
+    }
+
+    function test_3299_previewRefusesWithoutLenderConsent() public {
+        helperOfferLoan();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(1);
+        loan.allowsPartialRepay = false;
+        TestMutatorFacet(address(diamond)).setLoan(1, loan);
+        _assertPreviewRefusalMatches(1, 500, abi.encodeWithSelector(RepayFacet.PartialRepayNotAllowed.selector));
+    }
+
+    /// @dev The preview's payer total is what leaves the payer, and its
+    ///      remaining principal is what the loan then holds; past the due date
+    ///      the late fee is in the charge.
+    function test_3299_previewFiguresMatchPayment() public {
+        helperOfferLoan();
+        // Past the due date, inside the grace period: interest and a late fee.
+        vm.warp(block.timestamp + 30 days + 1 days);
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(1, 400);
+        assertEq(p.refusal.length, 0, "goes ahead");
+        assertGt(p.lateFee, 0, "late fee past the due date");
+        assertGe(p.interestCharged, p.lateFee, "late fee is part of the charge");
+        assertEq(p.payerTotal, 400 + p.interestCharged, "payer pays the part plus the charge");
+        assertEq(p.treasuryShare + p.lenderShare, p.interestCharged, "split adds up");
+        assertEq(p.remainingAfter, 600, "principal left");
+
+        address asset = LoanFacet(address(diamond)).getLoanDetails(1).principalAsset;
+        uint256 before = IERC20(asset).balanceOf(borrower);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),
+            abi.encode(uint256(2e18))
+        );
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(1, 400);
+        vm.clearMockedCalls();
+        assertEq(before - IERC20(asset).balanceOf(borrower), p.payerTotal, "preview total = what left the payer");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(1).principal, p.remainingAfter, "remaining principal");
+    }
+
+    function test_3299_previewRentalDays() public {
+        helperOfferLoan();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3);
+        assertEq(p.refusal.length, 0, "goes ahead");
+        assertEq(p.interestCharged, loan.principal * 3, "three days' fee");
+        assertEq(p.payerTotal, loan.principal * 3, "drawn from the prepaid amount");
+        assertEq(p.remainingAfter, 27, "days left");
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(2, 3);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(2).prepayAmount, loan.prepayAmount - p.payerTotal);
+    }
+
     /// @dev #921 item 3 — one wei below full principal is still a valid partial
     ///      (guards against an off-by-one that would block legitimate partials).
     function testRepayPartialAllowsOneWeiBelowPrincipal() public {

@@ -290,4 +290,18 @@ contract ClaimViewFacet {
             o.principal, o.interest, o.lateFee, o.lenderProceeds, o.recordedAt, false, o.matcherFee, o.principalUnpaid
         );
     }
+
+    /// @notice The party a loan side's frozen payout was recorded for (#3340),
+    ///         or zero when that side has none.
+    /// @dev    Written by `LibSanctionedLock.recordFrozenClaimant` when a
+    ///         payout to a flagged party is frozen. While it is set, that
+    ///         side's claim is released only once the RECORDED party reads
+    ///         clean, whoever holds the position then, so a position bought by
+    ///         a clean wallet can still be frozen for an earlier holder.
+    /// @param  loanId     The loan.
+    /// @param  lenderSide True for the lender side, false for the borrower side.
+    function getFrozenClaimant(uint256 loanId, bool lenderSide) external view returns (address) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return lenderSide ? s.sanctionsLockedLenderClaimant[loanId] : s.sanctionsLockedBorrowerClaimant[loanId];
+    }
 }

@@ -37,6 +37,7 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
+import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
 
 
 /**
@@ -729,32 +730,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // renter's own prepaid amount, so only the renter settles it.
         if (loan.assetType == LibVaipakam.AssetType.ERC20) LibAuth.requireRepaymentPayer(loan, msg.sender);
         else LibAuth.requireBorrower(loan);
-        if (loan.status != LibVaipakam.LoanStatus.Active)
-            revert InvalidLoanStatus();
-        // Lender-opt-in gate. The flag was snapshotted onto the loan
-        // at init from `Offer.allowsPartialRepay` — see
-        // {LibVaipakam.Offer.allowsPartialRepay} for the consent
-        // mechanism on each offer side. Default-false: a loan with
-        // no explicit opt-in cannot be partial-repaid.
-        if (!loan.allowsPartialRepay) revert PartialRepayNotAllowed();
-        if (partialAmount == 0) revert InsufficientPartialAmount();
-        // #956 (Codex #978) — the asset-level minimum-partial floor is denominated
-        // in ERC-20 principal units (`loan.principal * bps`). For an NFT rental
-        // `partialAmount` is a DAY count while `loan.principal` is the daily fee in
-        // token base units, so applying the floor there would compare days against
-        // token units and wrongly revert legitimate rental-day reductions. Scope
-        // the floor to ERC-20 loans; the NFT-rental path below has its own
-        // day-based validation. (SwapToRepayPartialFacet needs no such guard — its
-        // `partialPrincipal` is always a swapped token amount.)
-        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
-            uint256 minPartial = (loan.principal *
-                s.assetRiskParams[loan.principalAsset].minPartialBps) /
-                LibVaipakam.BASIS_POINTS;
-            if (partialAmount < minPartial) revert InsufficientPartialAmount();
-        }
-
-        uint256 graceEnd = LibLoanClock.graceEnd(loan);
-        if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();
+        // #3299 — the loan-level refusals (status, the lender's consent, the
+        // amount bounds, the grace end, the retire-in-full and rental bounds)
+        // are the one rule in {LibPartialRepay}, which `previewPartialRepay`
+        // reports, so the preview and this entry cannot disagree.
+        LibPartialRepay.revertFor(LibPartialRepay.refusal(loan, partialAmount));
 
         // Pass-2 A2 (#1190) — capture the PRE-partial health factor for the
         // monotonicity gate at the end. Only liquid-on-both-legs loans carry an
@@ -796,16 +776,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // #3779 — the segment's gross, kept for the one restart writer
             // below ({LibInterestLedger.restartAccrual}), which nets it the
             // same way.
-            uint256 segmentGross = LibEntitlement.accruedInterestToTime(loan, block.timestamp);
-            (accrued, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
-            // Past the due date, the late fee on the principal this payment
-            // retires, by the one late-fee rule: retiring the principal in
-            // parts owes what retiring it whole would. Booked as interest
-            // from here on (the treasury's ordinary share, seller claims
-            // first, the lender's yield-fee discount); the principal left
-            // keeps its own fee for its own repayment.
-            uint256 lateFee = LibVaipakam.lateFeeOnPrincipal(loan, partialAmount, block.timestamp);
-            accrued += lateFee;
+            // #3299 — the charge (segment accrual net of settled interest,
+            // plus the late fee past the due date) is {LibPartialRepay}'s, the
+            // figure `previewPartialRepay` reports.
+            (uint256 segmentGross, uint256 charged, uint256 lateFee) = LibPartialRepay.erc20Charge(loan, partialAmount);
+            accrued = charged;
             (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
                 loan,
                 accrued
@@ -828,15 +803,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                     treasuryShare = newTreasury;
                 }
             }
-
-            // #921 item 3 — reject a "partial" that would retire the FULL
-            // remaining principal (`>=`, not just overshoot). This path only
-            // decrements `loan.principal`; it runs no settlement / collateral
-            // release / NFT burn, so `partialAmount == loan.principal` would
-            // leave the loan Active at principal 0 (a zombie) until a separate
-            // `repayLoan`. Force full retirement through `repayLoan`.
-            if (partialAmount >= loan.principal)
-                revert PartialWouldRetireFullPrincipal();
 
             // #3629 — hold accrued + partial for the lender position: from the
             // payer into the STORED `loan.lender`'s vault, on the loan's held
@@ -894,17 +860,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // {LibPeriodicInterest.closeCoveredPeriods}).
             LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
         } else {
-            // NFT: Deduct for partialDays (partialAmount = days)
-            // Pass-2 D1 (#1188) — bound by REMAINING days, not the (now
-            // immutable) `durationDays` term. `durationDays` is the fixed
-            // maturity; remaining = term − days already consumed (tracked by
-            // `lastDeductTime`).
-            if (partialAmount > LibVaipakam.remainingRentalDays(loan))
-                revert InsufficientPartialAmount();
-
+            // NFT: deduct for `partialAmount` days; the day and prepay bounds
+            // were checked by {LibPartialRepay.refusal} above.
             accrued = loan.principal * partialAmount; // Daily fee * days
-
-            if (accrued > loan.prepayAmount) revert InsufficientPrepay();
 
             (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
                 loan,

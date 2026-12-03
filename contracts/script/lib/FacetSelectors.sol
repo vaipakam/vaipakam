@@ -261,7 +261,7 @@ library FacetSelectors {
         s[2] = SaleAdmissionFacet.getSaleListingBounds.selector;
     }
 
-    /// @notice Full external selector surface of {RepayPeriodicFacet} (4).
+    /// @notice Full external selector surface of {RepayPeriodicFacet} (7).
     ///
     /// @dev    #1503 item 28, now #1209 / #1808. This facet is here for the
     ///         same reason {riskPreview} is — not for its own sake, but because
@@ -276,7 +276,7 @@ library FacetSelectors {
     ///         Its selectors are UNCHANGED by that work; only its bytecode
     ///         moved. It is a plain Replace of the whole surface.
     function repayPeriodic() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         s[1] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         s[2] = RepayPeriodicFacet.previewPeriodicSettle.selector;
@@ -285,6 +285,8 @@ library FacetSelectors {
         s[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         // #3779 — the interest so far, from a wallet.
         s[5] = RepayPeriodicFacet.payInterest.selector;
+        // #3299 — the partial repayment preview.
+        s[6] = RepayPeriodicFacet.previewPartialRepay.selector;
     }
 
     /// @notice Full external selector surface of {EncumbranceMutateFacet} (21).
@@ -563,7 +565,7 @@ library FacetSelectors {
         s[2] = NotificationFeeFacet.getNotificationFeeConsent.selector;
     }
 
-    /// @notice Full external selector surface of {SaleExitVerdictFacet} (3).
+    /// @notice Full external selector surface of {SaleExitVerdictFacet} (4).
     ///
     /// @dev    #1841. The one classifier of a lender sale exit: the chooser's
     ///         view and the guard `EarlyWithdrawalFacet` and
@@ -577,10 +579,12 @@ library FacetSelectors {
     ///         (`getSaleExitVerdictFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function saleExitVerdict() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = SaleExitVerdictFacet.saleExitVerdict.selector;
         s[1] = SaleExitVerdictFacet.requireSaleExitOpen.selector;
         s[2] = SaleExitVerdictFacet.requireSaleAdmission.selector;
+        // #3308 — the loan's linked sale listing.
+        s[3] = SaleExitVerdictFacet.getLoanSaleOffer.selector;
     }
 
     /// @notice Full external selector surface of {SellerClaimFacet} (7).

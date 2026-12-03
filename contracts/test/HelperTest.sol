@@ -1295,13 +1295,14 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         selectors[1] = RepayPeriodicFacet.previewPeriodicSettle.selector;
         selectors[2] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         selectors[3] = RepayPeriodicFacet.settlePeriodicInterest.selector;
         selectors[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         selectors[5] = RepayPeriodicFacet.payInterest.selector;
+        selectors[6] = RepayPeriodicFacet.previewPartialRepay.selector; // #3299
     }
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
@@ -1525,7 +1526,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](27);
+        selectors = new bytes4[](29);
         selectors[0] = RiskAccessFacet.setVaultRiskTier.selector;
         selectors[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         selectors[2] = RiskAccessFacet.commitRiskTermsBump.selector; // #730 r5
@@ -1553,6 +1554,8 @@ contract HelperTest {
         selectors[24] = RiskAccessFacet.setVaultRiskTierChecked.selector; // #1522
         selectors[25] = RiskAccessFacet.getRiskTierMutationNonce.selector; // #1522
         selectors[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
+        selectors[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
+        selectors[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
     }
 
     /// @dev #1104 — preview cluster + cross-facet gate asserts split into

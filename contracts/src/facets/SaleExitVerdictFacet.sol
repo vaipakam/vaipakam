@@ -141,6 +141,14 @@ contract SaleExitVerdictFacet {
         LibSaleSolvency.assertSaleSolvent(loanId);
     }
 
+    /// @notice The lender sale listing linked to `loanId` (#3308), or 0 when
+    ///         none. While one is linked the loan's collateral cannot be
+    ///         withdrawn (`SaleListingActive`) and the listing route refuses a
+    ///         second listing; this is the mapping both checks read.
+    function getLoanSaleOffer(uint256 loanId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().loanToSaleOfferId[loanId];
+    }
+
     function _classify(uint256 loanId, address caller, SaleRoute route, bool stopAtFirst)
         private
         view

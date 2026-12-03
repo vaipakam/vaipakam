@@ -17,13 +17,14 @@ library LibTestClaimViewCut {
     /// @notice ClaimViewFacet's routed surface; mirrors
     ///         `DeployDiamond._getClaimViewSelectors`.
     function selectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = ClaimViewFacet.getClaimableAmount.selector;
         s[1] = ClaimViewFacet.getClaimable.selector;
         s[2] = ClaimViewFacet.getFallbackSnapshot.selector;
         s[3] = ClaimViewFacet.getBorrowerSurplusClaim.selector;
         s[4] = ClaimViewFacet.getOwedAtDefault.selector;
         s[5] = ClaimViewFacet.getOwedAtInternalMatch.selector;
+        s[6] = ClaimViewFacet.getFrozenClaimant.selector; // #3340
     }
 
     /// @notice `cuts` with the claim reads appended.

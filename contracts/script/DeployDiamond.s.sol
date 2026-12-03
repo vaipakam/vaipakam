@@ -2748,7 +2748,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         s[1] = RepayPeriodicFacet.previewPeriodicSettle.selector;
         s[2] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
@@ -2757,6 +2757,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         // #3779 — the interest so far, from a wallet.
         s[5] = RepayPeriodicFacet.payInterest.selector;
+        // #3299 — the partial repayment preview.
+        s[6] = RepayPeriodicFacet.previewPartialRepay.selector;
     }
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
@@ -3061,7 +3063,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getRiskAccessFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](27);
+        s = new bytes4[](29);
         s[0] = RiskAccessFacet.setVaultRiskTier.selector;
         s[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         // #730 r5 — terms changes are a commit-reveal (commit+reveal selectors),
@@ -3095,6 +3097,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[24] = RiskAccessFacet.setVaultRiskTierChecked.selector; // #1522 TOCTOU guard
         s[25] = RiskAccessFacet.getRiskTierMutationNonce.selector; // #1522 nonce view
         s[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
+        s[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
+        s[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
     }
 
     /// @dev #1104 — the read-only preview cluster + the two cross-facet gate
@@ -3451,13 +3455,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.
     function _getClaimViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = ClaimViewFacet.getClaimableAmount.selector;
         s[1] = ClaimViewFacet.getClaimable.selector;
         s[2] = ClaimViewFacet.getFallbackSnapshot.selector;
         s[3] = ClaimViewFacet.getBorrowerSurplusClaim.selector;
         s[4] = ClaimViewFacet.getOwedAtDefault.selector; // #2374
         s[5] = ClaimViewFacet.getOwedAtInternalMatch.selector; // #2427
+        // #3340 — the party a side's frozen payout was recorded for.
+        s[6] = ClaimViewFacet.getFrozenClaimant.selector;
     }
 
     function _getAddCollateralSelectors() internal pure returns (bytes4[] memory s) {
