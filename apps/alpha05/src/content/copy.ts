@@ -1091,11 +1091,11 @@ export const copy = {
     checking: B('Checking whether this wallet has accepted the Terms on {{chain}}…'),
     unreadable: A('Whether this wallet has accepted the Terms on {{chain}} could not be read ({{reason}}). Nothing of your wallet is shown until it can be.'),
     locked: A(
-      'This wallet has not accepted the Terms of Service version {{version}} on {{chain}}, so the app shows nothing of it yet. Without accepting, you can still repay, close, add collateral, claim, withdraw and cancel what you already have.',
+      'This wallet has not accepted the Terms of Service version {{version}} on {{chain}}, so the app shows nothing of it yet. Without accepting, you can still deposit, repay, close, add collateral, claim, withdraw, cancel what you already have and change your account safety settings.',
     ),
     exitsOnly: B('Only close out what I have'),
     exits: A(
-      'This wallet has not accepted the Terms of Service version {{version}} on {{chain}}. It can repay, close, add collateral, claim, withdraw and cancel here, and take on nothing new.',
+      'This wallet has not accepted the Terms of Service version {{version}} on {{chain}}. It can deposit, repay, close, add collateral, claim, withdraw, cancel and change its account safety settings here, and take on nothing new.',
     ),
     acceptNow: B('Accept the Terms'),
     updated: B('The Terms on {{chain}} were updated to version {{version}}. Your acceptance still counts; accepting the update is optional.'),
@@ -2615,7 +2615,6 @@ export const copy = {
     deposit: B('Deposit VPFI'),
     withdraw: B('Withdraw VPFI'),
     depositTitle: B('Deposit VPFI into your vault'),
-    asker: B('Depositing VPFI'),
     paused: A('The protocol is paused, so VPFI cannot be deposited until it resumes.'),
     flagged: A('This wallet is flagged by the sanctions screen, so it cannot deposit VPFI or withdraw it.'),
     closedNoVault: B('Nothing to withdraw: you have no vault on this network yet.'),
@@ -3637,7 +3636,7 @@ export const copy = {
     legalDueVersion: A('Version {{version}} comes into force on {{chain}} on {{date}}. Accept it before then, or new actions there stop until you do.'),
     legalDueMinimum: A('From {{date}}, only acceptances of version {{version}} or later count on {{chain}}. Accept the latest version before then, or new actions there stop until you do.'),
     legalNeeded: B('Version {{version}} is in force on {{chain}} (fingerprint {{fingerprint}}); you have not accepted it.'),
-    legalNeededWhen: B('You are asked at the first action that needs it. Repaying, claiming and withdrawing never do.'),
+    legalNeededWhen: B('Asked at the first action that needs it. Depositing, repaying, claiming, withdrawing and safety settings never are.'),
     legalStale: B('The last refresh failed ({{reason}}), so this is the last answer read.'),
     feesTitle: B('Fee discounts'),
     alertsTitle: B('Alerts'),
@@ -4763,7 +4762,6 @@ export const copy = {
   },
   vaultDeposit: {
     open: B('Deposit'),
-    asker: B('Depositing into your vault'),
     lead: B('Move a token or NFT from your wallet into your own vault. It stays yours.'),
     formTitle: B('Deposit into your vault'),
     pickAsset: B('What to deposit'),
@@ -4815,9 +4813,6 @@ export const copy = {
     afterUnread: A(
       'Whether protected mode is on for your account could not be read. If it is, withdrawing this later waits out the account’s delay, and nothing can leave while the account is locked.',
     ),
-    termsNewer: A('A Terms version you have not accepted is now in force, so nothing was sent. Accept it first, then review the deposit again.'),
-    termsDue: A('A Terms version you have not accepted is now in force for this wallet. Accept it before depositing.'),
-    termsAccept: B('Read and accept the Terms'),
     afterExact: A('The protocol pulls exactly this amount and refuses a token that does not arrive in full, such as one that charges a fee on transfer.'),
     afterCreate: B('You have no vault yet, so this deposit creates it first.'),
     noScreening: A('No token-safety screening runs on this network: the protocol takes any token, so check the contract yourself.'),
