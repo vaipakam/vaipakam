@@ -1231,6 +1231,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 treasuryPrincipalDue: tpd,
                 active: active,
                 retryAttempted: retried,
+                rateNum: 0,
+                rateDen: 0,
                 lenderBonusDue: 0
             })
         );
@@ -1282,6 +1284,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 treasuryPrincipalDue: 0,
                 active: true,
                 retryAttempted: false,
+                rateNum: 0,
+                rateDen: 0,
                 lenderBonusDue: 0
             })
         );

@@ -708,7 +708,7 @@ export function matchInterestOf(tx: TxScope): bigint | null {
 }
 
 /** The events that state a sale of a loan's lender position. */
-const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver']);
+const LENDER_SALES = new Set(['LoanSaleCompleted', 'LoanSold', 'InstantTakenOver', 'LoanSoldToSlot']);
 
 /**
  * Every event kind `parkedReleaseAtSale` reads besides the seller-claim
@@ -1499,6 +1499,101 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     legs: [{ party: { arg: 'incomingLender' }, direction: 'out', kind: 'Lender position bought', side: 'lender' }],
   },
+  // A lender position sold to a buying slot at its price (#3667 Part B). The
+  // figure is what reached the seller's vault, measured; the buyer's slot paid
+  // the price, which a token with a transfer fee can make larger, and the
+  // event does not state it. The seller's earned interest is paid later, and
+  // stated then, by SellerInterestPaid.
+  {
+    id: 'LoanSoldToSlot.pricePaid',
+    event: 'LoanSoldToSlot',
+    amount: { arg: 'pricePaid' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'seller' }, direction: 'in', kind: 'Lender position sold', side: 'lender' }],
+  },
+  {
+    id: 'LoanSoldToSlot.buyerPaid',
+    event: 'LoanSoldToSlot',
+    amount: { unstated: 'A sale to a buying slot states what the seller received, not what the buyer paid.' },
+    asset: { loan: 'principal' },
+    legs: [{ party: { arg: 'buyer' }, direction: 'out', kind: 'Lender position bought', side: 'lender' }],
+  },
+
+  // An advance against a lender position (#3760). The slot owner's lending
+  // balance pays the whole advance: the initiation fee to the treasury and
+  // the rest to the position holder's vault, measured there. The holder's row
+  // is gross, with the fee as its fee cell, like every other receipt.
+  {
+    id: 'AdvanceTaken.amount',
+    event: 'AdvanceTaken',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { arg: 'slotOwner' }, direction: 'out', kind: 'Advance lent', side: null },
+      { party: { arg: 'holder' }, direction: 'in', kind: 'Advance received', side: 'lender', fee: { arg: 'fee' } },
+    ],
+    shortDelivery: { net: { diff: { from: 'amount', less: 'fee' } }, received: 'received' },
+  },
+  // While an advance is open, a payment that reaches the lender position pays
+  // the advance first. The payment's own row states all of it as the
+  // holder's receipt; the advance's part is set aside for the slot owner, so
+  // it leaves the holder's holdings here. It reaches the slot owner's vault
+  // later, stated by AdvancePaidOut.
+  {
+    id: 'AdvancePaidFromPosition.part',
+    event: 'AdvancePaidFromPosition',
+    amount: { sum: ['interestPart', 'principalPart'] },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { holder: 'lender' },
+        direction: 'out',
+        kind: 'Advance repaid from a loan payment',
+        side: 'lender',
+      },
+    ],
+  },
+  // The in-kind end of a loan with an advance open: the collateral handed to
+  // the lender side is stated in full as the holder's receipt; the part worth
+  // what the advance is owed is set aside for the slot owner.
+  {
+    id: 'AdvanceInKindSplit.toAdvance',
+    event: 'AdvanceInKindSplit',
+    amount: { arg: 'toAdvance' },
+    asset: { arg: 'collateralAsset' },
+    legs: [{ party: { holder: 'lender' }, direction: 'out', kind: 'Advance repaid in collateral', side: 'lender' }],
+  },
+  // The holder repays from their own vault. Where the slot owner is flagged
+  // the payment is set aside in the holder's vault instead, and that set-aside
+  // is stated by the AdvancePaidFromPosition of the same transaction.
+  {
+    id: 'AdvanceRepaidByHolder.paid',
+    event: 'AdvanceRepaidByHolder',
+    amount: { arg: 'paid' },
+    asset: { arg: 'asset' },
+    when: (_a, tx) => !sameTx(tx, 'AdvancePaidFromPosition'),
+    legs: [{ party: { arg: 'holder' }, direction: 'out', kind: 'Advance repaid', side: 'lender' }],
+  },
+  // What was set aside for the advance reaches the slot owner's vault, less
+  // the treasury's share of the interest in it, measured on arrival. The
+  // payer's side was stated when the money was set aside or repaid.
+  {
+    id: 'AdvancePaidOut.setAside',
+    event: 'AdvancePaidOut',
+    amount: { arg: 'setAside' },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { arg: 'slotOwner' },
+        direction: 'in',
+        kind: 'Advance repayment received',
+        side: null,
+        fee: { arg: 'treasuryCut' },
+      },
+    ],
+    shortDelivery: { net: { diff: { from: 'setAside', less: 'treasuryCut' } }, received: 'delivered' },
+  },
+
   {
     id: 'LoanSold.shortfallPaid',
     event: 'LoanSold',
@@ -2202,6 +2297,16 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LenderIntentPrioritySet: 'A setting; moves nothing.',
   LenderIntentRateTermsSet: 'A setting; moves nothing.',
   InstantSlotSet: 'A setting; moves nothing.',
+  AdvanceSlotSet: 'A setting; moves nothing.',
+  BuyingSlotSet: 'A setting; moves nothing.',
+  SaleInstructionSet: 'A consent setting; moves nothing.',
+  SaleInstructionCleared: 'A setting; moves nothing.',
+  TakeoverOfferPosted: 'An offer; moves nothing until accepted.',
+  AdvanceClosed: 'Records what the advance was left unpaid, not a payment; each payment to it is stated by its own event.',
+  AdvanceShortfallRaised: 'Records that a closed advance was left more unpaid after its final claim fell, not a payment; nothing moves to anyone.',
+  AdvancePayoutDeferred: 'A payout that did not run; the set-aside stays where it is, and its payout is stated by AdvancePaidOut when it runs.',
+  SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
+  SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',
   // Consents and settings.
   AutoLendConsentChanged: 'A consent; moves nothing.',
   AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',

@@ -214,11 +214,24 @@ contract FallbackPricedSplitTest is SetupTest {
     ///         says: the pair cannot be priced either way, so a distrusted
     ///         price on the other leg does not hold up the full-collateral
     ///         branch the missing price already calls for.
+    ///         "No price" is only {NoPriceFeed}, the guard's settings naming
+    ///         no source (#4003): a stale answer is a distrusted price, below.
     function test_missingPriceWins_overADistrustedOtherLeg() public {
         _seed();
         _priceRevertsWith(mockERC20, OracleFacet.OraclePriceDivergence.selector);
-        _priceRevertsWith(mockCollateralERC20, OracleFacet.StalePriceData.selector);
+        _priceRevertsWith(mockCollateralERC20, OracleFacet.NoPriceFeed.selector);
         _assertFullCollateralBranch();
+    }
+
+    /// @notice A stale answer is a DISTRUSTED price, never "no price"
+    ///         (#4003, PRC-040): the split refuses and waits rather than
+    ///         handing the lender the whole collateral, raising the stale
+    ///         read's own error.
+    function test_stalePrice_isDistrusted_refusesTheSplit() public {
+        _seed();
+        mockOraclePrice(mockERC20, PAR, 8);
+        _priceRevertsWith(mockCollateralERC20, OracleFacet.StalePriceData.selector);
+        _assertEntryRefusedWith(abi.encodeWithSelector(OracleFacet.StalePriceData.selector));
     }
 
     /// @dev The Diamond's own `getAssetPrice(asset)` reverts with `selector`,

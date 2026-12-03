@@ -5,7 +5,7 @@
 import type { CopyAccess } from '../copy/useCopy';
 import type { Receipt } from '../receipt/types';
 import { shortAddress } from '../ui/format';
-import { ACCOUNT_ACTIONS, actionsIn, type KeeperChange, type KeeperSettings } from './keepers';
+import { ACCOUNT_ACTIONS, actionsIn, retiredIn, type KeeperChange, type KeeperSettings } from './keepers';
 
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
@@ -17,10 +17,18 @@ export function keeperName(keeper: string, network: string | null, chain: string
     : shortAddress(keeper);
 }
 
-/** A mask's actions as one line. */
+/** A mask's actions as one line. A retired bit an older grant still holds
+ *  is named and marked as doing nothing, never left out. */
 export function actionsLine(mask: number, copy: Copy): string {
-  const list = actionsIn(mask);
-  return list.length === 0 ? copy.text('keepers.noActions') : list.map((a) => copy.text(a.key)).join(' · ');
+  const items = [...actionsIn(mask).map((a) => copy.text(a.key)), ...retiredIn(mask).map((a) => copy.format('keepers.retiredItem', { name: copy.text(a.key) }))];
+  return items.length === 0 ? copy.text('keepers.noActions') : items.join(' · ');
+}
+
+/** The retired actions a mask holds, as one list for a sentence; null when
+ *  it holds none. */
+export function retiredList(mask: number, copy: Copy): string | null {
+  const list = retiredIn(mask);
+  return list.length === 0 ? null : list.map((a) => copy.text(a.key)).join(', ');
 }
 
 const TITLES = { accessOn: 'keepers.titleAccessOn', accessOff: 'keepers.titleAccessOff', approve: 'keepers.titleApprove', actions: 'keepers.titleActions', revoke: 'keepers.titleRevoke' } as const;
@@ -54,6 +62,8 @@ export function keeperReceipt(c: KeeperChange, s: KeeperSettings, copy: Copy, op
           moves,
         ];
   const consequences = [text('keepers.inertAlone'), text('keepers.neverFunds')];
+  const cleared = c.kind === 'actions' ? retiredList(held & ~c.actions, copy) : null;
+  if (cleared !== null) consequences.push(format('keepers.retiredCleared', { list: cleared }));
   if ((c.actions & ACCOUNT_ACTIONS & ~(c.kind === 'actions' ? held : 0)) !== 0) consequences.push(text('keepers.accountWideNote'));
   if (!s.access) consequences.push(text('keepers.accessOffNote'));
   return { title: text(c.kind === 'approve' ? TITLES.approve : TITLES.actions), rows, consequences, prompts: 1, readAt: opts.readAt };

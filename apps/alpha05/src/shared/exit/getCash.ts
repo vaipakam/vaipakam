@@ -25,6 +25,7 @@ import {
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
   InstantTakeoverFacetABI,
+  LenderCashOutFacetABI,
   LoanFacetABI,
   MarketLedgerFacetABI,
   SaleAdmissionFacetABI,
@@ -43,6 +44,8 @@ type Hex = `0x${string}`;
 
 export const SALE_VERDICT = SaleExitVerdictFacetABI as Abi;
 export const TAKEOVER = InstantTakeoverFacetABI as Abi;
+/** The slot routes' previews live on the cash-out door's facet. */
+const TAKEOVER_PREVIEW = LenderCashOutFacetABI as Abi;
 export const DIRECT_SALE = EarlyWithdrawalDirectFacetABI as Abi;
 export const LISTING = EarlyWithdrawalFacetABI as Abi;
 const LEDGER = MarketLedgerFacetABI as Abi;
@@ -166,7 +169,7 @@ export async function readHandoverReach(c: PublicClient, diamond: Hex, loan: Cas
 export async function previewTakeover(c: PublicClient, diamond: Hex, loanId: bigint, caller: Hex, incoming: Hex, slot: number) {
   const [accepted, refusal, principalPaid] = (await c.readContract({
     address: diamond,
-    abi: TAKEOVER,
+    abi: TAKEOVER_PREVIEW,
     functionName: 'previewTakeover',
     args: [loanId, caller, incoming, slot],
   })) as readonly [boolean, Hex, bigint];

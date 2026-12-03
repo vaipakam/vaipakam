@@ -637,7 +637,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         uint64 lendUntil = uint64(vm.getBlockTimestamp() + 30 days + SLACK);
         (uint256 loanId, address b) = _extendableIntentLoan(lendUntil);
         assertEq(
-            AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), lendUntil, "the view reports the bound"
+            AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), lendUntil, "the view reports the bound"
         );
 
         uint256 snap = vm.snapshotState();
@@ -662,7 +662,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         uint64 lendUntil = uint64(vm.getBlockTimestamp() + 30 days + SLACK);
         (uint256 loanId, address b) = _extendableIntentLoan(lendUntil);
         _setIntent(0, false);
-        assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no end date, no bound");
+        assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no end date, no bound");
         vm.warp(uint256(lendUntil) - 13 days);
         _extend(b, loanId, 30);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended past the old date");
@@ -671,7 +671,7 @@ contract LenderIntentLendUntilTest is SetupTest {
     /// @dev An intent with no lend-until time leaves extensions to the caps.
     function test_extend_noLendUntilUnbound() public {
         (uint256 loanId, address b) = _extendableIntentLoan(0);
-        assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no bound");
+        assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no bound");
         (uint64 opensAt,, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         vm.warp(opensAt);
         _extend(b, loanId, 60);
@@ -687,13 +687,13 @@ contract LenderIntentLendUntilTest is SetupTest {
         (uint256 loanId,) = _extendableIntentLoan(lendUntil);
         uint256 tok = LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId;
         LibTestPositionNFT.mockHolder(address(diamond), tok, makeAddr("positionBuyer"));
-        assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "a sold position is unbound");
+        assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "a sold position is unbound");
         vm.clearMockedCalls();
-        assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(loanId), lendUntil, "bound again once held");
+        assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), lendUntil, "bound again once held");
     }
 
     /// @dev A loan no intent made is never bound.
     function test_extend_nonIntentLoanUnbound() public {
-        assertEq(AutoLifecycleFacet(address(diamond)).getAutoExtendLendUntil(type(uint64).max), 0, "no origin");
+        assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(type(uint64).max), 0, "no origin");
     }
 }

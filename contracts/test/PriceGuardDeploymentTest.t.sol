@@ -7,6 +7,7 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
 /// @dev External entry so a refusal is a call that reverts.
 contract PriceGuardDeploymentHarness {
@@ -128,6 +129,6 @@ contract PriceGuardDeploymentTest is Test {
 
     function _code(string memory name) internal returns (address a) {
         a = makeAddr(name);
-        vm.etch(a, hex"00");
+        LibTestPriceGuard.etchShapeStub(a);
     }
 }

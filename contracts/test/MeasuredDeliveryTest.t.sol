@@ -296,7 +296,7 @@ contract MeasuredDeliveryTest is SetupTest {
     function test_HfLiquidation_SellsOnlyWhatArrived() public {
         _scaffold(true);
         _chargesFee(col, bVault);
-        vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector), abi.encode(true));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector), abi.encode(true));
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, LOAN),

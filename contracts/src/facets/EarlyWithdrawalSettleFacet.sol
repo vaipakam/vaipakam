@@ -8,8 +8,7 @@ import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
-import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -36,8 +35,7 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable.
  *
  *      Split off {EarlyWithdrawalFacet} in #3902, which had reached the
- *      EIP-170 ceiling. A pure move: `completeLoanSale` and
- *      `completeLoanSaleInternal` keep their selectors, and the
+ *      EIP-170 ceiling. A pure move: `completeLoanSaleInternal` keeps its selector, and the
  *      `LoanSaleCompleted` event and the two settlement-only errors are
  *      declared here byte-identical, so their topic hash and selectors are
  *      unchanged. The listing step, {EarlyWithdrawalFacet.createLoanSaleOffer},
@@ -46,8 +44,9 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  *
  *      `OfferAcceptFacet`'s auto-link block self-calls
  *      `completeLoanSaleInternal` after a buyer accepts the sale offer, so
- *      the sale completes in the accept's own transaction; `completeLoanSale`
- *      is the manual recovery entry. Refreshed together with
+ *      the sale completes in the accept's own transaction. That is the only
+ *      completion: #3790 K2 removed the external `completeLoanSale` recovery
+ *      entry and its keeper action. Refreshed together with
  *      {EarlyWithdrawalFacet}, {EarlyWithdrawalDirectFacet} and
  *      {SaleExitVerdictFacet} (the lender-exit family).
  */
@@ -69,39 +68,22 @@ contract EarlyWithdrawalSettleFacet is
     error SaleOfferNotAccepted();
 
     /**
-     * @notice Step 2: Completes a loan sale after the borrower-style offer has been accepted.
-     * @dev Normally invoked atomically from {OfferFacet.acceptOffer} in the
-     *      same transaction as acceptance — users do NOT click a separate
-     *      "Complete Sale" button under the happy path. This entry point is
-     *      retained as a manual recovery hook (e.g., for sales accepted
-     *      before auto-completion was introduced, or keeper-driven
-     *      retries). Callable by the current lender-NFT holder OR a
-     *      keeper with the COMPLETE_LOAN_SALE action bit and the
-     *      per-loan enable for this loan (lender-entitled action).
-     *      Verifies the linked sale offer was accepted, then:
-     *      - Principal: Already transferred from Noah to liam by acceptOffer() (no second transfer).
-     *      - Records the seller's earned-unpaid interest as a seller claim (#1209).
-     *      - Handles rate shortfall if applicable.
-     *      - Updates loan.lender to Noah on the live loan.
-     *      - Burns liam's lender NFT and mints one for Noah.
-     *      - Cleans up the temporary loan created by acceptOffer() (burns its NFTs,
-     *        releases liam's locked collateral, sets dummy claims so ClaimFacet doesn't block).
-     * @param loanId The loan ID whose sale to complete.
+     * @notice Step 2: completes a loan sale inside the accept of its linked
+     *         sale offer. The ONLY completion: `OfferAcceptFacet._acceptOffer`
+     *         self-calls it in the buyer's accept transaction, and a failure
+     *         reverts the whole accept, so no state exists in which a sale
+     *         offer was accepted and its sale left incomplete (#3790 K2, which
+     *         removed the external recovery entry and its keeper action).
+     * @dev    `address(this)`-gated; no `nonReentrant` of its own because the
+     *         accept already holds the Diamond guard. It verifies the linked
+     *         sale offer was accepted, then:
+     *         - Principal: already moved from the buyer to the seller by the accept.
+     *         - Records the seller's earned-unpaid interest as a seller claim (#1209).
+     *         - Settles any rate shortfall.
+     *         - Moves the position to the buyer on the live loan.
+     *         - Cleans up the temporary loan the accept created.
+     * @param loanId The loan whose sale to complete.
      */
-    function completeLoanSale(
-        uint256 loanId
-    ) external nonReentrant whenNotPaused {
-        _completeLoanSaleImpl(loanId);
-    }
-
-    /// @notice #951 (Codex #959) — cross-facet completion entry consumed by
-    ///         `OfferAcceptFacet._acceptOffer`'s auto-link block after a buyer
-    ///         accepts the linked sale offer. Skips the outer `nonReentrant`
-    ///         modifier because `acceptOffer` already holds the diamond guard (a
-    ///         second `_enter()` would revert `ReentrancyGuardReentrantCall` and
-    ///         break the atomic accept-then-complete entirely). Same
-    ///         `address(this)`-only gate as `PrecloseOffsetFacet.completeOffsetInternal`
-    ///         / `createOfferInternal`.
     function completeLoanSaleInternal(
         uint256 loanId
     ) external whenNotPaused {
@@ -109,15 +91,10 @@ contract EarlyWithdrawalSettleFacet is
         _completeLoanSaleImpl(loanId);
     }
 
-    /// @dev Shared body for `completeLoanSale` (external, `nonReentrant`) and
-    ///      `completeLoanSaleInternal` (cross-facet, no outer guard).
+    /// @dev The completion body. Both settlement parties are screened
+    ///      upstream: the buyer at `acceptOffer`, the exiting seller at
+    ///      `createLoanSaleOffer`.
     function _completeLoanSaleImpl(uint256 loanId) private {
-        // Tier-1 sanctions gate — funds settle to msg.sender on
-        // successful sale; sanctioned recipient blocked. (On the cross-facet
-        // auto-complete path `msg.sender` is the diamond — a no-op — but both
-        // settlement parties are already screened upstream: the buyer at
-        // `acceptOffer`, the exiting seller at `createLoanSaleOffer`.)
-        LibVaipakam._assertNotSanctioned(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active)
@@ -126,9 +103,8 @@ contract EarlyWithdrawalSettleFacet is
         // at ACCEPT time in OfferAcceptFacet (`SaleLoanPastMaturity`), before
         // any buyer value moves. It is deliberately NOT re-checked here: on
         // the atomic accept-then-complete path both run in one transaction
-        // (same timestamp, so a re-check could never differ), and on the
-        // manual-recovery path a re-check would permanently strand a buyer
-        // whose principal already moved at acceptance (Codex #1505 r1 P1).
+        // (same timestamp, so a re-check could never differ), and the accept is
+        // the only completion (#3790 K2).
         uint256 saleOfferId = s.loanToSaleOfferId[loanId];
         if (saleOfferId == 0) revert SaleNotLinked();
 
@@ -139,14 +115,6 @@ contract EarlyWithdrawalSettleFacet is
         // transfer count) reverts the completion.
         LibPositionNFT.requireUnmoved(loan.lenderTokenId, LibPositionNFT.RouteReason.EarlyWithdrawalSale);
 
-        // Phase 6: role-scoped keeper authority. Lender-entitled action, so
-        // resolve against the lender NFT holder and require the
-        // CompleteLoanSale bit on the holder's approved-keeper bitmask.
-        if (LibAuth.requireKeeperFor(
-            LibVaipakam.KEEPER_ACTION_COMPLETE_LOAN_SALE,
-            loan,
-            /* lenderSide */ true
-        )) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
 
         // #951 (redesign D2) — `createLoanSaleOffer` consolidated the lender
         // position to its current holder at listing (D1), re-anchoring both
@@ -231,8 +199,8 @@ contract EarlyWithdrawalSettleFacet is
         // principal in Diamond custody on the resting-listing accept, so the
         // fan-out below matches the direct sale (`sellLoanViaBuyOffer`).
         //
-        // The wallet-funded branch further down is the manual-recovery entry
-        // (`completeLoanSale` with no escrow), where the seller is the caller.
+        // The wallet-funded branch further down runs only when no proceeds
+        // were escrowed; the seller funds the shortfall from their wallet.
         uint256 proceeds = s.saleProceedsEscrow[loanId];
         if (proceeds > 0) {
             delete s.saleProceedsEscrow[loanId];
@@ -241,9 +209,8 @@ contract EarlyWithdrawalSettleFacet is
             // floor bounds `proceeds − shortfall`; the shortfall only shrinks as
             // the remaining term runs down, so ordinary time inside the listing
             // window cannot trip it — a principal movement the seller never
-            // reviewed can. `completeLoanSale` stays callable past the window
-            // (the seller's own deliberate act), where the stale projection is
-            // not enforced.
+            // reviewed can. Past the window the stale projection is not
+            // enforced.
             if (
                 s.saleListingBoundsRecorded[loanId] &&
                 block.timestamp <= s.saleListingBoundsExpiry[loanId]
@@ -513,14 +480,14 @@ contract EarlyWithdrawalSettleFacet is
             );
         }
         // Set claimed=true so neither party needs to (or can) claim.
-        s.lenderClaims[tempLoanId] = LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, tempLoanId, LibVaipakam.ClaimInfo({
             asset: tempLoan.principalAsset,
             amount: 0,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
             claimed: true
-        });
+        }));
         s.borrowerClaims[tempLoanId] = LibVaipakam.ClaimInfo({
             asset: tempLoan.collateralAsset,
             amount: 0,

@@ -57,6 +57,9 @@ import {TestOfferFloor} from "../helpers/TestOfferFloor.sol";
 import {ForcedSaleFacet} from "../../src/facets/ForcedSaleFacet.sol";
 import {RepayPeriodicFacet} from "../../src/facets/RepayPeriodicFacet.sol";
 import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
+import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "../../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
@@ -221,7 +224,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](51);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](54);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -477,15 +480,31 @@ contract InvariantBase is Test {
             functionSelectors: helperTest.getStandingInstructionFacetSelectors()
         });
         // Borrowing A — the walks' sizing and the renewal fence, which the
-        // extension and the walks self-call.
-        cuts[49] = IDiamondCut.FacetCut({
+        // extension and the walks self-call. Its own slot: it once shared 49
+        // with SaleAdmissionFacet, which dropped the sale reads from this
+        // Diamond and refused every direct sale.
+        cuts[50] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
         });
-        // Borrowing A — a borrower's loans on one pair as one record, which
-        // holds the borrower's renewal limits; the authority suite reads it.
-        cuts[50] = IDiamondCut.FacetCut({
+        // #3649 — the fee settings' reads: the settlement ledger checks the
+        // initiation fee, the treasury floor and the matcher rate against
+        // the values in force, never against hard-coded constants.
+        cuts[51] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FeeLevelsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFeeLevelsFacetSelectors()
+        });
+        cuts[52] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfigFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfigFacetSelectors()
+        });
+        // Borrowing A — the borrowing reads (`borrowingOf`), which the
+        // authority handler uses to record a borrower-side cap write for
+        // every loan that counts in the borrowing.
+        cuts[53] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBorrowingFacetSelectors()

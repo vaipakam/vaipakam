@@ -409,6 +409,12 @@ export function joinPages(pages: readonly StatementPage[]): StatementPage | null
  * shown as the indexer gave it, so a newer indexer never blanks a row.
  */
 export const KIND_KEYS: Readonly<Record<string, string>> = {
+  'Advance lent': 'advanceLent',
+  'Advance received': 'advanceReceived',
+  'Advance repaid': 'advanceRepaid',
+  'Advance repaid from a loan payment': 'advanceRepaidFromPayment',
+  'Advance repaid in collateral': 'advanceRepaidInCollateral',
+  'Advance repayment received': 'advanceRepaymentReceived',
   'Collateral bought': 'collateralBought',
   'Collateral handed over': 'collateralHandedOver',
   'Collateral handed over (match)': 'collateralHandedOverMatch',

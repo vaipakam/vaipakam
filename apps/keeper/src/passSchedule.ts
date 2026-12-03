@@ -62,6 +62,7 @@ import { runKeeperFeeBalance } from './keeperFeeBalance';
 import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
+import { PASS_CADENCE_SEC as SEQUENCER_RECORD_CADENCE_SEC, runSequencerRecord } from './sequencerRecord';
 import { PASS_CADENCE_SEC as EXIT_RUNNER_CADENCE_SEC, runExitRunner } from './exitRunner';
 import { PASS_CADENCE_SEC as STANDING_INSTRUCTIONS_CADENCE_SEC, runStandingInstructions } from './standingInstructions';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
@@ -421,6 +422,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     cadenceMinutes: RATE_REFERENCE_UPDATE_CADENCE_SEC / 60,
     why: 'writes each rate reference series within a minute of its interval; every staggered minute of the hour is already taken, and a run with nothing due only reads (#3337)',
     run: runRateReferenceUpdate,
+  },
+  {
+    name: 'sequencerRecord',
+    cadenceMinutes: SEQUENCER_RECORD_CADENCE_SEC / 60,
+    why: "records when the sequencer feed stops and starts being readable, so the loan clock knows how long it was out; until a failure is recorded the clock counts it from now, so a minute's lag lets nothing fall due (#4003)",
+    run: runSequencerRecord,
   },
   {
     name: 'exitRunner',

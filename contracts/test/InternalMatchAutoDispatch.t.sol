@@ -212,7 +212,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         _chargeTransfersFrom(mockERC20, VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrowerB));
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         vm.mockCall(
@@ -435,7 +435,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         // `triggerLiquidation` gates: sequencer healthy + HF < 1e18.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         vm.mockCall(
