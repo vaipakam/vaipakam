@@ -29,8 +29,9 @@
  * Approvals: the Diamond pulls the deposit, so an ERC-20 needs an allowance
  * (the shared `ensureAllowance`), an ERC-721 an approval of that token and an
  * ERC-1155 an operator approval. Each is read first and requested only when
- * missing, and the Terms verdict is checked BEFORE any approval, so a user
- * the gate would refuse is never left holding a standing approval.
+ * missing. A deposit never asks for the Terms (PLT-071, #4242); the live
+ * sanctions screen and the balance check run BEFORE any approval, so a
+ * deposit that cannot succeed never leaves an approval standing.
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ import { SECOND_READ_DELAY_MS } from '../chain/receiptSync';
 import { assertSettled } from '../contracts/ownReceipt';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
-import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
@@ -159,7 +160,6 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const { data: walletClient } = useWalletClient();
   const { write } = useDiamondWrite();
-  const termsBlocked = useTermsBlockNonExitWrites();
   const queryClient = useQueryClient();
   const protection = useProtectedAccount(account);
   const d = copy.depository;
@@ -306,10 +306,8 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
-    const verdict = await termsBlocked();
-    if (verdict !== 'ok') {
-      throw new Error(verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted);
-    }
+    // #4242 — no Terms check: PLT-071 never asks for the Terms on a
+    // deposit, and the write gate lists `depositToVault` as an exit.
     const diamond = walletChain.diamondAddress;
     // The deposit refuses a sanctioned wallet; screen it live BEFORE any
     // approval, so a refused deposit never leaves an allowance (or an
