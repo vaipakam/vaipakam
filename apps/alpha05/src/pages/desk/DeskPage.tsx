@@ -26,6 +26,7 @@ import { useNow } from '../../shared/ui/useNow';
 import { DeskActivity } from './DeskActivity';
 import { DeskMatchBand } from './DeskMatchBand';
 import { DeskHistory, MarketLoans } from './DeskPositions';
+import { MyPrivateOrders } from './MyPrivateOrders';
 import { MySignedOrders } from './MySignedOrders';
 import { useBookLinks } from '../../shared/offers/bookLinks';
 import { DeskSignedBook } from './DeskSignedBook';
@@ -238,6 +239,7 @@ export function DeskPage() {
           {selected !== null && own !== null && ownChain !== null && own.chainId === world.chainId && (
             <MySignedOrders key={`signed-${selectedKey}`} market={selected} chain={ownChain} own={own} meta={meta} copy={copy} />
           )}
+          {own !== null && ownChain !== null && own.chainId === world.chainId && <MyPrivateOrders chain={ownChain} own={own} copy={copy} />}
           {selected !== null && (
             <DeskActivity
               key={selectedKey}

@@ -335,9 +335,6 @@ VPFI-ஐ உங்கள் vault-க்கு deposit செய்யுங்�
   utilization curve இல்லை, surprise rate spikes இல்லை.
 - **No proxy custody.** உங்கள் assets shared vault-ல் அல்ல, உங்கள் சொந்த vault-ல்
   இருக்கும். நீங்கள் sign செய்யும் actions-ல் மட்டுமே protocol அவற்றை நகர்த்தும்.
-- **No leveraged loops by default.** நீங்கள் விரும்பினால் borrowed funds-ஐ புதிய
-  lender offer-ஆக rebroadcast செய்யலாம்; ஆனால் protocol UX-ல் automatic looping-ஐ
-  build செய்யாது. அது footgun என்று நாங்கள் நினைக்கிறோம்.
 - **No surprise upgrades.** Vault upgrades gated; mandatory upgrades app-ல் தோன்றி
   நீங்கள் explicit-ஆக apply செய்ய வேண்டியவையாக இருக்கும். உங்கள் vault-ஐ உங்கள் பின்னால்
   எதுவும் rewrite செய்யாது.

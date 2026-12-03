@@ -1012,7 +1012,7 @@ optional:
 - **Enabling reverts on a mirror (non-canonical VPFI) chain.** A `C*`
   absorbed on a mirror credits only that chain's local recycle bucket,
   which the Base governor cannot count or fund from — the user's
-  tariff would be stranded outside the loop it exists to fund.
+  tariff would be stranded outside the recycling flow it exists to fund.
 - **Do not enable before the loan-side reward cap and the lender-side
   settlement sweep are live on the deployment.** Enabling earlier lets
   a Full loan pay `C*` for a discount the settlement paths would not

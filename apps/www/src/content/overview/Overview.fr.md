@@ -388,10 +388,6 @@ Quelques choses que d'autres plateformes DeFi font et que nous
 - **Pas de garde par proxy.** Vos actifs reposent dans votre propre
   vault, pas dans un coffre partagé. Le protocole ne les déplace
   qu'au gré des actions que vous signez.
-- **Pas de boucles de levier par défaut.** Vous pouvez republier
-  des fonds empruntés comme nouvelle offre de prêteur si vous le
-  souhaitez, mais le protocole n'intègre pas le bouclage automatique
-  dans l'UX. Nous considérons que c'est un piège facile à déclencher.
 - **Pas de mises à jour surprise.** Les mises à jour du vault
   sont contrôlées ; les mises à jour obligatoires apparaissent dans
   l'app pour que vous les appliquiez explicitement. Rien ne

@@ -18,6 +18,7 @@ import { InstallApp } from './InstallApp';
 import { Keepers } from './Keepers';
 import { DataRights } from './DataRights';
 import { RiskSettings } from './RiskSettings';
+import { PasskeySettings } from './PasskeySettings';
 
 const THEMES: readonly ThemePreference[] = ['system', 'light', 'dark'];
 const THEME_KEY = { system: 'settings.themeSystem', light: 'settings.themeLight', dark: 'settings.themeDark' } as const;
@@ -130,6 +131,7 @@ export function SettingsPage() {
         </section>
       )}
 
+      <PasskeySettings />
       {own && chain && <RiskSettings chain={chain} own={own} />}
 
       {own && chain && <Approvals chain={chain} own={own} />}

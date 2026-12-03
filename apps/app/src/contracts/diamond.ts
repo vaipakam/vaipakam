@@ -8,7 +8,7 @@
  * dynamic proxy — so it is greppable which protocol calls the naive-
  * user app actually makes.
  */
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import { usePublicClient, useWalletClient } from 'wagmi';
@@ -91,49 +91,75 @@ export function readTermsWriteVerdict(
   return verdict.accepted ? 'ok' : 'blocked';
 }
 
-/** How long a write waits for the Terms read before it says the read could
- *  not be confirmed. Long enough for a slow public RPC, short enough that a
- *  click never hangs on a read that will not come back. */
-export const TERMS_READ_WAIT_MS = 15_000;
+/**
+ * How long a write waits for a Terms read that has not answered yet
+ * (#4240). The read goes out a few seconds after the page loads, and a
+ * click that came first used to be refused outright ("we couldn't
+ * confirm"), so a user who acted quickly saw a refusal for a check that
+ * was about to pass. Twenty seconds covers a slow node; past it the
+ * write is still refused, so the gate stays closed whenever we do not
+ * know.
+ */
+export const TERMS_VERDICT_WAIT_MS = 20_000;
 
 /**
- * The Terms verdict at the moment of a write, WAITING for the read when it
- * is not yet known.
+ * The write-time Terms verdict, waiting for the read when we do not know
+ * yet (#4240).
  *
- * `readTermsWriteVerdict` answers from the cache, so a click that lands
- * before the page's first Terms read returns (about 0.2 s against a
- * multi-second read on a public node) was refused as "could not confirm",
- * and so was its retry until the read happened to land. That refused every
- * fast-clicking user, not only tests. Here an unknown verdict starts or
- * joins the read under the same key (`fetchQuery` joins a read already in
- * flight and starts one for a never-read, failed or too-old answer, using
- * the query function the page's Terms hook registered), waits for it up to
- * {@link TERMS_READ_WAIT_MS}, and then asks the same rule again.
+ * `readTermsWriteVerdict` answers only from what is cached, so a click
+ * that lands before the first read (or during a retry after a failed
+ * one) came back `unknown` and was refused. Here an `unknown` joins the
+ * read already in flight, or starts one with the query's own read
+ * function (`fetch` with `cancelRefetch: false`, so it never cancels a
+ * read that is already running), for at most `waitMs`. Then it answers
+ * from the cache with the same rule as before: only a fresh, successful
+ * read that says accepted lets the write through. A wallet that has
+ * not accepted is still `blocked`, and a read that never lands is still
+ * `unknown`. Nothing here turns "we do not know" into "yes".
  *
- * Nothing is relaxed: the answer still comes only from a fresh, successful
- * read, and every other outcome (no read registered, a failed read, the wait
- * running out) stays `unknown`, which the write refuses.
+ * When nothing in the app has registered the read (no Terms query in
+ * the cache), there is nothing to join and the answer stays `unknown`.
  */
 export async function awaitTermsWriteVerdict(
   queryClient: ReturnType<typeof useQueryClient>,
   chainId: number,
   address: string,
+  waitMs: number = TERMS_VERDICT_WAIT_MS,
 ): Promise<TermsWriteVerdict> {
   const first = readTermsWriteVerdict(queryClient, chainId, address);
   if (first !== 'unknown') return first;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      queryClient.fetchQuery({ queryKey: tosQueryKey(chainId, address), staleTime: 0 }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('terms-read-timeout')), TERMS_READ_WAIT_MS);
-      }),
-    ]);
-  } catch {
-    // A failed or timed-out read leaves the cache without a fresh answer,
-    // and the rule below reports that as unknown.
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
+  const key = tosQueryKey(chainId, address);
+  const deadline = Date.now() + waitMs;
+  // A loop, not one wait: a read that is cancelled (an invalidation
+  // restarts it) settles the joined promise without an answer while a
+  // new read is already on its way. Each pass joins whatever read is
+  // current; it stops at the first answer, at the deadline, or when no
+  // read is running and one more attempt has already been made.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const query = queryClient.getQueryCache().find<TosVerdictData>({ queryKey: key, exact: true });
+    if (query === undefined) break;
+    // A query whose own reader has switched it off (no client yet, no
+    // wallet) is not read behind its back: that state stays `unknown`.
+    if (query.getObserversCount() > 0 && !query.isActive()) break;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        // `fetch` with `cancelRefetch: false` joins the read already in
+        // flight, or starts one with the query's own read function. Not
+        // `refetchQueries`, which skips a query nothing has read yet.
+        query.fetch(undefined, { cancelRefetch: false }).catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, remaining);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+    const verdict = readTermsWriteVerdict(queryClient, chainId, address);
+    if (verdict !== 'unknown') return verdict;
+    if (queryClient.getQueryState(key)?.fetchStatus !== 'fetching') break;
   }
   return readTermsWriteVerdict(queryClient, chainId, address);
 }
@@ -170,27 +196,14 @@ export function useTermsBlockNonExitWrites(): () => Promise<TermsWriteVerdict> {
   // moment the user acts — a verdict that was fresh when the page
   // painted can be three minutes old by the time they press the button.
   //
-  // The answer may now WAIT for the read (`awaitTermsWriteVerdict`), and
-  // the callers check it before they mark themselves busy. So a second
-  // press while the first is still waiting must not be let through as
-  // well, or one click's worth of hesitation would start the flow twice.
-  // A press that arrives during a wait is answered `unknown` at once,
-  // which the callers show as "give it a moment and try again"; the first
-  // press carries on.
-  const waiting = useRef(false);
+  // Async since #4240: a verdict the cache cannot give yet waits for
+  // the read (bounded, see `awaitTermsWriteVerdict`) instead of
+  // refusing a user who simply clicked before it landed.
   return useCallback(async () => {
     // No wallet is not a permitted state, it is an absent one: every
     // caller separately requires an address before it does anything.
     if (!address) return 'ok';
-    const cached = readTermsWriteVerdict(queryClient, readChain.chainId, address);
-    if (cached !== 'unknown') return cached;
-    if (waiting.current) return 'unknown';
-    waiting.current = true;
-    try {
-      return await awaitTermsWriteVerdict(queryClient, readChain.chainId, address);
-    } finally {
-      waiting.current = false;
-    }
+    return awaitTermsWriteVerdict(queryClient, readChain.chainId, address);
   }, [readChain, address, queryClient]);
 }
 
@@ -236,8 +249,8 @@ export function useDiamondWrite() {
       // fail-closed rule the gate uses: this must not become a bypass
       // for whoever loads the page and acts before the read lands.
       if (!isExitWrite(functionName, args)) {
-        // An unknown verdict waits for the read (joining one in flight)
-        // before it refuses: see `awaitTermsWriteVerdict`.
+        // #4240 — waits (bounded) for a read that has not landed yet
+        // rather than refusing a click that simply came first.
         const termsVerdict = await awaitTermsWriteVerdict(
           queryClient,
           walletChain.chainId,

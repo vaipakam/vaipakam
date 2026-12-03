@@ -1,7 +1,0 @@
-## Thread — A write waits for the Terms read instead of refusing a fast click (PR #4155)
-
-A write that needs the Terms in force used to answer from whatever the app had already read. When a page had just opened, the Terms read (one call on the network, a few seconds on a public node) was often still on its way. A press that came sooner was refused with "We couldn’t confirm whether Vaipakam’s terms apply to your wallet just now", and so was the retry, until the read happened to finish. Every fast-clicking user hit this. The W4 depository e2e failed on it: the press landed about 0.2 seconds after the page opened, against a read that took about 4.5 seconds, so nothing reached the vault.
-
-A write now waits for that read when the answer is not known yet. It joins a read already in flight, or starts one when none has run, the last one failed or the answer is too old. It waits up to 15 seconds and then asks the same rule again. The rule itself is unchanged: only a fresh, successful read can let a write through, and a read that fails or does not come back in time still gives the same "could not confirm" refusal. The wait applies both where the write is sent and in the flows that check the Terms before they spend anything, such as an approval, so neither can refuse a press the other would accept.
-
-A second press while the first is still waiting is answered "could not confirm" at once, so one moment of hesitation cannot start the same flow twice.

@@ -258,6 +258,11 @@ export function LoanSaleFlow({
     // exempts so a held user can repay; the listing is NOT an exit, so
     // `useDiamondWrite` would refuse it at submission. Say so before the
     // live reads rather than after them.
+    //
+    // #4240 — busy BEFORE the Terms check: it can wait for a read that has
+    // not landed yet, and a second click must not start a second listing.
+    setBusy(true);
+    setError(null);
     const termsForFlow = await termsVerdict();
     if (termsForFlow !== 'ok') {
       setError(
@@ -265,10 +270,9 @@ export function LoanSaleFlow({
           ? copy.errors.termsCheckUnavailable
           : copy.errors.termsNotAccepted,
       );
+      setBusy(false);
       return;
     }
-    setBusy(true);
-    setError(null);
     try {
       // The live checks a listing runs before it is signed, bound to the
       // figures the seller reviewed — one copy, shared with the batch

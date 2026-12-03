@@ -14,6 +14,7 @@ import { OwnStamp } from '../ui/OwnStamp';
 import { formatSpan, formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { PayoutQueue } from './PayoutQueue';
+import { usePasskeyRecoveryRefusal } from '../passkey/usePasskeyRecoveryRefusal';
 import { answerFits, hasRecovery, parseRecoveryProof, recoveryAddressProblem, recoveryRequestLink } from './recovery';
 import { changeText, dueChanges, pendingChanges, readSafetyFacts, safetyClock, type SafetyAction, type SafetyDraft, type SafetyFacts, type SafetyMode } from './safety';
 import { SafetyActionFlow, useSafetyHeld } from './SafetyAction';
@@ -47,7 +48,11 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
   const [params] = useSearchParams();
   const answered = params.has('rp_sig');
   const answer = answered ? parseRecoveryProof(params) : null;
-  const answerFitsHere = answer !== null && f !== null && f !== undefined && answerFits(answer, chain.chainId, diamond, wallet, f.vault);
+  // #4203 (C11), #4223: a passkey account refuses a recovery address its
+  // passkey controls or one already an owner of the account.
+  const answerControlled = usePasskeyRecoveryRefusal(answer?.recovery ?? null);
+  const answerFitsHere =
+    answer !== null && f !== null && f !== undefined && answerFits(answer, chain.chainId, diamond, wallet, f.vault) && !answerControlled.checking && answerControlled.refusal === null;
   const openedAnswer = useRef<string | null>(null);
   useEffect(() => {
     if (!answerFitsHere || answer === null || held.choice !== null || openedAnswer.current === answer.sig) return;
@@ -116,9 +121,21 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
   return (
     <section className="home-section" aria-labelledby="vault-safety" data-testid="vault-safety">
       <h2 id="vault-safety">{text('safety.cardTitle')}</h2>
-      {answered && (answer === null || (f && !answerFitsHere)) && (
+      {answered && (answer === null || (f && !answerFitsHere && !answerControlled.checking)) && (
         <Notice tone="warn" tier="A">
-          <span data-testid="recovery-answer-unfit">{text(answer === null ? 'recovery.proofBad' : f?.vault === null ? 'recovery.proofNoVault' : 'recovery.proofOther')}</span>
+          <span data-testid="recovery-answer-unfit">
+            {text(
+              answer === null
+                ? 'recovery.proofBad'
+                : answerControlled.refusal === 'is-owner'
+                  ? 'recovery.proofIsOwner'
+                  : answerControlled.refusal !== null
+                    ? 'recovery.proofControlled'
+                  : f?.vault === null
+                    ? 'recovery.proofNoVault'
+                    : 'recovery.proofOther',
+            )}
+          </span>
         </Notice>
       )}
       {body}
@@ -333,10 +350,24 @@ function RecoverySection({
   const r = f.recovery;
   const valid = isAddress(typed.trim(), { strict: false });
   const problem = valid && f.vault !== null ? recoveryAddressProblem(getAddress(typed.trim()), f.account, f.vault, diamond, r) : null;
-  const error = typed.trim() === '' ? null : !valid ? text('recovery.badAddress') : problem === null ? null : text(PROBLEM[problem]);
+  // #4203 (C11), #4223: a passkey account may not name an address its passkey
+  // controls or one already an owner of the account.
+  const controlled = usePasskeyRecoveryRefusal(valid ? getAddress(typed.trim()) : null);
+  const error =
+    typed.trim() === ''
+      ? null
+      : !valid
+        ? text('recovery.badAddress')
+        : problem !== null
+          ? text(PROBLEM[problem])
+          : controlled.refusal === 'is-owner'
+            ? text('passkey.recoveryIsOwner')
+            : controlled.refusal !== null
+              ? text('passkey.recoveryRefused')
+            : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || problem !== null) return;
+    if (!valid || problem !== null || controlled.checking || controlled.refusal !== null) return;
     setLink(recoveryRequestLink({ chainId, account: f.account, recovery: getAddress(typed.trim()) }));
     setCopied(false);
   };

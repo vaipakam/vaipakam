@@ -120,6 +120,12 @@ export function OffsetPendingCard({
     // declined the Terms could restore its own funding and let somebody
     // else create the exposure. Cancelling needs no approval and stays
     // available.
+    //
+    // #4240 — busy BEFORE the Terms check: it can wait for a read that has
+    // not landed yet, and a second click must not start a second approval.
+    if (!walletReady || !address || !walletChain || !state) return;
+    setBusy(true);
+    setError(null);
     const termsForRestore = await termsVerdict();
     if (termsForRestore !== 'ok') {
       setError(
@@ -127,11 +133,9 @@ export function OffsetPendingCard({
           ? copy.errors.termsCheckUnavailable
           : copy.errors.termsNotAccepted,
       );
+      setBusy(false);
       return;
     }
-    if (!walletReady || !address || !walletChain || !state) return;
-    setBusy(true);
-    setError(null);
     try {
       // `state` is a POLL result: another device may have cancelled or
       // completed the offset since, and a keeper term change can make

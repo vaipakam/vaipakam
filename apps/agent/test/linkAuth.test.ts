@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { serializeErc6492Signature } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import type { Env } from '../src/env';
 import type { ChainSigChecker } from '../src/walletSigVerify';
@@ -283,6 +284,40 @@ describe('verifySignedLinkRequest', () => {
     // contract approval, which the unlink handler must not spend on
     // wallet-wide effects.
     if (v.ok) expect(v.via).toBe('chain');
+  });
+
+  it('accepts a signature from an account not deployed yet (EIP-6492, #4203)', async () => {
+    // A counterfactual account at A: its owner key B signs, and the
+    // signature is wrapped with the factory call that would deploy A.
+    // The wrapper never recovers by ECDSA, so the read-only simulated
+    // call on the signed chain decides; it receives the wrapped bytes.
+    const inner = await ACCOUNT_B.signMessage({
+      message: buildTelegramLinkMessage(ACCOUNT_A.address, CHAIN_ID, NOW, KEY_HASH),
+    });
+    const signature = serializeErc6492Signature({
+      address: '0x00000000000000000000000000000000000000f1',
+      data: `0x${'cd'.repeat(196)}`,
+      signature: inner,
+    });
+    const parsed = parseSignedLinkRequest({
+      wallet: ACCOUNT_A.address,
+      chain_id: CHAIN_ID,
+      issuedAt: NOW,
+      signature,
+      requestKey: KEY,
+    });
+    if (!parsed.ok) throw new Error('parse failed');
+    const seen: string[] = [];
+    const checker: ChainSigChecker = async (_rpc, chainId, _wallet, _message, sig) => {
+      seen.push(sig);
+      return chainId === CHAIN_ID;
+    };
+    const v = await verifySignedLinkRequest(parsed.req, NOW, CHAIN_ENV, 'link', checker);
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.via).toBe('chain');
+    expect(seen).toEqual([signature]);
+    // And the same wrapper is refused when the chain says no.
+    expect((await verifySignedLinkRequest(parsed.req, NOW, CHAIN_ENV, 'link', DENY)).ok).toBe(false);
   });
 
   it("an ECDSA owner's verdict is via 'ecdsa' — universal authority (#2013 r3)", async () => {

@@ -29,6 +29,7 @@ import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 import { SUPPORTED_CHAINS } from './chains';
 import type { RpcEndpoint } from './endpoints';
 import { safeOriginPatterns } from './safeOrigins';
+import { passkeyConnector } from './passkey/connector';
 
 const WC_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID?.trim() || '';
 
@@ -115,5 +116,8 @@ export const wagmiConfig = createConfig({
       debug: false,
       shimDisconnect: true,
     }),
+    // #4203 — a passkey account set up on this device; it connects only
+    // once one is set up or found.
+    passkeyConnector(),
   ],
 });
