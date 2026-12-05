@@ -5,21 +5,23 @@
  * finish card states what the protocol credited and what left the wallet;
  * the holdings then show it as counted and free. One NFT is deposited with an
  * approval for that token alone, and a quantity of a multi-token with the
- * collection approval granted for the deposit and taken back after it. With
- * Terms in force the deposit asks for them first, and a paused protocol
- * closes it and says what stays open. With protected mode on the receipt
- * states the account's delay before anything can leave again, and a Terms
- * version published while the review is open stops the deposit before any
- * wallet prompt and sends it back through the Terms gate. Runs on the desktop and the phone
+ * collection approval granted for the deposit and taken back after it. A
+ * deposit is never asked for the Terms (PLT-071, #4242): with Terms in force
+ * a wallet that has not accepted them deposits all the same, and a paused
+ * protocol closes the deposit and says what stays open. With protected mode
+ * on the receipt states the account's delay before anything can leave again,
+ * also for a wallet not current on the Terms, which completes the deposit.
+ * Runs on the desktop and the phone
  * project, with wallets that have no history; the chain is reverted after
  * each test, so they reach every test the same.
  */
-import { erc20Abi, parseAbi, parseEther, keccak256, toHex } from 'viem';
+import { erc20Abi, parseAbi, parseEther } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
-import { closeOutOnly, connectWallet, expect, test } from '../lib/wallet';
+import { connectNotCurrent, connectWallet, expect, test } from '../lib/wallet';
+import { publishTermsNoneAccepted } from '../lib/terms';
 import { enableProtection } from '../lib/protection';
 
 type Hex = `0x${string}`;
@@ -180,27 +182,41 @@ test('a quantity of a multi-token is deposited; the collection approval is grant
   expect(await sc.pub.readContract({ address: multi, abi: MULTI_ABI, functionName: 'isApprovedForAll', args: [me, sc.diamond] })).toBe(false);
 });
 
-test('with Terms in force the deposit asks for them first; a paused protocol closes it and says what stays open', async ({ launchWallet }) => {
-  test.setTimeout(180_000);
+test('with Terms in force a wallet that has not accepted them deposits without being asked; a paused protocol closes the deposit and says what stays open', async ({ launchWallet }) => {
+  test.setTimeout(240_000);
   const sc = scenario({ lender: 'freshLender' });
-  await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
+  const me = sc.address('lender');
+  await publishTermsNoneAccepted();
+  await sc.write('lender', WETH, TOKEN_ABI, 'deposit', [], parseEther('0.05'));
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/vault');
-  await connectWallet(page);
-  await closeOutOnly(page);
+  await connectNotCurrent(page);
+  // PLT-071 (#4242): the form opens at once; no Terms review is asked.
   await page.getByTestId('vault-deposit-open').click();
-  const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
-  await expect(dialog).toContainText('Depositing into your vault needs the Terms of Service', { timeout: 30_000 });
+  await expect(page.getByTestId('vault-deposit-form')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('dialog', { name: 'Terms of Service' })).toHaveCount(0);
+  await page.getByTestId('vault-deposit-asset').selectOption(WETH);
+  await expect(page.getByTestId('vault-deposit-form')).toContainText('Your wallet holds', { timeout: 30_000 });
+  await page.getByTestId('vault-deposit-amount').fill('0.01');
+  await page.getByTestId('vault-deposit-review').click();
+  const flow = page.getByTestId('vault-deposit-panel');
+  await expect(flow.locator('.receipt')).toContainText('Deposit into your vault', { timeout: 60_000 });
   await fitsWidth(page);
-  await dialog.getByRole('button', { name: 'Confirm in wallet' }).click();
-  await expect(dialog.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 60_000 });
-  await dialog.getByRole('button', { name: 'Continue: Depositing into your vault' }).click();
-  await expect(page.getByTestId('vault-deposit-form')).toBeVisible();
-  await page.getByTestId('vault-deposit-cancel').click();
+
+  let sent = flags.sentTransactions;
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  const finish = flow.locator('[data-phase="measured"]');
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(finish).toContainText('Counted in your vault: 0.01 WETH');
+  expect(flags.sentTransactions).toBe(sent + 2);
+  const vault = (await sc.read<Hex>('getUserVaultAddress', [me])) as Hex;
+  expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [vault] })).toBe(parseEther('0.01'));
+  await expect(page.getByRole('dialog', { name: 'Terms of Service' })).toHaveCount(0);
+  await finish.getByRole('button', { name: 'Close' }).click();
 
   await sc.diamondWrite('admin', 'pause');
-  const sent = flags.sentTransactions;
+  sent = flags.sentTransactions;
   await expect(page.getByTestId('vault-deposit-paused')).toContainText('The protocol is paused, and a deposit is closed until it resumes.', { timeout: 60_000 });
   await expect(page.getByTestId('vault-deposit-paused')).toContainText('Full and partial repayment and adding collateral stay open');
   await expect(page.getByTestId('vault-deposit-open')).toHaveCount(0);
@@ -208,14 +224,18 @@ test('with Terms in force the deposit asks for them first; a paused protocol clo
   await fitsWidth(page);
 });
 
-test('protected mode is stated in the receipt, and Terms published during the review stop the deposit and reopen the gate', async ({ launchWallet }) => {
+test('a protected wallet not current on the Terms is told its delay in the receipt and completes the deposit', async ({ launchWallet }) => {
   test.setTimeout(180_000);
   const sc = scenario({ lender: 'freshLender' });
   await sc.write('lender', WETH, TOKEN_ABI, 'deposit', [], parseEther('0.05'));
   await enableProtection(sc, 'lender', 2 * 24 * 60 * 60);
+  await publishTermsNoneAccepted();
 
   const { page, flags } = await launchWallet('freshLender');
-  await openDeposit(page);
+  await page.goto('/vault');
+  await connectNotCurrent(page);
+  await page.getByTestId('vault-deposit-open').click();
+  await expect(page.getByTestId('vault-deposit-form')).toBeVisible({ timeout: 60_000 });
   await page.getByTestId('vault-deposit-asset').selectOption(WETH);
   await expect(page.getByTestId('vault-deposit-form')).toContainText('Your wallet holds', { timeout: 30_000 });
   await page.getByTestId('vault-deposit-amount').fill('0.01');
@@ -228,12 +248,10 @@ test('protected mode is stated in the receipt, and Terms published during the re
   await expect(receipt).not.toContainText('To your wallet, at once');
   await fitsWidth(page);
 
-  await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
+  // PLT-071 (#4242): the last check before signing reads no Terms.
   const sent = flags.sentTransactions;
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
-  // Either the review's own re-check or the app-wide hold stops it first;
-  // both send nothing, and the hold asks for the acceptance itself.
-  await expect(page.getByRole('dialog', { name: 'Terms of Service' })).toContainText('Using this app with your wallet needs the Terms of Service', { timeout: 60_000 });
-  expect(flags.sentTransactions).toBe(sent);
+  await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  expect(flags.sentTransactions).toBeGreaterThan(sent);
   await fitsWidth(page);
 });
