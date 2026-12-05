@@ -52,6 +52,10 @@ export interface RepayInputs {
   chainNow: bigint;
   /** The borrower position's lock (`positionRoute`); null when unread. */
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill
+   *  (the position moved after it was placed); absent or null when no
+   *  order is pending or it was not read. */
+  swapOrderDead?: boolean | null;
 }
 
 export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, readAt: number): Verdict {
@@ -65,6 +69,6 @@ export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 
   if (i.recordedLender.toLowerCase() === me || i.lenderHolder?.toLowerCase() === me) return refuse('LenderCannotRepayOwnLoan', text('repay.ownLoan'));
   if (i.lenderHolder === null || i.borrowerLock === null || (!fallback && i.graceEnd === null)) return unknownVerdict(text('repay.unread'));
   if (!fallback && i.graceEnd !== null && i.chainNow > i.graceEnd) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text('repay.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text(i.swapOrderDead === true ? 'repay.swapOrderDead' : 'repay.swapOrder'));
   return { ...OPEN, readAt, rail: 'own' };
 }

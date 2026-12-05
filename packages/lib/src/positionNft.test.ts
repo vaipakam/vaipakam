@@ -15,6 +15,7 @@ import {
   readPositionOwner,
   positionRetiredCall,
   positionRouteCall,
+  positionRouteDeadCall,
 } from './positionNft.mjs';
 import { readPositionHolder, readPositionRoute } from './positionNftReads';
 
@@ -55,6 +56,11 @@ describe('call builders', () => {
   it('reads the route from the Diamond', () => {
     expect(positionRouteCall(surface, 7)).toMatchObject({ address: DIAMOND, functionName: 'positionRoute', args: [7n] });
     expect(positionRetiredCall(surface, 1)).toMatchObject({ address: DIAMOND, functionName: 'isPositionRetired' });
+    expect(positionRouteDeadCall(surface, 9, POSITION_ROUTE.SwapToRepayIntent)).toMatchObject({
+      address: DIAMOND,
+      functionName: 'isPositionRouteDead',
+      args: [9n, 4],
+    });
   });
 });
 

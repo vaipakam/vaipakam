@@ -7,7 +7,7 @@ import { parseOfferId } from '../../pages/offers/OfferPage';
 type Found = Extract<OfferDetail, { kind: 'offer' }>;
 
 function detail(over: Partial<Found> = {}, o = offer()): Found {
-  return { kind: 'offer', id: o.id, offer: o, state: 'open', purpose: 'plain', linkedLoanId: 0n, block: 1n, ...over };
+  return { kind: 'offer', id: o.id, offer: o, state: 'open', purpose: 'plain', linkedLoanId: 0n, routeDead: null, block: 1n, ...over };
 }
 
 describe('an offer’s page', () => {
@@ -40,6 +40,11 @@ describe('an offer’s page', () => {
     expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n }), null)).toEqual({ kind: 'elsewhere', why: 'offset' });
   });
   it('offers nothing on an ended offer', () => {
+    // #4245 — a dead route: anyone may cancel it; its creator still cancels.
+    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n, routeDead: true }), BORROWER)).toEqual({ kind: 'clear-dead' });
+    expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n, routeDead: true }), null)).toEqual({ kind: 'connect' });
+    expect(detailAction(detail({ purpose: 'offset', linkedLoanId: 2n, routeDead: true }), LENDER)).toEqual({ kind: 'cancel' });
+    expect(detailAction(detail({ purpose: 'loan-sale', linkedLoanId: 2n, routeDead: null }), BORROWER)).toEqual({ kind: 'elsewhere', why: 'loan-sale' });
     for (const state of ['accepted', 'cancelled', 'sale-consumed'] as const) expect(detailAction(detail({ state }), BORROWER)).toEqual({ kind: 'none' });
   });
   it('reads an offer number from the address bar and nothing else', () => {

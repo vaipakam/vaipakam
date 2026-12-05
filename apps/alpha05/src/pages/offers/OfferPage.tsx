@@ -181,7 +181,7 @@ function OfferBody({
   const erc20 = o.assetType === ASSET_ERC20;
   // #3659: the creator may change an open loan offer or request in place
   // (a refinance request's rate only); a sale or offset listing is fixed.
-  const editable = mine && d.state === 'open' && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
+  const editable = mine && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
   const edit = useEditOfferHeld(d.id);
   const erc20Collateral = o.collateralAssetType === ASSET_ERC20;
   const unknown = text('receipt.unknown');
@@ -244,6 +244,11 @@ function OfferBody({
       {d.purpose === 'refinance' && <p className="tier-a">{format('offerPage.refinanceNote', { loan: o.refinanceTargetLoanId.toString() })}</p>}
       {d.purpose === 'loan-sale' && <p className="tier-a">{format('offerPage.loanSaleNote', { loan: d.linkedLoanId.toString() })}</p>}
       {d.purpose === 'offset' && <p className="tier-a">{format('offerPage.offsetNote', { loan: d.linkedLoanId.toString() })}</p>}
+      {d.state === 'open' && d.routeDead === true && (
+        <p className="tier-a notice-warn" data-testid="offer-route-dead">
+          {text(mine ? 'offerPage.routeDeadMine' : 'offerPage.routeDeadOther')}
+        </p>
+      )}
       {d.state === 'accepted' && <p className="tier-b">{text(mine ? 'offers.filledNote' : 'offerPage.filledOther')}</p>}
       {d.state === 'sale-consumed' && <p className="tier-a">{text('offers.soldNote')}</p>}
       {d.state === 'cancelled' && <p className="tier-b">{text('offerPage.cancelledNote')}</p>}
@@ -263,7 +268,7 @@ function OfferBody({
         <h2 id="offer-action" className="sr-only">
           {text('offerPage.actionTitle')}
         </h2>
-        {action.kind === 'connect' && <p className="tier-b">{text(d.state === 'expired' ? 'offerPage.connectCleanUp' : 'offerPage.connectTake')}</p>}
+        {action.kind === 'connect' && <p className="tier-b">{text(d.state === 'expired' || d.routeDead === true ? 'offerPage.connectCleanUp' : 'offerPage.connectTake')}</p>}
         {action.kind === 'elsewhere' && (
           <p className="tier-b" data-testid="offer-elsewhere">
             {text(ELSEWHERE_KEY[action.why])}{' '}
@@ -275,8 +280,8 @@ function OfferBody({
           </p>
         )}
         {(editable || edit.held) && walletChain && own && <EditAction id={d.id} chain={walletChain} own={own} meta={meta} />}
-        {(action.kind === 'cancel' || action.kind === 'clean-up' || held.cancel) && walletChain && own && (
-          <CancelAction id={d.id} cleanUp={action.kind === 'clean-up'} chain={walletChain} own={own} />
+        {(action.kind === 'cancel' || action.kind === 'clean-up' || action.kind === 'clear-dead' || held.cancel) && walletChain && own && (
+          <CancelAction id={d.id} label={action.kind === 'clean-up' ? 'offers.cleanUp' : action.kind === 'clear-dead' ? 'offerPage.clearDead' : 'offers.cancel'} chain={walletChain} own={own} />
         )}
         {(action.kind === 'accept' || action.kind === 'rent' || action.kind === 'take-request' || held.take) && walletChain && own && (
           <TakeAction id={d.id} chain={walletChain} own={own} meta={meta} lend={lend} rental={erc20 ? null : lend ? 'listing' : 'request'} />
@@ -303,13 +308,13 @@ function EditAction({ id, chain, own, meta }: { id: bigint; chain: SupportedChai
   );
 }
 
-function CancelAction({ id, cleanUp, chain, own }: { id: bigint; cleanUp: boolean; chain: SupportedChain; own: OwnStateClient }) {
+function CancelAction({ id, label, chain, own }: { id: bigint; label: 'offers.cleanUp' | 'offers.cancel' | 'offerPage.clearDead'; chain: SupportedChain; own: OwnStateClient }) {
   const { text } = useCopy();
   const cancel = useCancelOfferHeld(id);
   if (cancel.held) return <CancelOffer id={id} chain={chain} own={own} onClose={() => cancel.setOpen(null)} />;
   return (
     <button type="button" className="btn" onClick={() => cancel.setOpen(true)} data-testid="offer-page-cancel">
-      {text(cleanUp ? 'offers.cleanUp' : 'offers.cancel')}
+      {text(label)}
     </button>
   );
 }

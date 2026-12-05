@@ -30,6 +30,7 @@ const review: RepayReview = {
   graceEnd: 5_000n,
   maturity: 4_000n,
   borrowerLock: 0,
+  swapOrderDead: null,
   refinance: { offerId: 0n, live: false },
   payoff: { now: 101n, chainNow: 1_000n, chainReadAt: 0, atBy: 105n, by: 2_800n },
   capped: false,

@@ -160,8 +160,10 @@ function OfferRow({
   const cancel = useCancelOfferHeld(o.id);
   const t = o.terms;
   const createdHere = t !== null ? t.creator.toLowerCase() === viewer.toLowerCase() : o.created;
-  // Open: the creator may cancel. Expired: anyone may clean it up.
-  const action: CopyKey | null = o.state === 'open' && createdHere ? 'offers.cancel' : o.state === 'expired' ? 'offers.cleanUp' : null;
+  // Open: the creator may cancel, and anyone once its route is dead (#4245).
+  // Expired: anyone may clean it up.
+  const dead = o.state === 'open' && o.routeDead === true;
+  const action: CopyKey | null = o.state === 'open' && (createdHere || dead) ? 'offers.cancel' : o.state === 'expired' ? 'offers.cleanUp' : null;
   return (
     <li className="card" data-offer-id={id} data-testid={`offer-row-${id}`}>
       <p className="row-head">
@@ -185,6 +187,11 @@ function OfferRow({
           <Link to={`/offers/${id}`} data-testid={`offer-why-${id}`}>
             {text('whyMatch.hint')}
           </Link>
+        </p>
+      )}
+      {dead && (
+        <p className="tier-a notice-warn" data-testid={`offer-dead-${id}`}>
+          {text('offerPage.routeDeadMine')}
         </p>
       )}
       {o.state === 'expired' && <p className="tier-a">{text('offers.expiredHolds')}</p>}

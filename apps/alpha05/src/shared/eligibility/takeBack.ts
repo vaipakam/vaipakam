@@ -38,6 +38,10 @@ export interface TakeBackInputs {
   paused: boolean | null;
   borrowerHolder: Hex | null;
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill
+   *  (the position moved after it was placed); absent or null when no
+   *  order is pending or it was not read. */
+  swapOrderDead?: boolean | null;
   /** Whether a refinance request stands for the loan; null when unread. */
   refinanceLive: boolean | null;
   /** Whether the protocol prices the collateral token now; null when unread. */
@@ -51,7 +55,7 @@ export function takeBackVerdict(i: TakeBackInputs, caller: Hex, copy: Pick<CopyA
   const refuse = (code: string, reason: string): Verdict => closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], null, readAt, 'own');
   if (i.paused === null || i.borrowerLock === null || i.refinanceLive === null || i.borrowerHolder === null) return unknownVerdict(text('takeBack.unread'));
   if (i.paused) return refuse('EnforcedPause', text('takeBack.paused'));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text('takeBack.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(i.swapOrderDead === true ? 'takeBack.swapOrderDead' : 'takeBack.swapOrder'));
   if (i.refinanceLive) return refuse('RefinanceRequestOpen', text('takeBack.refinanceLive'));
   if (i.borrowerHolder.toLowerCase() !== caller.toLowerCase()) return refuse('NotNFTOwner', text('takeBack.notBorrower'));
   if (i.status !== STATUS_ACTIVE) return refuse('LoanNotActive', text('takeBack.notRunning'));

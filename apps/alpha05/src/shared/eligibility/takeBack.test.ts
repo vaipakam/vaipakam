@@ -16,6 +16,8 @@ describe('takeBackVerdict', () => {
   it('holds in the order the protocol checks', () => {
     expect(code({ paused: true, borrowerLock: 4, refinanceLive: true, borrowerHolder: OTHER })).toBe('EnforcedPause');
     expect(code({ borrowerLock: 4, refinanceLive: true, borrowerHolder: OTHER })).toBe('IntentPending');
+    // #4245 — the same hold, saying the order can no longer fill.
+    expect(verdict({ borrowerLock: 4, swapOrderDead: true }).refusals[0]?.reason).toBe('takeBack.swapOrderDead');
     expect(code({ refinanceLive: true, borrowerHolder: OTHER })).toBe('RefinanceRequestOpen');
     expect(code({ borrowerHolder: OTHER, status: 4 })).toBe('NotNFTOwner');
     expect(code({ status: 4 })).toBe('LoanNotActive');

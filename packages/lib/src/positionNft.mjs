@@ -72,6 +72,7 @@ export const POSITION_NFT_INDEXED_EVENTS = Object.freeze(POSITION_ERC721_ABI.fil
 export const POSITION_ROUTE_ABI = Object.freeze([
   view('positionRoute', [u256('tokenId')], [{ name: '', type: 'uint8' }]),
   view('isPositionRetired', [u256('tokenId')], [{ name: '', type: 'bool' }]),
+  view('isPositionRouteDead', [u256('tokenId'), { name: 'reason', type: 'uint8' }], [{ name: '', type: 'bool' }]),
   view('positionNFT', [], [addr('')]),
 ]);
 
@@ -163,6 +164,15 @@ export async function readPositionOwner(client, surface, tokenId, blockNumber) {
  *  {@link POSITION_ROUTE} ordinal. */
 export function positionRouteCall(surface, tokenId) {
   return { address: surface.diamond, abi: POSITION_ROUTE_ABI, functionName: 'positionRoute', args: [BigInt(tokenId)] };
+}
+
+/** #3336 / #4245 — `isPositionRouteDead(tokenId, reason)` on the Diamond:
+ *  whether the `reason` route ({@link POSITION_ROUTE}) bound to `tokenId`
+ *  can no longer complete (it is no longer the open route, or the position
+ *  moved since it opened). It says nothing about the flow's other refusals;
+ *  only a flow still open is dead in the sense a reader is told. */
+export function positionRouteDeadCall(surface, tokenId, reason) {
+  return { address: surface.diamond, abi: POSITION_ROUTE_ABI, functionName: 'isPositionRouteDead', args: [BigInt(tokenId), Number(reason)] };
 }
 
 /** `isPositionRetired(tokenId)` on the Diamond. */
