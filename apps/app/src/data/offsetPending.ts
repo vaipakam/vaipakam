@@ -136,11 +136,15 @@ export function useOffsetPending(
     refetchInterval: tipAware('offsetPending', 30_000, Boolean(readChain.wsUrl)),
     queryFn: async (): Promise<OffsetPendingState> => {
       const diamond = readChain.diamondAddress;
-      const [lockRaw, live, latestBlock, offer, allowance, balance] =
+      // #4245 — the block is read first so the route read and the dead-route
+      // read below are pinned to it: an offset that completed or was
+      // cancelled after the route read would otherwise read as dead, as if
+      // its position had moved.
+      const latestBlock = await readClient!.getBlock({ blockTag: 'latest' });
+      const [lockRaw, live, offer, allowance, balance] =
         await Promise.all([
-          readPositionRoute(readClient!, readChain.positionNft, BigInt(borrowerTokenId!)),
+          readPositionRoute(readClient!, readChain.positionNft, BigInt(borrowerTokenId!), latestBlock.number!),
           readLoanLive(readClient!, diamond, loanId),
-          readClient!.getBlock({ blockTag: 'latest' }),
           offerId
             ? (readClient!.readContract({
                 address: diamond,
@@ -187,6 +191,7 @@ export function useOffsetPending(
                 readChain.positionNft,
                 BigInt(borrowerTokenId!),
                 POSITION_ROUTE.PrecloseOffset,
+                latestBlock.number!,
               ),
             indexed.moved,
           )

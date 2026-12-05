@@ -150,14 +150,21 @@ export function NftVerifier() {
         } | null>,
         // A failed route read is UNKNOWN, never "no route" — the route
         // is exactly what a prospective transferee checks.
-        readPositionRoute(readClient!, readChain.positionNft, id).catch(() => null),
+        // Pinned to the block the existence read used, so the route and its
+        // verdict below describe one state (#4245).
+        readPositionRoute(readClient!, readChain.positionNft, id, blockNumber).catch(() => null),
       ]);
       // #4245 — the chain's verdict on that route: a route whose token moved
       // after it opened can never complete. Asked only for a route this
-      // build knows (the read answers "dead" for a token with no route).
+      // build knows (the read answers "dead" for a token with no route), and
+      // at the SAME block as the route read: a route that completed or was
+      // cancelled after that block would otherwise read as dead, as if the
+      // token had moved.
       const routeDead =
         lock !== null && lock in ROUTE_LABELS()
-          ? await readPositionRouteDead(readClient!, readChain.positionNft, id, Number(lock)).catch(() => null)
+          ? await readPositionRouteDead(readClient!, readChain.positionNft, id, Number(lock), blockNumber).catch(
+              () => null,
+            )
           : null;
       // #3205 — the holder's own lock at the PositionNFT stops every
       // transfer out of their wallet. null = unread.
