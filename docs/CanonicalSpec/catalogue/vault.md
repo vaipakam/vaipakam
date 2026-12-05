@@ -196,7 +196,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-097 unit` |  |
 | `VLT-097 functional` |  |
 | `VLT-097 process` | on at least one path |
-| `VLT-097 extra` | with a lock set before and after the wait would end |
+| `VLT-097 extra` | with a lock set before and after the wait would end, and an unlock that brings neither back |
 | `VLT-098 unit at-low` |  |
 | `VLT-098 unit past-low` |  |
 | `VLT-098 unit at-high` |  |

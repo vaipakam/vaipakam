@@ -587,10 +587,11 @@ the delay in force when the change was asked.
 **Who:** a vault's owner.
 **When:** the vault is locked while a looser setting or a new trusted address waits.
 
-Neither takes effect while the vault is locked.
-The time spent locked does not count toward its wait.
+A lock ends both, as VLT-414 states: neither takes effect while locked or after the unlock.
+Each is asked for again, and waits again.
 
-- **Tests owed:** the defaults for a rule, with a lock set before and after the wait would end.
+- **Tests owed:** the defaults for a rule, with a lock set before and after the wait would end,
+  and an unlock that brings neither back.
 
 ### VLT-098 · setting
 
