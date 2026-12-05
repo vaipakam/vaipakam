@@ -1,4 +1,4 @@
-## Keeper — internal match availability record (PR #<n>)
+## Keeper — internal match availability record (PR #4143)
 
 While a liquidatable loan's LTV is below its liquidation threshold plus the priority window, the outside liquidation routes refuse it and only an internal match may close it. The keeper now measures how that window behaves: how often a match was there to be had, how often one was made and by whom, and how long a match stayed available.
 

@@ -1,4 +1,4 @@
-## Keeper — the match availability record no longer misses new loans when its look limit fills (PR #<n>)
+## Keeper — the match availability record no longer misses new loans when its look limit fills (PR #4143)
 
 The keeper's internal match availability record reads at most 100 loans a network each run. Open episodes used to go first and could take the whole limit, so a loan that newly entered the priority window was never read while that lasted, and the weekly report did not say so.
 
