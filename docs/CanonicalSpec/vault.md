@@ -507,6 +507,8 @@ a vault, a treasury movement or a clawback to the recovery address.
 
 A price that is not vouched for delays the withdrawal of an asset that has a price.
 Such an asset is never counted as worth nothing.
+A held withdrawal of such an asset is released only on a price vouched for.
+An escape withdrawal is counted and never waits for one.
 An asset with no price, and an NFT, count nothing toward the threshold.
 The NFT count [PRM-111] binds NFTs.
 
