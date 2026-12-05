@@ -2326,6 +2326,7 @@
         "expiryGtcSignedHint": "Une offre signée gratuitement reste ouverte jusqu’à 7 jours, puis expire d’elle-même. Vous pouvez l’annuler avant (l’annulation coûte des frais de réseau).",
         "gaslessBelowFloor": "Cet ordre est plus petit que la plus petite offre que le protocole accepte dans ce jeton, personne ne pourrait donc le prendre. Rien n’a été publié. Augmentez le montant et signez à nouveau.",
         "gaslessBelowCancelFloor": "Cet ordre tomberait sous une annulation globale faite plus tôt depuis votre portefeuille, il serait donc annulé dès sa publication. Rien n’a été publié. Veuillez signer à nouveau.",
+        "gaslessNotSetUpOnNetwork": "Ce compte n’est pas encore configuré sur ce réseau. Configurez-le, puis publiez à nouveau. Rien n’a été publié.",
         "feesChanged": "Les frais du protocole ont changé après que vous avez vérifié cet ordre. Rien n’a été publié. Vérifiez les nouveaux frais et signez à nouveau.",
         "feeCapNote": "Votre ordre signé ne s’exécute que tant que les frais du protocole restent au plus à ces niveaux : {{interestPct}} % des intérêts et {{startPct}} % au démarrage d’un prêt. Si l’un d’eux augmente, personne ne pourra le prendre tant qu’il reste plus élevé, mais il redevient disponible si ces frais redescendent. Pour l’arrêter définitivement, annulez-le."
       },

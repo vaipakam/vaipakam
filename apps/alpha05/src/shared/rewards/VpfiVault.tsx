@@ -8,10 +8,6 @@ import { WhyLink } from '../help/WhyLink';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useFrozenState } from '../sanctions/FrozenNotice';
-import { TermsPrompt } from '../terms/TermsPrompt';
-import { useTerms } from '../terms/useTerms';
-import { useTermsGate } from '../terms/useTermsGate';
-import { Notice } from '../ui/Notice';
 import { OwnStamp } from '../ui/OwnStamp';
 import { DepositVault, useDepositHeld } from '../vault/DepositVault';
 import { useWithdrawHeld, WithdrawVault } from '../vault/WithdrawVault';
@@ -32,8 +28,8 @@ export const VPFI_WITHDRAW_KEY = 'rewards.vpfiWithdraw';
  * the tier, with the way to adopt it). VPFI in the vault is not collateral.
  * Deposit VPFI and Withdraw VPFI open the vault's own deposit and
  * withdrawal for this one token (ACC-22 / ACC-23), whose receipts add the
- * tier's side (`vpfiNotes`); a deposit is behind the Terms gate, as every
- * deposit is, and a withdrawal never is. Nothing here buys, sells, stakes
+ * tier's side (`vpfiNotes`). Neither is asked for the Terms (PLT-071: a
+ * deposit opens no position). Nothing here buys, sells, stakes
  * or prices VPFI (RL-6).
  */
 export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnStateClient }) {
@@ -50,8 +46,6 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
   const frozen = useFrozenState(diamond, account);
   const deposit = useDepositHeld(VPFI_DEPOSIT_KEY);
   const withdraw = useWithdrawHeld(VPFI_WITHDRAW_KEY);
-  const terms = useTerms();
-  const termsGate = useTermsGate(`${VPFI_DEPOSIT_KEY}.terms`, chain, own);
 
   const head = (
     <>
@@ -80,12 +74,8 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
   const b = balances.data;
   const fig = b ? vpfiFigures(b) : null;
   const closed = b ? withdrawClosed(b) : null;
-  const termsDue = terms.data?.kind === 'needed';
+  // PLT-071: depositing is never asked for the Terms (#4242).
   const openDeposit = () => {
-    if (terms.data?.kind === 'needed') {
-      termsGate.start(terms.data);
-      return;
-    }
     withdraw.open(null);
     deposit.setOpen(true);
   };
@@ -93,7 +83,7 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
     deposit.setOpen(null);
     withdraw.open({ standard: 'erc20', asset: token, tokenId: 0n });
   };
-  const busy = deposit.held || withdraw.subject !== null || termsGate.session !== null;
+  const busy = deposit.held || withdraw.subject !== null;
 
   return (
     <section className="home-section" aria-labelledby="rewards-vpfi-title" data-testid="rewards-vpfi" data-vpfi="available">
@@ -143,42 +133,7 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
       <p className="tier-b">{text('rewardsVault.notCollateral')}</p>
       <p className="tier-b">{text('rewardsVault.noPrice')}</p>
       <OwnStamp reads={[balances]} />
-      {terms.state === 'failed' && (
-        <Notice tone="warn" tier="A">
-          {format('consent.termsUnknown', { chain: chain.name, reason: terms.error ?? 'no answer' })}{' '}
-          <button type="button" className="btn" onClick={terms.refetch}>
-            {text('consent.retry')}
-          </button>
-        </Notice>
-      )}
-      {termsGate.session ? (
-        <TermsPrompt
-          asker={text('rewardsVault.asker')}
-          gate={termsGate}
-          session={termsGate.session}
-          chain={chain}
-          own={own}
-          onAccepted={() => {
-            termsGate.end();
-            deposit.setOpen(true);
-          }}
-          onClose={() => termsGate.end()}
-        />
-      ) : deposit.held && termsDue && !deposit.inFlight ? (
-        <div data-testid="rewards-vpfi-terms-due">
-          <Notice tone="warn" tier="A">
-            {text('vaultDeposit.termsDue')}
-          </Notice>
-          <div className="form-actions">
-            <button type="button" className="btn btn-primary" onClick={openDeposit}>
-              {text('vaultDeposit.termsAccept')}
-            </button>
-            <button type="button" className="btn" onClick={() => deposit.setOpen(null)}>
-              {text('flow.cancel')}
-            </button>
-          </div>
-        </div>
-      ) : deposit.held ? (
+      {deposit.held ? (
         <DepositVault
           chain={chain}
           own={own}
@@ -186,7 +141,6 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
           asset={token}
           title={text('rewardsVault.depositTitle')}
           onClose={() => deposit.setOpen(null)}
-          onTermsDue={terms.refetch}
         />
       ) : withdraw.subject !== null ? (
         <WithdrawVault chain={chain} own={own} flowKey={VPFI_WITHDRAW_KEY} subject={withdraw.subject} onClose={() => withdraw.open(null)} />
@@ -209,7 +163,7 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
               type="button"
               className="btn btn-primary"
               onClick={openDeposit}
-              disabled={terms.state !== 'ready' || paused.data === true || frozen === 'flagged'}
+              disabled={paused.data === true || frozen === 'flagged'}
               data-testid="rewards-vpfi-deposit"
             >
               {text('rewardsVault.deposit')}

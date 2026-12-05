@@ -195,36 +195,19 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'applyProtection',
   'cancelSettingChange',
   'finalizeSettingChanges',
+  // #4242 — PLT-071: a wallet that is not current on the Terms is never
+  // asked for them when it creates a vault, deposits into it, or changes
+  // its account's safety settings, in either direction. The contracts ask
+  // nothing on any of these; the app had gated deposits and the loosening
+  // half of the safety settings, which the canonical rule does not allow.
+  // Opening a position (PLT-070) stays gated.
+  'depositToVault',
+  'depositVPFIToVault',
+  'depositVPFIToVaultWithPermit',
+  'depositToReady',
+  // The holder lock's delay is a safety setting too (the PositionNFT).
+  'setLockDelay',
 ]);
-
-/**
- * #3379 B2 — the VaultProtection (and VaultRecovery) calls a `protect(bytes)` write may carry
- * without accepted Terms: the same writes the Diamond's retired protected-mode
- * entries had on this list (a lock, an unlock request, removing a payout
- * address, a cancellation, turning protection on, applying matured settings),
- * under their vault names. `signerChange` and `replacement` take an action:
- * only their CANCEL action is an exit (adding, accepting or removing a signer,
- * and proposing or approving a replacement, stay gated, as their Diamond
- * names did). Values are the action argument's index and the permitted action,
- * or null when every call of that name is an exit.
- */
-const PROTECT_EXITS: Readonly<Record<string, { at: number; action: number } | null>> = {
-  lock: null,
-  requestUnlock: null,
-  removeAllowlisted: null,
-  cancelSetting: null,
-  cancelAllowlisted: null,
-  enable: null,
-  finalizeSettings: null,
-  // `signerChange(uint8 action, …)`: 4 = cancel a pending addition or removal.
-  signerChange: { at: 0, action: 4 },
-  // `replacement(uint8 action, …)`: 3 = cancel the proposal.
-  replacement: { at: 0, action: 3 },
-  // VaultRecovery, carried by the same `protect(bytes)`: cancelling a pending
-  // recovery-address change protects the account (requesting, clearing or
-  // settling one stays gated).
-  cancelRecoveryAddress: null,
-};
 
 /** The vault calls `protect(bytes)` carries: protection and recovery. */
 const PROTECT_ABI = [
@@ -232,15 +215,24 @@ const PROTECT_ABI = [
   ...(VaultRecoveryABI as readonly unknown[]),
 ] as AbiFunction[];
 
-/** Whether `data`, the argument of a vault's `protect(bytes)`, is an exit. */
+/**
+ * Whether `data`, the argument of a vault's `protect(bytes)`, is an exit.
+ *
+ * #4242 — every call `protect(bytes)` carries is an account safety setting
+ * (VaultProtection: lock, unlock, signers, payout addresses, the delay,
+ * replacement, switching protection on or off; VaultRecovery: the recovery
+ * address, a recovery claim, moving positions to the recovery account), and
+ * PLT-071 never asks the Terms for one, in either direction. Until #4242 only
+ * the protective direction passed (#3379 B2); the design ruling on #4242
+ * reads "safety settings" as all of them. A payload that does not decode
+ * against those two interfaces is still refused: it is not a safety setting
+ * this app knows.
+ */
 function isProtectExit(data: unknown): boolean {
   if (typeof data !== 'string' || data.length < 10) return false;
   try {
-    const inner = decodeFunctionData({ abi: PROTECT_ABI, data: data as `0x${string}` });
-    const rule = PROTECT_EXITS[inner.functionName];
-    if (rule === undefined) return false;
-    if (rule === null) return true;
-    return Number((inner.args ?? [])[rule.at]) === rule.action;
+    decodeFunctionData({ abi: PROTECT_ABI, data: data as `0x${string}` });
+    return true;
   } catch {
     // Undecodable is not harmless — refuse it.
     return false;

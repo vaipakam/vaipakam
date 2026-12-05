@@ -225,7 +225,7 @@ export function MySignedOrders({
 /** One cancel: the review, the protocol's dry run, the send and the
  *  outcome measured from the transaction's logs. Nothing leaves the wallet
  *  and no approval is asked. */
-function CancelSigned({
+export function CancelSigned({
   target,
   chain,
   own,

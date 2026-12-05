@@ -364,7 +364,7 @@ function AmendForm({
     // will be rejected. An amend GROWS an order, so it is new exposure
     // and gated; without this the wallet paid for a larger allowance
     // and kept it, with the Save that needed it refused.
-    const terms = termsVerdict();
+    const terms = await termsVerdict();
     if (terms !== 'ok') {
       throw new Error(
         terms === 'unknown'

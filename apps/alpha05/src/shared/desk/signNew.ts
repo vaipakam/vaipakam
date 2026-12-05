@@ -38,6 +38,7 @@ import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
 import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
 import { loanRiskKey } from '../risk/keyRisks';
+import { namesTaker } from './privateLink';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -45,6 +46,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 const DEPOSITORY = VaultDepositoryFacetABI as Abi;
 const SIGNED_OFFER = SignedOfferFacetABI as Abi;
 const ZERO = '0x0000000000000000000000000000000000000000';
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /**
  * #3327 — what the order signs beside its terms: the protocol fees read now,
@@ -114,8 +116,11 @@ export function identityOf(chainId: number, account: Hex): string {
  * only an on-chain cancel would ever stop it. Each refusal throws: the
  * ticket never builds such a draft in sign mode.
  */
-export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, terms: SignTerms): SignedOrderWire {
+export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, terms: SignTerms, taker: Hex | null = null): SignedOrderWire {
   const { parsed, pair } = draft;
+  if (taker !== null && (!ADDRESS.test(taker) || taker.toLowerCase() === ZERO || taker.toLowerCase() === signer.toLowerCase())) {
+    throw new Error('a private order names one other wallet as its taker');
+  }
   if (pair.leg.kind !== 'erc20') throw new Error('a signed order takes token collateral only');
   if (draft.expiresAt === 0n) throw new Error('a signed order needs an expiry');
   if (parsed.fillMode !== 'aon' || parsed.amount !== parsed.amountMax || parsed.collateralFloor !== parsed.collateral) {
@@ -162,8 +167,10 @@ export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, te
     // compares the cap with exactly that, so the base rate would refuse
     // every fill of a term past the base term.
     maxLoanInitiationFeeBps: String(lifRateBpsUp(terms.lif, p.durationDays)),
-    // This app names no taker and no co-signer (#3327 follow-ups).
-    allowedTaker: ZERO,
+    // #4204 — a private order names the one wallet that may take it, and
+    // the protocol refuses a fill from any other; an ordinary order names
+    // none. This app names no co-signer (#3327 follow-ups).
+    allowedTaker: taker === null ? ZERO : lower(taker),
     coSigner: ZERO,
     signer: lower(signer),
     nonce: String(nonce),
@@ -175,16 +182,17 @@ export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, te
 }
 
 /** The order a ticket's draft signs, with a fresh nonce above the signer's
- *  cancel floor. Throws when the draft is not one a signed order can carry
+ *  cancel floor, naming `taker` as the only wallet that may take it when
+ *  given (#4204). Throws when the draft is not one a signed order can carry
  *  (`signedOrderFrom`). */
 export function signDraftFrom(
   draft: PostDraft,
   chainId: number,
   account: Hex,
   terms: SignTerms,
-  nonce: bigint = nonceAboveFloor(terms.cancelFloor),
+  opts: { nonce?: bigint; taker?: Hex | null } = {},
 ): SignDraft {
-  const order = signedOrderFrom(draft, account, nonce, terms);
+  const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null);
   return { identity: identityOf(chainId, account), chainId, draft, order, orderHash: orderHashOf(order) };
 }
 
@@ -221,7 +229,8 @@ export type SignBlocker = 'no-book' | 'identity' | 'lapsed';
 
 export function signBlockers(d: SignDraft, r: SignReview | null, ctx: { identity: string | null; bookConfigured: boolean }): SignBlocker[] {
   const out: SignBlocker[] = [];
-  if (!ctx.bookConfigured) out.push('no-book');
+  // A private order (#4204) travels by link and never reaches the book.
+  if (!ctx.bookConfigured && !namesTaker(d.order)) out.push('no-book');
   if (ctx.identity !== d.identity) out.push('identity');
   if (r !== null && r.chainNow >= BigInt(d.order.expiresAt)) out.push('lapsed');
   return out;
@@ -241,6 +250,9 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
   const stake = signedStake(d.order);
   const rows: ReceiptRow[] = [
     { label: text('signNew.rowOrder'), value: textValue(figured((exact) => orderSentence(d.order, amount, copy, exact))), binding: true },
+    ...(namesTaker(d.order)
+      ? [{ label: text('signNew.rowTaker'), value: { kind: 'text' as const, text: format('signNew.takerOnly', { wallet: d.order.allowedTaker }) }, binding: true }]
+      : []),
     { label: text('signNew.rowLapses'), value: { kind: 'text', text: lapseText(d.order, copy) }, binding: true },
     { label: text('signNew.rowFills'), value: { kind: 'text', text: text('signNew.fillsWhole') }, binding: true },
     {
@@ -267,12 +279,13 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     text('signNew.feeCapsNote'),
     text('signedOrders.onlyWay'),
     text('signNew.network'),
+    ...(namesTaker(d.order) ? [text('privateLink.notListed'), text('privateLink.vouch')] : []),
   ];
   const short = stakeShortfall(d, r);
   if (short !== null && short > 0n) {
     consequences.push(figured((exact) => format('signNew.short', { missing: amount(stake.asset, short, exact) })));
   }
-  return { title: text('signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: 1, readAt: r.readAt };
+  return { title: text(namesTaker(d.order) ? 'privateLink.reviewTitle' : 'signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: 1, readAt: r.readAt };
 }
 
 /** The book's answer with the request reference (#3922) of the send that
@@ -299,6 +312,8 @@ export function refusalSentence(code: string, copy: Copy): string {
   switch (code) {
     case 'bad-signature':
       return copy.text('signNew.refusedSignature');
+    case 'account-not-deployed':
+      return copy.text('signNew.refusedNotSetUp');
     case 'nonce-used':
     case 'order-consumed':
     case 'order-terminal':

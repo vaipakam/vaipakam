@@ -1,0 +1,68 @@
+/** `OfferAcceptFacet.AcceptError`, by enum position: the protocol's first
+ *  refusal of an acceptance, as `previewAccept` reports it. */
+export const ACCEPT_ERRORS = [
+  'None',
+  'OfferAlreadyAccepted',
+  'SanctionedAcceptor',
+  'SanctionedCreator',
+  'AssetPaused',
+  'CountriesNotCompatible',
+  'RiskAndTermsConsentRequired',
+  'KYCRequired',
+  'OfferExpired',
+  'OfferPartiallyFilled',
+  'SaleLoanNotActive',
+  'SaleSelfBuy',
+  'OfferIsCancelled',
+  'SaleLoanPastMaturity',
+  'SalePositionBelowSolvencyFloor',
+  'SaleAdmissionBlocked',
+  'SaleListingTermsStale',
+  'ProtocolPaused',
+  // #3204 — retired with the mandatory vault version; never produced.
+  'RetiredVaultUpgradeRequired',
+  'SelfTrade',
+  'RefinanceRequestUntakeable',
+  'CadenceNotAdmitted',
+  // #3358 — the offer creator's price-move guard refuses the fill now.
+  'PriceGuardRefused',
+  // #3443 — the offer's terms were set less than the minimum age ago;
+  // clears by itself within seconds.
+  'TermsTooFresh',
+  // #3552 — reported only by `previewSignedOfferAccept`, the preview of a
+  // signed offer that is not yet stored; `previewAccept` never returns them.
+  'SignedOfferMalformed',
+  'SignedOfferDeadlinePassed',
+  'SignedOfferNonceUsed',
+  'SignedOfferConsumed',
+  'SignedOfferBadSignature',
+  'SignedOfferUnsupportedShape',
+  'SignedOfferMakerShort',
+  'SignedOfferBelowMinimumValue',
+  // #3327 — the maker protections' refusals, appended in the enum.
+  'SignedOfferBelowCancelFloor',
+  'SignedOfferFeeAboveCap',
+  'SignedOfferTakerNotAllowed',
+  'SignedOfferCoSignatureInvalid',
+  // #3328 — a collection offer, which fills only through the collection-offer
+  // route (one loan per token); `previewAccept` reports it for a direct take.
+  'CollectionParent',
+  // #3734 — the taker or the offer's maker is not current on this
+  // network's Terms of Service; the preview does not say which.
+  'TermsNotAccepted',
+  // #3635 A — a rate-linked offer whose link cannot be used now, or whose
+  // linked bound crossed its typed opposite bound.
+  'RateReferenceUnavailable',
+  'RateReferenceUnusual',
+  'RateRangeEmpty',
+  // #3864 — the network is closing: no new position may open on it.
+  'NetworkClosing',
+  // #3744 — the wallet holding the offer's position token (the creator
+  // side, once the token moved) is flagged by the sanctions screen.
+  'SanctionedOfferHolder',
+] as const;
+export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
+
+export function acceptErrorName(code: number): AcceptErrorName {
+  return ACCEPT_ERRORS[code] ?? 'Unrecognised';
+}

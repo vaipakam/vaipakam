@@ -626,17 +626,22 @@ export function OrderTicket({
     // `postSignedOffer` — so the write-level enforcement could not see
     // it, and the on-chain path would have mined an approval before
     // being refused.
-    const terms = termsVerdict();
+    //
+    // #4240 — the lock is taken BEFORE the Terms check: the check can wait
+    // for a read that has not landed yet, and a second click in that
+    // wait must not post a second order.
+    if (lockRef.current) return; // synchronous re-entrancy lock
+    lockRef.current = true;
+    const terms = await termsVerdict();
     if (terms !== 'ok') {
       setError(
         terms === 'unknown'
           ? copy.errors.termsCheckUnavailable
           : copy.errors.termsNotAccepted,
       );
+      lockRef.current = false;
       return;
     }
-    if (lockRef.current) return; // synchronous re-entrancy lock
-    lockRef.current = true;
     setBusy(true);
     setError(null);
     setPostedHash(null);
@@ -832,17 +837,22 @@ export function OrderTicket({
     // `postSignedOffer` — so the write-level enforcement could not see
     // it, and the on-chain path would have mined an approval before
     // being refused.
-    const terms = termsVerdict();
+    //
+    // #4240 — the lock is taken BEFORE the Terms check: the check can wait
+    // for a read that has not landed yet, and a second click in that
+    // wait must not post a second order.
+    if (lockRef.current) return;
+    lockRef.current = true;
+    const terms = await termsVerdict();
     if (terms !== 'ok') {
       setError(
         terms === 'unknown'
           ? copy.errors.termsCheckUnavailable
           : copy.errors.termsNotAccepted,
       );
+      lockRef.current = false;
       return;
     }
-    if (lockRef.current) return;
-    lockRef.current = true;
     setBusy(true);
     setError(null);
     setGaslessPosted(null);
@@ -1045,7 +1055,9 @@ export function OrderTicket({
               ? copy.desk.ticket.gaslessBelowFloor
               : res.error === 'below-cancel-floor'
                 ? copy.desk.ticket.gaslessBelowCancelFloor
-                : copy.desk.ticket.gaslessRejected(res.error),
+                : res.error === 'account-not-deployed'
+                  ? copy.desk.ticket.gaslessNotSetUpOnNetwork
+                  : copy.desk.ticket.gaslessRejected(res.error),
           ),
           res.reference,
         );
