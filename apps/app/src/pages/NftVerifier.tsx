@@ -26,7 +26,12 @@ import { BadgeCheck, ShieldAlert, ShieldCheck, ShieldQuestion, ShieldX } from 'l
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
-import { POSITION_NFT_ABI, readPositionHolder, readPositionRoute } from '../contracts/positionNft';
+import {
+  POSITION_NFT_ABI,
+  readPositionHolder,
+  readPositionRoute,
+  readPositionRouteDead,
+} from '../contracts/positionNft';
 import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
 import { isAssetIlliquidLive } from '../contracts/preflights';
 import { readNftAbsence, type NftAbsence } from '../data/nftAbsence';
@@ -56,6 +61,10 @@ interface VerifierResult {
   /** The open route's ordinal; null = the read FAILED — unknown is not
    *  "no route". */
   lock?: number | null;
+  /** #4245: whether the open route can no longer complete, by the chain's
+   *  own rule (the token moved since the route opened). Asked only for a
+   *  route this build knows; null = the read failed or was not made. */
+  routeDead?: boolean | null;
   /** #3205: the holder's PositionNFT lock; null = unread. */
   holderLocked?: boolean | null;
   /** Holder's sanctions state: true = flagged (NFT frozen: transfers
@@ -143,6 +152,13 @@ export function NftVerifier() {
         // is exactly what a prospective transferee checks.
         readPositionRoute(readClient!, readChain.positionNft, id).catch(() => null),
       ]);
+      // #4245 — the chain's verdict on that route: a route whose token moved
+      // after it opened can never complete. Asked only for a route this
+      // build knows (the read answers "dead" for a token with no route).
+      const routeDead =
+        lock !== null && lock in ROUTE_LABELS()
+          ? await readPositionRouteDead(readClient!, readChain.positionNft, id, Number(lock)).catch(() => null)
+          : null;
       // #3205 — the holder's own lock at the PositionNFT stops every
       // transfer out of their wallet. null = unread.
       const holderLocked = (await readClient!
@@ -202,6 +218,7 @@ export function NftVerifier() {
           summary && summary.offerId !== 0n ? summary.offerId.toString() : undefined,
         isLender: summary?.isLender,
         lock: lock === null ? null : Number(lock),
+        routeDead,
         holderLocked,
         holderFlagged,
         inKindRisk,
@@ -341,7 +358,18 @@ export function NftVerifier() {
               // does not know is still an open route.
               <div className="receipt-row receipt-risk">
                 <dt>{copy.nftVerifier.routeLabel}</dt>
-                <dd>{ROUTE_LABELS()[result.data.lock] ?? copy.nftVerifier.routeUnrecognized}</dd>
+                <dd>
+                  {ROUTE_LABELS()[result.data.lock] ?? copy.nftVerifier.routeUnrecognized}
+                  {/* #4245 — this token's own verdict, beside the general
+                      rule: dead, or the check did not answer. */}
+                  {result.data.lock in ROUTE_LABELS() && result.data.routeDead !== false ? (
+                    <span style={{ display: 'block', marginTop: 4 }}>
+                      {result.data.routeDead === true
+                        ? copy.nftVerifier.routeDead
+                        : copy.nftVerifier.routeDeadUnknown}
+                    </span>
+                  ) : null}
+                </dd>
               </div>
             ) : null}
             {result.data.holderLocked === true || result.data.holderLocked === null ? (

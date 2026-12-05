@@ -19,7 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { erc20Abi } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
-import { readPositionRoute } from '../contracts/positionNft';
+import { POSITION_ROUTE, readPositionRoute, readPositionRouteDead } from '../contracts/positionNft';
 import {
   CANCEL_COOLDOWN_SECONDS,
   LOAN_STATUS_ACTIVE,
@@ -31,7 +31,7 @@ import { ZERO_ADDRESS } from '../lib/offerSchema';
 import { makePendingMarkerStore } from '../lib/pendingMarker';
 import { useActiveChain } from '../chain/useActiveChain';
 import { tipAware } from '../chain/railHealth';
-import { boundOfferMoved, readLoanFlows, type FlowMoved } from './positionFlowMoved';
+import { boundOfferMoved, chainRouteVerdict, readLoanFlows, type FlowMoved } from './positionFlowMoved';
 
 const marker = makePendingMarkerStore('app.offsetOffer');
 
@@ -172,11 +172,25 @@ export function useOffsetPending(
             : Promise.resolve(0n),
         ]);
       const locked = Number(lockRaw) === LOCK_PRECLOSE_OFFSET;
-      // #3205 — the indexer's verdict on the loan's offset offer. Best
-      // effort: no answer reads 'unknown', never "not moved".
+      // #3205 — the indexer's verdict on the loan's offset offer, and the
+      // offer id it names. Best effort: no answer reads 'unknown', never
+      // "not moved".
       const flows = locked ? await readLoanFlows(readChain.chainId, loanId) : null;
       const indexed = boundOfferMoved(flows, 'offset', offerId);
-      const positionMoved: FlowMoved = locked ? indexed.moved : 'no';
+      // #4245 — the chain's own rule for the offset route the lock read just
+      // found; the indexer's verdict only when that read fails.
+      const positionMoved: FlowMoved = locked
+        ? await chainRouteVerdict(
+            () =>
+              readPositionRouteDead(
+                readClient!,
+                readChain.positionNft,
+                BigInt(borrowerTokenId!),
+                POSITION_ROUTE.PrecloseOffset,
+              ),
+            indexed.moved,
+          )
+        : 'no';
       let indexedOfferId: string | null = null;
       let indexedCreatedAt: bigint | null = null;
       if (offerId === null && indexed.offerId !== null) {

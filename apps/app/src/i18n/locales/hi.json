@@ -1237,6 +1237,8 @@
       "routeSwapToRepayIntent": "इस token पर एक repay-from-collateral auction खुला है: loan चुकाने के लिए collateral एक live order में committed है। Token को अब भी transfer किया जा सकता है, लेकिन transfer के बाद auction settle नहीं हो सकता और उसे केवल cancel किया जा सकता है।",
       "routeUnrecognized": "इस token पर एक ऐसा protocol route खुला है जिसे यह app version नहीं पहचानता। Transfer उसे पूरा होने से रोक सकता है।",
       "routeUnknown": "हम अभी नहीं पढ़ पाए कि इस token पर कोई protocol route खुला है या नहीं — transfer के बाद उसके intact रहने पर भरोसा करने से पहले फिर से जाँचें।",
+      "routeDead": "route खुलने के बाद से यह token हिल गया है, इसलिए route अब पूरा नहीं हो सकता। अब कोई भी इसे बंद करने के लिए cancel कर सकता है।",
+      "routeDeadUnknown": "हम जाँच नहीं पाए कि यह route अब भी पूरा हो सकता है या नहीं। अगर route खुलने के बाद token हिला है, तो यह पूरा नहीं हो सकता और केवल cancel किया जा सकता है।",
       "holderLockLabel": "होल्डर लॉक",
       "holderLocked": "मौजूदा holder ने अपने position NFT lock किए हैं: जब तक वे unlock नहीं करते, यह token transfer नहीं हो सकता, और unlock उनके तय किए गए delay तक इंतज़ार करता है।",
       "holderLockUnknown": "हम नहीं पढ़ पाए कि मौजूदा holder ने अपने position NFT lock किए हैं या नहीं — जब तक यह साफ़ न पढ़े, इस token के transferable होने पर भरोसा न करें।"

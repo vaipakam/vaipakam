@@ -30,8 +30,13 @@ import { fetchOffersByCreator } from './indexer';
 import { makePendingMarkerStore } from '../lib/pendingMarker';
 import { useActiveChain } from '../chain/useActiveChain';
 import { tipAware } from '../chain/railHealth';
-import { readPositionOwnerOn, readPositionRouteOn } from '../contracts/positionNft';
-import { boundOfferMoved, readLoanFlows, type FlowMoved } from './positionFlowMoved';
+import {
+  POSITION_ROUTE,
+  readPositionOwnerOn,
+  readPositionRouteDead,
+  readPositionRouteOn,
+} from '../contracts/positionNft';
+import { boundOfferMoved, chainRouteVerdict, readLoanFlows, type FlowMoved } from './positionFlowMoved';
 
 /** LibERC721.LockReason.EarlyWithdrawalSale. */
 export const LOCK_EARLY_WITHDRAWAL_SALE = 2;
@@ -322,11 +327,20 @@ export function useLoanSalePending(
         }
       }
       const loanActive = live.status === LOAN_STATUS_ACTIVE;
+      // #4245 — the chain's own rule for the listing route the lock read
+      // just found; the indexer's verdict only when that read fails.
       const positionMoved: FlowMoved = !listed
         ? 'no'
-        : resolvedId !== null
-          ? boundOfferMoved(flows, 'loanSale', resolvedId).moved
-          : indexed.moved;
+        : await chainRouteVerdict(
+            () =>
+              readPositionRouteDead(
+                readClient!,
+                readChain.positionNft,
+                BigInt(lenderTokenId!),
+                POSITION_ROUTE.EarlyWithdrawalSale,
+              ),
+            resolvedId !== null ? boundOfferMoved(flows, 'loanSale', resolvedId).moved : indexed.moved,
+          );
       const { fillable, completable } = !listed || positionMoved === 'yes'
         ? { fillable: 'no' as const, completable: 'no' as const }
         : saleListingVerdicts({ loanActive, record, chainNow: latestBlock.timestamp });
