@@ -33,7 +33,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
-import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
+import {LoanOpenRecordFacet} from "./LoanOpenRecordFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 
 
@@ -380,7 +380,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // Pack call-site parameters into a struct so the downstream helper
         // takes one arg instead of six — keeps stack pressure manageable
         // under `forge coverage --ir-minimum` (optimizer off).
-        _finalizeLoanCreation(InitCtx({
+        uint256 healthFactorAtInit = _finalizeLoanCreation(InitCtx({
             loanId: loanId,
             offerId: offerId,
             acceptor: acceptor,
@@ -425,22 +425,25 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // the offer-side events plus `LoanSaleOfferLinked` (listing) and
         // `LoanSaleCompleted` (settlement), which carry the REAL loan id.
         if (!isLenderSaleVehicle) {
-            emit LoanInitiated(
-                loanId,
-                offerId,
-                s.loans[loanId].lender,
-                s.loans[loanId].borrower,
-                s.loans[loanId].principal,
-                s.loans[loanId].collateralAmount,
-                LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId),
-                LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId)
+            // The opening record (the `LoanInitiated` event and its
+            // `LoanInitiatedDetails` companion, the rate warnings, the
+            // integrator's record) is stated by its own host (#3851), from
+            // the fill's charge and the health factor the opening gate
+            // computed.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(
+                    LoanOpenRecordFacet.recordLoanOpened,
+                    (
+                        loanId,
+                        LibCarried.OpenRecord({
+                            chargeLoanId: fill.chargeLoanId,
+                            integrator: fill.integrator,
+                            healthFactorAtInit: healthFactorAtInit
+                        })
+                    )
+                ),
+                OpenedLoanRecordFailed.selector
             );
-
-            // §3.6 — companion event with the full loan row. Best-effort HF
-            // computation via staticcall (mirrors AddCollateralFacet's
-            // pattern); reverts cleanly to 0 for illiquid loans without
-            // failing the init.
-            _emitLoanInitiatedDetails(loanId, fill.chargeLoanId, fill.integrator);
         }
 
         // #407 (2026-06-12) — Vault encumbrance sub-ledger. Create
@@ -523,22 +526,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
     }
 
-    /// @dev Emits the {LoanInitiatedDetails} companion through
-    ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
-    ///      acceptance charge's hand-over (the charged loan id and the
-    ///      integrator named on the accept, carried here as values, #3851).
-    ///      Moved there whole for EIP-170 room (W6b); the event and its
-    ///      payload struct stay declared here, so the topic and this facet's
-    ///      ABI are unchanged.
-    function _emitLoanInitiatedDetails(uint256 loanId, uint256 chargedFor, address integrator) internal {
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId, chargedFor, integrator
-            ),
-            OpenedLoanRecordFailed.selector
-        );
-    }
-
     struct InitCtx {
         uint256 loanId;
         uint256 offerId;
@@ -559,7 +546,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *      Extracted from `initiateLoan` to split local-variable stack usage
      *      across two frames — required for `forge coverage --ir-minimum`.
      */
-    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private {
+    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
+        private
+        returns (uint256 healthFactorAtInit)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _copyOfferIntoLoan(s.loans[ctx.loanId], offer, ctx);
 
@@ -632,7 +622,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
 
         _applyRentalPrepayIfNft(ctx.loanId, offer);
-        _maybeRunInitialRiskGates(ctx, offer);
+        healthFactorAtInit = _maybeRunInitialRiskGates(ctx, offer);
         _mintCounterpartyPosition(ctx, offer.positionTokenId, offer.offerType == LibVaipakam.OfferType.Lender);
 
         // Register the fully-populated loan in the MetricsFacet O(1)
@@ -700,7 +690,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *      instead, #2956). Split out so the caller's stack frame doesn't
      *      carry these locals.
      */
-    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private view {
+    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
+        private
+        view
+        returns (uint256 healthFactorAtInit)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #662 (Codex #724 r1 P1 + r2 P2) — enforce the acceptor's signed
         // acknowledged-illiquid identities for EVERY acceptor-path loan, against
@@ -751,7 +745,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                     })
                 );
             }
-            return;
+            return 0;
         }
         // #671 phase 2 (#728) — ACCEPTOR-side progressive-risk gate. The create
         // chokepoint (OfferCreateFacet) already gated the offer CREATOR; here we
@@ -803,12 +797,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // #2956 — the one rule every admitting path and preview reads. The
         // illiquid consent is not a term of it: `initiateLoan` has already
         // refused a loan without both parties' consent.
-        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return;
+        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return 0;
         address collateralAsset = LibVaipakam
             .storageSlot()
             .loans[ctx.loanId]
             .collateralAsset;
-        LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
+        // The figure the floor was checked against is the loan's opening
+        // health factor (#3851): the opening record states it, never priced
+        // again.
+        healthFactorAtInit = LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
     }
 
     /**

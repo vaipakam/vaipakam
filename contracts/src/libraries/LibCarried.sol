@@ -145,6 +145,21 @@ library LibCarried {
         uint256 principal;
     }
 
+    /// @notice What loan creation hands to the loan's opening record
+    ///         (`LoanOpenRecordFacet.recordLoanOpened`). Built only by
+    ///         `LoanFacet.initiateLoan`, from the fill it was handed and the
+    ///         figure its opening gate computed.
+    struct OpenRecord {
+        /// The loan id the accept's initiation-fee charge named ({Charge}),
+        /// zero when no fee was charged.
+        uint256 chargeLoanId;
+        /// The integrator the accept's charge settled for, or zero.
+        address integrator;
+        /// The health factor the opening gate computed, zero when the gate
+        /// does not apply (a leg is not liquid).
+        uint256 healthFactorAtInit;
+    }
+
     /// @notice The empty fill a direct accept carries.
     function direct() internal pure returns (Fill memory f) {}
 

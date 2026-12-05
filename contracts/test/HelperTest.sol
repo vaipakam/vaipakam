@@ -7,6 +7,7 @@ import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {SignedOfferMatchFacet} from "../src/facets/SignedOfferMatchFacet.sol";
@@ -752,11 +753,9 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](1);
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
-        // W6b — the opened loan's record and details event, self-called by LoanFacet.
-        selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
         return selectors;
     }
 
@@ -770,6 +769,18 @@ contract HelperTest {
         returns (bytes4[] memory selectors)
     {
         return LibTestAcceptTermsCut.acceptTermsSelectors();
+    }
+
+    /// @dev #3851 — `LoanOpenRecordFacet`, the loan's opening record split out
+    ///      of LoanFacet for EIP-170 headroom. `initiateLoan` reaches it by
+    ///      self-call, so a Diamond that routes LoanFacet without it reverts
+    ///      every loan it opens `FunctionDoesNotExist`.
+    function getLoanOpenRecordFacetSelectors()
+        public
+        pure
+        returns (bytes4[] memory selectors)
+    {
+        return LibTestLoanOpenRecordCut.loanOpenRecordSelectors();
     }
 
     /// @dev #980 — `OfferPreviewFacet.previewAccept`, split out of OfferAcceptFacet.
