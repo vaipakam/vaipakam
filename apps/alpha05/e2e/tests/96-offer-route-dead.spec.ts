@@ -75,7 +75,10 @@ test('a sale listing whose position moved can no longer complete, and anyone may
   const finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
   await finish.getByRole('button', { name: 'Close' }).click();
+  // An unfilled offer's record is cleared at the cancel, so the page then
+  // says the id holds no terms (cancelled, or never posted).
+  expect(await sc.read<{ creator: string }>('getOffer', [offerId]).then((o) => /^0x0+$/.test(o.creator))).toBe(true);
   await page.reload();
-  await expect(page.getByText('This offer was cancelled; nothing more can happen to it.')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('offer-no-terms')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('offer-route-dead')).toHaveCount(0);
 });
