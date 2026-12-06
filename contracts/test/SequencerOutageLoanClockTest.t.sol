@@ -189,7 +189,6 @@ contract SequencerOutageLoanClockTest is SetupTest {
     ///      recovery window, the loan cannot be defaulted before then, and the
     ///      borrower can repay in the window.
     /// @custom:spec PLT-090 functional
-    /// @custom:spec PLT-090 extra
     /// @custom:spec PLT-041 functional outage-window
     function test_graceEnd_insideAnOutageMovesToTheWindowEnd_repayOpen() public {
         uint256 loanId = _openLoan();

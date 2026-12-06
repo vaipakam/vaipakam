@@ -208,6 +208,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // carve-out: a sanctioned BORROWER can still call repay so the
     // unsanctioned lender is made whole.
 
+    /// @custom:spec VLT-202 functional vault.not-created.create.flagged-first-owner
     function test_getOrCreateUserVault_RevertsWhenSanctioned() public {
         MockSanctionsList m = _installSanctions();
         m.setFlagged(sanctionedWallet, true);
@@ -220,6 +221,12 @@ contract SanctionsOracleTest is RiskFacetTest {
         );
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(
             sanctionedWallet
+        );
+        // Nothing changed: the flagged wallet still has no vault.
+        assertEq(
+            VaultFactoryFacet(address(diamond)).getUserVaultAddress(sanctionedWallet),
+            address(0),
+            "no vault was created"
         );
     }
 
@@ -331,7 +338,6 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///         halves compose: deposit-in (exemption) + freeze-on-claim
     ///         (stored-owner screen).
     /// @custom:spec PLT-062 functional
-    /// @custom:spec PLT-062 extra
     function test_SanctionedLender_RepayLocksProceeds_ClaimFreezesUntilCleared() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();

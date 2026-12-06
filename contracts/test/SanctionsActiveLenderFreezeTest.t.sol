@@ -347,7 +347,6 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     /// aggregate moves old → new while the per-loan record stays put, so a later
     /// `releaseActiveHeld(loanId, loan.lender)` (now the new holder) unwinds the
     /// right bucket. Covers EVERY asset, not just VPFI.
-    /// @custom:spec PLT-064 functional
     function test_activeHeldReservation_migratesToNewHolder() public {
         MockSanctionsList m = _installOracle();
         _scaffoldActiveLoan();
