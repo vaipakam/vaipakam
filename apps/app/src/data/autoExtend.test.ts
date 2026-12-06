@@ -9,6 +9,7 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   encodeAbiParameters,
+  encodeErrorResult,
   encodeEventTopics,
   type AbiEvent,
   type Address,
@@ -45,7 +46,7 @@ import {
   capsArgs,
   consentBand,
   fundingCover,
-  keeperVerdict,
+  decodeExtensionPreview,
   queuedRaiseAt,
   reserveReleased,
   readAutoExtendState,
@@ -176,26 +177,21 @@ describe('fundingCover', () => {
   });
 });
 
-describe('keeperVerdict', () => {
-  const K1 = '0x00000000000000000000000000000000000000C1';
-  const K2 = '0x00000000000000000000000000000000000000C2';
-  const on = { [K1.toLowerCase()]: true, [K2.toLowerCase()]: true };
-
-  it('is ready when a keeper switched on for the loan has the extend permission', () => {
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x20 }] }, on)).toBe('ready');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }, { keeper: K2, actions: 0x21 }] }, on)).toBe('ready');
+describe('decodeExtensionPreview', () => {
+  it('reads an empty refusal as an extension that runs, at the rule\'s rate and term', () => {
+    expect(decodeExtensionPreview(650, 30n, '0x')).toEqual({ kind: 'runs', rateBps: 650, durationDays: 30 });
   });
-
-  it('is unknown, never none, while a keeper switched on for the loan has an unread permission', () => {
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }, { keeper: K2, actions: 0x01 }] }, on)).toBe('unknown');
+  it('names a refusal by its error and arguments', () => {
+    const data = encodeErrorResult({ abi: DIAMOND_ABI_VIEM, errorName: 'AutoExtendWindowNotOpen', args: [1_234n] });
+    expect(decodeExtensionPreview(0, 0n, data)).toEqual({
+      kind: 'refused',
+      error: 'AutoExtendWindowNotOpen',
+      args: [1_234n],
+      selector: data.slice(0, 10),
+    });
   });
-
-  it('is none when access is off, or no keeper on for the loan may extend', () => {
-    expect(keeperVerdict({ enabled: false, keepers: [{ keeper: K1, actions: 0x20 }] }, on)).toBe('none');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x20 }] }, {})).toBe('none');
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: 0x01 }] }, on)).toBe('none');
-    // An unread keeper that is not on for this loan cannot send it either.
-    expect(keeperVerdict({ enabled: true, keepers: [{ keeper: K1, actions: null }] }, {})).toBe('none');
+  it('keeps an error this build cannot decode as a refusal, never as a run', () => {
+    expect(decodeExtensionPreview(0, 0n, '0xdeadbeef')).toEqual({ kind: 'refused', error: null, args: [], selector: '0xdeadbeef' });
   });
 });
 
@@ -223,8 +219,6 @@ function clientFor(over: {
           return false;
         case 'getAutoExtendEnabled':
           return true;
-        case 'keepersPaused':
-          return false;
         case 'getAutoExtendBorrowerCaps':
           return { enabled: true, minRateBps: 0, maxRateBps: 900, maxNewExpiry: 5_000n, setter: ME };
         case 'getAutoExtendLenderCaps':
@@ -243,6 +237,10 @@ function clientFor(over: {
           return false;
         case 'borrowingOf':
           return over.borrowingId ?? 8n;
+        case 'getTermAfterContinuing':
+          return [7, false];
+        case 'previewExtension':
+          return [650, 7n, '0x'];
         case 'getBorrowing':
           return {
             extendCapsPending: { enabled: true, minRateBps: 0, maxRateBps: 1_200, maxNewExpiry: 6_000n, setter: ME },
@@ -273,8 +271,9 @@ describe('readAutoExtendState', () => {
     expect(s).toMatchObject({
       paused: false,
       switchOn: true,
-      keepersPaused: false,
       window: { opensAt: 900, closesAt: 1_100 },
+      term: { borrowingId: 8n, days: 7, isDefault: false },
+      preview: { kind: 'runs', rateBps: 650, durationDays: 7 },
       now: 1_000,
       borrower: { enabled: true, maxRateBps: 900, maxNewExpiry: 5_000 },
       lender: { enabled: false, setter: OTHER },
@@ -282,6 +281,19 @@ describe('readAutoExtendState', () => {
     });
     expect(blocks.every((b) => b === 42n)).toBe(true);
     expect(loanLive.blocks.at(-1)).toBe(42n);
+  });
+
+  it('works the preview out for the sender it is given, an automated one by default', async () => {
+    const { client } = clientFor();
+    await readAutoExtendState({ client, diamond: DIAMOND }, 3);
+    await readAutoExtendState({ client, diamond: DIAMOND }, 3, ME);
+    const calls = (client.readContract as unknown as { mock: { calls: [{ functionName: string; args?: unknown[] }][] } }).mock.calls
+      .map(([c]) => c)
+      .filter((c) => c.functionName === 'previewExtension');
+    expect(calls.map((c) => c.args)).toEqual([
+      [3n, ZERO],
+      [3n, ME],
+    ]);
   });
 
   it('reports a raise of the borrower limits only while it still waits', async () => {
@@ -294,6 +306,7 @@ describe('readAutoExtendState', () => {
     expect(due.borrowerPending).toBeNull();
     const loose = await readAutoExtendState({ client: clientFor({ borrowingId: 0n, pendingAt: 2_000n }).client, diamond: DIAMOND }, 3);
     expect(loose.borrowerPending).toBeNull();
+    expect(loose.term).toBeNull();
   });
 
   it('has no window once the loan is not active, and fails on any other error', async () => {

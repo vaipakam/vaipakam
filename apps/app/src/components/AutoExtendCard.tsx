@@ -3,7 +3,11 @@
  *
  * For a party to an active ERC-20 loan it states the protocol switch, the
  * extension window, both sides' limits and the terms they leave open, and
- * lets the viewer set or clear their own side's limits. The borrower-position
+ * lets the viewer set or clear their own side's limits. Since #3934 (K3)
+ * it also states the contract's own preview of an extension sent now (the
+ * rate and term by the rule, or the refusal by name), the borrowing's term
+ * after continuing with its setter, and the borrower-position holder's
+ * "Extend now". The borrower-position
  * holder also sees the reserve of the loan's borrowing (#3808: a group of one
  * owner's loans that share reserves and standing instructions): what is set
  * aside, what this loan's next extension may draw from it now, what that
@@ -26,17 +30,15 @@ import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
-import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
 import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
-import { captureTxError } from '../lib/errors';
+import { captureTxError, translateContractError } from '../lib/errors';
+import { friendlyContractError } from '@vaipakam/lib';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
-import { freshData } from '../lib/freshData';
 import {
   capsArgs,
   consentBand,
   fundingCover,
-  keeperVerdict,
   readAutoExtendState,
   reserveKey,
   setByEarlierHolder,
@@ -58,6 +60,8 @@ import {
   type ExtendCaps,
   type ExtendFunding,
   type ExtendScope,
+  type ExtensionPreview,
+  BASE_TERMS,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -709,32 +713,240 @@ function LimitsEditor({
   );
 }
 
-/** Whether a keeper the borrower allows can send the extension. */
-function KeeperLine({ loanId }: { loanId: number }) {
-  const config = useKeeperConfig();
-  const cfg = freshData(config);
-  const keepers = (cfg?.keepers ?? []).map((k) => k.keeper);
-  const enables = useLoanKeeperEnables(loanId, keepers, keepers.length > 0);
-  const loanEnables = freshData(enables);
-  // A retired account's keeper grants stay stored but are void: the contract
-  // lets a keeper act only for a holder that is still its own manager.
-  const protection = useProtectedAccount();
-  const eligibility = ownFundingVerdict(protection.data, protection.isError);
-  const a = copy.autoExtend;
-  // #3934 (K3): the keeper pause does not reach the open extension (only
-  // the automatic-extension switch stops it), so it is not shown here.
-  if (eligibility.kind === 'retired') return <p className="muted">{a.keeperRetired}</p>;
-  // Unread while still loading says nothing yet; unread after a failed read
-  // (or a record that could not be read) says it could not check.
-  const eligibilityFailed = eligibility.kind === 'unread' && (protection.isError || protection.data !== undefined);
-  if (config.isError || enables.isError || eligibilityFailed) return <p className="muted">{a.keeperUnknown}</p>;
-  if (eligibility.kind === 'unread') return null;
-  if (!cfg || (keepers.length > 0 && !loanEnables)) return null;
-  const verdict = keeperVerdict(cfg, loanEnables ?? {});
+/** The sentence for a refusal `previewExtension` reports. */
+export function refusalWhy(p: Extract<ExtensionPreview, { kind: 'refused' }>): string {
+  const w = copy.autoExtend.preview.why;
+  switch (p.error) {
+    case 'AutoExtendWindowNotOpen':
+      return w.AutoExtendWindowNotOpen(formatDateTime(Number(p.args[0] as bigint)));
+    case 'LoanNotActive':
+      return w.LoanNotActive;
+    case 'UnsupportedAssetTypeForExtend':
+      return w.UnsupportedAssetTypeForExtend;
+    case 'PeriodicCadenceMustSettleFirst':
+      return w.PeriodicCadenceMustSettleFirst;
+    case 'ExtensionGraceExpired':
+      return w.ExtensionGraceExpired;
+    case 'AutoExtendDisabled':
+      return w.AutoExtendDisabled;
+    case 'BothSideAutoExtendRequired':
+      return w.BothSideAutoExtendRequired;
+    case 'AutoExtendRateOutOfBand':
+      return w.AutoExtendRateOutOfBand;
+    case 'AutoExtendExpiryExceedsCap':
+      return w.AutoExtendExpiryExceedsCap;
+    case 'AutoExtendDurationOutOfRange':
+      return w.AutoExtendDurationOutOfRange;
+    case 'ExtensionMustExtend':
+      return w.ExtensionMustExtend;
+    case 'ExtensionShortensGrace':
+      return w.ExtensionShortensGrace;
+    default:
+      // Any other refusal (an asset paused, an open refinance request, the
+      // Terms, ...) in the catalogue's own words, by name or selector.
+      return (
+        friendlyContractError(
+          { name: p.error ?? undefined, selector: p.selector ?? undefined },
+          translateContractError,
+        ) ?? copy.autoExtend.preview.whyUnknown
+      );
+  }
+}
+
+/** The preview as one sentence. `now` is the read block's time. */
+function previewText(p: ExtensionPreview, now: number): string {
+  const a = copy.autoExtend.preview;
+  return p.kind === 'runs'
+    ? a.runs(formatBpsAsPercent(p.rateBps), String(p.durationDays), formatDateTime(now + p.durationDays * 86_400))
+    : a.refused(refusalWhy(p));
+}
+
+/** The borrowing's term after continuing, with its setter (borrower side). */
+function TermEditor({
+  loanId,
+  state,
+  busy,
+  setBusy,
+}: {
+  loanId: number;
+  state: AutoExtendState;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+}) {
+  const t = copy.autoExtend.term;
+  const { address, walletChain, onSupportedChain } = useActiveChain();
+  const publicClient = usePublicClient({ chainId: walletChain?.chainId });
+  const { write } = useDiamondWrite();
+  const queryClient = useQueryClient();
+  const term = state.term;
+  const [choice, setChoice] = useState<number>(term?.days ?? 30);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  // The term is the borrowing's, like the limits: say which loans it reaches.
+  const scopeQ = useExtendScope(loanId, true);
+  const wide = scopeQ.data?.kind === 'borrowing' ? scopeQ.data : null;
+  // Saving the term in effect again changes nothing, except that choosing it
+  // explicitly ends "the default".
+  const unchanged = term !== null && term.days === choice && !term.isDefault;
+
+  async function save() {
+    if (!address || !walletChain || !publicClient) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      await assertWalletNotSanctionedLive(publicClient, walletChain.diamondAddress, address);
+      await write('setTermAfterContinuing', [0n, BigInt(loanId), choice]);
+      setDone(
+        wide
+          ? t.savedWide(String(choice), String(wide.loans.length), wide.borrowingId.toString())
+          : t.saved(String(choice)),
+      );
+    } catch (err) {
+      setError(captureTxError(err));
+    } finally {
+      setBusy(false);
+      void queryClient.invalidateQueries({ queryKey: ['autoExtend'] });
+    }
+  }
+
   return (
-    <p className="muted">
-      {verdict === 'ready' ? a.keeperReady : verdict === 'unknown' ? a.keeperUnknown : a.keeperNone}
-    </p>
+    <div className="stack" style={{ gap: 8, marginTop: 12 }} data-testid="auto-extend-term">
+      <h4 style={{ margin: 0 }}>{t.title}</h4>
+      <p className="muted">
+        {term === null
+          ? t.none
+          : term.isDefault
+            ? t.currentDefault(String(term.days))
+            : t.current(String(term.days))}
+      </p>
+      <div className="cluster" role="radiogroup" aria-label={t.title} style={{ gap: 12 }}>
+        {BASE_TERMS.map((days) => (
+          <label key={days} className="cluster" style={{ gap: 4, alignItems: 'center' }}>
+            <input
+              type="radio"
+              name={`term-after-continuing-${loanId}`}
+              checked={choice === days}
+              disabled={busy || state.paused}
+              onChange={() => setChoice(days)}
+            />
+            <span>{t.option(String(days))}</span>
+          </label>
+        ))}
+      </div>
+      <p className="muted">{t.hint}</p>
+      {wide ? (
+        <p className="muted">
+          {copy.autoExtend.scope.applies(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))}
+        </p>
+      ) : null}
+      <div className="cluster" style={{ gap: 8 }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={busy || state.paused || !onSupportedChain || unchanged || scopeQ.data === undefined}
+          onClick={() => void save()}
+        >
+          {busy ? t.saving : t.save}
+        </button>
+      </div>
+      {done ? <Banner kind="info">{done}</Banner> : null}
+      {error ? <Banner kind="danger">{error}</Banner> : null}
+    </div>
+  );
+}
+
+/** The borrower-position holder sends the extension itself (#3934). The
+ *  rate and term are the rule's; the receipt states them from a fresh
+ *  preview, and the send re-reads the preview first and stops if either
+ *  moved or the preview now refuses. */
+function ExtendNow({
+  loanId,
+  preview,
+  now,
+  busy,
+  setBusy,
+  onDone,
+}: {
+  loanId: number;
+  preview: Extract<ExtensionPreview, { kind: 'runs' }>;
+  now: number;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+  /** Records the outcome outside this control: once the loan is extended
+   *  its window moves, the preview refuses and this control unmounts. */
+  onDone: (text: string) => void;
+}) {
+  const e = copy.autoExtend.extendNow;
+  const { address, walletChain, onSupportedChain } = useActiveChain();
+  const publicClient = usePublicClient({ chainId: walletChain?.chainId });
+  const { write } = useDiamondWrite();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rate = formatBpsAsPercent(preview.rateBps);
+  const end = formatDateTime(now + preview.durationDays * 86_400);
+
+  async function run() {
+    if (!address || !walletChain || !publicClient) return;
+    setConfirming(false);
+    setBusy(true);
+    setError(null);
+    try {
+      const diamond = walletChain.diamondAddress as Address;
+      await assertWalletNotSanctionedLive(publicClient, diamond, address as Address);
+      const live = await readAutoExtendState({ client: publicClient as PublicClient, diamond }, loanId, address as Address);
+      if (live.preview.kind === 'refused') {
+        setError(e.refusedNow(refusalWhy(live.preview)));
+        return;
+      }
+      if (live.preview.rateBps !== preview.rateBps || live.preview.durationDays !== preview.durationDays) {
+        setError(e.changed);
+        return;
+      }
+      await write('extendLoanInPlace', [BigInt(loanId)]);
+      onDone(e.done);
+    } catch (err) {
+      setError(captureTxError(err));
+    } finally {
+      setBusy(false);
+      void queryClient.invalidateQueries({ queryKey: ['autoExtend'] });
+      void queryClient.invalidateQueries({ queryKey: ['extendReserve'] });
+    }
+  }
+
+  return (
+    <div className="stack" style={{ gap: 8, marginTop: 12 }} data-testid="auto-extend-now">
+      {confirming ? (
+        <ConfirmReceipt
+          busy={busy}
+          confirmLabel={e.confirm}
+          onBack={() => setConfirming(false)}
+          onConfirm={() => void run()}
+          disabled={!onSupportedChain}
+          data={{
+            youReceive: e.receipt.youReceive(rate, String(preview.durationDays), end),
+            youLock: e.receipt.youLock,
+            youMayOwe: e.receipt.youMayOwe,
+            youCanLose: e.receipt.youCanLose,
+            fees: e.receipt.fees,
+            whenThisEnds: e.receipt.whenThisEnds,
+          }}
+        />
+      ) : (
+        <div className="cluster" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy || !onSupportedChain}
+            onClick={() => setConfirming(true)}
+          >
+            {busy ? e.extending : e.review}
+          </button>
+        </div>
+      )}
+      {error ? <Banner kind="danger">{error}</Banner> : null}
+    </div>
   );
 }
 
@@ -781,6 +993,7 @@ function AutoExtendCardBody({
 }: AutoExtendCardProps) {
   const a = copy.autoExtend;
   const { address, readChain } = useActiveChain();
+  const [extendDone, setExtendDone] = useState<string | null>(null);
   const holdsBorrower = ownershipKnown && holdsBorrowerRead;
   const holdsLender = ownershipKnown && holdsLenderRead;
   const extendable = active && !isRental;
@@ -924,7 +1137,7 @@ function AutoExtendCardBody({
       {header}
       <p className="muted">{a.lede}</p>
       {s.paused ? <Banner kind="warn">{a.paused}</Banner> : null}
-      {!s.switchOn ? <Banner kind="warn">{a.switchOff}</Banner> : null}
+      {!s.switchOn ? <Banner kind="warn">{a.switchOff}</Banner> : <p className="muted">{a.anyoneMay}</p>}
       {s.window && phase ? (
         <p>
           {phase === 'before'
@@ -964,6 +1177,23 @@ function AutoExtendCardBody({
               ? a.bandEndTooEarly(formatDateTime(band.currentEnd))
               : a.bandMissing}
       </p>
+      <p data-testid="auto-extend-preview" data-preview={s.preview.kind}>
+        {previewText(s.preview, s.now)}
+      </p>
+      {holdsBorrower && s.preview.kind === 'runs' && !s.paused ? (
+        // Keyed by the terms, so a receipt reviewed for one rate and term is
+        // never confirmed after the poll has moved them.
+        <ExtendNow
+          key={`${s.preview.rateBps}:${s.preview.durationDays}`}
+          loanId={loanId}
+          preview={s.preview}
+          now={s.now}
+          busy={busy}
+          setBusy={setBusy}
+          onDone={setExtendDone}
+        />
+      ) : null}
+      {extendDone ? <Banner kind="info">{extendDone}</Banner> : null}
       {sides.map((side) => (
         // Keyed by who is editing which side: a draft typed for one wallet
         // or one side must never be submitted as another's consent.
@@ -979,7 +1209,13 @@ function AutoExtendCardBody({
       ))}
       {holdsBorrower ? (
         <>
-          <KeeperLine loanId={loanId} />
+          <TermEditor
+            key={`${readChain.chainId}:${address?.toLowerCase() ?? ''}:term`}
+            loanId={loanId}
+            state={s}
+            busy={busy}
+            setBusy={setBusy}
+          />
           {reservePanel(!s.paused ? 'open' : 'closed', phase ?? 'noWindow')}
         </>
       ) : (
