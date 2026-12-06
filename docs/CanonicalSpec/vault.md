@@ -1932,6 +1932,7 @@ adoption is refused.
 
 - Not in the vault (start): the asset has not arrived outside a step.
 - Untracked: the asset is at the vault's address and in none of the vault's figures.
+- Banned: the asset is untracked, and the vault is banned by a flagged source (VLT-173).
 - Adopted (end): the owner adopted it, and it is free balance.
 
 **Steps:**
@@ -1940,22 +1941,32 @@ adoption is refused.
 | --- | --- | --- | --- | --- |
 | Not in the vault | Arrive outside a step | Anyone | VLT-160, VLT-161, VLT-162 | Untracked |
 | Untracked | Adopt, source clean | The owner | VLT-170, VLT-171, VLT-172, VLT-174, VLT-175 | Adopted |
-| Untracked | Adopt, source flagged | The owner | VLT-173 | Untracked |
+| Untracked | Adopt, source flagged | The owner | VLT-173 | Banned |
+| Untracked | Adopt another asset, source flagged | The owner | VLT-173 | Banned |
 | Untracked | Disown | The owner | VLT-176 | Untracked |
+| Banned | Disown | The owner | VLT-176 | Banned |
+| Banned | The source stops being flagged | No one: the ban lifts by itself | VLT-173 | Untracked |
 
 **Refusals out of state:**
 
 | Step | Refused by |
 | --- | --- |
 | Arrive outside a step | The network's own coin, VLT-160. An NFT by a send that asks, from anyone but the owner or a step, VLT-161 |
-| Adopt, source clean | More than the untracked amount, late, reused, or the wrong kind, VLT-171. The screen unset or unreadable, VLT-172. By anyone but the owner wallet in force, VLT-175 |
-| Adopt, source flagged | As for a clean source, VLT-171, VLT-172, VLT-175 |
+| Adopt, source clean | More than the untracked amount, late, reused, or the wrong kind, VLT-171. The screen unset or unreadable, VLT-172. By anyone but the owner wallet in force, VLT-175. The vault banned, VLT-173 |
+| Adopt, source flagged | As for a clean source, VLT-171, VLT-172, VLT-175, VLT-173 |
+| Adopt another asset, source flagged | As for an adoption of this asset, VLT-171, VLT-172, VLT-175 |
 | Disown | By anyone but the owner wallet in force, VLT-175 |
+| The source stops being flagged | Nothing refuses it: no one takes it, VLT-173 |
 
 ### Notes on the life of an untracked asset
 
 Disowning is a mark, not a state.
 An adoption that names a flagged source credits nothing and bans the vault (VLT-173).
+The ban is the vault's, not one asset's: an adoption of any asset that names a flagged source
+moves every untracked asset of the vault to Banned, and an asset that arrives while the vault is
+banned is in Banned from its arrival. Banned refuses every adoption and leaves Disown open
+(VLT-176). The ban lifts with no step from anyone once the source is no longer flagged.
+While it holds, PLT-060 to PLT-065 apply to the owner on every other step too.
 An asset that leaves a vault and later returns outside a step is untracked again.
 
 ## 2.7 The owner record and signed authority

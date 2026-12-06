@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-258 statements and 14 models owe 7423 obligations:
-49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 403 functional, 42 invariant, 525 pair, 23 path, 257 process, 414 refused, 107 route, 153 step, 193 unit, 2 walk.
+258 statements and 14 models owe 7448 obligations:
+49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 405 functional, 42 invariant, 534 pair, 23 path, 259 process, 423 refused, 107 route, 156 step, 193 unit, 2 walk.
 
 ## Statements
 
@@ -502,13 +502,17 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-170 extra` | for each kind of asset |
 | `VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
 | `VLT-171 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
+| `VLT-171 functional untracked-asset.untracked.adopt-another-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-171 extra` | one path for each reason |
 | `VLT-172 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
 | `VLT-172 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
+| `VLT-172 functional untracked-asset.untracked.adopt-another-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-172 extra` | with the screen unset, failing and reverting |
 | `VLT-173 unit` |  |
 | `VLT-173 functional` |  |
 | `VLT-173 process untracked-asset.adopt-source-flagged` |  |
+| `VLT-173 process untracked-asset.adopt-another-asset-source-flagged` |  |
+| `VLT-173 process untracked-asset.source-stops-being-flagged` |  |
 | `VLT-173 extra` | a path where the source is later cleared |
 | `VLT-174 unit` |  |
 | `VLT-174 functional` |  |
@@ -2004,31 +2008,52 @@ Owed to the path runner: 740 obligations.
 
 ## Model: an untracked asset
 
-Owed to the path runner: 22 obligations.
+Owed to the path runner: 43 obligations.
 
 | Obligation |
 | --- |
 | `model:untracked-asset step not-in-the-vault.arrive-outside-a-step` |
 | `model:untracked-asset step untracked.adopt-source-clean` |
 | `model:untracked-asset step untracked.adopt-source-flagged` |
+| `model:untracked-asset step untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset step untracked.disown` |
+| `model:untracked-asset step banned.disown` |
+| `model:untracked-asset step banned.source-stops-being-flagged` |
 | `model:untracked-asset refused untracked.arrive-outside-a-step` |
+| `model:untracked-asset refused banned.arrive-outside-a-step` |
 | `model:untracked-asset refused adopted.arrive-outside-a-step` |
 | `model:untracked-asset refused not-in-the-vault.adopt-source-clean` |
+| `model:untracked-asset refused banned.adopt-source-clean` |
 | `model:untracked-asset refused adopted.adopt-source-clean` |
 | `model:untracked-asset refused not-in-the-vault.adopt-source-flagged` |
+| `model:untracked-asset refused banned.adopt-source-flagged` |
 | `model:untracked-asset refused adopted.adopt-source-flagged` |
+| `model:untracked-asset refused not-in-the-vault.adopt-another-asset-source-flagged` |
+| `model:untracked-asset refused banned.adopt-another-asset-source-flagged` |
+| `model:untracked-asset refused adopted.adopt-another-asset-source-flagged` |
 | `model:untracked-asset refused not-in-the-vault.disown` |
 | `model:untracked-asset refused adopted.disown` |
+| `model:untracked-asset refused not-in-the-vault.source-stops-being-flagged` |
+| `model:untracked-asset refused untracked.source-stops-being-flagged` |
+| `model:untracked-asset refused adopted.source-stops-being-flagged` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-flagged` |
+| `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.disown` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.adopt-source-clean` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.adopt-source-flagged` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.disown` |
+| `model:untracked-asset pair untracked.adopt-source-flagged>banned.disown` |
+| `model:untracked-asset pair untracked.adopt-source-flagged>banned.source-stops-being-flagged` |
+| `model:untracked-asset pair untracked.adopt-another-asset-source-flagged>banned.disown` |
+| `model:untracked-asset pair untracked.adopt-another-asset-source-flagged>banned.source-stops-being-flagged` |
 | `model:untracked-asset pair untracked.disown>untracked.adopt-source-clean` |
 | `model:untracked-asset pair untracked.disown>untracked.adopt-source-flagged` |
+| `model:untracked-asset pair untracked.disown>untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset pair untracked.disown>untracked.disown` |
+| `model:untracked-asset pair banned.disown>banned.disown` |
+| `model:untracked-asset pair banned.disown>banned.source-stops-being-flagged` |
+| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-source-clean` |
+| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-source-flagged` |
+| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-another-asset-source-flagged` |
+| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.disown` |
 | `model:untracked-asset route not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
 
 ## Model: a version of the vault code
