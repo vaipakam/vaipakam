@@ -164,4 +164,29 @@ contract ReplacementDelayTest is SetupTest {
         (uint32 inForce,,,) = _state();
         assertEq(inForce, 0, "unset after the switch-off");
     }
+
+    /// The three changes each say so: a raise is set at once, a lowering is
+    /// requested with its date, and setting the value in force drops the
+    /// lowering still waiting.
+    function test_eachChangeIsAnnounced() public {
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultProtectionBase.ReplacementDelaySet(acct, 0, 21 days);
+        _set(acct, 21 days);
+
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultProtectionBase.ReplacementDelayRequested(acct, 7 days, uint64(block.timestamp + 21 days));
+        _set(acct, 7 days);
+
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultProtectionBase.ReplacementDelayLoweringDropped(acct, 7 days);
+        _set(acct, 21 days);
+
+        // A matured lowering is written, and announced, when the account next
+        // changes a setting.
+        _set(acct, 14 days);
+        vm.warp(block.timestamp + 21 days);
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit VaultProtectionBase.ReplacementDelaySet(acct, 21 days, 14 days);
+        _set(acct, 28 days);
+    }
 }
