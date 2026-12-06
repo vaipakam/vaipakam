@@ -1654,6 +1654,11 @@ jobs:
       - name: The rehearsal gate on a real deploy
         run: bash contracts/script/lib/rehearsal-gate.test.sh
 
+      # The per-wave top-level suite selection (priority plan 2026-12-06,
+      # item 5): which suites a change reaches. Needs node and git only.
+      - name: The wave suite selection
+        run: node --test contracts/script/wave-suites.test.mjs
+
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
   # test, a contract, an app or a package test, and the job is seconds (only

@@ -150,6 +150,7 @@ contract PriceGuardRateTest is Test {
 
     // ─── the rate never jumps up ─────────────────────────────────────────
 
+    /// @custom:spec PRC-151 extra
     function test_AnInflatedRateMovesThePriceByAtMostOneDaysBound() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         vm.warp(vm.getBlockTimestamp() + 10 days);
@@ -165,6 +166,7 @@ contract PriceGuardRateTest is Test {
 
     // ─── a fall ──────────────────────────────────────────────────────────
 
+    /// @custom:spec PRC-151 extra
     function test_ASmallFallIsTakenAtOnce() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(1.08e18); // under 5%
@@ -174,6 +176,7 @@ contract PriceGuardRateTest is Test {
         assertEq(guard.rateStateOf(wrapped, h).accepted, 1.08e18);
     }
 
+    /// @custom:spec PRC-152 extra
     function test_AFallPastTheBoundIsDistrustedUntilConfirmed() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(0.9e18);
@@ -200,6 +203,7 @@ contract PriceGuardRateTest is Test {
         assertEq(p, 8.8e8, "and it rises from there only under the daily bound");
     }
 
+    /// @custom:spec PRC-152 extra
     function test_AFurtherFallRestartsTheObservation() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(0.9e18);
