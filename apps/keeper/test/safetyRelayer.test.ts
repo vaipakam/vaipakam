@@ -11,6 +11,7 @@ import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep 
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
 import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
+import { l1FeeWei } from '../host/safetyRelayerChain';
 
 const SHARED =
   readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
@@ -103,12 +104,13 @@ function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) =
     },
     balance: async () => 10n ** 18n,
     quote: async (s) => over.quoteWith?.(s) ?? { ok: true, gas: 100_000n, maxFeePerGas: 10n ** 9n },
-    send: async (s) => {
+    sign: async (s) => {
       sent.push(s);
       const hash = `0x${sent.length.toString(16).padStart(64, '0')}` as Hex;
       receipts.set(hash, 'pending');
-      return hash;
+      return { hash, raw: `0x${sent.length.toString(16).padStart(8, '0')}` as Hex };
     },
+    broadcast: async () => {},
     receipt: async (h) => receipts.get(h) ?? 'pending',
     ...over,
   };
@@ -309,5 +311,84 @@ describe('the fee relayer (#4201)', () => {
     expect(s.queue()[0]).toMatchObject({ status: 'unknown' });
     expect(s.ledger()[0]).toMatchObject({ outcome: 'unknown', fee_wei: null });
     expect(s.display()).toMatchObject({ spent_today_wei: '100' });
+  });
+
+  it('settles from its own ledger: a tx_hash written into the shared row is ignored', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    const { chain, receipts } = fakeChain();
+    await s.run(chain);
+    const ours = s.queue()[0].tx_hash as Hex;
+    // Anyone who can write the shared queue points the row at a cheap,
+    // landed transaction of their own.
+    const forged = `0x${'ab'.repeat(32)}` as Hex;
+    receipts.set(forged, { status: 'success', feeWei: 1n });
+    s.shared.db.prepare('UPDATE safety_step_queue SET tx_hash = ? WHERE id = 1').run(forged);
+    await s.run(chain, true, NOW + 60);
+    expect(s.queue()[0].status).toBe('sending');
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'sent', tx_hash: ours, fee_wei: null });
+    receipts.set(ours, { status: 'success', feeWei: 7n });
+    await s.run(chain, true, NOW + 120);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'landed', fee_wei: '7' });
+    expect(s.queue()[0].status).toBe('landed');
+  });
+
+  it('keeps the reservation when the broadcast goes unanswered, and settles it from the receipt', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    const { chain, receipts } = fakeChain({ broadcast: async () => { throw new Error('socket hang up'); } });
+    await s.run(chain);
+    const [row] = s.ledger();
+    const reserved = (100_000n * 10n ** 9n).toString();
+    expect(row).toMatchObject({ outcome: 'sent', reserved_fee_wei: reserved, fee_wei: null });
+    expect(s.queue()[0]).toMatchObject({ status: 'sending', tx_hash: row.tx_hash });
+    expect(s.display()).toMatchObject({ spent_today_wei: reserved });
+    expect(s.logs.join('\n')).toMatch(/broadcast unanswered/);
+    // It did reach the network after all.
+    receipts.set(row.tx_hash as Hex, { status: 'success', feeWei: 5n });
+    await s.run(chain, true, NOW + 60);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'landed', fee_wei: '5' });
+    expect(s.queue()[0].status).toBe('landed');
+  });
+
+  it('keeps the reservation of an unanswered broadcast that never lands until its deadline, then reads the nonce', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n, { deadline: NOW + 600 }));
+    const nonces = new Set<bigint>();
+    const { chain } = fakeChain({ nonces, broadcast: async () => { throw new Error('timeout'); } });
+    await s.run(chain);
+    await s.run(chain, true, NOW + 300);
+    expect(s.ledger()[0].outcome).toBe('sent');
+    await s.run(chain, true, NOW + 700);
+    expect(s.queue()[0]).toMatchObject({ status: 'expired' });
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'unknown', fee_wei: null });
+    expect(s.display()).toMatchObject({ spent_today_wei: (100_000n * 10n ** 9n).toString() });
+  });
+
+  it('releases the reservation when the transaction could not be signed', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    const { chain } = fakeChain({ sign: async () => { throw new Error('nonce read failed'); } });
+    await s.run(chain);
+    expect(s.queue()[0]).toMatchObject({ status: 'refused', tx_hash: null });
+    expect(String(s.queue()[0].reason)).toContain('nothing went out');
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'not-sent' });
+    expect(s.display()).toMatchObject({ spent_today_wei: '0' });
+  });
+});
+
+describe('the receipt L1 fee (#4201)', () => {
+  it('decodes the hex a chainless client returns, a bigint, a number or nothing', () => {
+    expect(l1FeeWei({ l1Fee: '0x1f' })).toBe(31n);
+    expect(l1FeeWei({ l1Fee: 31n })).toBe(31n);
+    expect(l1FeeWei({ l1Fee: 31 })).toBe(31n);
+    expect(l1FeeWei({ l1Fee: null })).toBe(0n);
+    expect(l1FeeWei({})).toBe(0n);
+    expect(10n + l1FeeWei({ l1Fee: '0x0a' })).toBe(20n);
+  });
+
+  it('refuses a value that is not an amount', () => {
+    expect(() => l1FeeWei({ l1Fee: 'ten' })).toThrow(/does not read as an amount/);
+    expect(() => l1FeeWei({ l1Fee: -1 })).toThrow();
   });
 });

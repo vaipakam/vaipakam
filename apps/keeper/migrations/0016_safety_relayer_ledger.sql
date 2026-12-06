@@ -26,10 +26,13 @@
 -- once the receipt is read. Today's spend is the sum of each row's paid fee,
 -- or its reservation while unsettled, so a crash between the reservation and
 -- the receipt only overcounts.
+-- The transaction is signed locally and its hash recorded here (outcome
+-- 'sent') before it is broadcast, so settlement reads the hash from this
+-- private row, never from the shared queue.
 --   outcome: reserved -> sent -> landed | reverted
---            reserved -> not-sent (the send failed; nothing went out)
---            reserved -> unknown  (the relayer stopped mid-send; the
---                                  reservation stays counted)
+--            reserved -> not-sent (signing failed; nothing went out)
+--            reserved | sent -> unknown (no receipt by the step's deadline;
+--                                  the reservation stays counted)
 CREATE TABLE IF NOT EXISTS safety_relayer_limits (
   chain_id               INTEGER NOT NULL,
   diamond                TEXT    NOT NULL,   -- lower-cased
