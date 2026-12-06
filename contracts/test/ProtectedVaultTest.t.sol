@@ -222,10 +222,6 @@ contract ProtectedVaultTest is Test {
     // ─── Depository: deposit and withdraw ────────────────────────────────
 
     /// @custom:spec VLT-050 functional running
-    /// @custom:spec VLT-052 functional
-    /// @custom:spec VLT-110 functional
-    /// @custom:spec VLT-110 extra
-    /// @custom:spec VLT-112 functional
     function testDepositAndWithdrawEveryAssetKind() public {
         _deposit20(100 ether);
         vm.startPrank(user);
@@ -284,9 +280,6 @@ contract ProtectedVaultTest is Test {
         assertEq(empty.length, 0);
     }
 
-    /// @custom:spec VLT-010 functional
-    /// @custom:spec VLT-114 functional
-    /// @custom:spec VLT-162 functional
     function testUntrackedAssetCannotBeWithdrawnUntilAdopted() public {
         token.mint(_vault(user), 50 ether);
         assertEq(_depo().untrackedHolding(user, K20, address(token), 0), 50 ether);
@@ -341,7 +334,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_tracked(user, address(nft), 7), 1);
     }
 
-    /// @custom:spec VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner
     function testAdoptCannotReachTrackedHolding() public {
         _deposit20(100 ether);
         token.mint(_vault(user), 5 ether);
@@ -352,7 +344,6 @@ contract ProtectedVaultTest is Test {
         _depo().adoptUntracked(K20, address(token), 0, 6 ether, source, deadline, sig);
     }
 
-    /// @custom:spec VLT-173 functional
     /// @custom:spec VLT-173 extra
     function testAdoptFromSanctionedSourceBansAndCreditsNothing() public {
         token.mint(_vault(user), 50 ether);
@@ -439,7 +430,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().adoptionNonce(wallet), 0);
     }
 
-    /// @custom:spec VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner
     function testContractWalletReplayIsRefused() public {
         address wallet = _walletWithUntracked();
         uint256 deadline = block.timestamp + 1 hours;
@@ -472,7 +462,6 @@ contract ProtectedVaultTest is Test {
         _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, hex"1234");
     }
 
-    /// @custom:spec VLT-176 functional
     function testDisownEmitsTheObservedUntrackedAmount() public {
         token.mint(_vault(user), 9 ether);
         vm.expectEmit(true, true, false, true, address(diamond));
@@ -1047,7 +1036,6 @@ contract ProtectedVaultTest is Test {
     // ─── The escape route ────────────────────────────────────────────────
 
     /// @custom:spec VLT-050 functional paused
-    /// @custom:spec VLT-091 functional
     function testEscapeOpensOnlyAfterTheGraceOfAManualPause() public {
         _deposit20(10 ether);
         AdminFacet(address(diamond)).pause();
@@ -1355,7 +1343,6 @@ contract ProtectedVaultTest is Test {
         VaultFactoryFacet(address(diamond)).vaultDepositERC20(who, address(token), amount);
     }
 
-    /// @custom:spec VLT-011 functional
     function testProtocolPlacedBalanceIsNotWithdrawable() public {
         _protocolPlaces20(user, 50 ether);
         assertEq(_depo().freeHolding(user, K20, address(token), 0), 50 ether);
@@ -1401,7 +1388,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().withdrawableNow(user, K20, address(token), 0), 4 ether);
     }
 
-    /// @custom:spec VLT-115 functional
     function testCancelledProtocolPayoutIsCreditedToTheOwner() public {
         _protocolPlaces20(user, 10 ether);
         _enable();
@@ -1414,8 +1400,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().withdrawableNow(user, K20, address(token), 0), 4 ether);
     }
 
-    /// @custom:spec VLT-112 functional
-    /// @custom:spec VLT-115 functional
     function testCancelledOwnWithdrawalIsCreditedBack() public {
         _deposit20(10 ether);
         _enable();
@@ -1489,7 +1473,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_tracked(user, address(token), 0), 10 ether);
     }
 
-    /// @custom:spec VLT-011 unit
     function testSpendDrawsTheDepositoryLedgerDownFirst() public {
         DepositoryLedgerHarness h = new DepositoryLedgerHarness();
         h.credit(user, address(token), 0, 10);
@@ -1741,7 +1724,6 @@ contract ProtectedVaultTest is Test {
 
     /// @dev Codex #3489 r9 — a vault lock lands its platform side with it: a
     ///      pending co-sign switch-off is voided by the lock's own application.
-    /// @custom:spec VLT-184 functional
     function testAVaultLockAppliesItsPlatformSide() public {
         _deposit20(10 ether);
         _enable();

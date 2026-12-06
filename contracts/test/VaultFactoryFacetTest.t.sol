@@ -245,7 +245,6 @@ contract VaultFactoryFacetTest is Test {
         assertNotEq(vault, address(0));
     }
 
-    /// @custom:spec VLT-200 functional
     function testGetOrCreateVaultReturnsSameAddress() public {
         address vault1 = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         address vault2 = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
@@ -887,7 +886,6 @@ contract VaultFactoryFacetTest is Test {
 
     /// @dev #3205 part 2 — the vault's one door out refuses any caller but
     ///      the Diamond, for every class.
-    /// @custom:spec VLT-101 unit
     function testVaultImplTransferOutRevertsUnauthorized() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         deal(mockERC20, vault, 100 ether);

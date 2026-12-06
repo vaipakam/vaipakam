@@ -122,7 +122,6 @@ contract ProtectedVaultVpfiTest is SetupTest {
     /// held in the vault as a success that moved nothing: with the queue
     /// full the VPFI withdrawal is refused, and it queues again once a row
     /// clears.
-    /// @custom:spec VLT-053 functional
     function testOwnVpfiWithdrawalIsRefusedWhenTheQueueIsFull() public {
         vm.prank(alice);
         _f().depositVPFIToVault(100 ether);

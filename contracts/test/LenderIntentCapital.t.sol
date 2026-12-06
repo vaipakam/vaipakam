@@ -376,7 +376,6 @@ contract LenderIntentCapitalTest is SetupTest {
     /// @dev VLT-091 twin of the test above on the owner's ordinary Withdraw:
     ///      an account without protected mode is held by the pause until the
     ///      escape opens, then paid to its own wallet.
-    /// @custom:spec VLT-091 functional
     function test_ordinaryWithdraw_duringPause_unprotected_onlyOnceTheEscapeOpens() public {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.startPrank(lender);

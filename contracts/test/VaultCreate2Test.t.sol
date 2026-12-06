@@ -28,7 +28,6 @@ contract VaultCreate2Test is SetupTest {
         return VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
     }
 
-    /// @custom:spec VLT-201 functional
     function test_theVaultSitsAtTheAddressItsCreationOwnerDerives() public {
         address v = _vaultOf(alice);
         VaipakamVaultImplementation vault = VaipakamVaultImplementation(v);
@@ -39,7 +38,6 @@ contract VaultCreate2Test is SetupTest {
         assertEq(vault.vaultAddressOf(bob), bobs, "any vault derives any other vault's address");
     }
 
-    /// @custom:spec VLT-200 functional
     function test_theFactoryCannotCreateASecondVaultForOneOwner() public {
         address v = _vaultOf(alice);
         assertEq(_vaultOf(alice), v, "the same vault comes back");

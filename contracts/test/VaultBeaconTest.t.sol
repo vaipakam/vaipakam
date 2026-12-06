@@ -213,8 +213,6 @@ contract VaultBeaconTest is Test {
 
     /// #3421 — a current-version change and a revoke each wait the full 7
     /// days: one second short is refused with the time it becomes due.
-    /// @custom:spec VLT-222 functional holder
-    /// @custom:spec VLT-223 functional
     function test_changeAndRevokeWaitSevenDays() public {
         uint256 proposedAt = vm.getBlockTimestamp();
         beacon.proposeCurrentVersion(2);
@@ -282,8 +280,6 @@ contract VaultBeaconTest is Test {
 
     /// A pinned vault keeps its version across a current-version change, and
     /// moves to the current one when its version is revoked.
-    /// @custom:spec VLT-220 functional
-    /// @custom:spec VLT-230 functional
     /// @custom:spec VLT-230 extra
     function test_pinHoldsAcrossAChange_andRevokeMovesIt() public {
         _pinAlice(3);
@@ -315,7 +311,6 @@ contract VaultBeaconTest is Test {
 
     /// The guardian's revoke works only while the Diamond is paused, and
     /// only onto a registered, live successor.
-    /// @custom:spec VLT-224 functional
     function test_guardianRevokeOnlyWhilePaused_andOnlyToRegisteredCode() public {
         vm.prank(guardian);
         vm.expectRevert(VaultBeacon.NotPaused.selector);
@@ -347,7 +342,6 @@ contract VaultBeaconTest is Test {
     /// #3436 invariant 1: no version becomes current until a full code delay
     /// after its registration, on every path. A Timelock that registers code
     /// cannot have the guardian (or a short proposal) run it sooner.
-    /// @custom:spec VLT-224 functional
     function test_noVersionBecomesCurrentBeforeItHasBeenVisibleACodeDelay() public {
         vm.warp(block.timestamp + 30 days);
         address v4 = address(new VaultImplV3Marker());
@@ -374,7 +368,6 @@ contract VaultBeaconTest is Test {
     // ─── Registration ────────────────────────────────────────────────────
 
     /// @custom:spec VLT-222 functional other-caller.stranger
-    /// @custom:spec VLT-226 functional
     function test_registerRefusesANonVaultAndANonOwner() public {
         address notVault = address(new NotAVault());
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotAVaultImplementation.selector, notVault));
@@ -456,8 +449,6 @@ contract VaultBeaconTest is Test {
 
     /// Under protected mode a first pin, a re-pin and an unpin each wait the
     /// delay, can be cancelled, and are refused while the account is locked.
-    /// @custom:spec VLT-232 functional
-    /// @custom:spec VLT-233 functional
     function test_protectedPinChangesWaitTheDelay_canBeCancelled_refusedWhileLocked() public {
         _protectAlice();
         uint256 d = beacon.pinDelay(vaultA);
@@ -503,7 +494,6 @@ contract VaultBeaconTest is Test {
     /// record. After a replacement the controller can unpin; the retired
     /// owner cannot unpin or change the pin delay, and a signature it gave
     /// before the recovery cannot be replayed.
-    /// @custom:spec VLT-233 functional
     function test_pinAuthorityMovesToTheControllerOnReplacement() public {
         _protectAlice();
         // Pinned to the real vault code (version 1): the test markers carry no
@@ -612,7 +602,6 @@ contract VaultBeaconTest is Test {
 
     /// A Diamond-driven raise is capped below the code delay, so a pin
     /// requested right after a code proposal executes before the change.
-    /// @custom:spec VLT-232 functional
     function test_diamondRaiseIsCapped_soAPinBeatsAQueuedCodeChange() public {
         uint256 cap = beacon.MAX_DIAMOND_PIN_DELAY();
         vm.prank(address(diamond));
@@ -740,7 +729,6 @@ contract VaultBeaconTest is Test {
 
     /// A pending pin to a version revoked meanwhile lapses instead of
     /// holding the vault's pin slot.
-    /// @custom:spec VLT-233 functional
     function test_pendingPinToARevokedVersionLapses() public {
         _protectAlice();
         _pinAlice(3);

@@ -725,7 +725,6 @@ contract RepayFacetTest is Test {
     ///      it, after a lender-NFT transfer; nothing reaches a wallet and the
     ///      departed lender cannot claim it.
     /// @custom:spec VLT-033 functional
-    /// @custom:spec VLT-034 functional
     function test_654_autoDeductDaily_paysCurrentHolderAfterLenderTransfer() public {
         helperOfferLoan(); // loanId 2 = NFT rental, daily fee 10, prepayAsset = mockERC20
         uint256 lenderTokenId = LoanFacet(address(diamond))

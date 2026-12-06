@@ -170,7 +170,6 @@ contract VaultOutflowPolicyTest is SetupTest {
         VaipakamVaultImplementation(v).transferOut(o);
     }
 
-    /// @custom:spec VLT-004 extra
     function test_theVaultRefusesAForgedOwnerPayout() public {
         _directRefused(_outflow(VaultOutflowTypes.OutflowClass.Owner, stranger, 1 ether));
     }
@@ -185,7 +184,6 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     /// @notice Claim custody reaches only a genuine Vaipakam vault (same
     ///         BeaconProxy code), never a wallet.
-    /// @custom:spec VLT-004 extra
     function test_theVaultRefusesClaimCustodyToAWallet() public {
         _directRefused(_outflow(VaultOutflowTypes.OutflowClass.ClaimCustody, stranger, 1 ether));
     }
@@ -193,7 +191,6 @@ contract VaultOutflowPolicyTest is SetupTest {
     /// @notice A holder payout reaches only the vault whose own owner record
     ///         is the position's holder: another genuine vault is refused.
     /// @custom:spec VLT-033 unit
-    /// @custom:spec VLT-211 unit
     /// @custom:spec VLT-211 extra
     function test_theVaultRefusesAHolderPayoutToANonHolderVault() public {
         uint256 tokenId = 77_001;
@@ -209,7 +206,6 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     // ─── Own wallet only ─────────────────────────────────────────────────
 
-    /// @custom:spec VLT-030 functional
     function test_aWithdrawalPaysOnlyTheOwnersWallet() public {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultDepositoryFacet.RecipientNotOwnWallet.selector, alice, stranger));

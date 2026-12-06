@@ -464,7 +464,6 @@ contract MeasuredDeliveryTest is SetupTest {
     /// @notice #667 — a collateral deposit at acceptance that would reach the
     ///         borrower's vault short is refused by name, so no loan opens with
     ///         a lien over collateral the vault does not hold.
-    /// @custom:spec VLT-071 functional
     function test_Accept_CollateralRefusedUnlessAllArrives() public {
         vm.prank(lender);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_lenderErc20Offer(), type(uint64).max);

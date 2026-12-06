@@ -321,7 +321,6 @@ contract PayoutDestinationRuleTest is SetupTest {
     /// @dev Tests 7 / 8 — a cancel and its withdraw in one transaction: the
     ///      batch withdraws exactly what the cancel released and leaves the
     ///      free balance the account already had where it was.
-    /// @custom:spec VLT-051 functional
     function test_andWithdraw_withdrawsOnlyWhatTheBatchCredited() public {
         uint256 offerId = _createLenderOffer(0);
         vm.prank(lender);
