@@ -548,7 +548,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             // 0) the fee host is not called: nothing is pulled, accrued or
             // announced, and the lender keeps the whole fee.
             if (platform != 0) {
-                LibFacet.vaultFeeToTreasury(lender, asset, platform, LibFeeFloor.interest(fee, shareBps));
+                LibFacet.vaultFeeToTreasury(lender, asset, platform, LibFeeFloor.other());
             }
             // The rest of the rise (the lender's part, and any surplus a
             // plain transfer added during the call) is the lender's free

@@ -24,6 +24,7 @@ import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
 
@@ -218,6 +219,35 @@ contract FlashLoanTest is InstantMarketBase {
             capBefore,
             "lending balance unchanged"
         );
+        _assertLockClear();
+    }
+
+    /// @notice The platform's part of a flash fee is not interest
+    ///         (FlashLendingDesign 4.5, ShortfallReserveDesign 8): the fee host
+    ///         takes it as a fee the treasury keeps whole, so it is never split
+    ///         and no part of it goes to the shortfall reserve.
+    function test_platformShare_isNotInterest_treasuryKeepsItWhole() public {
+        _platformAtYieldRate();
+        _flashSlot(lender2, 0, 10_000 ether, 30);
+        _age();
+        uint256 treasuryBefore = ERC20(mockERC20).balanceOf(_treasury());
+        uint256 freeBefore = _vaultFree(lender2, mockERC20);
+
+        vm.recordLogs();
+        uint256 fee = _flash(1_000 ether, _one(lender2));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        uint256 platform = ERC20(mockERC20).balanceOf(_treasury()) - treasuryBefore;
+        (, uint256 inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
+        assertEq(platform, (fee * inForce) / 10_000, "the whole platform part reached the treasury");
+        assertGt(platform, 0, "fixture-live: a platform part was taken");
+        assertEq(_vaultFree(lender2, mockERC20) - freeBefore, fee - platform, "the lender keeps the rest");
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(
+                logs[i].topics.length == 0 || logs[i].topics[0] != ITreasuryFeeHost.TreasuryFeeSplit.selector,
+                "not split: nothing to the reserve"
+            );
+        }
         _assertLockClear();
     }
 
