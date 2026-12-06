@@ -69,6 +69,7 @@ const copySource = {
   "notRecorded": "Not recorded",
   "partial": "Partially filled — use the rate desk to match remaining liquidity.",
   "positionMoved": "This refinance request can no longer be taken: the borrower position it is for has moved since it was posted.",
+  "positionUnknown": "We can’t tell whether this refinance request can still be taken: its borrower position may have moved since it was posted. The review checks before anything is sent.",
   "own": "Your own offer",
   "refinance": "Refinance request — review existing collateral and loan terms.",
   "collateralFloor": "Borrower collateral shown is the committed minimum; review the full range before signing.",
@@ -5663,6 +5664,9 @@ const copySource = {
     // #3205 — tied to a loan position that moved since it was posted.
     notTakeableMoved:
       'This can no longer be taken: the loan position it is tied to has moved to another wallet (or away and back) since it was posted, and it can complete only while that position has not moved.',
+    // #4245 — the indexer cannot tell whether that position moved.
+    notTakeableUnknown:
+      'We can’t tell whether this can still be taken: the loan position it is tied to may have moved since it was posted. The review checks before anything is sent.',
     filters: {
       showLabel: 'Show',
       sideAll: 'Everything',

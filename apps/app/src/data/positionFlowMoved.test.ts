@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundOfferMoved, chainRouteVerdict, flowMovedOf } from './positionFlowMoved';
+import { boundOfferMoved, chainRouteVerdict, flowMovedOf, listRowMoved } from './positionFlowMoved';
 import type { IndexedLoanFlows } from './indexer';
 
 const flow = (offerId: number, kind: 'loanSale' | 'offset' | 'refinance', moved: boolean | null) => ({
@@ -43,19 +43,26 @@ describe('#3205 — the indexer verdict on a loan position flow', () => {
   });
 });
 
-describe('#4245 — the chain answers first', () => {
-  it("takes the chain's verdict over the indexer's, either way", async () => {
-    expect(await chainRouteVerdict(async () => true, 'no')).toBe('yes');
-    expect(await chainRouteVerdict(async () => false, 'yes')).toBe('no');
-    expect(await chainRouteVerdict(async () => false, 'unknown')).toBe('no');
+describe("#4245 — a single-position screen states a route's fate only from the chain", () => {
+  it("returns the chain's verdict", async () => {
+    expect(await chainRouteVerdict(async () => true)).toBe('yes');
+    expect(await chainRouteVerdict(async () => false)).toBe('no');
   });
 
-  it("keeps the indexer's verdict when the chain read fails, and never throws", async () => {
+  it('reads unknown when the chain read fails, never the indexer stated as fact, and never throws', async () => {
     const fails = async (): Promise<boolean> => {
       throw new Error('FunctionDoesNotExist()');
     };
-    expect(await chainRouteVerdict(fails, 'yes')).toBe('yes');
-    expect(await chainRouteVerdict(fails, 'no')).toBe('no');
-    expect(await chainRouteVerdict(fails, 'unknown')).toBe('unknown');
+    expect(await chainRouteVerdict(fails)).toBe('unknown');
+  });
+});
+
+describe('#4245 — list rows use the indexer only', () => {
+  it('keeps the three values, and an unbound row has none', () => {
+    expect(listRowMoved({ movedSinceOpened: true })).toBe('yes');
+    expect(listRowMoved({ movedSinceOpened: false })).toBe('no');
+    expect(listRowMoved({ movedSinceOpened: null })).toBe('unknown');
+    expect(listRowMoved(undefined)).toBe('unknown');
+    expect(listRowMoved(null)).toBeNull();
   });
 });

@@ -38,6 +38,7 @@
       "notRecorded": "Nicht erfasst",
       "partial": "Teilweise ausgeführt – nutze den Zins-Handelsbereich, um die verbleibende Liquidität zuzuordnen.",
       "positionMoved": "Diese Refinanzierungsanfrage kann nicht mehr angenommen werden: Die Kreditnehmerposition, für die sie gilt, wurde seit ihrer Veröffentlichung bewegt.",
+      "positionUnknown": "Wir können nicht sagen, ob diese Refinanzierungsanfrage noch angenommen werden kann: Ihre Kreditnehmerposition wurde seit der Veröffentlichung möglicherweise bewegt. Die Prüfung kontrolliert das, bevor etwas gesendet wird.",
       "own": "Dein eigenes Angebot",
       "refinance": "Refinanzierungsanfrage – prüfe die bestehenden Sicherheiten und Darlehensbedingungen.",
       "collateralFloor": "Die angezeigte Sicherheit des Kreditnehmers ist das zugesagte Minimum; prüfe vor der Unterschrift die gesamte Spanne.",
@@ -2033,6 +2034,7 @@
       "notTakeablePartial": "Ein Teil dieses Angebots wurde bereits angenommen, daher kann der Rest hier nicht direkt angenommen werden.",
       "notTakeableNft": "Dieses Angebot verwendet ein NFT als Kredit oder als Sicherheit, und das kann hier nicht direkt angenommen werden.",
       "notTakeableMoved": "Dies kann nicht mehr angenommen werden: Die Kreditposition, an die es gebunden ist, wurde seit der Veröffentlichung auf eine andere Wallet übertragen (oder weg und wieder zurück), und es kann nur abgeschlossen werden, solange diese Position nicht bewegt wurde.",
+      "notTakeableUnknown": "Wir können nicht sagen, ob dies noch angenommen werden kann: Die zugehörige Kreditposition wurde seit der Veröffentlichung möglicherweise bewegt. Die Prüfung kontrolliert das, bevor etwas gesendet wird.",
       "filters": {
         "showLabel": "Anzeigen",
         "sideAll": "Alles",

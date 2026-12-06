@@ -182,7 +182,8 @@ export function useOffsetPending(
       const flows = locked ? await readLoanFlows(readChain.chainId, loanId) : null;
       const indexed = boundOfferMoved(flows, 'offset', offerId);
       // #4245 — the chain's own rule for the offset route the lock read just
-      // found; the indexer's verdict only when that read fails.
+      // found. The card states a route's fate only from this read; when it
+      // fails the verdict is unknown (the indexer only names the offer).
       const positionMoved: FlowMoved = locked
         ? await chainRouteVerdict(
             () =>
@@ -193,7 +194,6 @@ export function useOffsetPending(
                 POSITION_ROUTE.PrecloseOffset,
                 latestBlock.number!,
               ),
-            indexed.moved,
           )
         : 'no';
       let indexedOfferId: string | null = null;

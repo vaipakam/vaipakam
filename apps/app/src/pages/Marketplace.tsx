@@ -13,6 +13,7 @@ import { isAddressLike, useTokenMeta } from '../contracts/erc20';
 import { useActiveOffers } from '../data/hooks';
 import { fetchRecentLoans, type IndexedLoan, type IndexedOffer } from '../data/indexer';
 import { offerAcceptPath } from '../data/offerLinks';
+import { listRowMoved } from '../data/positionFlowMoved';
 import { OFFER_DURATION_BUCKETS_DAYS, OFFER_DURATION_DEFAULT_DAYS } from '../lib/offerSchema';
 import { exactUnitsOrNull, formatBpsAsPercent, formatDate, formatDurationDays, formatTokenAmountExact, shortAddress } from '../lib/format';
 import { initiatedPrincipal, initiatedTerms } from '../lib/positionAmounts';
@@ -38,7 +39,11 @@ function OfferCard({ offer }: { offer: IndexedOffer }) {
   const partial = BigInt(offer.amountFilled || '0') !== 0n;
   // #3205 — a refinance request whose borrower position moved since it was
   // posted can never be taken: said on the card, with no review button.
-  const moved = offer.positionFlow?.movedSinceOpened === true;
+  const rowMoved = listRowMoved(offer.positionFlow);
+  const moved = rowMoved === 'yes';
+  // #4245 — a bound request the indexer cannot place is stated as unknown,
+  // never presented as certainly takeable; the review checks.
+  const unknown = rowMoved === 'unknown' && offer.positionFlow !== undefined;
   return <article className="card marketplace-offer">
     <div className="marketplace-offer-heading">
       <strong>{formatBpsAsPercent(marketplaceRate(offer))} <small>{copy.marketplace.apr}</small></strong>
@@ -53,7 +58,10 @@ function OfferCard({ offer }: { offer: IndexedOffer }) {
     {own ? <span className="badge badge-neutral">{copy.marketplace.own}</span>
       : moved ? <p>{copy.marketplace.positionMoved}</p>
       : partial ? <p>{copy.marketplace.partial}</p>
-        : <Link className="btn btn-primary" to={offerAcceptPath(offer)}>{copy.marketplace.review}</Link>}
+        : <>
+            {unknown ? <p className="muted">{copy.marketplace.positionUnknown}</p> : null}
+            <Link className="btn btn-primary" to={offerAcceptPath(offer)}>{copy.marketplace.review}</Link>
+          </>}
   </article>;
 }
 

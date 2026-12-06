@@ -15,8 +15,10 @@
  * established the route is open asks it ({@link chainRouteVerdict}). The
  * indexer's verdict, derived from the position-NFT transfers it scans, is the
  * fallback when that read fails (a node hiccup, or a Diamond that does not
- * serve the read yet), and the only source for the lists, which do not read
- * the chain per row. THREE answers, and an unknown is never rounded to
+ * serve the read yet). The indexer's verdict is the only source for the
+ * lists, which do not read the chain per row; a single-position screen never
+ * states it as fact (#4245 design ruling): when the chain read fails there,
+ * the answer is `'unknown'`. THREE answers, and an unknown is never rounded to
  * either: `'yes'` (moved: the flow can never complete), `'no'` (no move since
  * it opened), `'unknown'` (neither source could tell). A surface states
  * `'unknown'` where it matters rather than presenting the flow as certainly
@@ -80,17 +82,23 @@ export function boundOfferMoved(
 /**
  * #4245 — the chain's verdict on a route the caller has ESTABLISHED is open
  * on the token (the read answers `true` for a token with no route, so it
- * says nothing on its own about whether a route exists). The chain's answer
- * wins; when the read fails, the indexer's verdict stands, and with neither
- * the answer is `'unknown'`. Never throws.
+ * says nothing on its own about whether a route exists). A single-position
+ * screen states a route's fate only from this read: when it fails the answer
+ * is `'unknown'`, never the indexer's verdict stated as fact (design ruling).
+ * Never throws.
  */
-export async function chainRouteVerdict(
-  read: () => Promise<boolean>,
-  indexed: FlowMoved,
-): Promise<FlowMoved> {
+export async function chainRouteVerdict(read: () => Promise<boolean>): Promise<FlowMoved> {
   try {
     return (await read()) ? 'yes' : 'no';
   } catch {
-    return indexed;
+    return 'unknown';
   }
+}
+
+/** #4245 — the list rows' verdict: the indexer's, with `'unknown'` for a
+ *  row the indexer cannot place (a bound flow whose verdict is null, or an
+ *  older worker that sends none). `null` for a row bound to no position. */
+export function listRowMoved(flow: { movedSinceOpened: boolean | null } | null | undefined): FlowMoved | null {
+  if (flow === null) return null;
+  return flowMovedOf(flow?.movedSinceOpened);
 }
