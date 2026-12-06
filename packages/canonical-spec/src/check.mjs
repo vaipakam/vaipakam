@@ -27,6 +27,7 @@ import {
   readHoldsThrough,
   readPartyEntry,
   readRefusedFor,
+  refusedFrom,
   rowParties,
   parameterRows,
   recordEntries,
@@ -369,6 +370,11 @@ export function checkSpec(parsed, opts = {}) {
     for (const r of m.refusals) {
       const cites = statementIds(r['Refused by']);
       if (!cites.length) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" out of state cites no statement`);
+      // A row that names the state it is refused from names one of the
+      // model's states, and one the step does not run from.
+      const named = refusedFrom(r['Refused by']);
+      if (named != null && !states.has(named)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" is refused from "${named}", which is not in its States list`);
+      else if (named != null && m.steps.some((x) => x.Step === r.Step && x.From === named)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" is refused from "${named}", a state the step runs from`);
       for (const c of cites) {
         if (retired.has(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which is retired`);
         else if (missing(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which does not exist`);

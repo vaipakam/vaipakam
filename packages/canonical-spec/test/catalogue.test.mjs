@@ -118,6 +118,19 @@ test('obligation ids are unique and stable: same specification, same page, byte 
   assert.equal(renderDomain(d, 'vault'), renderDomain([...catalogue(parsed()).values()][0], 'vault'));
 });
 
+test('a refusal that names the state it is refused from owes its test from that state alone', () => {
+  // "while one is bound" is the state itself: the step runs from None, and the
+  // refusal is met from Bound, which no row of that step runs from.
+  const spec = SPEC.replace('| Bind | A second binding, VLT-002 |', '| Bind | From Bound: while one is bound, VLT-002 |');
+  const all = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', spec)]).values()]
+    .flatMap((d) => [...d.statements, ...d.models].flatMap((x) => x.obligations))
+    .map(obligationId);
+  assert.ok(all.includes('VLT-002 functional lien.bound.bind'), 'keyed from the state it names');
+  assert.ok(!all.includes('VLT-002 functional lien.none.bind'), 'not from the state the step runs from');
+  // The other rows, which name no state, keep the states their steps run from.
+  assert.ok(all.includes('VLT-002 functional lien.bound.release'));
+});
+
 test('a statement cited by two models owes a joint path', () => {
   const second = MODEL.replace('### Model: a lien', '### Model: a vault').replaceAll('VLT-002', 'VLT-001');
   const all = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', `${SPEC}\n${second}`)]).values()]

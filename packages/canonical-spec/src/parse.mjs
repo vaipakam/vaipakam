@@ -456,6 +456,18 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
 }
 
 /**
+ * The state a refusal out of state names as the one it is refused from:
+ * "From Open: while one is open, VLT-062". A refusal that is the state itself
+ * ("while one is open") is refused from that state, where a refusal of a
+ * condition (an amount, a party) is refused from the states its step runs
+ * from. Null where the row names no state.
+ */
+export function refusedFrom(cell) {
+  const m = /^From ([^:,;]+?):\s/.exec(String(cell ?? '').trim());
+  return m ? m[1] : null;
+}
+
+/**
  * The parties a model's refusal row scopes a cited refusal to, on that step:
  * "…, PLT-060 for flagged owner; flagged destination". A statement that many
  * models cite lists the parties of all its steps, and only some of them are
