@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -25,7 +26,7 @@ contract VPFITokenFacetTest is SetupTest {
     function setUp() public {
         setupHelper();
 
-        VPFIToken impl = new VPFIToken();
+        VPFIToken impl = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         bytes memory initData = abi.encodeCall(
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
@@ -66,7 +67,7 @@ contract VPFITokenFacetTest is SetupTest {
     function testSetVPFITokenRotationEmitsPreviousAddress() public {
         _facet().setVPFIToken(address(token));
 
-        VPFIToken impl2 = new VPFIToken();
+        VPFIToken impl2 = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         bytes memory initData = abi.encodeCall(
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
