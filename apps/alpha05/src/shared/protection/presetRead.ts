@@ -1,0 +1,97 @@
+/**
+ * #3345 — the reads a preset is judged on, beside the safety and signer
+ * facts the Protection and Vault pages already read: the Ready balance's
+ * idle period, its bounds, and every asset the vault holds a Ready balance
+ * in (#3344, `ReadyBalanceFacet`), each read at one block.
+ *
+ * Which assets to look at is the vault page's own list (the deposit record,
+ * every loan, offer and standing offer the wallet ever made): a Ready balance
+ * is part of the free balance the protocol counts, so an asset outside that
+ * list holds none. When the list could not be read to its end, the answer
+ * says it is incomplete instead of implying there is no Ready elsewhere.
+ */
+import type { Abi, PublicClient } from 'viem';
+import { ReadyBalanceFacetABI } from '@vaipakam/contracts/abis';
+import { answerOrNull } from '../reads/answer';
+import { readVaultHoldings } from '../vault/holdings';
+import { pendingChanges, type PendingChange, type SafetyFacts } from './safety';
+import type { SignerFacts } from './signers';
+import type { PostureFacts } from './preset';
+
+type Hex = `0x${string}`;
+
+const READY = ReadyBalanceFacetABI as Abi;
+
+export interface ReadyPosture {
+  /** The idle period in force, seconds (0 = no expiry); null when unread. */
+  idle: number | null;
+  /** A waiting change of the idle period and when it applies. */
+  pendingIdle: { seconds: number; at: number } | null;
+  bounds: { min: number; max: number } | null;
+  /** Assets holding a Ready balance now or a top-up waiting; null when
+   *  unread. */
+  held: { asset: Hex; amount: bigint; pending: bigint; pendingAt: number }[] | null;
+  /** Whether every asset in the vault was looked at. */
+  complete: boolean;
+}
+
+type ReadyView = { effective: bigint; stored: bigint; pending: bigint; pendingAt: bigint | number };
+
+export async function readReadyPosture(c: PublicClient, diamond: Hex, account: Hex): Promise<ReadyPosture> {
+  const holdings = await readVaultHoldings(c, diamond, account, { erc20: [], nfts: [], loanIds: [], complete: true });
+  const at = { blockNumber: holdings.block };
+  const read = <T>(functionName: string, args: readonly unknown[]) =>
+    answerOrNull(c.readContract({ address: diamond, abi: READY, functionName, args, ...at }) as Promise<T>);
+  const [settings, bounds] = await Promise.all([
+    read<readonly [number | bigint, number | bigint, number | bigint, boolean]>('getReadySettings', [account]),
+    read<readonly [number | bigint, number | bigint]>('getReadyIdleBounds', []),
+  ]);
+  const assets = holdings.rows.filter((r) => r.standard === 'erc20').map((r) => r.asset);
+  const views = await Promise.all(assets.map((asset) => read<ReadyView>('getReadyBalance', [account, asset])));
+  const held = views.some((v) => v === null)
+    ? null
+    : assets
+        .map((asset, i) => {
+          const v = views[i] as ReadyView;
+          return { asset, amount: v.effective, pending: v.pending, pendingAt: Number(v.pendingAt) };
+        })
+        .filter((r) => r.amount > 0n || r.pending > 0n);
+  return {
+    idle: settings === null ? null : Number(settings[0]),
+    pendingIdle: settings === null || !settings[3] ? null : { seconds: Number(settings[1]), at: Number(settings[2]) },
+    bounds: bounds === null ? null : { min: Number(bounds[0]), max: Number(bounds[1]) },
+    held,
+    complete: holdings.listComplete && holdings.positionsComplete,
+  };
+}
+
+/** The facts a preset is judged on, from the three reads. Settings in force
+ *  only: a waiting change is never counted until it applies. */
+export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | null, ready: ReadyPosture | null): PostureFacts {
+  const mode = safety?.mode && safety.mode !== 'absent' ? safety.mode : null;
+  const recovery = safety?.recovery ?? null;
+  return {
+    enabled: mode === null ? null : mode.enabled && !mode.retired,
+    recoveryInForce: recovery === null ? null : recovery.inForce !== null,
+    recoveryPendingAt: recovery?.pending ? recovery.pendingAt : 0,
+    locked: mode === null ? null : mode.locked,
+    requireCosign: mode === null ? null : mode.requireCosign,
+    signers: signers?.signers == null ? null : signers.signers.length,
+    pendingSigners: signers?.pending == null ? null : signers.pending.length,
+    readyIdleSeconds: ready?.idle ?? null,
+    readyIdleBounds: ready?.bounds ?? null,
+    readyHeld: ready?.held == null ? null : ready.held.map((h) => ({ asset: h.asset, amount: h.amount + h.pending })),
+    readyComplete: ready?.complete ?? false,
+  };
+}
+
+/** Every change waiting on the account, with its date, soonest first. */
+export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle'; at: number };
+
+export function waitingChanges(safety: SafetyFacts | null, ready: ReadyPosture | null): WaitingChange[] {
+  const mode = safety?.mode && safety.mode !== 'absent' ? safety.mode : null;
+  const out: WaitingChange[] = mode ? pendingChanges(mode).map((p) => ({ kind: p.change, at: p.at })) : [];
+  if (safety?.recovery?.pending) out.push({ kind: 'recovery', at: safety.recovery.pendingAt });
+  if (ready?.pendingIdle) out.push({ kind: 'readyIdle', at: ready.pendingIdle.at });
+  return out.sort((a, b) => a.at - b.at);
+}

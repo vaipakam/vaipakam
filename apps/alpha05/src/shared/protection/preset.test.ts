@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { idleChangeWaits, meets, presetMet, stepsToward, STRONG_DEFAULT_IDLE_SECONDS, type PostureFacts } from './preset';
+
+const DAY = 86_400;
+const base: PostureFacts = {
+  enabled: true,
+  recoveryInForce: true,
+  recoveryPendingAt: 0,
+  locked: false,
+  requireCosign: false,
+  signers: 0,
+  pendingSigners: 0,
+  readyIdleSeconds: 0,
+  readyIdleBounds: { min: DAY, max: 30 * DAY },
+  readyHeld: [],
+  readyComplete: true,
+};
+const USDC = '0x00000000000000000000000000000000000000c1' as const;
+const f = (o: Partial<PostureFacts>): PostureFacts => ({ ...base, ...o });
+
+describe('presetMet (#3345)', () => {
+  it('reads off and unknown before any preset', () => {
+    expect(presetMet(f({ enabled: false }))).toEqual({ kind: 'off' });
+    expect(presetMet(f({ enabled: null }))).toEqual({ kind: 'unknown' });
+  });
+  it('meets Basic with the mode on and no Ready expiry', () => {
+    expect(presetMet(base)).toEqual({ kind: 'preset', preset: 'basic' });
+  });
+  it('meets Strong with a signer and an idle period in bounds', () => {
+    expect(presetMet(f({ signers: 1, readyIdleSeconds: 7 * DAY }))).toEqual({ kind: 'preset', preset: 'strong' });
+  });
+  it('meets Maximum with two signers and co-sign, whatever the Ready idle period', () => {
+    expect(presetMet(f({ signers: 2, requireCosign: true, readyIdleSeconds: 0 }))).toEqual({ kind: 'preset', preset: 'maximum' });
+    expect(presetMet(f({ signers: 3, requireCosign: true, readyIdleSeconds: 3 * DAY }))).toEqual({ kind: 'preset', preset: 'maximum' });
+  });
+  it('never meets Maximum on one signer, since co-sign on one key blocks every payout if it is lost', () => {
+    expect(presetMet(f({ signers: 1, requireCosign: true, readyIdleSeconds: 3 * DAY }))).toEqual({ kind: 'preset', preset: 'strong' });
+  });
+  it('counts no signer preset without a recovery address in force', () => {
+    expect(presetMet(f({ recoveryInForce: false, signers: 1, readyIdleSeconds: 7 * DAY }))).toEqual({ kind: 'custom' });
+    expect(presetMet(f({ recoveryInForce: null, signers: 1, readyIdleSeconds: 7 * DAY }))).toEqual({ kind: 'unknown' });
+  });
+  it('reads custom when the mode is on but no preset fits', () => {
+    expect(presetMet(f({ signers: 0, readyIdleSeconds: 7 * DAY }))).toEqual({ kind: 'custom' });
+  });
+  it('never claims a preset an unread fact could change', () => {
+    expect(presetMet(f({ signers: 2, readyIdleSeconds: 7 * DAY, requireCosign: null }))).toEqual({ kind: 'unknown' });
+    expect(presetMet(f({ readyIdleSeconds: null, signers: 0 }))).toEqual({ kind: 'unknown' });
+    expect(meets('strong', f({ signers: 1, readyIdleSeconds: 7 * DAY, readyIdleBounds: null }))).toBeNull();
+  });
+});
+
+describe('idleChangeWaits', () => {
+  it('applies turning on or shortening at once, and waits for lengthening or turning off', () => {
+    expect(idleChangeWaits(0, 7 * DAY)).toBe(false);
+    expect(idleChangeWaits(10 * DAY, 7 * DAY)).toBe(false);
+    expect(idleChangeWaits(7 * DAY, 7 * DAY)).toBe(false);
+    expect(idleChangeWaits(7 * DAY, 10 * DAY)).toBe(true);
+    expect(idleChangeWaits(7 * DAY, 0)).toBe(true);
+  });
+});
+
+describe('stepsToward', () => {
+  it('is empty when the target is met', () => {
+    expect(stepsToward('basic', base)).toEqual([]);
+    expect(stepsToward('maximum', f({ signers: 2, requireCosign: true }))).toEqual([]);
+  });
+  it('lists every step from protected mode off to Maximum, recovery address first', () => {
+    expect(stepsToward('maximum', f({ enabled: false, recoveryInForce: false, readyHeld: [{ asset: USDC, amount: 5n }] }))).toEqual([
+      { kind: 'enable' },
+      { kind: 'recovery', pendingAt: 0 },
+      { kind: 'inviteSigner', more: 2, waiting: 0 },
+      { kind: 'cosignOn' },
+      { kind: 'releaseReady' },
+    ]);
+  });
+  it('shows a recovery request that already waits with its date', () => {
+    expect(stepsToward('strong', f({ recoveryInForce: false, recoveryPendingAt: 1234, signers: 0, readyIdleSeconds: 7 * DAY }))[0]).toEqual({ kind: 'recovery', pendingAt: 1234 });
+  });
+  it('asks only for the missing second signer toward Maximum', () => {
+    expect(stepsToward('maximum', f({ signers: 1, requireCosign: true }))).toEqual([{ kind: 'inviteSigner', more: 1, waiting: 0 }]);
+  });
+  it('sets Strong’s default idle period at once from no expiry', () => {
+    expect(stepsToward('strong', f({ signers: 1 }))).toEqual([{ kind: 'readyIdle', seconds: STRONG_DEFAULT_IDLE_SECONDS, waits: false }]);
+  });
+  it('says a step toward a weaker preset waits the delay', () => {
+    expect(stepsToward('basic', f({ signers: 1, requireCosign: true, readyIdleSeconds: 7 * DAY }))).toEqual([
+      { kind: 'cosignOff' },
+      { kind: 'readyIdle', seconds: 0, waits: true },
+    ]);
+  });
+  it('treats an open nomination as a signer still on its way, and extra signers never block Basic', () => {
+    expect(stepsToward('strong', f({ pendingSigners: 1, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'inviteSigner', more: 1, waiting: 1 }]);
+    expect(stepsToward('basic', f({ signers: 3 }))).toEqual([]);
+  });
+  it('asks for an unlock before anything else on a locked account', () => {
+    expect(stepsToward('strong', f({ locked: true }))).toEqual([{ kind: 'unlockFirst' }]);
+  });
+  it('says once that a fact was unread, never guessing a step', () => {
+    expect(stepsToward('strong', f({ signers: null, readyIdleSeconds: null }))).toEqual([{ kind: 'unread' }]);
+    expect(stepsToward('maximum', f({ signers: 2, requireCosign: true, readyHeld: null }))).toEqual([{ kind: 'unread' }]);
+    expect(stepsToward('basic', f({ locked: null }))).toEqual([{ kind: 'unread' }]);
+  });
+});
