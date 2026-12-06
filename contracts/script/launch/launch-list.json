@@ -30,16 +30,6 @@
       "proof": "The protocol registry's RATE_REFERENCE pointer is zero (not installed) or names a contract (on). Installing it is a delayed registry change."
     },
     {
-      "id": "floating-rate-loans",
-      "title": "Floating-rate loans",
-      "phase": "5",
-      "launch": {
-        "mainnet": "off",
-        "testnet": "off"
-      },
-      "proof": "Not readable yet: the floating-rate switch is built with the floating core, so the row reads unknown until then."
-    },
-    {
       "id": "flash-lending",
       "title": "Flash lending from consenting vaults",
       "phase": "1",

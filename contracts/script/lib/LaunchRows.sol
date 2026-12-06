@@ -53,7 +53,6 @@ library LaunchRows {
     string internal constant PLATFORM_TOKEN_AND_TRANSPORT = "platform-token-and-transport";
     string internal constant BACKSTOP = "backstop";
     string internal constant RATE_REFERENCE = "rate-reference";
-    string internal constant FLOATING_RATE_LOANS = "floating-rate-loans";
     string internal constant FLASH_LENDING = "flash-lending";
     string internal constant INTERNAL_MATCH = "internal-match";
 
@@ -73,7 +72,7 @@ library LaunchRows {
     /// @notice Whether `id` is a row this library knows how to read.
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, BACKSTOP) || _eq(id, RATE_REFERENCE)
-            || _eq(id, FLOATING_RATE_LOANS) || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH);
+            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -89,9 +88,6 @@ library LaunchRows {
         if (_eq(id, RATE_REFERENCE)) return _rateReference(diamond);
         if (_eq(id, BACKSTOP)) {
             return (Observed.Unknown, "the Diamond exposes no read of the backstop switches yet");
-        }
-        if (_eq(id, FLOATING_RATE_LOANS)) {
-            return (Observed.Unknown, "the floating-rate switch is not built yet (it ships with the floating core)");
         }
         if (_eq(id, FLASH_LENDING)) {
             return _switch(

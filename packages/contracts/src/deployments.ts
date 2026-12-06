@@ -319,7 +319,6 @@ export const LAUNCH_LIST_ROW_IDS = [
   'platform-token-and-transport',
   'backstop',
   'rate-reference',
-  'floating-rate-loans',
   'flash-lending',
   'internal-match',
 ] as const;

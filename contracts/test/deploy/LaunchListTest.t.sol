@@ -158,13 +158,12 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 6);
+        assertEq(r.length, 5);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
-        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
-        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.On);
-        _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[3], LaunchRows.FLASH_LENDING, LaunchList.State.On);
+        _expectRow(r[4], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -172,9 +171,8 @@ contract LaunchListTest is Test {
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.On);
         _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
         _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
-        _expectRow(r[3], LaunchRows.FLOATING_RATE_LOANS, LaunchList.State.Off);
-        _expectRow(r[4], LaunchRows.FLASH_LENDING, LaunchList.State.On);
-        _expectRow(r[5], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[3], LaunchRows.FLASH_LENDING, LaunchList.State.On);
+        _expectRow(r[4], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -289,17 +287,17 @@ contract LaunchListTest is Test {
     function test_Compare_FlashLendingOffDiffers() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
-        assertTrue(r[4].compared && !r[4].agrees, "mainnet off");
-        assertEq(h.publicLine(r[4]), "flash-lending: expected on, observed off");
+        assertTrue(r[3].compared && !r[3].agrees, "mainnet off");
+        assertEq(h.publicLine(r[3]), "flash-lending: expected on, observed off");
         diamond.setSwitches(true, false);
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
-        assertTrue(r[4].compared && r[4].agrees, "mainnet on");
+        assertTrue(r[3].compared && r[3].agrees, "mainnet on");
         vm.chainId(TESTNET);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[4].compared && r[4].agrees, "testnet on");
+        assertTrue(r[3].compared && r[3].agrees, "testnet on");
         diamond.setSwitches(false, false);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[4].compared && !r[4].agrees, "testnet off");
+        assertTrue(r[3].compared && !r[3].agrees, "testnet off");
     }
 
     // ── F5: a feature on beside flash lending names its review ──────────
@@ -352,18 +350,17 @@ contract LaunchListTest is Test {
     // ── The one comparison ──────────────────────────────────────────────
 
     /// @dev A main network as launched: both not-installed rows agree; the
-    ///      unanswered backstop and the unreadable floating switch differ;
+    ///      unanswered backstop differs (unknown is never a pass);
     ///      flash lending is on, the internal match off.
     function test_Compare_MainnetAsLaunched() public {
         diamond.setSwitches(true, false);
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[0].compared && r[0].agrees, "platform token");
-        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network");
+        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network: unknown is never a pass");
         assertTrue(r[2].compared && r[2].agrees, "rate reference");
-        assertTrue(r[3].compared && !r[3].agrees, "unknown is never a pass");
-        assertTrue(r[4].compared && r[4].agrees, "flash lending on");
-        assertTrue(r[5].compared && r[5].agrees, "internal match off");
+        assertTrue(r[3].compared && r[3].agrees, "flash lending on");
+        assertTrue(r[4].compared && r[4].agrees, "internal match off");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
     }
 
