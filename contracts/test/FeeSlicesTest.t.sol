@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFeeShares} from "../src/libraries/LibFeeShares.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
@@ -222,6 +223,62 @@ contract FeeSlicesTest is SetupTest {
         assertEq(p.integrator, 4 ether);
         assertEq(p.treasury + p.reserve, 16 ether, "the matcher's 4 stays in the remainder");
         assertEq(p.reserve, 8 ether);
+    }
+
+    /// The matcher's slice is stated once, with the loan, the matcher, the
+    /// asset, the accepted offer (the borrower's, in a match), the amount and
+    /// whether it arrived.
+    function test_matcherSliceSettled_statesTheDeliveredSlice() public {
+        (uint256 lo, uint256 bo) = _offers();
+        vm.recordLogs();
+        Paid memory p = _matchAndRead(lo, bo);
+        _assertOneMatcherSlice(p.loanId, bo, 4 ether, true);
+    }
+
+    /// A refused slice is stated too, as not delivered.
+    function test_matcherSliceSettled_statesARefusedSlice() public {
+        (uint256 lo, uint256 bo) = _offers();
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(OfferAcceptFeeFacet.deliverMatcherSlice.selector), "no"
+        );
+        vm.recordLogs();
+        Paid memory p = _matchAndRead(lo, bo);
+        _assertOneMatcherSlice(p.loanId, bo, 4 ether, false);
+    }
+
+    /// With the matcher slice at zero there is no slice, so nothing is stated.
+    function test_matcherSliceSettled_notStatedWhenThereIsNoSlice() public {
+        FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(0);
+        (uint256 lo, uint256 bo) = _offers();
+        vm.recordLogs();
+        _matchAndRead(lo, bo);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(
+                logs[i].topics.length == 0 || logs[i].topics[0] != OfferAcceptFeeFacet.MatcherSliceSettled.selector,
+                "no matcher slice event"
+            );
+        }
+    }
+
+    function _assertOneMatcherSlice(uint256 loanId, uint256 offerId, uint256 amount, bool delivered) internal view {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length == 0 || logs[i].topics[0] != OfferAcceptFeeFacet.MatcherSliceSettled.selector) {
+                continue;
+            }
+            ++found;
+            assertEq(logs[i].emitter, address(diamond), "emitted by the Diamond");
+            assertEq(uint256(logs[i].topics[1]), loanId, "loan");
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), address(this), "matcher");
+            assertEq(address(uint160(uint256(logs[i].topics[3]))), address(mockERC20), "asset");
+            (uint256 gotOffer, uint256 gotAmount, bool gotDelivered) = abi.decode(logs[i].data, (uint256, uint256, bool));
+            assertEq(gotOffer, offerId, "offer");
+            assertEq(gotAmount, amount, "amount");
+            assertEq(gotDelivered, delivered, "delivered");
+        }
+        assertEq(found, 1, "stated once");
     }
 
     /// With no payee at all the remainder is the whole fee.
