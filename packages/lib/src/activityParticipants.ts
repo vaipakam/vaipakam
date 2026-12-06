@@ -342,6 +342,18 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // name the outcome only, never why.
   ['RewardEntryRepointRefused', ['earner', 'holder']],
   ['RewardEntrySplitAtTransfer', ['earner', 'holder']],
+  // ── A protected account's own vault (vault-emitted; the account is the
+  //    actor). A further party is a wallet that takes or loses the account or
+  //    its positions; a wallet acting on the account (`by`, a signer) or an
+  //    address being configured is not (LOCAL_NOT_A_PARTY).
+  ['AccountRecovered', ['recovery']],
+  ['RecoveryClaimRequested', ['recovery']],
+  ['PrimaryReplaced', ['previousOwner', 'newOwner']],
+  ['ReplacementProposed', ['nominee']],
+  ['ReplacementApproved', ['nominee']],
+  ['ReplacementScheduled', ['nominee']],
+  ['ReplacementCancelled', ['nominee']],
+  ['PositionMoveRequested', ['to']],
 ]);
 
 /**
@@ -369,6 +381,45 @@ const NOT_A_PARTY: ReadonlyMap<string, string> = new Map<string, string>([
   // elsewhere.
   ['treasury', 'the treasury'],
 ]);
+
+const BY_ON_ACCOUNT = 'the wallet that acted on the account (its owner, a signer or its recovery address)';
+const SIGNER = 'a signer being added to or removed from the account';
+const DESTINATION = "an address on, or going on, the account's payout allowlist";
+const RECOVERY_SETTING = "the account's recovery address being set, changed or cleared";
+
+/** The vault-emitted kinds' non-party inputs (see LOCAL_NOT_A_PARTY). */
+const VAULT_LOCAL_NOT_A_PARTY: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
+  ['AccountRecovered', { by: BY_ON_ACCOUNT }],
+  ['AllowlistAddCancelled', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['AllowlistAddRequested', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['AllowlistAdded', { destination: DESTINATION }],
+  ['AllowlistRemoved', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['DestinationVerified', { destination: DESTINATION }],
+  ['PositionMoveCancelled', { by: BY_ON_ACCOUNT }],
+  ['PositionMoveRequested', { by: BY_ON_ACCOUNT }],
+  ['ProtectionEnabled', { by: BY_ON_ACCOUNT }],
+  ['ProtectionRoleChanged', { oldAddr: "the account's previous manager or recovery address", newAddr: "the account's new manager or recovery address" }],
+  ['ProtectionSettingCancelled', { by: BY_ON_ACCOUNT }],
+  ['ProtectionSettingRequested', { by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressCancelled', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressCleared', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressDropped', { recovery: RECOVERY_SETTING }],
+  ['RecoveryAddressRequested', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressSet', { previous: RECOVERY_SETTING, recovery: RECOVERY_SETTING }],
+  ['RecoveryClaimEnded', { by: BY_ON_ACCOUNT }],
+  ['RecoveryClaimSettingCancelled', { by: BY_ON_ACCOUNT }],
+  ['RecoveryClaimSettingRequested', { by: BY_ON_ACCOUNT }],
+  ['ReplacementApproved', { signer: BY_ON_ACCOUNT }],
+  ['ReplacementCancelled', { by: BY_ON_ACCOUNT }],
+  ['ReplacementProposed', { by: BY_ON_ACCOUNT }],
+  ['SignerAccepted', { signer: SIGNER }],
+  ['SignerAddRequested', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerAdded', { signer: SIGNER }],
+  ['SignerChangeCancelled', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerRemoveRequested', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerRemoved', { signer: SIGNER }],
+  ['VaultLocked', { by: BY_ON_ACCOUNT }],
+];
 
 /** Input names that are not a party in THIS kind, with the reason. */
 const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map<
@@ -412,6 +463,9 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
   ],
+  // The vault-emitted events: who acted on the account, and the addresses a
+  // setting names. The account (actor) is the wallet whose settings change.
+  ...VAULT_LOCAL_NOT_A_PARTY,
 ]);
 
 /** Why a group of events never reaches a wallet's Activity page. */
@@ -420,6 +474,8 @@ export const EXEMPT_GROUPS = {
     'Protocol administration and configuration, set by governance or a protocol role. No position or wallet setting changes.',
   treasury:
     "Treasury and protocol-owned funds (buybacks, payroll, the backstop vault, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
+  vaultBookkeeping:
+    "A vault's own bookkeeping (a signing nonce retired). Nothing about the account's settings, ownership or holdings changes.",
   crossChain:
     'Accounting between deployments (reward budgets, compensation, repatriation, ingress packets). The addresses named are deployments, remitters and messengers.',
   serviceOperator:
@@ -433,6 +489,8 @@ export const EXEMPT_GROUPS = {
 export type ExemptGroup = keyof typeof EXEMPT_GROUPS;
 
 const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
+  // vaultBookkeeping (vault-emitted)
+  ['NonceBurned', 'vaultBookkeeping'],
   // admin
   ...(
     [

@@ -67,6 +67,16 @@ const instant = (block: number, fills: boolean, logIndex = 0) =>
 const balance = (block: number, bal: bigint, room: bigint) =>
   log('LendingBalanceSet', { owner: OWNER, lendingAsset: USDC, balance: bal, openRoom: room }, block);
 
+const waiting = (block: number, since: number, logIndex = 0) =>
+  log('LendingBalanceWaitingSince', { owner: OWNER, lendingAsset: USDC, added: 5n, balance: 9n, waitingSince: BigInt(since) }, block, logIndex);
+const fill = (block: number, loanId: bigint, since: number, logIndex = 0) =>
+  log(
+    'SlotFillWaitingSince',
+    { loanId, lender: OWNER, lendingAsset: USDC, collateralAsset: WETH, slot: 0n, waitingSince: BigInt(since) },
+    block,
+    logIndex,
+  );
+
 function db() {
   const h = createSqliteD1(MIGRATIONS);
   const slots = () =>
@@ -210,6 +220,46 @@ describe('recordAutoLendBook', () => {
   });
 });
 
+describe('turn-taking facts (#4160)', () => {
+  it('stamps a slot\'s terms time from its LenderIntentSet block, and clears it on an end', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(5)], NOW, new Map([[5n, NOW - 100]]));
+    expect(t.slots()[0]).toMatchObject({ active: 1, terms_set_at: NOW - 100 });
+    await recordAutoLendBook(t.d1, CHAIN, [cancelled(6)], NOW, new Map([[6n, NOW - 50]]));
+    expect(t.slots()[0]).toMatchObject({ active: 0, terms_set_at: null });
+  });
+
+  it('stores a terms time it does not know as NULL, never zero', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(5)], NOW);
+    expect(t.slots()[0]).toMatchObject({ active: 1, terms_set_at: null });
+  });
+
+  it('keeps the balance\'s waiting-since time from its latest event only', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [waiting(9, NOW - 30)], NOW);
+    await recordAutoLendBook(t.d1, CHAIN, [waiting(7, NOW - 900)], NOW);
+    const rows = t.h.db.prepare('SELECT * FROM lending_waiting_since').all() as Array<Record<string, unknown>>;
+    expect(rows).toMatchObject([{ owner: OWNER.toLowerCase(), lending_asset: USDC.toLowerCase(), waiting_since: NOW - 30, block_number: 9 }]);
+  });
+
+  it('records each slot fill once, with its block time and transaction when known', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [fill(9, 41n, NOW - 300, 2)], NOW);
+    await recordAutoLendBook(
+      t.d1,
+      CHAIN,
+      [{ ...fill(9, 41n, NOW - 300, 2), transactionHash: '0xab' }],
+      NOW,
+      new Map([[9n, NOW - 20]]),
+    );
+    const rows = t.h.db.prepare('SELECT * FROM slot_fill').all() as Array<Record<string, unknown>>;
+    expect(rows).toMatchObject([
+      { loan_id: 41, lender: OWNER.toLowerCase(), slot: 0, waiting_since: NOW - 300, block_at: NOW - 20, tx_hash: '0xab', block_number: 9, log_index: 2 },
+    ]);
+  });
+});
+
 describe('seedAutoLendBook', () => {
   const record = (t: ReturnType<typeof db>, rows: Array<[block: number, logIndex: number, kind: string, args: object]>) => {
     const act = t.h.db.prepare(
@@ -247,6 +297,8 @@ describe('seedAutoLendBook', () => {
     expect(s).toMatchObject({ active: 1, min_rate_bps: 800, live: '120', live_block: 1_500, instant_fills: 1 });
     expect(instantConsentLive(s as never)).toBe(true);
     expect(t.balances()).toMatchObject([{ balance: '500', open_room: '300' }]);
+    // #4160 — the replay dates the terms from the recorded block time.
+    expect(s).toMatchObject({ terms_set_at: NOW });
   });
 
   it('runs in bounded steps that give back a block a page ends inside, and marks only at the end', async () => {
@@ -282,14 +334,14 @@ describe('seedAutoLendBook', () => {
 
   it('stays inside its stated cost when a page carries every kind of book event', async () => {
     const t = db();
-    // Block 5 alone fills more than a page with all five groups (the whole-block read path);
-    // block 6 carries all five again and ends the seed (the mark and the progress delete).
+    // Block 5 alone fills more than a page with all seven groups (the whole-block read path);
+    // block 6 carries all seven again and ends the seed (the mark and the progress delete).
     const mixed = (b: number, from: number) =>
-      [terms(b), link(b, 1, 50), live(b, 7n), instant(b, true), balance(b, 9n, 9n)].map(
+      [terms(b), link(b, 1, 50), live(b, 7n), instant(b, true), balance(b, 9n, 9n), waiting(b, NOW - 10), fill(b, BigInt(from + 1), NOW - 5)].map(
         (l, i) => [b, from + i, l.eventName, asJson(l.args)] as [number, number, string, object],
       );
     const rows: Array<[number, number, string, object]> = [];
-    for (let k = 0; k < 101; k++) rows.push(...mixed(5, k * 5));
+    for (let k = 0; k < 101; k++) rows.push(...mixed(5, k * 7));
     rows.push(...mixed(6, 0));
     record(t, rows);
     let prepared = 0;
@@ -305,10 +357,10 @@ describe('seedAutoLendBook', () => {
         return typeof v === 'function' ? v.bind(target) : v;
       },
     }) as unknown as Parameters<typeof seedAutoLendBook>[0];
-    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 505, through: 5 });
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 707, through: 5 });
     expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
     prepared = 0;
-    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 5 });
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 7 });
     expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
     expect(mark(t, BOOK_SEED_CURSOR_KIND)).toBe(1_000);
   });

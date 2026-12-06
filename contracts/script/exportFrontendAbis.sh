@@ -674,6 +674,17 @@ mv "$STAGE_DIR/_diamondAbi.json" "$CONTRACTS_PKG_DIR/src/diamondAbi.json"
 mv "$STAGE_DIR/_errorRaisers.json" "$CONTRACTS_PKG_DIR/src/errorRaisers.json"
 mv "$STAGE_DIR/_errorCatalogue.json" "$CONTRACTS_PKG_DIR/src/errorCatalogue.json"
 
+# #3951 — the preview gap list, from the same AST build the raisers just read
+# and the catalogue just published. It also refuses a function comment that
+# states something wrong (a statement, refusal, preview or event that does
+# not exist); the ABIs above are already published either way.
+if ! node "$CONTRACTS_DIR/script/check-function-comments.mjs" --write; then
+  echo "" >&2
+  echo "A function comment states something wrong (named above). The ABIs are published;" >&2
+  echo "fix the comment and re-run the export, or node contracts/script/check-function-comments.mjs --write." >&2
+  exit 1
+fi
+
 # The sidecar records the facet list this export ran with, and nothing
 # else (#2343). It used to carry the exporting commit and a timestamp. Both
 # changed on every export, so every ABI-touching merge conflicted every open

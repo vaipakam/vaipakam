@@ -447,6 +447,8 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         f.setFallbackEndWaitDays(91);
         vm.expectRevert(abi.encodeWithSelector(FallbackCustodyFacet.FallbackEndWaitOutOfRange.selector, uint16(0)));
         f.setFallbackEndWaitDays(0);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit FallbackCustodyFacet.FallbackEndWaitDaysSet(14);
         f.setFallbackEndWaitDays(14);
         assertEq(f.getFallbackEndWaitDays(), 14, "the lower bound is allowed");
         f.setFallbackEndWaitDays(90);

@@ -1602,12 +1602,15 @@ DELETE FROM loan_principal_at_match; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
+DELETE FROM lending_waiting_since; \
+DELETE FROM slot_fill; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
 DELETE FROM loan_lifecycle_state; \
 DELETE FROM loan_lifecycle_violation; \
 DELETE FROM rental_rights; \
+DELETE FROM user_vaults; \
 DELETE FROM notifications; \
 DELETE FROM swap_to_repay_intents; \
 DELETE FROM position_side_moves; \

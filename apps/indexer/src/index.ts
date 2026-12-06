@@ -96,6 +96,7 @@ import {
   refreshLenderWait,
 } from './lenderWaitRoutes';
 import { handleLendBook, handleLendBookPreflight } from './lendBookRoute';
+import { handleLenderTurns, handleOfferTurns } from './lenderTurnsRoute';
 import { handleAssetDepth } from './assetDepthRoute';
 import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
@@ -914,6 +915,20 @@ const worker = {
     if (url.pathname === '/market/lend-book') {
       if (req.method === 'OPTIONS') return handleLendBookPreflight();
       if (req.method === 'GET') return handleLendBook(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4160 — a lender's place among the Auto-lend slots at its rate on one
+    // pair, by how long its money has waited (lenderTurnsRoute.ts).
+    if (url.pathname === '/market/lender-turns') {
+      if (req.method === 'OPTIONS') return handleLendBookPreflight();
+      if (req.method === 'GET') return handleLenderTurns(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4160 — each open lender offer's waiting-since on one pair, for the
+    // instant-borrow chooser's turn order (lenderTurnsRoute.ts).
+    if (url.pathname === '/market/offer-turns') {
+      if (req.method === 'OPTIONS') return handleLendBookPreflight();
+      if (req.method === 'GET') return handleOfferTurns(req, resolved);
       return new Response('Not found', { status: 404 });
     }
     // #4147 — the open lender offers in one asset on one network, on-book and
