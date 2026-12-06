@@ -86,7 +86,7 @@
             "internalType": "uint256"
           },
           {
-            "name": "availableCapital",
+            "name": "lendingBalance",
             "type": "uint256",
             "internalType": "uint256"
           },
@@ -99,17 +99,6 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "ERC721NonexistentToken",
-    "inputs": [
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
   },
   {
     "type": "error",

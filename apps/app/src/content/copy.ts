@@ -69,6 +69,7 @@ const copySource = {
   "notRecorded": "Not recorded",
   "partial": "Partially filled — use the rate desk to match remaining liquidity.",
   "positionMoved": "This refinance request can no longer be taken: the borrower position it is for has moved since it was posted.",
+  "positionUnknown": "We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.",
   "own": "Your own offer",
   "refinance": "Refinance request — review existing collateral and loan terms.",
   "collateralFloor": "Borrower collateral shown is the committed minimum; review the full range before signing.",
@@ -320,18 +321,21 @@ const copySource = {
     matchesUnscreenedTail:
       'More matching offers exist beyond the ones checked here. They are not recommended without a security check. The Offer Book lists them all and marks those the security check warns about.',
     matchesOfferBookLink: 'Open the Offer Book',
-    // CoinGecko reputation soft-signal (#1036 fallback layer) — only
-    // on networks with market data; never a block, never a gate.
-    reputationListedTop: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}}, ranked #{{rank}} by market size. Check that this matches the token you meant.`,
-      ['name', 'symbolSuffix', 'rank'],
+    // #4077 — the platform's own liquidity tier for a pasted token, then an
+    // optional outside rank, named by its source. Facts only: a missing
+    // rank is never a warning.
+    tierIlliquid:
+      'Liquidity tier 0 of 3: the platform’s own on-chain measure finds too little depth in this token’s pools to reach tier 1. Higher is deeper.',
+    tierLine: tmpl(
+      'Liquidity tier {{tier}} of 3: the platform’s own on-chain measure of how much of this token its pools can absorb. Higher is deeper.',
+      ['tier'],
     ),
-    reputationListedDeep: tmpl(
-      `Market listing found: {{name}}{{symbolSuffix}} — outside the top 200 by market size. Smaller tokens move harder and disappear faster; double-check the project.`,
-      ['name', 'symbolSuffix'],
+    tierHeld: tmpl(
+      'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
+      ['measured', 'confirmed'],
     ),
-    reputationUnlisted:
-      'No market listing found for this address — the wider market doesn’t know this token. That alone doesn’t make it bad, but verify the contract address with the project before dealing in it.',
+    tierUnread: 'We couldn’t read this token’s liquidity tier just now.',
+    rankLine: tmpl('Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}.', ['rank', 'source', 'date']),
   },
   signing: {
     intro: tmpl(
@@ -1017,6 +1021,11 @@ const copySource = {
     // already carries the tap affordance, so this says only the two
     // things the reference cannot.
     correctionNote: 'We found this by checking — we can’t tell when it happened.',
+    // #3744 — a loan's opening told to the loan record's party when another
+    // wallet holds the side (an offer token that changed hands before the
+    // fill): what that wallet's vault did, and that it does not hold the side.
+    openedRecordLender: 'A loan opened from your offer, lent from your vault. Another wallet holds the lender side.',
+    openedRecordBorrower: 'A loan opened from your offer, with its collateral locked in your vault. Another wallet holds the borrower side and received the principal.',
     // The row's headline, by outcome kind. Each row deep-links to the
     // position, which re-verifies the exact state on chain.
     line: {
@@ -1077,9 +1086,140 @@ const copySource = {
       // return has BEGUN, never that it completed (Codex #2489 r14).
       reward_expired:
         'An unclaimed interaction reward of yours reached the end of its claim window; its return to the rewards programme has begun and it can no longer be claimed.',
+      // #3719 — the platform's own record of a step the user took, built
+      // from the chain event, so the true terms reach the user whichever
+      // website was used. The detail lines under the headline state each
+      // figure the event carries and say plainly what it does not.
+      offer_terms: 'The platform’s record of an offer of yours. Check these terms.',
+      slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
+      protection_lowered: 'A step on your account lowered its protection.',
+      protection_changed: 'Who controls your protected account changed.',
+      // #3808 — a protected account's delayed gather into a borrowing.
+      borrowing_gather: 'A loan of yours is scheduled to join a borrowing.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
+    // #3719 — the facts a terms row states, one line each. Amounts and
+    // assets are the event's own; a fact the event does not carry is said
+    // to be not stated, never filled in from elsewhere.
+    terms: {
+      amount: tmpl('Amount: {{value}}', ['value']),
+      amountRange: tmpl('Amount: {{min}} to {{max}}', ['min', 'max']),
+      collateral: tmpl('Collateral: {{value}}', ['value']),
+      collateralRange: tmpl('Collateral: {{min}} to {{max}}', ['min', 'max']),
+      rate: tmpl('Rate: {{pct}}% a year', ['pct']),
+      rateRange: tmpl('Rate: {{min}}% to {{max}}% a year', ['min', 'max']),
+      rateFromLink: tmpl('Rate: {{pct}}% a year, set by a rate link', ['pct']),
+      linkReference: tmpl('Rate link: the floating rate reference, {{margin}}', ['margin']),
+      linkTermAverage: tmpl('Rate link: the term average of the floating rate, {{margin}}', ['margin']),
+      linkUnknown: tmpl('Rate link: a kind this app does not recognise ({{kind}})', ['kind']),
+      term: tmpl('Term: {{days}} days', ['days']),
+      due: tmpl('Due: {{date}}', ['date']),
+      slot: tmpl('Lending slot {{slot}}: {{lend}} against {{coll}}', ['slot', 'lend', 'coll']),
+      offerRef: tmpl('Offer #{{offerId}}', ['offerId']),
+      integrator: tmpl('Through integrator {{id}}', ['id']),
+      noIntegrator: 'No integrator named.',
+      // The warnings flags, by the #3719 table: 0 pair consent, 1 far
+      // above, 2 far below, 3 concentration.
+      warnPairConsent: 'Warning accepted: an illiquid or unusual pair consent was used.',
+      warnFarAbove: 'Warning accepted: the fixed rate was far above the term average.',
+      warnFarBelow: 'Warning accepted: the fixed rate was far below the term average.',
+      warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
+      warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
+      editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      nft: tmpl('NFT {{addr}}', ['addr']),
+      // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
+      nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
+      nftQuantity: tmpl('{{nft}}, quantity {{count}}', ['nft', 'count']),
+      nftQuantityNotStated: tmpl('{{nft}}, quantity not stated', ['nft']),
+      // An NFT rental lends the NFT and charges a daily fee in a payment token.
+      rented: tmpl('Rented: {{nft}}', ['nft']),
+      dailyFee: tmpl('Daily fee: {{value}}', ['value']),
+      dailyFeeRange: tmpl('Daily fee: {{min}} to {{max}}', ['min', 'max']),
+      // A token named but its decimals not known yet (loading, or the read
+      // failed): the amount is not shown, never in base units.
+      amountUnread: tmpl('Amount: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
+      dailyFeeUnread: tmpl('Daily fee: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
+      collateralUnread: tmpl('Collateral: not shown, because this app has not read the decimals of token {{asset}}.', ['asset']),
+      dailyFeeNotStated: 'This event does not name the token the daily fee is paid in, so the fee is not shown here.',
+      notYou: 'Not you? Review your account in Settings now.',
+    },
+    // #3808 — the delayed gather's row: which loan, which borrowing, what it
+    // switches on, when it takes effect, and its cancel while it waits.
+    gather: {
+      gloss: 'A borrowing is your loans on one pair, managed as one.',
+      borrowing: tmpl('It joins borrowing #{{id}}.', ['id']),
+      effective: tmpl(
+        'It can take effect from {{when}}, once the change is completed. Until it joins, you can cancel it.',
+        ['when'],
+      ),
+      joined: tmpl('It joined the borrowing on {{when}}.', ['when']),
+      cancelled: tmpl('It was cancelled on {{when}}.', ['when']),
+      cancelledBy: tmpl('Cancelled by {{addr}}.', ['addr']),
+      cancelledByLock: tmpl(
+        'It was cancelled on {{when}}, when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
+        ['when'],
+      ),
+      cancelledByLockUndated:
+        'It was cancelled when your protected vault was locked or replaced. A lock cancels every change still waiting; the loan stays as it was.',
+      replaced: 'A later change for this loan replaced it.',
+      setBy: tmpl('Scheduled by {{addr}}.', ['addr']),
+      switchesOn: 'When it joins, these settings of the borrowing act on this loan:',
+      exit: 'its exit instruction, which sells collateral to repay before liquidation',
+      topUp: 'collateral top-ups from the reserve',
+      payInterest: 'interest paid from the reserve',
+      repayAtDue: 'repayment from the reserve when the loan falls due',
+      extend: 'automatic extension within the borrowing’s limits',
+      noSettings: 'The borrowing carries no settings now.',
+      settingsLoading: 'Reading the borrowing’s settings…',
+      settingsUnread: 'We couldn’t read the borrowing’s settings right now.',
+      stillWaiting: 'Still waiting on chain.',
+      notWaiting: 'It is no longer waiting on chain; this record updates once the indexer reads the change.',
+      waitUnread: 'We couldn’t check on chain whether it is still waiting.',
+      cancel: 'Cancel this change',
+      cancelling: 'Cancelling…',
+      cancelledNow: 'Cancelled. The loan will not join the borrowing.',
+    },
+    // #3719 — each protection-lowering step, as the row's detail line.
+    protection: {
+      illiquid_pair_consent: tmpl('You consented to the illiquid pair {{lend}} against {{coll}}, usable from {{when}}.', [
+        'lend',
+        'coll',
+        'when',
+      ]),
+      asset_access_raised: tmpl('Your asset access was raised from level {{from}} to level {{to}}, in effect from {{when}}.', [
+        'from',
+        'to',
+        'when',
+      ]),
+      nft_protection_off: 'NFT protection was switched off.',
+      protected_mode_off: 'Protected mode is off on your account.',
+      keeper_access_on: 'Keeper access was switched on.',
+      keeper_actions_added: tmpl('Keeper {{keeper}} was given more actions.', ['keeper']),
+      loan_keeper_on: tmpl('Keeper {{keeper}} was enabled on loan #{{loanId}}.', ['keeper', 'loanId']),
+      offer_keeper_on: tmpl('Keeper {{keeper}} was enabled on offer #{{offerId}}.', ['keeper', 'offerId']),
+      position_approval: tmpl('{{who}} was approved to move position token #{{tokenId}}.', ['who', 'tokenId']),
+      position_approval_all: tmpl('{{who}} was approved to move all your position tokens.', ['who']),
+      unknown: 'A protection step this app does not recognise.',
+      // A protected account's role change (the vault's own record).
+      roleAdded: tmpl('{{role}} added: {{added}}.', ['role', 'added']),
+      roleReplaced: tmpl('{{role}} changed from {{from}} to {{to}}.', ['role', 'from', 'to']),
+      roleRemoved: tmpl('{{role}} removed: {{removed}}.', ['role', 'removed']),
+      roleNames: {
+        owner: 'Owner',
+        signer: 'Signer',
+        recovery_nominee: 'Recovery nominee',
+        recovery_address: 'Recovery address',
+        unknown: tmpl('A role this app does not recognise ({{role}})', ['role']),
+      },
+    },
+    // #3719 — asked once per wallet when the inbox holds a step above a
+    // small value and this device shows no linked channel. Never blocks.
+    linkPrompt: {
+      body: 'These notes can also reach you on Telegram while this site is closed. This device shows no linked channel.',
+      cta: 'Link a channel in Settings',
+      dismiss: 'Not now',
+    },
     // Secondary line — shown only for a loan-linked (tappable) row.
     loanRef: tmpl(`Loan #{{loanId}} · tap to view`, ['loanId']),
     // Secondary line for a reward-entry row (RL-3) — it opens the Claim Center.
@@ -2049,8 +2189,8 @@ const copySource = {
   transferOb: {
     title: 'Hand this loan to another borrower',
     blurb:
-      'Another borrower with a matching standing borrow request can take over this debt. They pledge their own collateral (at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
-    pickLabel: 'Matching borrow requests',
+      'Another borrower can take over this debt by posting a borrow request for this loan. They pledge their own collateral (at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
+    pickLabel: 'Borrow requests posted for this loan',
     candidateLine: tmpl(
       'Request #{{offerId}} — {{rate}} yearly for {{duration}}, pledging {{collateral}}',
       ['offerId', 'rate', 'duration', 'collateral'],
@@ -2066,8 +2206,8 @@ const copySource = {
     selected: tmpl('Handing over to request #{{offerId}}.', ['offerId']),
     changePick: 'Pick a different request',
     noneFound:
-      'No standing borrow request currently matches this loan (same assets, enough collateral, and a term that ends before your due date). Check back later — or use another path above.',
-    checking: 'Looking for matching borrow requests…',
+      'No borrow request posted for this loan fits it right now (same assets, enough collateral, and a term that ends before your due date). Only a request posted for this loan can take it over. Check back later — or use another path above.',
+    checking: 'Looking for borrow requests posted for this loan…',
     bookUnavailable:
       'We couldn’t load the request book right now — retrying. The other paths above stay available.',
     action: 'Review handover',
@@ -2157,7 +2297,7 @@ const copySource = {
       'The offer’s replacement term can no longer finish before this loan’s due date, so no one can accept it any more. Cancel it to get your lending money back.',
     // #3205 — the borrower position moved since the offset was posted.
     pendingMoved:
-      'This offset can no longer complete: your borrower position NFT moved (to another wallet, or away and back) after the offset was posted, and an offset completes only while the position has not moved since. No one can accept it any more. Anyone can cancel its offer to close it out; the lending money it holds goes back to the wallet that posted it.',
+      'This offset can no longer complete: your borrower position NFT moved (to another wallet, or away and back) after the offset was posted, and an offset completes only while the position has not moved since. No one can accept it any more. Anyone can cancel its offer to close it out; the lending money it holds then goes to the vault of whoever holds the offer’s position token, or is held for that holder to collect if it cannot be paid there at that moment.',
     movedUnknown:
       'The app can’t tell whether your borrower position NFT has moved since this offset was posted. If it has, the offset can no longer complete and only a cancel closes it out.',
     pendingOffer: tmpl('Linked offer: #{{offerId}}.', ['offerId']),
@@ -2183,9 +2323,9 @@ const copySource = {
     cancelCooldown:
       'Cancelling opens a few minutes after posting.',
     cancelled:
-      'Offset offer cancelled. Your position is unlocked and your lending money is back in your wallet.',
+      'Offset offer cancelled. Your position is unlocked and your lending money is back in your vault as free balance; withdraw it from your vault to move it to your wallet.',
     cancelledApprovalKept:
-      'Offset offer cancelled — your lending money is back in your wallet. The spending approval you granted for the payoff is left in place, because other activity of yours may rely on the same approval; you can review or remove it from your wallet’s approvals view.',
+      'Offset offer cancelled — your lending money is back in your vault as free balance. The spending approval you granted for the payoff is left in place, because other activity of yours may rely on the same approval; you can review or remove it from your wallet’s approvals view.',
     blockedOtherPaths:
       'While this offset is open, repaying or closing another way would strand the linked offer — cancel it first.',
     alreadyLive:
@@ -2198,6 +2338,76 @@ const copySource = {
       'An offset needs a replacement term that ends before this loan’s due date — it’s no longer available this close to (or past) the due date.',
   },
 
+  // #4068 — a refinance opens a new loan; the standing settings live on the
+  // borrowing the old loan counted in, and act on the new loan only once its
+  // holder adds it there.
+  refinanceCarry: {
+    title: 'Settings from your earlier loan',
+    lead: tmpl(
+      'This loan replaced loan #{{oldId}}. That loan’s standing settings belong to borrowing #{{id}}, and they do not act on this loan until you add it there. Nothing is copied or signed again: the borrowing’s own settings act on every loan in it.',
+      ['oldId', 'id'],
+    ),
+    listHead: 'Adding this loan switches on:',
+    exit: 'its exit instruction, which sells collateral to repay before liquidation',
+    exitChange: tmpl('A change to the exit instruction is also waiting, from {{when}}.', ['when']),
+    topUp: tmpl(
+      'collateral top-ups from the reserve when the health factor falls below {{trigger}}, back up to {{target}}',
+      ['trigger', 'target'],
+    ),
+    payInterest: 'interest paid from the reserve each period',
+    repayAtDue: tmpl('repayment from the reserve {{lead}} before the loan falls due', ['lead']),
+    repayOnDue: 'repayment from the reserve when the loan falls due',
+    extend: tmpl('automatic extension at a rate from {{min}} to {{max}}', ['min', 'max']),
+    extendBy: tmpl(
+      'automatic extension at a rate from {{min}} to {{max}}, to a new due date no later than {{date}}',
+      ['min', 'max', 'date'],
+    ),
+    extendOff: 'automatic extension switched off',
+    extendOffNow: 'automatic extension, which is off now and switches on when the change below applies',
+    extendChange: tmpl(
+      'A change to the automatic extension is also waiting, from {{when}}, and acts on this loan too once it applies: {{next}}.',
+      ['when', 'next'],
+    ),
+    extendChangeUnread: tmpl(
+      'A change to the automatic extension fell due on {{when}}: {{next}}. We couldn’t read whether your protected vault is locked, which would cancel it, so it may already apply.',
+      ['when', 'next'],
+    ),
+    reserves: 'The borrowing’s reserves pay for these runs. Adding the loan moves no funds.',
+    gap: 'Until it is added, this loan has no standing settings: no collateral top-up, no exit instruction and no due-date plan.',
+    leaves: tmpl(
+      'This loan counts in borrowing #{{id}} now. Adding it here takes it out of that one, whose reserves stay where they are.',
+      ['id'],
+    ),
+    willWait: tmpl(
+      'Your account is protected and this change gives the loan a sale instruction or renewal limits it doesn’t have now, or looser ones, so it waits your protection delay ({{delay}}) and then needs one more step from you to complete. If your protected vault is locked before then, the change is cancelled and you can set it again here.',
+      ['delay'],
+    ),
+    locked: 'Your protected vault is locked, so this can’t be set now. Once it is unlocked, set it again here.',
+    protectionUnread: 'We couldn’t read your protection settings, so we can’t say yet whether this change would wait a delay.',
+    setAgain: 'Set these again on this loan',
+    setting: 'Setting…',
+    joinedNow: 'Done. The borrowing’s settings now act on this loan.',
+    waiting: tmpl(
+      'Adding this loan to borrowing #{{id}} is waiting your protection delay. You can complete it from {{when}}.',
+      ['id', 'when'],
+    ),
+    complete: 'Complete the change',
+    completing: 'Completing…',
+    notDue: 'Not due yet',
+    moved: 'This loan’s borrower position moved after the change was scheduled, so it can’t complete. Cancel it and set it again.',
+    cancel: 'Cancel the change',
+    cancelling: 'Cancelling…',
+    cancelledNow: 'Cancelled. This loan has no standing settings.',
+    pairDiffers: tmpl(
+      'This loan replaced loan #{{oldId}}, but it is on a different pair from borrowing #{{id}}, so those settings can’t act on it. Set what this loan needs on this loan.',
+      ['oldId', 'id'],
+    ),
+    notOwner: tmpl(
+      'Loan #{{oldId}}’s settings belong to borrowing #{{id}}, which another account owns, so they can’t be set again from this wallet.',
+      ['oldId', 'id'],
+    ),
+    unknown: 'We couldn’t check whether this loan replaced an earlier one with standing settings. Try again later.',
+  },
   refinance: {
     // #126 slice 3 — a loan in its fallback period is not settled, and no
     // request can be posted on it.
@@ -2565,6 +2775,11 @@ const copySource = {
       'A protocol route this app version doesn’t recognise is open on this token. A transfer may stop it from completing.',
     routeUnknown:
       'We couldn’t read whether a protocol route is open on this token right now — re-check before relying on a transfer leaving it intact.',
+    // #4245 — this token's own verdict, from the chain's dead-route read.
+    routeDead:
+      'This token has moved since the route opened, so the route can no longer complete. Anyone can now cancel it to close it out.',
+    routeDeadUnknown:
+      'We couldn’t check whether this route can still complete. If the token has moved since the route opened, it can’t, and it can only be cancelled.',
     holderLockLabel: 'Holder lock',
     holderLocked:
       'The current holder has locked their position NFTs: this token can’t be transferred until they unlock, and an unlock waits the delay they set.',
@@ -3066,6 +3281,27 @@ const copySource = {
     nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to deposit.',
   },
 
+  // #4064 — the protection offer on a vault's first deposit, and the one
+  // later reminder on /vault. Facts only: protection is a choice (VLT-460),
+  // it needs a recovery address that signs for itself, and with it on a
+  // withdrawal to a wallet waits the account's delay. The three-signer fast
+  // route to Ready is not on chain yet, so it is not named here.
+  protectOffer: {
+    title: 'Protect this account?',
+    lead: 'This is your first deposit. Protection is your choice: you can switch it on now, later, or never.',
+    off: 'As things are, what you deposit can be withdrawn to your wallet or used at once.',
+    on: 'With protection on, what you deposit would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
+    recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
+    setUp: 'Set up now',
+    later: 'Remind me later',
+    // {{unit}} is the numeraire's symbol, or `unitNoSymbol` when unread.
+    laterNote: tmpl('Nothing changed. You will be reminded once, if this vault reaches 1,000 {{unit}}.', ['unit']),
+    reminder: tmpl('This vault is worth at least 1,000 {{unit}} and protection is off. This reminder shows once; protection stays your choice.', ['unit']),
+    hide: 'Hide',
+    unitNoSymbol: 'in the protocol’s reference currency',
+  },
+
   protection: {
     title: 'Vault protection',
     lede: 'Make every payout from your vault to your wallet wait, so a stolen wallet key does not mean stolen funds.',
@@ -3401,7 +3637,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you — start an early close, extend a loan, list a position for sale. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3410,34 +3646,11 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      initPreclose: {
-        label: 'Start closing a loan early for me',
-        side: 'acts on loans you borrowed',
-        blurb:
-          'Begin any early-close path on a loan where you are the borrower. The payoff still comes from your wallet under your standing approvals.',
-      },
-      completeOffset: {
-        label: 'Finish an offset close for me',
-        side: 'acts on loans you borrowed',
-        blurb: 'Complete a preclose-by-offset once its offer has been accepted.',
-      },
       extend: {
         label: 'Extend a loan in place for me',
         side: 'acts on loans you borrowed',
         blurb:
           'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
-      },
-      initEarlyWithdraw: {
-        label: 'List my loan position for sale',
-        side: 'acts on loans you funded',
-        blurb:
-          'Start a lender early exit by listing a loan you funded. The proceeds still pay only you.',
-      },
-      completeLoanSale: {
-        label: 'Finish a position sale for me',
-        side: 'acts on loans you funded',
-        blurb:
-          'Complete an accepted position sale, moving the loan to its buyer. The payment still routes only to you.',
       },
     },
     enabledOn:
@@ -3455,6 +3668,8 @@ const copySource = {
     revoked: 'Keeper revoked — it can no longer act for you anywhere.',
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
+    retiredBitsNote:
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
@@ -3825,7 +4040,7 @@ const copySource = {
     // the lender later claims. Saying "nothing moves to your wallet"
     // was wrong in both directions at once.
     // Round 50 P2 — the incentive sentences moved OUT of this string,
-    // into the three `matcherIncentive*` strings below, because whether
+    // into their own strings (`matcherFeeParty` below since #4131), because whether
     // the incentive is paid at all depends on the submitting wallet and
     // this note does not. They are separate ELEMENTS rather than a
     // composed sentence: `_executeTwoWayMatch` zeroes `incentiveBps` for
@@ -3835,35 +4050,32 @@ const copySource = {
     // That posture is reachable, not hypothetical — `triggerDefault` is
     // a Tier-2 close-out path that stays open to a flagged caller by
     // design, and the auto-dispatch passes `msg.sender` as the matcher.
+    // #3819 superseded the money flow above: the fee is no longer taken
+    // out of the amount the lender claims. Each leg pays its lender in full
+    // and the matcher's fee comes on top, out of the collateral that pays
+    // that side; for a sanctioned matcher the fee is zero and stays with
+    // the paying borrower (`RiskMatchLiquidationFacet._planMatch`). Only a
+    // direct `matchInternal` refuses a flagged sender; the auto-dispatch
+    // inside `triggerDefault` runs for one with the fee at zero.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
-    // The three eligibility cases for the matcher incentive. Full
-    // sentences, one per case, never assembled at runtime — the same
-    // rule the match-race paragraph follows, and for the same reason
-    // (a join character that is wrong in Japanese and Chinese).
-    matcherIncentiveYours:
-      'One part is different: the protocol pays whoever submits this transaction a small matcher incentive, sent straight to the submitting wallet. It is a share of the settled amount, so on a small amount, or a token with few decimal places, it can round down to nothing. It comes out of the same settled amount rather than on top of it, so submitting this yourself moves any such part to you immediately and reduces what you claim later by the same amount.',
-    // Deliberately precise about WHERE the money goes instead, because
-    // "you do not get the incentive" would overstate the loss. Zeroing
-    // it folds each leg's share back into that leg's lender: the part
-    // taken from this position returns to what this lender claims, and
-    // only the part from the opposing position goes elsewhere.
-    matcherIncentiveNotPaid:
-      'One part works differently for your wallet. The protocol normally pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet — but it is not paid to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs. The part of that incentive which would have been taken from this position stays in what you claim; the part that would have come from the opposing position goes to that position’s lender instead.',
-    // #2463 round 11 — the same incentive, on the rows where a match is
-    // only a possibility (`matchMayAppear`). `triggerDefault` dispatches
-    // the match before any other branch and pays the matcher straight to
-    // the submitting wallet, so a row whose claim note says nothing moves
-    // to the wallet by itself states this exception beside it. One
-    // sentence per eligibility case, for the reasons above.
-    matchRaceIncentiveYours:
-      'If it is settled against an opposing position instead, there is one more difference: the protocol pays whoever submits this transaction a small matcher incentive, sent straight to the submitting wallet. It is a share of the settled amount, so on a small amount it can round down to nothing. It comes out of the settled amount rather than on top of it, so in that case submitting this yourself moves any such part to you immediately, and what you claim later is smaller by the same amount.',
-    matchRaceIncentiveNotPaid:
-      'If it is settled against an opposing position instead, the protocol normally pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, but not to a wallet the sanctions oracle has flagged, and yours is flagged. The part that would have been taken from this position then stays in what you claim; the part that would have come from the opposing position goes to that position’s lender instead.',
-    matchRaceIncentiveUnknown:
-      'If it is settled against an opposing position instead, the protocol pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet. The check on yours has not come back, so we cannot yet tell you which of those applies. Either way it is a share of the settled amount, and on a small amount it can round down to nothing.',
-    matcherIncentiveUnknown:
-      'One part is not settled yet. The protocol pays whoever submits this transaction a small matcher incentive, straight to the submitting wallet, unless the sanctions oracle has flagged that wallet — and the check on yours has not come back. Until it does, we cannot tell you which of those applies to you. Either way it is a share of the settled amount, and on a small amount it can round down to nothing.',
+    // #4131 — the internal match pays the submitter a fee at a governed
+    // rate (150 bps by default, bounded 0-3%), out of the paying side's
+    // collateral and on top of each lender's payment, but never to a party
+    // to the match: the stored lender or borrower of any matched loan, or
+    // the current holder of any of their position tokens. This card is
+    // shown only to the holder of the loan's lender position, so its
+    // reader is always a party and is never paid the fee, flagged or not:
+    // one statement per context, with no sanctions read behind it. The
+    // rate is a setting, so the copy names the default and says it can
+    // change rather than stating it as fixed.
+    matcherFeeParty:
+      'One part is different: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken and it stays with that collateral. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
+    // The same fee, on the rows where a match is only a possibility
+    // (`matchRace`): `triggerDefault` may settle the loan by a match
+    // instead, with the same party rule.
+    matchRaceFeeParty:
+      'If it is settled against an opposing position instead, there is one more difference: a match pays whoever submits it a matcher fee, at a rate the platform sets (1.5% of the debt each part clears, unless the setting has been changed), taken from the collateral that pays that part, on top of what each lender receives. The fee is never paid to a party to the match, and as this loan\'s lender you are one: if you submit it, no fee is taken. Another wallet that submits it may be paid the fee. What each lender receives is the same either way.',
     // Round 40 P2 — the shared note names a collateral valuation, and
     // neither of these two routes has one. A rental makes the FIXED
     // prepaid rent claimable after the treasury split; an internal match
@@ -4291,7 +4503,7 @@ const copySource = {
     action: 'Review exit',
     confirm: 'Confirm — sell my position',
     done:
-      'Position sold — the payout is already in your wallet, and this loan now belongs to the new lender. The interest you earned stays yours as a claim on the loan: Claims shows it, and you withdraw there whatever reaches your vault.',
+      'Position sold — the payout is already in your vault, and this loan now belongs to the new lender. The interest you earned stays yours as a claim on the loan: Claims shows it, and you collect there whatever reaches your vault.',
     loadingOffers: 'Looking for matching lending offers…',
     figureMoved:
       'The payout figure moved with time, so the review closed — open it again to confirm against the current number.',
@@ -4447,7 +4659,7 @@ const copySource = {
       'When a listing is made, it records the least you can come out with and how much is already set aside for the lender. If the loan changes before a buyer takes it so that a sale would break either figure — for example, the borrower repays part of the loan — buyers’ attempts are refused, and you can cancel and list again at the new terms. The app can’t read the figures recorded for this listing yet, so it can’t tell you whether that has happened. (Listings made before this protection existed recorded no figures and sell as before.)',
     // #3205 — the lender position moved since the listing was posted.
     movedEnded:
-      'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted, and a sale completes only while the position has not moved since its listing. No buyer can take it. Anyone can cancel it to close it out; anything it holds goes back to the wallet that posted it.',
+      'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted, and a sale completes only while the position has not moved since its listing. No buyer can take it. Anyone can cancel it to close it out; anything it holds then goes to the vault of whoever holds the offer’s position token, or is held for that holder to collect if it cannot be paid there at that moment.',
     movedEndedNoId:
       'This listing can no longer complete: the lender position NFT moved (to another wallet, or away and back) after it was posted. No buyer can take it. Anyone can cancel it to close it out, but the app couldn’t identify the listing’s offer, so it can’t offer the cancel here.',
     movedUnknown:
@@ -4460,7 +4672,7 @@ const copySource = {
     loanSettledWhileListed:
       'This loan has settled, so the sale listing can never complete — cancel it to close it out.',
     ended:
-      'Your sale listing is no longer active. If a buyer accepted it, your payout (their payment, less the settlement) is already in your wallet, and the interest you earned is your claim on the loan, shown in Claims.',
+      'Your sale listing is no longer active. If a buyer accepted it, your payout (their payment, less the settlement) is already in your vault, and the interest you earned is your claim on the loan, shown in Claims.',
     // Issue #951 — the on-chain listing entry point is broken; the
     // form is feature-gated off until the contract fix lands.
     listingUnavailable:
@@ -4603,7 +4815,7 @@ const copySource = {
         rentalClosed: 'Rental closed. Any refundable buffer is ready — claim it from the Claim Center.',
         repaid: 'Repayment confirmed. Your collateral is ready — claim it below or from the Claim Center.',
         collateralAdded: 'Collateral added — the loan is safer now.',
-        collateralWithdrawn: 'Collateral taken back — it’s in your wallet now.',
+        collateralWithdrawn: 'Collateral taken back — it’s in your vault now as free balance.',
         partialRepaid: 'Partial repayment confirmed — you now owe less.',
       },
       // UX3-004 — the claim's exact payout, stated above the claim button.
@@ -4666,7 +4878,7 @@ const copySource = {
       withdrawCollateral: {
         title: 'Take back extra collateral',
         blurb: tmpl(
-          'If your {{symbol}} collateral is worth more than this loan needs, you can take the extra back to your wallet. The loan stays open, but it becomes riskier: with less collateral, a price drop brings liquidation closer.',
+          'If your {{symbol}} collateral is worth more than this loan needs, you can take the extra back into your vault as free balance. The loan stays open, but it becomes riskier: with less collateral, a price drop brings liquidation closer.',
           ['symbol'],
         ),
         available: tmpl('You can take back up to {{amount}} right now.', ['amount']),
@@ -4688,7 +4900,7 @@ const copySource = {
         button: 'Take back',
         overMax: tmpl('That is more than you can take back right now (up to {{amount}}).', ['amount']),
         confirm: 'Confirm — take back collateral',
-        receive: tmpl('{{amount}} back in your wallet.', ['amount']),
+        receive: tmpl('{{amount}} back in your vault as free balance.', ['amount']),
         lockNothing: 'Nothing new.',
         oweNothingMore: 'Nothing more — what you owe doesn’t change.',
         lose: 'The loan has less collateral behind it, so a price drop reaches liquidation sooner. If the loan defaults, the collateral that is left is at stake.',
@@ -4754,7 +4966,8 @@ const copySource = {
       yourLendingOffer: 'Your lending offer',
       yourBorrowRequest: 'Your borrow request',
       yourNftListing: 'Your NFT listing',
-      held: 'Held — managed by its creator',
+      held: 'Managed by the holder of its position',
+      holderUnread: 'Who may change it could not be read',
       cancel: 'Cancel offer',
       keep: 'Keep the offer',
       confirmCancel: 'Confirm — cancel & unlock my assets',
@@ -4935,11 +5148,11 @@ const copySource = {
   sellerClaims: {
     // The sale reviews' statement of the claim, with today's figure.
     saleNote: tmpl(
-      'The interest you have earned on this position, about {{claim}} so far before the protocol’s cut, is not part of this payout and is not given up: it stays yours as a claim on the loan. Each time the borrower pays interest, open seller claims are paid first, oldest first, into your vault, and you withdraw from Claims. If the borrower defaults and the recovery falls short, the buyer’s loan amount is paid first, so your claim can be paid in part or not at all.',
+      'The interest you have earned on this position, about {{claim}} so far before the protocol’s cut, is not part of this payout and is not given up: it stays yours as a claim on the loan. Each time the borrower pays interest, open seller claims are paid first, oldest first, into your vault, and you collect them from Claims into your vault’s free balance. If the borrower defaults and the recovery falls short, the buyer’s loan amount is paid first, so your claim can be paid in part or not at all.',
       ['claim'],
     ),
     title: 'Interest from positions you sold',
-    lede: 'When you sold a lender position, the interest you had earned on it stayed yours as a claim on the loan. As the borrower pays interest, open claims are paid first, oldest first, into your vault, less the protocol’s usual cut of interest. You withdraw from here to your wallet.',
+    lede: 'When you sold a lender position, the interest you had earned on it stayed yours as a claim on the loan. As the borrower pays interest, open claims are paid first, oldest first, into your vault, less the protocol’s usual cut of interest. Collecting it here makes it part of your vault’s free balance, which you can then withdraw to your wallet from your vault.',
     rowTitle: tmpl('Loan #{{id}}', ['id']),
     held: tmpl('{{amount}} is waiting in your vault for you.', ['amount']),
     owedOpen: tmpl(
@@ -4954,12 +5167,12 @@ const copySource = {
       'About {{amount}} was still owed to you, before the protocol’s cut, when this loan ended. Withdrawing settles it from what the loan recovered: the current lender’s loan amount is paid first, then sellers, oldest first. Whatever the recovery does not cover is unpaid, and nothing on the loan owes it.',
       ['amount'],
     ),
-    nothingYet: 'Nothing is waiting to be withdrawn yet.',
-    refused: tmpl('It can’t be withdrawn right now: {{reason}}', ['reason']),
-    checkFailed: 'We couldn’t check whether it can be withdrawn right now. Try again shortly.',
-    withdraw: 'Withdraw to wallet',
-    withdrawing: 'Withdrawing…',
-    withdrawn: 'Withdrawn to your wallet.',
+    nothingYet: 'Nothing is waiting to be collected yet.',
+    refused: tmpl('It can’t be collected right now: {{reason}}', ['reason']),
+    checkFailed: 'We couldn’t check whether it can be collected right now. Try again shortly.',
+    withdraw: 'Collect into vault',
+    withdrawing: 'Collecting…',
+    withdrawn: 'Collected. It is now part of your vault’s free balance; withdraw it from your vault to move it to your wallet.',
     unavailable:
       'We couldn’t check for interest owed to you from positions you sold, because the activity index is unavailable right now. Try again shortly.',
     unread: tmpl('We couldn’t read your claim on loan #{{id}} right now.', ['id']),
@@ -5026,9 +5239,50 @@ const copySource = {
     saving: 'Saving…',
     saved: 'Your limits are saved.',
     turnedOff: 'Automatic extension is off for your side.',
+    // A raise of the borrower's limits on a protected account waits the
+    // account's delay; the limits in force stay until it takes effect.
+    pendingRaise: tmpl(
+      'A raise of the borrower’s limits is waiting and takes effect at {{at}}: a rate up to {{rate}}, and a new end no later than {{end}}. The limits above stay in force until then. A lock or replacement of the account cancels it.',
+      ['at', 'rate', 'end'],
+    ),
+    pendingYours: 'Turning your limits off, or saving lower ones, cancels the waiting raise at once.',
+    savedQueued: tmpl(
+      'Your vault is protected, so this raise waits until {{at}}. The limits in force stay as they are until then.',
+      ['at'],
+    ),
     invalidRate: tmpl('Enter a rate from 0 to {{max}}.', ['max']),
     invalidEnd: 'Choose a date after today.',
     review: 'Review limits',
+    // #3808 — the borrower's limits are the borrowing's: saving or turning
+    // them off from one loan's page changes every loan counting in it.
+    scope: {
+      checking: 'Checking which loans your limits apply to…',
+      unknown: 'We couldn’t read which loans your limits apply to, so they can’t be saved or turned off here yet. Try again shortly.',
+      applies: tmpl(
+        'Your limits are set for borrowing #{{id}} as a whole, not for this loan alone. Saving or turning them off changes all {{count}} loans in it: {{loans}}.',
+        ['id', 'count', 'loans'],
+      ),
+      feeEach:
+        'The added-fee limit is quoted for this loan. It applies to each loan’s extension in the borrowing, so a loan whose extension would add a larger fee is not extended.',
+      turnOffWarning: tmpl(
+        'Turning off stops automatic extension for all {{count}} loans in borrowing #{{id}} ({{loans}}), not only this one.',
+        ['id', 'count', 'loans'],
+      ),
+      turnOffConfirm: tmpl('Turn off for all {{count}} loans', ['count']),
+      keepOn: 'Keep them on',
+      saved: tmpl('Your limits are saved for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
+      turnedOff: tmpl('Automatic extension is off for all {{count}} loans in borrowing #{{id}}.', ['id', 'count']),
+      savedQueued: tmpl(
+        'Your vault is protected, so this raise for all {{count}} loans in borrowing #{{id}} waits until {{at}}. The limits in force stay as they are until then.',
+        ['id', 'count', 'at'],
+      ),
+      youReceive: tmpl(
+        'Your consent for all {{count}} loans in borrowing #{{id}} ({{loans}}) to be extended in place, each at a rate up to {{rate}} and a new end no later than {{end}}.',
+        ['id', 'count', 'loans', 'rate', 'end'],
+      ),
+      whenThisEnds:
+        'When you turn them off, which ends them for every loan in the borrowing. A loan stops being covered when its borrower position passes to someone else or it ends.',
+    },
     receiptBorrower: {
       youReceive: tmpl(
         'Your consent for this loan to be extended in place, at a rate up to {{rate}} and a new end no later than {{end}}.',
@@ -5070,10 +5324,17 @@ const copySource = {
     reserve: {
       title: 'Extension reserve',
       lede: tmpl(
-        'Each extension charges the borrower position’s vault: your reserve for this loan first, then any other free {{symbol}} in your vault. If the two do not cover the charge, the extension is refused and takes nothing. It never draws on your wallet.',
+        'Each extension charges the borrower position’s vault: your reserve for this loan’s borrowing first, as far as the extension may draw on it, then any other free {{symbol}} in your vault. If the two do not cover the charge, the extension is refused and takes nothing. It never draws on your wallet.',
         ['symbol'],
       ),
-      reserved: tmpl('Reserved for this loan: {{amount}}', ['amount']),
+      balance: tmpl('Your reserve for this loan’s borrowing: {{amount}}', ['amount']),
+      reserved: tmpl('This loan’s next extension may draw from it now: {{amount}}', ['amount']),
+      shared: tmpl(
+        'The reserve is shared by the {{count}} loans in this borrowing. Payments your standing instructions owe now are kept back first, and only the loan due earliest draws on it for an extension.',
+        ['count'],
+      ),
+      noBorrowing:
+        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.',
       otherFree: tmpl('Other free balance in your vault: {{amount}}', ['amount']),
       chargeNow: tmpl('An extension now would charge: {{amount}}', ['amount']),
       chargeAtEnd: tmpl('At the end of the window it would charge: {{amount}}', ['amount']),
@@ -5090,14 +5351,19 @@ const copySource = {
       eachTime:
         'Each extension charges again, for the interest of the term it closes, so a reserve that covers this one may not cover the next.',
       ownership:
-        'The reserve is yours. Only an extension’s charge and your own withdrawal take it out; repayment, default and liquidation leave it in place. If the borrower position moves to someone else, it no longer pays their extensions, and you can withdraw it.',
+        'The reserve is yours. Only your standing instructions, an extension’s charge and your own withdrawal take it out; repayment, default and liquidation leave it in place. If the borrower position moves to someone else, the loan leaves your borrowing and your reserve no longer pays it, and you can withdraw what is unused.',
       amount: tmpl('Amount to add ({{symbol}})', ['symbol']),
       add: 'Add to reserve',
       adding: 'Adding…',
       added: 'Added to your reserve.',
       withdraw: 'Withdraw unused reserve',
       withdrawing: 'Withdrawing…',
-      withdrawn: 'Your unused reserve was withdrawn.',
+      withdrawn: tmpl(
+        '{{amount}} of unused reserve is now free balance in your vault. Withdraw it from your vault to move it to your wallet.',
+        ['amount'],
+      ),
+      withdrawnUnread:
+        'The withdrawal went through, but its receipt did not say how much was released. Check your vault’s free balance.',
       nothingLeft: 'Nothing is reserved any more: an extension may have just drawn it.',
       fundClosed: 'A reserve can be added only while this loan could be extended.',
       fundUnknown:
@@ -5106,13 +5372,13 @@ const copySource = {
         'We couldn’t read this token’s details, so the amount can’t be stated exactly and the withdrawal is off until we can.',
       review: 'Review deposit',
       receiptAdd: {
-        youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s extensions.', ['amount']),
+        youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s borrowing.', ['amount']),
         youLock: tmpl(
-          '{{amount}} moves from your wallet into your vault, reserved for this loan. It stays yours, and you can withdraw what is unused at any time.',
+          '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing (opened for this loan if it is in none). It stays yours, and you can withdraw what is unused at any time.',
           ['amount'],
         ),
         youMayOwe: tmpl(
-          'Nothing more. Each extension charges this reserve first, then other free {{symbol}} in your vault, never your wallet.',
+          'Nothing more. Each extension charges this reserve first, as far as it may draw on it, then other free {{symbol}} in your vault, never your wallet.',
           ['symbol'],
         ),
         youCanLose:
@@ -5126,17 +5392,17 @@ const copySource = {
       reviewWithdraw: 'Review withdrawal',
       receiptWithdraw: {
         youReceive: tmpl(
-          'Your whole unused reserve for this loan, read again just before signing. At the last read it was {{amount}}. Where the payment goes is stated above.',
+          'Your whole unused reserve for this borrowing, read again just before signing, released as free balance in your own vault, not to your wallet. At the last read it was {{amount}}. Withdraw it from your vault to move it to your wallet.',
           ['amount'],
         ),
         youLock: 'Nothing.',
         youMayOwe: 'Nothing.',
         youCanLose:
-          'Nothing from the withdrawal. If you hold the borrower position, a later extension can draw only your other free vault balance, and is refused if that does not cover it.',
+          'Nothing from the withdrawal. While you own the borrowing, a later extension or standing instruction can draw only your other free vault balance, and does not go through if that does not cover it.',
         fees: 'No protocol fee.',
-        whenThisEnds: 'Once it is withdrawn, nothing is reserved for this loan.',
+        whenThisEnds: 'Once it is withdrawn, nothing is reserved for this borrowing.',
       },
-      unreadLeftover: 'We couldn’t check whether you have an unused extension reserve on this loan. Try again shortly.',
+      unreadLeftover: 'We couldn’t check whether you have an unused reserve for this loan’s borrowing. Try again shortly.',
       retired: tmpl(
         'This account was moved to a new wallet, now managed by {{controller}}, so this wallet can no longer add to or withdraw a reserve.',
         ['controller'],
@@ -5146,21 +5412,24 @@ const copySource = {
       unavailable:
         'We couldn’t read your extension reserve right now, so we can’t say whether an extension would be covered. Try again shortly.',
       leftoverTitle: 'Unused extension reserve',
-      leftover: tmpl('You have {{amount}} reserved for this loan’s extensions.', ['amount']),
-      ended: 'The loan has ended, so nothing will draw it.',
-      notHolder: 'You no longer hold the borrower position, and an extension draws only the current holder’s reserve.',
+      leftover: tmpl('You have {{amount}} reserved for this borrowing.', ['amount']),
+      ended: 'No loan is in this borrowing any more, so nothing will draw it.',
+      notHolder: 'You are not this borrowing’s owner, and only the owner’s reserve pays its loans.',
       ownershipUnknown:
         'We couldn’t check which positions on this loan you hold, so only withdrawing this reserve is offered here. A withdrawal needs no position.',
-      kept: 'It pays this loan’s extensions while you hold the borrower position.',
+      kept: 'It pays its loans’ standing instructions and extensions while you own the borrowing.',
     },
     claims: {
-      title: 'Extension reserves',
-      lede: 'Money you set aside in your vault for a loan’s automatic extensions. It is yours and you can withdraw it at any time.',
-      rowTitle: tmpl('Loan #{{id}}', ['id']),
-      unavailable: 'We couldn’t check for extension reserves right now. Try again shortly.',
-      unread: tmpl('We couldn’t read your reserve on loan #{{id}} right now.', ['id']),
+      title: 'Borrowing reserves',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      rowTitle: tmpl('Borrowing #{{id}}', ['id']),
+      payment: 'Payment reserve',
+      collateral: 'Collateral reserve',
+      loans: 'Loans in it now:',
+      unavailable: 'We couldn’t check for borrowing reserves right now. Try again shortly.',
+      unread: tmpl('We couldn’t read your reserve on borrowing #{{id}} right now.', ['id']),
       truncated:
-        'Only the loans named by your most recent reserve deposits are checked here, so a reserve on an older loan may not be listed.',
+        'Only the borrowings named by your most recent reserve deposits are checked here, so an older reserve may not be listed.',
     },
   },
 
@@ -5245,23 +5514,36 @@ const copySource = {
       recoveryBelowPrincipalNoAmount: 'This recovery is less than the principal alone.',
       recoveryCoversPrincipalNoAmount:
         'This recovery covers the principal in full. Interest and late fees are paid out after the protocol takes its share, so they are not compared here.',
-      // #2427 — what internal matching cleared from a loan it closed, as the
-      // protocol recorded it step by step. Phrased about the LOAN and "the
-      // matches", never "you lent": the holder may have bought the position.
-      // The payout is compared only against principal, and the whole gap is
-      // the matcher's fee — the protocol records it as exactly that.
+      // #2427 / #3819 — what internal matching charged a loan it closed, as
+      // the protocol recorded it step by step. Phrased about the LOAN, "the
+      // lender side" and "the matches", never "you lent": the holder may have
+      // bought the position. Each step charged interest and late fees first
+      // (booked as interest, so the protocol took its ordinary share), then
+      // principal; the matcher's fee came on top out of the collateral that
+      // paid the loan, never out of the lender's side. Principal left unpaid
+      // is stated only from the record's own figure.
       matchCleared: tmpl(
-        'Internal matching cleared {{principal}} of principal from this loan. The {{charges}} in interest and late fees it had run up are not charged when a loan closes this way.',
+        'Internal matching charged this loan {{charges}} in interest and late fees and cleared {{principal}} of principal. The interest and late fees were paid first and booked as interest, so the protocol took its ordinary share of them.',
         ['principal', 'charges'],
       ),
       matchClearedNoCharges: tmpl('Internal matching cleared {{principal}} of principal from this loan.', ['principal']),
-      matchPaidShort: tmpl(
-        'The matches paid {{paid}} toward it, {{short}} short of that principal: the difference went to the matcher as its fee.',
-        ['paid', 'short'],
+      matchProceeds: tmpl(
+        'The lender side received {{paid}} from the matches, after the protocol’s share of the interest.',
+        ['paid'],
       ),
-      matchPaidFull: 'The matches paid that principal in full.',
-      matchPaidShortNoAmount:
-        'The matches paid less than that principal: the difference went to the matcher as its fee.',
+      matchFeeOnTop: tmpl(
+        'The matcher’s fee of {{fee}} was paid on top, out of the collateral that paid this loan, not out of what the lender side received.',
+        ['fee'],
+      ),
+      matchFeeOnTopNoAmount:
+        'The matcher’s fee was paid on top, out of the collateral that paid this loan, not out of what the lender side received.',
+      matchPaidFull: 'No principal was left unpaid.',
+      matchPrincipalUnpaid: tmpl(
+        'The matches used up this loan’s collateral, so {{unpaid}} of principal was left unpaid when it closed.',
+        ['unpaid'],
+      ),
+      matchPrincipalUnpaidNoAmount:
+        'The matches used up this loan’s collateral, so part of the principal was left unpaid when it closed.',
       matchIncomplete:
         'Part of this loan was matched in a way the protocol could not add up in full (during the fallback, or after the lender had already been paid in part), so what internal matching cleared isn’t shown.',
       matchNotRecorded:
@@ -5431,6 +5713,9 @@ const copySource = {
     // #3205 — tied to a loan position that moved since it was posted.
     notTakeableMoved:
       'This can no longer be taken: the loan position it is tied to has moved to another wallet (or away and back) since it was posted, and it can complete only while that position has not moved.',
+    // #4245 — the indexer cannot tell whether that position moved.
+    notTakeableUnknown:
+      'We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.',
     filters: {
       showLabel: 'Show',
       sideAll: 'Everything',
@@ -5536,7 +5821,7 @@ const copySource = {
       internal_matched: 'matched',
     },
     title: 'Rate Desk',
-    lede: 'The open offers for one pair of assets on one page. See the rates other people are offering, post your own offer at the rate you want, and manage the offers you have open.',
+    lede: 'One pair of assets on one page: the money waiting to lend by loan term, and the open offers for one loan length. See the rates other people are offering, post your own offer at the rate you want, and manage the offers you have open.',
     // Naive-user redesign — a four-step orientation, open by default for
     // a first visit and collapsible after.
     howItWorks: {
@@ -5889,6 +6174,11 @@ const copySource = {
       // cancel floor (a cancel-all made earlier).
       gaslessBelowCancelFloor:
         'This order would fall under a cancel-all made from your wallet earlier, so it would be cancelled as soon as it was posted. Nothing was posted. Please sign again.',
+      // #4233 — an account signature carrying the set-up call (EIP-6492)
+      // from an account with no code on this network yet: the contracts
+      // never read that wrapper, so the book refuses it.
+      gaslessNotSetUpOnNetwork:
+        'This account is not set up on this network yet. Set it up, then post again. Nothing was posted.',
       // #3327 — the fees the review showed are the caps the order signs,
       // so a change between review and signing stops the post.
       feesChanged:
@@ -5967,7 +6257,8 @@ const copySource = {
       ),
       filledTooltip: tmpl('{{pct}} taken', ['pct']),
       unavailable: 'We couldn’t load your open offers right now.',
-      heldNotCreated: 'Held — managed by its creator',
+      heldNotCreated: 'Managed by the holder of its position',
+      holderUnread: 'Who may change it could not be read',
       cancel: 'Cancel',
       cancelling: 'Cancelling…',
       cancelCooldown: tmpl(
@@ -6340,6 +6631,8 @@ const copySource = {
         'Your wallet is compliance-flagged, so new positions are blocked. Existing loans can still be repaid or closed.',
       flaggedCreator:
         'The wallet that created this offer is compliance-flagged, so it can’t be taken. Nothing was sent.',
+      flaggedHolder:
+        'The wallet that holds this offer’s position token is compliance-flagged, so it can’t be taken. Nothing was sent.',
       assetPaused:
         'One of this offer’s assets is paused by the protocol right now, so the transaction would be rejected. Nothing was sent.',
       // Shown only on deploys with country-pair trading rules enabled
@@ -6437,6 +6730,8 @@ const copySource = {
       // whatever either side's Terms standing. Open loans run to their end.
       networkClosing:
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
+      takeoverOffer:
+        'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
@@ -6863,11 +7158,13 @@ const copySource = {
       LoanInitiatedDetails: 'Loan started',
       LoanRepaid: 'Loan repaid',
       PartialRepaid: 'Partial repayment',
+      PartialRepayLateFee: 'Late fee on a partial repayment',
       LoanSettled: 'Loan settled',
       LoanSettlementBreakdown: 'Loan settled',
       LoanDefaulted: 'Loan defaulted',
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
+      FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
       BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
@@ -6877,6 +7174,7 @@ const copySource = {
       BorrowerFundsClaimed: 'Collateral claimed',
       OffsetCompleted: 'Loan offset',
       OffsetOfferCreated: 'Offset offer created',
+      TakeoverOfferPosted: 'Takeover offer posted',
       LoanSold: 'Loan sold',
       LoanSaleCompleted: 'Loan sale completed',
       LoanSaleOfferLinked: 'Loan listed for sale',
@@ -6884,6 +7182,7 @@ const copySource = {
       IntentLoanRolled: 'Loan rolled over',
       CollateralAdded: 'Collateral added',
       InternalMatchExecuted: 'Loan matched internally',
+      InternalMatchLegSettled: 'Internal match part settled',
       InternalMatchRefusedShortDelivery: 'Internal match skipped',
       PrepayListingPosted: 'Collateral listed for sale',
       PrepayListingMatched: 'Collateral sale matched',
@@ -6898,6 +7197,8 @@ const copySource = {
       SwapToRepayIntentForceCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentLotPulled: 'Swap-to-repay collateral taken',
       FallbackCustodyMoved: 'Collateral custody updated',
+      FallbackEndScheduled: 'Settlement date set after a failed sale',
+      FallbackFinishedInKind: 'Settled in kind on its settlement date',
       PeriodicInterestSettled: 'Interest settled',
       PeriodicInterestAutoLiquidated: 'Auto-liquidated for interest',
       RepayPartialPeriodAdvanced: 'Interest period advanced',
@@ -6920,6 +7221,7 @@ const copySource = {
       InstantLoanOpened: 'Loan started by an instant borrow',
       InstantSlotSet: 'Instant market settings updated',
       InstantTakenOver: 'Loan taken over by another lender',
+      LoanSoldToSlot: 'Loan sold to an Auto-lend buyer',
       ReadyMoved: 'Ready balance updated',
       ReadyTopUpRequested: 'Ready balance top-up requested',
       ReadyTopUpCancelled: 'Ready balance top-up cancelled',
@@ -6948,19 +7250,51 @@ const copySource = {
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoRefinanceCapsChanged: 'Automatic refinance limits updated',
-      LoanReserveFunded: 'Loan reserve funded',
-      LoanReserveWithdrawn: 'Loan reserve withdrawn',
+      AdvanceTaken: 'Advance taken',
+      AdvanceRepaidByHolder: 'Advance repaid',
+      AdvancePaidFromPosition: 'Advance repaid from a loan payment',
+      AdvancePaidOut: 'Advance paid out',
+      AdvancePayoutDeferred: 'Advance payout deferred',
+      AdvanceClosed: 'Advance closed',
+      AdvanceShortfallRaised: 'Advance shortfall grew',
+      AdvanceInKindSplit: 'Collateral split with an advance',
+      AdvanceSlotSet: 'Advance consent updated',
+      BuyingSlotSet: 'Loan-buying consent updated',
+      SaleInstructionSet: 'Sale instruction set',
+      SaleInstructionCleared: 'Sale instruction cleared',
+      AdvancesEnabledSet: 'Advances switched on or off',
+      SellNowFilled: 'Position sold',
+      SellNowSourceSkipped: 'Buyer skipped',
+      BorrowingReserveFunded: 'Borrowing reserve funded',
+      BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
+      BorrowingOpened: 'Borrowing opened',
+      BorrowingLoanAdded: 'Loan added to a borrowing',
+      BorrowingLoanDropped: 'Loan left a borrowing',
+      BorrowingLoanSeparated: 'Loan separated from its borrowing',
+      BorrowingGatherQueued: 'Loan scheduled to join a borrowing',
+      BorrowingGatherCancelled: 'Scheduled join to a borrowing cancelled',
       ExtendChargeDrawn: 'Extension charge paid',
       InterestPaidFromReserve: 'Interest paid from loan reserve',
+      InterestPaidFromWallet: 'Interest paid',
       DueRepaymentRun: 'Repaid from loan reserve',
       CollateralTopUpRun: 'Collateral topped up from loan reserve',
       StandingInstructionsSet: 'Standing instructions set',
       StandingInstructionsCleared: 'Standing instructions cleared',
       StandingInstructionSkipped: 'Standing instruction skipped',
+      ExitInstructionSet: 'Exit instruction set',
+      ExitInstructionChangeQueued: 'Exit instruction change scheduled',
+      ExitInstructionCleared: 'Exit instruction cleared',
+      ExitInstructionChangeApplied: 'Scheduled exit instruction change now in force',
+      ExitInstructionChangeCancelled: 'Scheduled exit instruction change cancelled',
+      AutoExtendBorrowerCapsChangeQueued: 'Automatic extension limit raise scheduled',
+      AutoExtendBorrowerCapsChangeApplied: 'Scheduled automatic extension limit raise now in force',
+      AutoExtendBorrowerCapsChangeCancelled: 'Scheduled automatic extension limit raise cancelled',
+      ExitInstructionRun: 'Loan closed by exit instruction',
+      ExitReductionRun: 'Loan reduced by exit instruction',
       InterestPaymentBooked: 'Interest payment booked',
       HolderWalletPaymentToVault: 'Payment credited to vault',
       RepaymentLegsFromReserve: 'Repayment paid from loan reserve',
-      InterestPaymentAttemptFailed: 'Interest payment from reserve did not go through',
+      StandingInstructionAttemptFailed: 'Standing instruction did not go through',
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
@@ -6998,6 +7332,10 @@ const copySource = {
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
+      OfferEscrowReturned: 'Offer escrow returned to the vault',
+      OfferRefundCollected: 'Held offer refund collected',
+      OfferRefundHeld: 'Offer refund held for the token holder',
+      OfferFullTariffConsentBy: 'Full-tariff consent given on an offer',
       CollateralSaleProceedsSplit: 'Sale proceeds split',
       ParallelSaleLockReleased: 'Collateral sale listing released',
       ParallelSaleReleaseConsolidationDeferred: 'Collateral move deferred',
@@ -7070,10 +7408,12 @@ const copySource = {
       VPFIDiscountConsentChanged: 'VPFI fee discount setting updated',
       NotificationFeeConsentSet: 'Paid notification billing consent updated',
       LenderIntentSet: 'Standing lending intent set',
-      LenderIntentFunded: 'Standing lending intent funded',
-      LenderIntentCapitalWithdrawn: 'Capital withdrawn from a standing lending intent',
       LenderIntentCancelled: 'Standing lending intent cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
+      LendingBalanceAdded: 'Added to Auto-lend balance',
+      LendingBalanceSet: 'Auto-lend balance updated',
+      LendingBalanceWithdrawn: 'Withdrawn from Auto-lend balance',
+      SlotLedgerSet: 'Amount an Auto-lend slot has lent updated',
       PerkPurchased: 'Perk bought with VPFI',
       PerkCreditConsumed: 'Perk credit used',
       RewardEntryHorizonStamped: 'Reward claim window started',
@@ -7493,6 +7833,176 @@ const copySource = {
     viewTransaction: 'View the transaction',
     viewPositions: 'View my positions',
     postAnother: 'Post another',
+  },
+  /** #4145 — how long lender offers on one pair took to fill (past facts). */
+  deskAssetDepth: {
+    title: tmpl('Lending in {{symbol}} on {{network}}', ['symbol', 'network']),
+    titleNoSymbol: tmpl('Lending in this asset on {{network}}', ['network']),
+    lede: 'Every pair with this lending asset on this network. Each figure is stated on its own, with the source it comes from.',
+    figureHeading: 'Figure',
+    amountHeading: 'Amount',
+    sourceHeading: 'Source',
+    groupWaiting: 'Waiting to lend',
+    groupLent: 'Already lent',
+    slotsAvailable: 'Auto-lend available, by the chain’s ledger',
+    setAside: 'Set aside in lending balances',
+    offers: 'Offers on the book',
+    signed: 'Signed offers',
+    flash: 'Available for flash loans',
+    flashNotYet: 'Not available yet',
+    lent: 'Lent now, on every route',
+    lentFromSlots: 'Of it, from Auto-lend slots',
+    lentInstant: 'Of it, through the instant market',
+    sourceChain: 'Read from the chain',
+    sourceChainAt: tmpl('Read from the chain at {{when}}', ['when']),
+    sourceIndex: 'From the indexed record',
+    loading: 'Loading…',
+    chainUnknown: 'Could not be read from the chain',
+    indexUnavailable: 'Could not be read from the index right now',
+    indexMalformed: 'Came back in a form the app cannot check',
+    tooMany: 'Not shown: more open offers than the view reads at once',
+    replayPending: 'Not shown while the index re-reads which were taken or cancelled, after the network replaced some recent blocks',
+    ruleChain:
+      'The chain counts Auto-lend as of the start of today (UTC) and counts each lender’s balance once, however many slots it serves.',
+    ruleSetAside:
+      'Money set aside can serve every pair a lender has a slot on, so it is not split by pair; what slots could lend now is the part their open room allows.',
+    ruleApart:
+      'The chain figures and the offer figures are read at different times, so they are shown apart and never added together.',
+    ruleLedger:
+      'The ledger’s Auto-lend figure is not what a borrow will get: it can count a lender’s balance that is below the smallest fill of every slot that still has room, and slots whose terms are too new to fill yet. A borrow preview is the binding answer for one borrow.',
+    ruleFlash: 'Flash loans are not on this network yet. This line shows their figure once they are.',
+  },
+  deskMarket: {
+    title: 'Money waiting to lend on this pair',
+    lede: 'What lenders could lend now, by rate and loan term, from Auto-lend slots, offers on the book and signed offers. Facts from the indexed record; no lender is named.',
+    rangeLabel: 'Loan term',
+    ranges: {
+      'd1-7': 'Up to 7 days',
+      'd8-30': '8–30 days',
+      'd31-90': '31–90 days',
+      'd91-180': '91–180 days',
+      'd181-365': '181–365 days',
+      'd366-plus': 'Over 365 days',
+    },
+    loading: 'Loading what lenders could lend…',
+    unavailable:
+      'This view could not be read right now. On a network whose index is still filling its Auto-lend record, it appears once that is done.',
+    malformed: 'This view came back in a form the app cannot check, so it is not shown.',
+    asOf: tmpl('From the indexed record through block {{block}} ({{when}}).', ['block', 'when']),
+    asOfBlockOnly: tmpl('From the indexed record through block {{block}}.', ['block']),
+    behind: 'This network’s index is behind, so these figures may miss recent changes.',
+    tooMany: tmpl('{{source}}: not shown, because this pair has more than the view reads at once.', ['source']),
+    replayPending: tmpl(
+      '{{source}}: not shown while the index re-reads which of them were taken or cancelled, after the network replaced some recent blocks.',
+      ['source'],
+    ),
+    empty: 'Nothing is waiting to lend on this pair for this loan term.',
+    emptyPartial: 'No rate can be shown for this loan term from the sources that were read. The sources not read may hold money for it.',
+    // The cap is checked when an offer is created and when a signed offer or
+    // an Auto-lend slice becomes an offer; a stored offer is not re-checked
+    // at match, so an offer listed before the cap fell can still open.
+    capAbove: tmpl(
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots cannot open a loan in this range now. An offer already on the book from before the limit was lowered can still open one.',
+      ['days'],
+    ),
+    capWithin: tmpl(
+      'This network’s longest loan term is {{days}} days. New offers, signed offers and Auto-lend slots open loans only up to it. An offer already on the book from before the limit was lowered can still open a longer one.',
+      ['days'],
+    ),
+    capUnknown:
+      'This network’s longest loan term has not been read yet. New offers, signed offers and Auto-lend slots cannot open a loan above it.',
+    rateHeading: 'Rate (yearly)',
+    amountHeading: 'Amount',
+    depthHeading: 'At this rate or lower',
+    sourceAutoLend: 'Auto-lend slots',
+    sourceOffers: 'Offers on the book',
+    sourceSigned: 'Signed offers',
+    atLeast: tmpl('at least {{rate}}', ['rate']),
+    slotsOneTerm: tmpl('{{count}} slots, lending up to {{days}} days', ['count', 'days'], {
+      one: '{{count}} slot, lending up to {{days}} days',
+    }),
+    slotsTerms: tmpl('{{count}} slots, lending up to {{min}}–{{max}} days', ['count', 'min', 'max']),
+    instantPart: tmpl('{{amount}} of it also fills instant borrowing.', ['amount']),
+    offerCount: tmpl('{{count}} offers', ['count'], { one: '{{count}} offer' }),
+    moreRows: tmpl('{{count}} higher rates are not listed.', ['count'], { one: '{{count}} higher rate is not listed.' }),
+    lenders: tmpl('Auto-lend money here comes from {{count}} lenders.', ['count'], {
+      one: 'Auto-lend money here comes from {{count}} lender.',
+    }),
+    idleSlots: tmpl('{{count}} more Auto-lend slots cover this term but have no money to lend now.', ['count'], {
+      one: '{{count}} more Auto-lend slot covers this term but has no money to lend now.',
+    }),
+    amountUnknownDecimals: 'amount not shown (token details not read)',
+    depthCaption: 'Money waiting at each rate or lower, from the rows above.',
+    ruleSlots:
+      'An Auto-lend slot lends at any term from one day up to its longest, never more than 365 days, so the same money shows in every term it covers.',
+    ruleBalance:
+      'A lender’s lending balance can serve several slots; here it is counted once per loan term, going to their lowest-rate slots first.',
+    ruleLinked:
+      '“At least” marks slots and offers that follow a market rate: they lend at the rate shown or the market rate plus their margin, whichever is higher. An offer whose link the index has not recorded is shown the same way.',
+    ruleOffers:
+      'An offer shows under its own loan term. A signed offer’s money is checked only when someone takes it.',
+    pausedOn:
+      'This network is paused, so no loan opens from the money shown here until it resumes, whatever the switches below say.',
+    pausedOff: 'This network is not paused.',
+    pausedUnknown: 'Whether this network is paused could not be read.',
+    autoLendOn: 'Auto-lend is on for this network.',
+    autoLendOff: 'Auto-lend is off for this network, so slots do not lend now.',
+    autoLendUnknown: 'Whether Auto-lend is switched on could not be read.',
+    instantOn:
+      'The instant market is on for this network. It serves only pairs whose two assets are both on the network’s blue-chip list, which this view does not check.',
+    instantOff: 'The instant market is off for this network, so no slot fills instant borrowing now.',
+    instantUnknown: 'Whether the instant market is switched on could not be read.',
+    matchingOn: 'Matching is on for this network.',
+    matchingOff: 'Matching is off for this network, so neither Auto-lend slots nor the instant market fill now.',
+    matchingUnknown: 'Whether matching is switched on could not be read.',
+    linkedOutOfDepth: tmpl(
+      '{{amount}} in “at least” rows is left out of the running totals and the chart: its rate may be above the rates listed after it.',
+      ['amount'],
+    ),
+  },
+  lenderWait: {
+    title: 'How lender offers on this pair fared',
+    notice: 'Past facts, not a forecast: what happened to lender offers posted on this pair. It says nothing about how long yours will take.',
+    windowLabel: tmpl('Last {{days}} days', ['days']),
+    medianLabel: 'Half of the filled offers filled within',
+    middleHalf: tmpl('The middle half filled between {{fast}} and {{slow}} after posting.', ['fast', 'slow']),
+    counts: tmpl(
+      '{{posted}} offers posted: {{filled}} filled, {{cancelled}} cancelled, {{expired}} expired, {{open}} still open.',
+      ['posted', 'filled', 'cancelled', 'expired', 'open'],
+    ),
+    lenders: tmpl('Posted by {{count}} different wallets.', ['count'], { one: 'Posted by {{count}} wallet.' }),
+    noneFilled: 'None of these offers has filled.',
+    withheld: tmpl('Not enough activity to show: fewer than {{min}} offers were posted.', ['min']),
+    notComputed: 'No figure for this pair yet: no lender offer has been counted here.',
+    behind: 'This network’s index is behind, so no figure is shown.',
+    historyIncomplete:
+      'Not shown: this network’s record of lender offers does not reach back to the start of this window, so its counts would be incomplete.',
+    unavailable: 'The figure could not be read right now.',
+    malformed: 'The figure came back in a form the app cannot check, so it is not shown.',
+    leftOut: tmpl(
+      'Left out: {{oneAddress}} offers whose first fill was taken by the wallet that posted them, offers made at the moment they filled, and sale, offset and refinance offers.',
+      ['oneAddress'],
+    ),
+    rule: tmpl('Counted from offers posted in the window, at least {{min}} of them; times read as nearest rank.', ['min']),
+    asOf: tmpl('Computed {{when}}.', ['when']),
+    durUnderMinute: 'under a minute',
+    durMinutes: tmpl('{{m}} min', ['m']),
+    durHours: tmpl('{{h}} h {{m}} min', ['h', 'm']),
+    durDays: tmpl('{{d}} d {{h}} h', ['d', 'h']),
+    autoLendTitle: tmpl('Auto-lend money in {{asset}}, all pairs', ['asset']),
+    autoLendScope: 'Money in Auto-lend slots only, across every pair, because one lending balance serves every pair with a slot. Money in offers on the book is covered above.',
+    autoLendShare: tmpl('On average {{share}} of it was lent over the last {{window}} days.', ['share', 'window']),
+    autoLendDays: tmpl(
+      'From {{counted}} daily readings of the market ledger. {{empty}} readings held no Auto-lend money and have no share; days with no reading are left out, not filled in.',
+      ['counted', 'empty'],
+    ),
+    autoLendWithheld: tmpl(
+      'Not enough activity to show: fewer than {{min}} days with Auto-lend money in the last {{window}} days.',
+      ['min', 'window'],
+    ),
+    autoLendStale: 'The latest reading of the market ledger is more than a day old, so no figure is shown.',
+    autoLendNotComputed: 'No reading of Auto-lend money in this asset yet.',
+    autoLendUnsettled: 'Some readings were taken at a block the network had not yet called settled.',
   },
   loanRow: {
     youRent: 'You rent',
@@ -8347,6 +8857,217 @@ const copySource = {
     hoursValue: tmpl('{{h}} h ({{s}}s)', ['h', 's']),
     minutesValue: tmpl('{{m}} min ({{s}}s)', ['m', 's']),
     secondsValue: tmpl('{{s}}s', ['s']),
+  },
+  // #4103 — the activity statement: one row per payment or receipt, with the
+  // value at the event where the index has a price. Words: "statement" and
+  // "activity export" only; nothing here classifies a row.
+  statement: {
+    title: 'Statement',
+    lede: 'One row for each payment or receipt of your wallet on this network, for a period of up to one year. The figures come from the events the index has read. Where a figure is not known, its cell is empty and says why.',
+    activityLink: 'Statement and activity export',
+    periodLabel: 'Period',
+    fromLabel: 'From',
+    toLabel: 'To (included)',
+    utcNote: 'Days are in UTC.',
+    presets: {
+      last30: 'Last 30 days',
+      lastQuarter: 'Last quarter',
+      thisYear: 'This year so far',
+      lastYear: 'Last year',
+    },
+    assetLabel: 'Asset (optional)',
+    assetPlaceholder: 'Token address',
+    loanLabel: 'Loan (optional)',
+    loanPlaceholder: 'Loan number',
+    show: 'Show statement',
+    loading: 'Loading the statement…',
+    unavailable: 'We couldn’t load the statement right now. Please try again in a moment.',
+    empty: 'No payments or receipts in this period.',
+    colDate: 'Date (UTC)',
+    colKind: 'What',
+    colAmount: 'Amount',
+    colValue: 'Value at the time',
+    colLoan: 'Loan',
+    directionIn: 'In',
+    directionOut: 'Out',
+    amountNotStated: 'Not stated',
+    feeLabel: 'Fee:',
+    counterLabel: 'In exchange:',
+    loanNumber: tmpl('Loan #{{id}}', ['id']),
+    viewTx: 'View transaction',
+    rowsShown: tmpl('{{shown}} rows shown', ['shown']),
+    loadMore: 'Show more rows',
+    totalsTitle: 'Totals for the period',
+    totalsNote: 'Totals cover the whole period, per asset and direction. A total marked incomplete has a row with no stated amount or a marked row.',
+    totalIncomplete: 'Incomplete',
+    valueIncomplete: 'Some rows have no value',
+    // #4145 part 2b — the wallet's own share of money lent over the period.
+    // Past facts about its own money: never a rate, a forecast or a ranking.
+    ownShare: {
+      title: 'Your money lent',
+      lede: 'Of the money you had out to lend in each asset, the share that was lent. It is sampled once a day at 00:00 UTC. Lent is the principal outstanding on your open loans as lender. Waiting is what your open lender offers still had to lend, plus your lending balance while an Auto-lend slot on that asset was active. Past facts only, not a forecast.',
+      scope: 'This covers every asset you lend on this network, whatever filter you chose above.',
+      share: tmpl('Share lent: {{share}}', ['share']),
+      daysCounted: tmpl('Days counted: {{days}} (a day with nothing lent or waiting is not counted).', ['days']),
+      lentSum: 'Daily lent amounts, added up:',
+      waitingSum: 'Daily waiting amounts, added up:',
+      noneCounted: 'No day of this period could be counted for this asset.',
+      empty: 'You had no money lent or waiting to lend in this period.',
+      wholeDaysTitle: 'Days left out for every asset',
+      leftOut: {
+        indexNotPast: tmpl('{{days}} days: the index had not read the network that far.', ['days']),
+        loanAssetUnknown: tmpl('{{days}} days: a loan you held has no readable opening, so its asset is not known.', ['days']),
+        principalAfterMatchNotRead: tmpl('{{days}} days: a loan’s principal after an internal match was not read.', ['days']),
+        holderNotPlaced: tmpl('{{days}} days: who held a loan’s lender side or an open offer at that moment is not known exactly.', ['days']),
+        loanPrincipalUnknown: tmpl('{{days}} days: a loan’s principal is not stated by the events the index holds.', ['days']),
+        offerAmountUnknown: tmpl('{{days}} days: an open offer’s amount, or when it ended, could not be read.', ['days']),
+      },
+      leftOutNote: 'A day left out is never estimated.',
+      unavailable: 'We couldn’t load this figure right now.',
+      malformed: 'This figure came back in a form the app cannot check, so it is not shown.',
+      incomplete: 'The index is still recording older events on this network, so this figure is not available yet.',
+      tooBusy: 'Your lending history on this network holds more events than one read takes, so this figure is not available.',
+    },
+    marksTitle: 'What this statement does not know',
+    downloadCsv: 'Download CSV',
+    downloadJson: 'Download JSON',
+    preparing: 'Preparing the file…',
+    downloadFailed: 'The file could not be prepared. Please try again.',
+    jsonPartial: 'The file holds only the first part of this period. Choose a shorter period to have all of it.',
+    downloadNote: 'The downloads hold the same rows and figures as the table, with the reason for every empty cell.',
+    baseUnitsOf: tmpl('{{units}} base units of {{token}} (token details not read)', ['units', 'token']),
+    baseUnits: tmpl('{{units}} base units (asset unknown)', ['units']),
+    kinds: {
+      advanceLent: 'Advance lent',
+      advanceReceived: 'Advance received',
+      advanceRepaid: 'Advance repaid',
+      advanceRepaidFromPayment: 'Advance repaid from a loan payment',
+      advanceRepaidInCollateral: 'Advance repaid in collateral',
+      advanceRepaymentReceived: 'Advance repayment received',
+      collateralBought: 'Collateral bought',
+      collateralHandedOver: 'Collateral handed over',
+      collateralHandedOverMatch: 'Collateral handed over (match)',
+      collateralMovedToNewHolder: 'Collateral moved to the new holder of the borrowing',
+      collateralReceived: 'Collateral received',
+      collateralReceivedInstead: 'Collateral received instead',
+      collateralReceivedLiquidation: 'Collateral received (liquidation)',
+      collateralReceivedWithBorrowing: 'Collateral received with the borrowing',
+      collateralSaleProceedsReceived: 'Collateral sale proceeds received',
+      collateralSold: 'Collateral sold',
+      debtPaidAsLiquidator: 'Debt paid as liquidator',
+      debtSettledByInternalMatch: 'Debt settled by internal match',
+      debtSettledByLiquidation: 'Debt settled by liquidation',
+      debtSettledFromSaleProceeds: 'Debt settled from sale proceeds',
+      extensionFeePaid: 'Extension fee paid',
+      extraReturned: 'Extra returned',
+      feeTariffPaidInVpfi: 'Fee tariff paid in VPFI',
+      handoverShortfallPaid: 'Handover shortfall paid',
+      handoverShortfallReceived: 'Handover shortfall received',
+      heldFundsMovedToNewHolder: 'Held funds moved to the lender position’s new holder',
+      heldFundsReceivedWithPosition: 'Held funds received with the lender position',
+      integratorShareReceived: 'Integrator share received',
+      interestPaid: 'Interest paid',
+      interestReceived: 'Interest received',
+      interestReversed: 'Interest reversed (arrived short)',
+      internalMatchProceedsReceived: 'Internal match proceeds received',
+      keeperBonusReceived: 'Keeper bonus received',
+      keeperRewardReceived: 'Keeper reward received',
+      lateFeePaid: 'Late fee paid',
+      lateFeeReceived: 'Late fee received',
+      lenderPositionBought: 'Lender position bought',
+      lenderPositionSold: 'Lender position sold',
+      liquidationOrDefaultProceedsReceived: 'Liquidation or default proceeds received',
+      loanPaidOffByRefinance: 'Loan paid off by refinance',
+      loanRepaidByCollateralSwap: 'Loan repaid by collateral swap',
+      matchIncentiveReceived: 'Match incentive received',
+      matcherFeeReceived: 'Matcher fee received',
+      notificationFeePaid: 'Notification fee paid',
+      offerSetAsideReceived: 'Offer’s set-aside amount received as its token’s holder',
+      offerSetAsideSent: 'Offer’s set-aside amount sent to its token’s holder',
+      openingFeePaid: 'Opening fee paid',
+      perkPaidInVpfi: 'Perk paid in VPFI',
+      principalLent: 'Principal lent',
+      principalReceived: 'Principal received',
+      principalRepaid: 'Principal repaid',
+      principalRepaidByCollateralSwap: 'Principal repaid by collateral swap',
+      principalReturned: 'Principal returned',
+      receivedFromAnotherVault: 'Received from another wallet’s vault',
+      referralShareReceived: 'Referral share received',
+      rentalFeePaid: 'Rental fee paid',
+      rentalFeeReceived: 'Rental fee received',
+      rewardReceived: 'Reward received',
+      saleHandlingFeePaid: 'Sale handling fee and keeper bonus paid',
+      saleShortfallPaid: 'Sale shortfall paid',
+      saleShortfallReceived: 'Sale shortfall received',
+      sellerInterestReceived: 'Seller interest received',
+      sentToAnotherWallet: 'Sent from the vault to another wallet',
+      treasuryFeePaidInVpfi: 'Treasury fee paid in VPFI',
+    },
+    reasons: {
+      notRecorded: 'Not recorded: this event was read before prices were kept',
+      priceNotReadYet: 'Price not read yet',
+      noPrice: 'No price for this asset',
+      priceNotTrusted: 'Price not trusted at that block',
+      unreadable: 'Price could not be read at that block',
+      amountUnknown: 'Amount unknown',
+      amountNotStated: 'No event states this amount',
+      assetUnknown: 'Asset unknown',
+    },
+    feeUnstated: 'The events of this route do not state the treasury’s share.',
+    marks: {
+      holderDerived: 'Derived: the event names only the loan, so this wallet is placed as payer or recipient because it held that side of the loan at the event.',
+      holderUncertain: 'Tie: the loan side changed hands in the same second as this event, and the index cannot tell which holder it was. This wallet may not have held it.',
+      unreadEvent: 'An event in this transaction could not be read by the index, so this row may be incomplete.',
+      sellerShareOpen:
+        'An earlier holder’s seller claim on this loan was still open after this payment: part of this amount goes to that holder when the claim is paid later, stated in their own rows.',
+      indexReach: tmpl('The index has read this network to block {{block}}. Events after it are not in this statement yet.', ['block']),
+      participantsIncomplete: 'The index is still recording which wallets older events name. Events that name this wallet but no loan it held may be missing.',
+      unreadCoverage: tmpl('Unread events are recorded from block {{block}}. An unread event before it would not be marked here.', ['block']),
+      accountReplaced:
+        'Replaced account: this account had been replaced by then, and its replacement wallet acts for it and pays from its own wallet where a step takes the caller’s payment. The index does not record which wallet that is, so this row may be that wallet’s. The replacement may also have been made before the platform recorded it.',
+    },
+    refusals: {
+      badAddress: 'This wallet address is not valid.',
+      chainRequired: 'Choose a network.',
+      periodRequired: 'Choose both days of the period.',
+      periodEmpty: 'The end day must be on or after the start day.',
+      periodOverOneYear: 'A statement covers at most one year. Choose a shorter period.',
+      badAsset: 'The asset must be a token address.',
+      badLoan: 'The loan must be a loan number.',
+      badFormat: 'That file type is not offered.',
+      badAfter: 'The statement could not be continued. Please show it again.',
+      periodTooBusy: 'This period holds too many events for one statement. Choose a shorter period.',
+    },
+    loanView: {
+      title: tmpl('Loan #{{id}} in this period', ['id']),
+      sides: 'Your sides of this loan',
+      lender: 'Lender',
+      borrower: 'Borrower',
+      noSide: 'This wallet held no side of this loan in the period.',
+      rate: tmpl('Interest rate: {{rate}}% a year', ['rate']),
+      term: tmpl('Term: {{days}} days', ['days']),
+      opened: tmpl('Opened on {{date}}', ['date']),
+      openedUnknown: 'Opening date: not in the index',
+      // The due date the opening stated; a pause of the platform can move it later.
+      due: tmpl('Due date stated at opening: {{date}}', ['date']),
+      dueUnknown: 'Due date: not stated at opening',
+      open: 'Still open at the end of the period',
+      ended: tmpl('Ended on {{date}}: {{how}}', ['date', 'how']),
+      endedHow: {
+        repaid: 'repaid',
+        defaulted: 'defaulted or liquidated',
+        settled: 'settled',
+        matched: 'closed by an internal match',
+        other: tmpl('status {{status}}', ['status']),
+      },
+      sellerClaimPaid: 'Your seller claim, paid while the loan was open:',
+      sellerClaimClosePaid: 'Paid when the claim closed:',
+      sellerClaimCloseGross: 'still owed then, before the fee:',
+      sellerClaimCloseNet: 'after the fee:',
+      sellerClaimCloseShort: 'Not paid in full',
+      sellerClaimOwed: 'owed in all:',
+      sellerClaimOpen: 'Still open',
+    },
   },
   copyAddress: {
     copyAria: tmpl('Copy address {{address}}', ['address']),

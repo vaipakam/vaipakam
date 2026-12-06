@@ -14,6 +14,7 @@
  * the wallet's connection, and the one rule that turns it into a plan: the
  * transaction to offer, or the time to wait for.
  */
+import type { PairIdStruct } from '../abi/contractStructs';
 import { decodeErrorResult, type Abi, type AbiItem, type PublicClient } from 'viem';
 import { ConfigFacetABI, OfferCreateFacetABI, RiskAccessFacetABI, RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import { extractRevertData } from '@vaipakam/lib/revertData';
@@ -37,15 +38,7 @@ export type RiskNeed = 'tier' | 'pair-consent' | 'mid-tier-ack';
 
 /** `LibRiskAccess.PairId`: the exact pair a level is checked against and an
  *  agreement binds to. ERC-20 legs carry token id 0 and no prepay token. */
-export interface RiskPair {
-  lendAsset: Hex;
-  lendType: number;
-  lendTokenId: bigint;
-  collAsset: Hex;
-  collType: number;
-  collTokenId: bigint;
-  prepayAsset: Hex;
-}
+export type RiskPair = PairIdStruct;
 
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 

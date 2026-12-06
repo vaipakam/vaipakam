@@ -35,6 +35,7 @@
     "IntentDispatchFacet",
     "AutoLifecycleFacet",
     "AutoLifecycleSettingsFacet",
+    "AutoExtendChargeFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",
@@ -68,6 +69,18 @@
     "IntegratorFacet",
     "StandingOfferCheckFacet",
     "ReferralFacet",
+    "LenderCashOutFacet",
+    "PositionWorthFacet",
+    "FallbackMatchLegFacet",
+    "LenderAdvanceFacet",
+    "LenderSideFacet",
+    "ExitInstructionFacet",
+    "LendingBalanceFacet",
+    "BorrowingFacet",
+    "StandingInstructionPlanFacet",
+    "ExitInstructionSettingsFacet",
+    "EarlyWithdrawalSettleFacet",
+    "RewardStagingViewFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",
@@ -170,6 +183,7 @@
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",
-    "RateReference"
+    "RateReference",
+    "RateReferenceReads"
   ]
 }

@@ -33,35 +33,13 @@ import {
   type RecoveryRequest,
 } from '@vaipakam/lib/vaultProtectionAuth';
 import { VAULT } from './payout';
+import { readRecovery, type RecoveryState } from './recoveryState';
 
 export { RECOVERY_PROOF_LIFETIME_SECONDS, recoveryProofTypedData, type RecoveryProof, type RecoveryRequest } from '@vaipakam/lib/vaultProtectionAuth';
 
+export { readRecovery, type RecoveryState };
+
 type Hex = `0x${string}`;
-
-/** The account's recovery address as its vault holds it. */
-export interface RecoveryState {
-  /** The address in force now, or null. */
-  inForce: Hex | null;
-  /** A setting or change still waiting, or null. */
-  pending: Hex | null;
-  /** When the pending one comes into force (0 = none). */
-  pendingAt: number;
-  /** Whether the account was clawed back (its lock never lifts). */
-  recovered: boolean;
-}
-
-const ZERO = /^0x0{40}$/i;
-
-export async function readRecovery(c: PublicClient, vault: Hex, blockNumber?: bigint): Promise<RecoveryState> {
-  const r = (await c.readContract({ address: vault, abi: VAULT, functionName: 'protectionRecovery', ...(blockNumber === undefined ? {} : { blockNumber }) })) as readonly [
-    Hex,
-    Hex,
-    bigint,
-    boolean,
-    bigint,
-  ];
-  return { inForce: ZERO.test(r[0]) ? null : r[0], pending: ZERO.test(r[1]) ? null : r[1], pendingAt: Number(r[2]), recovered: r[3] };
-}
 
 /** Whether a recovery address is set or pending, the condition the vault
  *  puts on switching protected mode on. */

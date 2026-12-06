@@ -37,7 +37,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *           - closeLoan (RepayFacet / DefaultedFacet / RiskFacet) shrinks
  *             the window to `closeDay+1` and sets the CLEAN / FORFEIT
  *             flag on each side's RewardEntry.
- *           - transferLenderEntry (EarlyWithdrawalFacet.completeLoanSale)
+ *           - transferLenderEntry (EarlyWithdrawalSettleFacet.completeLoanSaleInternal)
  *             closes the old lender entry with forfeit=true and opens a
  *             fresh one for the new lender. The denominator does NOT
  *             change on transfer — only the per-user reward attribution.

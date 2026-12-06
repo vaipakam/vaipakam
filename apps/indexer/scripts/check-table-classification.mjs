@@ -125,6 +125,7 @@ export const CLASSIFICATION = {
   activity_events: { class: 'replay-derived', reason: 'append-only chain audit feed' },
   chain_event_log: { class: 'replay-derived', reason: 'every platform contract log, the full event record (#3921)' },
   settings_history: { class: 'replay-derived', reason: 'settings changes with the settings read at each block (#3921)' },
+  statement_prices: { class: 'replay-derived', reason: "the price guard's answer at each block holding a money event, read by the scan (#4103)" },
   facet_history: { class: 'replay-derived', reason: 'the Diamond routing changes, from DiamondCut (#3921)' },
   oracle_snapshot_state: { class: 'replay-derived', reason: 'chain-read snapshots' },
   liquidity_confidence: { class: 'replay-derived', reason: 'chain-read derivation' },
@@ -157,6 +158,15 @@ export const CLASSIFICATION = {
   loan_participants: { class: 'replay-derived', reason: 'append-only chain history (#1450 r31)' },
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
+  rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
+  loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
+  offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
+  auto_lend_share_daily: { class: 'replay-derived', reason: 'daily reading of live market-ledger state per lending asset (#4145 part 2a); re-captured by the scheduled pass, the history restarting from the next capture, and a restored copy would republish old readings as current' },
+  terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
+  terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
+  auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   rental_rights: {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
@@ -382,6 +392,94 @@ export const CLASSIFICATION = {
       'shared migration 0096 drops the old copy from 0059, #3550); it self-expires ' +
       'within 10 minutes, a lease past its maximum term is taken, and §6 clears it while the ' +
       'keeper is stopped, so a forged lease cannot hold the restored keeper off',
+  },
+  keeper_fallback_alert: {
+    class: 'replay-derived',
+    reason:
+      'fallback-end holder notices sent (#3865), keeper-PRIVATE (keeper migration 0010); an empty ' +
+      'table re-sends at most the current stage\'s notice once per holder of each loan still waiting ' +
+      'on its dated end, read again from getFallbackEnd, and a forged row only withholds a notice the ' +
+      'holder\'s own app still shows',
+  },
+  terms_alert_sent: {
+    class: 'replay-derived',
+    reason:
+      'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
+      'table re-sends at most one alert per committed wallet for each announcement (version and ' +
+      'date) still pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'Terms banner still shows',
+  },
+  match_availability_episode: {
+    class: 'replay-derived',
+    reason:
+      'internal match availability record (#4142), keeper-PRIVATE (keeper migration 0013); a read-only ' +
+      'measurement nothing acts on: an empty table loses only past weeks\' figures, and a forged row would ' +
+      'only skew an ops report, so it is cleared with the rest of the keeper\'s state',
+  },
+  match_availability_report: {
+    class: 'replay-derived',
+    reason:
+      'weeks whose internal match availability report was posted (#4142), cleared WITH match_availability_episode; ' +
+      'an empty table re-posts at most last week\'s report once',
+  },
+  match_availability_loan_look: {
+    class: 'replay-derived',
+    reason:
+      'when each loan was last looked at by the internal match availability record (#4142, keeper migration ' +
+      '0014), cleared WITH match_availability_episode; it only orders the look limit, so an empty table reads ' +
+      'every loan as never looked at and the rotation starts over',
+  },
+  match_availability_look_week: {
+    class: 'replay-derived',
+    reason:
+      'per-week count of what the internal match availability record\'s look limit left unread (#4144, keeper ' +
+      'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
+      'skipped count in an ops report',
+  },
+  keeper_pass_run: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, pass runs (#3920), keeper-PRIVATE (keeper migration 0012); a troubleshooting ' +
+      'history nothing acts on: an empty table loses only the record of past runs, and a forged row would ' +
+      'only mislead a case, so it is cleared with the rest of the keeper\'s state',
+  },
+  keeper_decision: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the current decision per subject (#3920), cleared WITH keeper_decision_history; ' +
+      'nothing acts on it, and an empty table starts each subject\'s history afresh',
+  },
+  keeper_decision_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, decisions by change (#3920), cleared WITH keeper_decision; a troubleshooting ' +
+      'history nothing acts on, so an empty table loses only the record',
+  },
+  keeper_send: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, every broadcast with its pass and subject (#3920); the transactions themselves ' +
+      'stay on chain, and nothing acts on this record',
+  },
+  keeper_switch_history: {
+    class: 'replay-derived',
+    reason:
+      'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
+      'every switch again, and nothing acts on the history',
+  },
+  keeper_tier_evidence: {
+    class: 'replay-derived',
+    reason:
+      'confidence-tier evidence (rule approved 2026-11-29), keeper-PRIVATE (keeper migration 0013) so no ' +
+      'other Worker can forge a step up; an empty table only restarts each asset\'s count toward its next ' +
+      'step (a step down never waits for it), and the chain\'s keeperTier is the record of every tier held',
+  },
+  keeper_market_source_answer: {
+    class: 'replay-derived',
+    reason:
+      'when each outside tier source last answered clearly (keeper migration 0013), cleared WITH ' +
+      'keeper_tier_evidence; an empty table starts each source\'s 7-day silence clock afresh, and a ' +
+      'source only ever holds a tier back',
   },
   asset_ranking: {
     class: 'replay-derived',

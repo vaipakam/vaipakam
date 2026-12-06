@@ -143,6 +143,14 @@ export function validate(d, { flags, terms, getters }) {
     p.push(`records.keeperAddress names ${d.records.keeperAddress}, which is not under roles.bots`);
   }
 
+  // The live Diamonds' open offers and loans: the contracts phase refuses to
+  // replace a Diamond that still holds them unless the owner's decision to
+  // leave them behind is recorded here (with its reason) and passed on.
+  if (d.priorDiamonds !== undefined) {
+    if (d.priorDiamonds?.openState !== 'orphan') p.push('priorDiamonds.openState must be "orphan" (or leave priorDiamonds out, and the contracts phase refuses a Diamond with open offers or loans)');
+    if (typeof d.priorDiamonds?._why !== 'string' || !d.priorDiamonds._why.trim()) p.push('priorDiamonds._why must record the owner decision');
+  }
+
   if (d.terms !== undefined) {
     if (!terms.has(d.terms.version)) p.push(`terms.version ${d.terms.version} is not published in apps/www/src/pages/terms/versions.ts`);
   }
@@ -310,7 +318,8 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   L.push(`chains ${ordered.join(' ')}`);
   say('Deploy-script phases (docs/ops/TestnetFreshDeployGuide.md section 3).');
   for (const s of ordered) step(s, 'preflight');
-  for (const s of ordered) step(s, 'contracts', '--confirm-i-have-multisig-ready', '--fresh');
+  const orphan = d.priorDiamonds?.openState === 'orphan' ? ['--confirm-orphans-prior-onchain-state'] : [];
+  for (const s of ordered) step(s, 'contracts', '--confirm-i-have-multisig-ready', '--fresh', ...orphan);
   for (const s of ordered) step(s, 'ccip-wire');
   for (const s of ordered) if (d.chains[s].swapAdapters) step(s, 'swap-adapters');
   for (const s of ordered) step(s, 'testnet-mocks');

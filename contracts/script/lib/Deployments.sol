@@ -548,6 +548,19 @@ library Deployments {
         return _tryReadAddr(string.concat(".testnetMocks.", key));
     }
 
+    /// #3337 — record one more key under `.testnetMocks` (the rate
+    /// reference's mock sources, `ConfigureRateReference`). The rig object
+    /// must already exist: `DeployTestnetMocks` writes it.
+    function writeTestnetMock(string memory key, address a) internal {
+        _writeAddr(string.concat(".testnetMocks.", key), a);
+    }
+
+    /// #3337 part 1 — the rate reference `DeployDiamond` seeds into the
+    /// protocol registry's RATE_REFERENCE pointer.
+    function readRateReference() internal view returns (address) {
+        return _readAddr(".rateReference", "RATE_REFERENCE_ADDRESS");
+    }
+
     // Track-C mock infra (Base Sepolia testnet only). Falls back to env on chains
     // where these aren't deployed; readers pre-check for `address(0)` and skip.
     function readMockChainlinkAggregator() internal view returns (address) { return _tryReadAddr(".mockChainlinkAggregator"); }
@@ -620,6 +633,8 @@ library Deployments {
     function writePositionNFT(address a)    internal { _writeAddr(".positionNFT",    a); }
     function writeProtocolRegistry(address a) internal { _writeAddr(".protocolRegistry", a); }
     function writeBackstopVault(address a)   internal { _writeAddr(".backstopVault",   a); }
+    /// @notice Deploy step 4 — the collateral listing executor proxy.
+    function writeCollateralListingExecutor(address a) internal { _writeAddr(".collateralListingExecutor", a); }
     function writeVaultProtection(address a) internal { _writeAddr(".vaultProtection", a); }
     function writeVaultRecovery(address a) internal { _writeAddr(".vaultRecovery", a); }
     /// @notice #3272 — the chain's PriceGuard, the one price source the
@@ -627,9 +642,13 @@ library Deployments {
     function writePriceGuard(address a) internal { _writeAddr(".priceGuard", a); }
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
+    /// @notice #3893 — the aggregator adapter feature's shared implementation,
+    ///         deployed once by `initializeAdapterImplementation`.
+    function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
     /// @notice #3337 part 1 — the rate reference the registry's
     ///         RATE_REFERENCE pointer names at deploy.
     function writeRateReference(address a) internal { _writeAddr(".rateReference", a); }
+    function writeRateReferenceReads(address a) internal { _writeAddr(".rateReferenceReads", a); }
     function writeTimelock(address a)        internal { _writeAddr(".timelock",        a); }
     function writeVpfiToken(address a)       internal { _writeAddr(".vpfiToken",       a); }
     function writeVpfiTokenImpl(address a)   internal { _writeAddr(".vpfiTokenImpl",   a); }
@@ -1550,6 +1569,23 @@ library Deployments {
         requireMarkedPublication(".serviceCapacityEscrow");
         _ensureFile();
         CHEATS.writeJson(CHEATS.toString(a), path(), ".serviceCapacityEscrow");
+    }
+
+    /// @dev #3824 — the ONLY writer of `.notInstalled`, the chain's
+    ///      declaration of which launch list rows it does not install, and the
+    ///      third reconciliation exception to the dry-run gate on the same
+    ///      ground: its caller, `RecordLaunchList.s.sol`, sends nothing, so
+    ///      forge classifies it as a dry run, yet it IS the real run. It writes
+    ///      only ids the launch list expects not installed AND the live chain
+    ///      proves not installed (`LaunchRows`), so the declaration can never
+    ///      claim a row the chain carries. The value is a JSON array of row ids.
+    function writeNotInstalledReconciled(string[] memory ids) internal {
+        _ensureFile();
+        string memory arr = "[";
+        for (uint256 i; i < ids.length; ++i) {
+            arr = string.concat(arr, i == 0 ? "" : ",", "\"", ids[i], "\"");
+        }
+        CHEATS.writeJson(string.concat(arr, "]"), path(), ".notInstalled");
     }
 
     function _writeAddr(string memory jsonKey, address a) private {

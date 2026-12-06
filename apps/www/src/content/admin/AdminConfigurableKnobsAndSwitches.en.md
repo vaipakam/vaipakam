@@ -627,8 +627,16 @@ budget may only tighten the default, never extend it.
 ### Stable-token feed override
 
 Per-symbol reference feed for a stable peg (entry `StableRef`, keyed by a
-symbol of 1 to 10 characters; zero removes it). At most 16 are held.
+symbol of 1 to 10 characters; zero removes it). At most 3 are held
+(`MAX_STABLE_REFS`), so a peg read stays inside its gas bound (#4003).
 Address-only.
+
+Adding a 4th peg is two steps, not one. First remove a peg you no longer
+need (set its entry to zero). The removed symbol keeps its place while any
+version a read may still be answered at can read its feed, so the slot frees
+only once that removal is at or below the guard's floor, that is, after the
+floor wait has passed. Only then does the new symbol's change take a slot;
+a change that lands before then is refused with `TooManyStableRefs`.
 
 ### Sequencer uptime feed
 
@@ -1004,7 +1012,7 @@ optional:
 - **Enabling reverts on a mirror (non-canonical VPFI) chain.** A `C*`
   absorbed on a mirror credits only that chain's local recycle bucket,
   which the Base governor cannot count or fund from — the user's
-  tariff would be stranded outside the loop it exists to fund.
+  tariff would be stranded outside the recycling flow it exists to fund.
 - **Do not enable before the loan-side reward cap and the lender-side
   settlement sweep are live on the deployment.** Enabling earlier lets
   a Full loan pay `C*` for a discount the settlement paths would not
@@ -1336,7 +1344,7 @@ deploy never exposes the path before the per-chain audit + risk-
 committee sign-off. Independent of `depthTieredLtvEnabled` —
 governance can flip each one per chain (e.g. enable the discount
 path on Base while autonomous-LTV still bakes on Polygon).
-ADMIN_ROLE pre-handover; TimelockController-gated (48h) post-handover.
+ADMIN_ROLE pre-handover; TimelockController-gated (the 7-day standard wait) post-handover.
 Setter: `ConfigFacet.setDiscountPathEnabled(bool)`.
 
 ### Per-tier liquidator discount (BPS)

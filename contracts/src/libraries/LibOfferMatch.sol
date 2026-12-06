@@ -11,6 +11,7 @@ import {LibOfferBounds} from "./LibOfferBounds.sol";
 import {LibInitRiskGate} from "./LibInitRiskGate.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
 import {LibAuth} from "./LibAuth.sol";
+import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibPausable} from "./LibPausable.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
@@ -130,7 +131,16 @@ library LibOfferMatch {
         // loan opens here, whatever the makers' Terms. Reported by the match
         // and intent previews before `TermsNotAccepted`; `matchOffers`
         // reverts `NetworkClosing(since)`. Appended.
-        NetworkClosing
+        NetworkClosing,
+        // #3744 — the holder of either offer's position token, who owns the
+        // loan side that offer creates, is flagged by the sanctions oracle.
+        // The match reverts `SanctionedAddress(holder)`. Reported by
+        // the match and intent previews. Appended.
+        OfferHolderFlagged,
+        // #3844 — the borrower offer was posted to take over a loan's
+        // obligation; only that loan's handover consumes it, so `matchOffers`
+        // reverts `TakeoverOfferNotFillable`. Appended.
+        TakeoverOffer
     }
 
     /// @notice Structured return from `previewMatch`. Bots check
@@ -176,7 +186,7 @@ library LibOfferMatch {
         FullTermRequired,        // LenderIntentFullTermRequired
         PartialRepayNotAllowed,  // LenderIntentPartialRepayNotAllowed
         CollateralUnresolvable,  // LenderIntentCollateralUnresolvable
-        CapitalInsufficient,     // funded capital < fillAmount (IntentCapitalInsufficient)
+        CapitalInsufficient,     // owner's lending balance < fillAmount (LendingBalanceInsufficient, #3811)
         // ── #747 Codex r1: the slice the fill MATERIALIZES (createSignedOfferVault)
         //    can itself trip create-time validators a controlled slice still
         //    reaches; mirror them so Ok can't precede a guaranteed materialize
@@ -226,7 +236,13 @@ library LibOfferMatch {
         // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
         // last, after the capacity charge, where the fill records the slot
         // loan. APPENDED.
-        BackstopDailyLimit
+        BackstopDailyLimit,
+        // #3844 — the counterparty borrower offer is a takeover offer: it names
+        // the loan it takes over and is consumed only by that loan's
+        // obligation handover. `executeMatch` reverts
+        // `TakeoverOfferNotFillable` on it, so `matchIntent` reverts too.
+        // Checked beside `SaleVehicleTagged`. APPENDED.
+        TakeoverOffer
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -246,7 +262,7 @@ library LibOfferMatch {
         uint256 matchAmount;      // principal the fill would draw (== fillAmount on Ok)
         uint256 matchRateBps;     // midpoint rate the resulting loan would carry
         uint256 reqCollateral;    // collateral the borrower must post
-        uint256 availableCapital; // un-lent funded capital this intent can still deploy
+        uint256 lendingBalance;   // #3811 — the owner's lending balance in the asset, which every slot of the owner on it draws
         /// @dev #2559 (Codex #2563 r4) — WHICH clear case an Ok preview is: false =
         ///      the solver's service capacity covers the fill (or the limiter is
         ///      dark) and it will be charged; true = capacity would refuse it and the
@@ -416,6 +432,10 @@ library LibOfferMatch {
             r.errorCode = MatchError.CollectionParent;
             return r;
         }
+        if (s.takeoverOfferLoan[borrowerOfferId] != 0) {
+            r.errorCode = MatchError.TakeoverOffer;
+            return r;
+        }
         // Delegate to the struct-based core so the identical match-admission
         // mirror serves both stored-offer matches and a synthesized #625
         // auto-lend intent slice — the latter has no stored lender offer to
@@ -425,6 +445,13 @@ library LibOfferMatch {
         return _previewMatchCore(
             s.offers[lenderOfferId], s.offers[borrowerOfferId], s, borrowerCollFloor
         );
+    }
+
+    /// @dev #3744 — the owner of the loan side an offer creates: the holder
+    ///      of its position token, or its creator when it carries none.
+    function _sideOwner(uint256 token, address creator) private view returns (address h) {
+        if (token != 0) h = LibPositionNFT.core().holderOf(token);
+        if (h == address(0)) h = creator;
     }
 
     /// @notice Struct-based core of `previewMatch` — runs the full
@@ -520,7 +547,10 @@ library LibOfferMatch {
         // when that happens (the load-bearing gate). Surfacing it here
         // as a typed `MatchError` saves bots an `acceptOfferInternal`
         // submission + revert + gas burn for an obviously-bad pair.
-        if (L.creator == B.creator) {
+        // #3744 — each side belongs to the holder of its offer's token, so
+        // the holders are compared too: a creator cannot take back the side
+        // its transferred offer now gives another wallet by matching itself.
+        if (L.creator == B.creator || _sideOwner(L.positionTokenId, L.creator) == _sideOwner(B.positionTokenId, B.creator)) {
             r.errorCode = MatchError.SelfTrade;
             return r;
         }
@@ -1008,13 +1038,13 @@ library LibOfferMatch {
             return _intentFail(res, IntentError.CollateralUnresolvable);
         }
 
-        // Funded-capital sufficiency: matchIntent's `unlienIntentCapital`
-        // reverts `IntentCapitalInsufficient` when the fill exceeds funded
-        // capital — the hard funding guard (distinct from `maxExposure`).
-        uint256 capital =
-            s.lenderIntentCapital[lender][lendingAsset][collateralAsset][slot];
-        res.availableCapital = capital;
-        if (fillAmount > capital) {
+        // Lending-balance sufficiency (#3811): matchIntent's
+        // `unlienLendingBalance` reverts `LendingBalanceInsufficient` when the
+        // fill exceeds the owner's balance in the asset — the hard funding
+        // guard (distinct from `maxExposure`).
+        uint256 balance = s.lendingBalance[lender][lendingAsset];
+        res.lendingBalance = balance;
+        if (fillAmount > balance) {
             return _intentFail(res, IntentError.CapitalInsufficient);
         }
 
@@ -1111,6 +1141,11 @@ library LibOfferMatch {
         // after the intent body + slice-materialize guards, before the match core.
         if (s.saleOfferToLoanId[counterpartyOfferId] != 0) {
             return _intentFail(res, IntentError.SaleVehicleTagged);
+        }
+        // #3844 — mirror `executeMatch`'s takeover refusal: an offer that names
+        // the loan it takes over is consumed only by that loan's handover.
+        if (s.takeoverOfferLoan[counterpartyOfferId] != 0) {
+            return _intentFail(res, IntentError.TakeoverOffer);
         }
 
         // ── Every intent + slice-create guard cleared. Synthesize the single-

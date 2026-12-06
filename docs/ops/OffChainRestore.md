@@ -395,32 +395,19 @@ then deploy.
    >   §2 depends on to about a day — deleting the genuine versions you
    >   are about to go looking for (#1450 r28).
    >
-   >   **ENUMERATE THE KEYS FIRST — there is more than one write key, and
-   >   "the two replacement keys" is not the whole job while #1977 is
-   >   open.** `vaipakam-offchain-data-archive`, the un-retired predecessor
-   >   Worker, holds its OWN `writeFiles` key and its own copy of
-   >   `BACKUP_ENCRYPTION_KEY`. Rotating only the warm Worker's pair leaves
-   >   that key valid, so the attacker can keep uploading new archive
-   >   versions **after the procedure believes the window is closed** —
-   >   which is the one outcome this step exists to prevent. List every
+   >   **ENUMERATE THE KEYS FIRST, and account for every one.** List every
    >   application key on the account (`b2 key list`, or the console's App
-   >   Keys page) and account for each one before you delete anything;
-   >   `docs/ops/CloudflareCronSlots.md` names which Workers exist, and
-   >   #1977 tracks the retirement that will make this a single pair again.
+   >   Keys page) before you delete anything. The predecessor Worker,
+   >   `vaipakam-offchain-data-archive`, was deleted on 2026-10-28 and its
+   >   bucket on 2026-11-29 (#1977), so the warm Worker should be the only
+   >   holder of a write key. A key you cannot place, including any left
+   >   over from the predecessor, is a finding: delete it and issue no
+   >   replacement.
    >
    >   Then create replacement scoped keys **only for Workers running in the
    >   NEW account** — the same capability sets (write-only: `listBuckets` +
    >   `writeFiles`; read-only: `listBuckets` + `listFiles` + `readFiles`) —
    >   and delete **every** old key you enumerated.
-   >
-   >   **`vaipakam-offchain-data-archive` gets NO replacement key in this
-   >   branch.** Revoke its key and stop. It has no source in this
-   >   repository, so it can only be running in the account you are
-   >   escaping — and issuing it fresh `writeFiles` credentials puts a
-   >   working write key inside the compromised account, where the same
-   >   attacker who took Workers Edit can read it and resume poisoning the
-   >   archive bucket the moment you finish revoking the old one. That
-   >   defeats the rotate-first containment this whole step exists for.
    >
    >   An earlier revision of this line said its replacement was "needed
    >   only if that Worker is still running", which reads as a condition to
@@ -579,6 +566,7 @@ then deploy.
       | `TIER_EXCLUSION_REFRESH_ENABLED` | the upkeep pass's tier-exclusion refresh step skips — a loan whose VPFI fee-tier exclusion record no longer matches what its status, position holder and encumbrance records derive keeps that record, so a vault owner can keep fee-tier credit on VPFI owed to another wallet (or lose credit on VPFI that is theirs), until a transfer, a claim or someone's permissionless `refreshTierExclusion` call re-derives it | keeping each loan's fee-tier exclusion derived from the chain's current state (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `REWARD_INDEX_COMPACT_ENABLED` | the upkeep pass's reward-entry index compaction step skips — settled reward entries stay in a wallet's index until its own claim (which retires at most 256 positions) or someone's permissionless `compactRewardEntryIndex` call, so that wallet's claim, its funding need and the Claim Center countdown keep walking them | keeping each wallet's reward-entry index to its unsettled entries (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `SANCTIONS_FLAG_REFRESH_ENABLED` | the upkeep pass's sanctions-flag refresh step skips — an address the oracle flags that no other path has registered stays unregistered, so during an oracle outage it can still move a position or receive a payout, and a registered address the oracle has since cleared stays registered, so during an outage it is still refused; loan parties are still re-screened by `rewardSanctionsHold` when that pass is armed | keeping the fail-closed sanctions registry in step with the oracle for vault owners, position recipients, payout recipients, rewarded keepers and refreshed addresses (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
+      | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured |
       | `PREPAY_AUTO_LIST_ENABLED` | grace auto-list pass skips — an NFT-collateral loan in its grace window is not put up for sale at the protocol floor, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | listing NFT collateral at the floor during grace (#2984) |
       | `PROTECTED_ACCOUNT_ENABLED` | protected account pass skips — a protected payout or position transfer past its delay stays queued, and a matured protected-mode change (an unlock, a lowered delay, an allowlist or signer addition, a signer removal, a scheduled replacement) stays pending, until the owner, a signer or someone else makes the permissionless release or finalize call by hand (since #3379 Stage B2 a protected-mode change is finalized on the account's vault, whose finalizer applies the Diamond's side in the same transaction) | releasing protected payouts and applying matured protected-mode changes (#3088) |
       | `PROTECTED_LOCK_ENABLED` | the protected account pass's Telegram LOCK step skips — a `LOCK` an owner sends to the user bot is recorded by the agent but no lock is made, and the request expires unanswered after an hour, so the owner must lock from the app (or have a signer do it) | locking a protected vault from Telegram (#3088) |
@@ -589,6 +577,11 @@ then deploy.
       | `EXPIRED_TEARDOWN_ENABLED` | expired-teardown pass skips — a prepay listing past its loan's grace keeps the borrower position locked and its conduit approval live, a lender-sale listing past its expiry (or on a closed loan) keeps holding the borrower's partial repayment and collateral withdrawal, a swap-to-repay intent past its cancel grace keeps the position locked and the loan out of internal matching, and a listing, intent or vehicle offer (offset, sale, refinance request) whose position moved stays in place until cleared (#3336), unless someone makes the permissionless `cancelExpiredPrepayListing` / `teardownStaleSaleListing` / `cancelExpiredIntent` / `cancelOffer` call by hand (a closing path also clears a prepay listing or an intent) | tearing down expired listings and intents (#3097), and moved-position listings and vehicles (#3336) |
       | `VAULT_BEACON_UPKEEP_ENABLED` | vault-beacon upkeep pass skips — a Timelock current-version or revoke proposal past its delay, a vault owner's signed pin or unpin past its pin delay, and a signed pin-delay lowering past the current delay all stay pending (nothing lapses: each waits for whoever applies it), unless someone makes the permissionless `executeCurrentVersion` / `executeRevoke` / `executePin` / `executePinDelay` call by hand | applying VaultBeacon changes once their delay has passed (#3282) |
       | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; nothing is lost, sales just keep the wider floor) | the hourly checkpoints the forced-sale floor's calm test reads (#3384) |
+      | `RATE_REFERENCE_UPDATE_ENABLED` | rate reference update pass skips — no series is written unless someone calls the permissionless `RateReference.update` by hand, so each series goes stale three intervals after its last update and every read reports the reference unavailable: a market-linked rate limit cannot be used and no band is offered (never a wrong figure) | nothing (the pass keeps no state; the reference's own series are on-chain) (#3337) |
+      | `EXIT_RUNNER_ENABLED` | exit runner skips — a borrower's exit instruction runs only if someone calls the permissionless `runExit` / `runReduce` by hand, so a loan whose health factor fell below the holder's level drifts on to an HF liquidation instead (never a wrong sale: the contract sizes it) | nothing (the pass keeps no state; the instructions are on-chain) (#3752) |
+      | `STANDING_TOPUP_ENABLED` / `STANDING_PAYMENTS_ENABLED` | standing-instructions steps skip — a borrower's top-up walk and payment walk run only if someone calls the permissionless `runCollateralTopUp` / `runPayments` by hand, so a loan under its trigger is not topped up and a due repayment or interest payment is not made from the reserve (the loan goes late or defaults as without the instruction; never a wrong amount: the contract plans each walk) | the keeper-private cursor rows of the pass (its ledger rotation and its 30-minute holds); with them lost, the rotation starts again at the first row and a walk that moved nothing may land once more (#3681) |
+      | `FALLBACK_END_ENABLED` | fallback-end pass skips — no holder of a loan left in the fallback state is told its end date, a week before it or a day before it; the dated end itself still applies on-chain, and the loan can still be cured, claimed or finished by hand until and after it | the keeper-private `keeper_fallback_alert` record of which notices went (#3865); with it lost, holders may be told the current stage again |
+      | `FALLBACK_FINISH_ENABLED` | the fallback-end pass reads and notifies but sends no `finishFallbackInKind`, so a fallback loan past its end stays FallbackPending (its collateral liened, its parts unclaimed as claims) until someone calls the permissionless finish by hand; nothing is lost | nothing of its own |
       | `ASSET_RANKINGS_ENABLED` | asset rankings pass skips — no new market-cap ranking is written, so the app keeps showing each asset's tier from the last list written, with that list's date; nothing on-chain reads the rankings | the daily `asset_ranking` rows the app's asset trust tiers read (#3446) |
       | `REWARD_STAGING_UPKEEP_ENABLED` | reward staging upkeep pass skips — a reward claim day held in a staging record waits for whoever calls the permissionless staging entries by hand: a record or claim domain is not prepared, reserved or resolved, a resolving record (which has no deadline) never pays out, a legacy slice is not stepped, and a released batch's priority window lapses with nobody registered | moving held reward claim days on to payment (#3097) |
       | `REWARD_STAGING_UNWIND_ENABLED` | the reward staging upkeep pass's unwind step skips — a staging record or claim domain past its deadline that cannot be covered, or one the contract finds stale, keeps holding what it reserved until someone calls `unwindStagedDayPage` / `unwindDomainPage` by hand; the pass names each one it left | releasing stuck staging records (#3097) |
@@ -958,106 +951,20 @@ then deploy.
 > reused shell it may still hold a stale value and list the wrong bucket.
 >
 > ```bash
-> # Use the FIRST line. Uncomment the second only as the fallback described
-> # below. Do NOT pick by "whichever lists your date" — both Workers are
-> # scheduled, so that rule no longer discriminates. What each bucket
-> # actually holds is established by the listing, never by this comment.
-> B2_BUCKET=vaipakam-offchain-data-warm      # supported path — start here
-> # B2_BUCKET=vaipakam-offchain-data-archive # fallback, and for older nights
+> B2_BUCKET=vaipakam-offchain-data-warm
 > ```
 >
-> **The backup service was renamed and a bucket cannot be renamed**, so the
-> replacement was created new and the old `vaipakam-offchain-data-archive`
-> stays live until the replacement has completed a run.
+> **This is the only archive bucket.** The backup service was renamed, and a
+> bucket cannot be renamed, so the replacement was created new. Its
+> predecessor Worker was deleted on 2026-10-28 (#1977) and the predecessor's
+> bucket, `vaipakam-offchain-data-archive`, on 2026-11-29, after the warm
+> bucket had held every night from 2026-10-20. There is no fallback bucket:
+> if the warm bucket does not list your date, or lists it and the object
+> fails verification (checksum, length or decryption), that is an incident
+> finding, and the restore moves to an older night of the same bucket.
 >
-> **Both Workers are still SCHEDULED, on the same minute** — verified
-> against the account 2026-08-27 (#1977). The old Worker was never retired:
-> it is armed on `17 3 * * *` exactly as the replacement is, with its own B2
-> credentials and its own copy of `BACKUP_ENCRYPTION_KEY`.
->
-> **Scheduled is not the same as uploaded.** The account check reads trigger
-> configuration; it says nothing about whether a given night's object exists.
-> A run can be armed and still produce nothing — the replacement's own
-> preflight aborts the invocation when a secret is missing. So do not assume
-> either bucket holds a particular night: **the listing is what establishes
-> which archives exist**, and it is the only thing that does.
->
-> What the account state does establish is that the old rule is dead. An
-> earlier version of this box said "the two never both hold a given night, so
-> whichever lists your date is the one to restore from"; with both Workers
-> scheduled, that no longer discriminates, whatever each bucket turns out to
-> contain.
->
-> While both are armed. **The two SELECTION rules — prefer, and fall back —
-> are for an ordinary restore only**; after a compromise use the box that
-> follows this one, and read the carve-out under the fallback bullet first.
-> The last two bullets apply on BOTH paths, and the credentials one applies
-> most sharply on the compromise path — it is the bullet that tells you the
-> next box is reasoning about one attacker-writable bucket when there are
-> two. An earlier revision of this sentence disclaimed "the rules below" as
-> a block, which voided that warning on the only path it was written for.
->
-> - **Prefer `vaipakam-offchain-data-warm`** — the replacement is the
->   supported path, and its Worker is the one whose source is in this
->   repository (`ops/offchain-data-warm`). The old Worker's source is not
->   in the tree at all, so nothing here describes what it writes today.
-> - **Fall back to `vaipakam-offchain-data-archive`** if the warm bucket
->   does not list your date **or lists it and the object fails
->   verification** — checksum, length or decryption. Both are fallback
->   conditions, and both are findings for the incident record. An earlier
->   revision allowed only the missing-listing case, which would have sent a
->   restore backwards through the warm bucket's older nights while an
->   independently written copy of the night you actually want sat in the
->   other bucket — **if one was written**. Both Workers being scheduled is
->   why such a copy *may* exist; it is not evidence that it does, and this
->   sentence previously said it was. **List the archive bucket for your date
->   and verify the object before treating this as a fallback at all**: a
->   run can be armed and still upload nothing, which the box above states
->   and this bullet contradicted. If the archive bucket does not list your
->   date either, you have two failed sources and an incident finding, not a
->   fallback.
->
->   **After a compromise, this trigger is suspended — but the other bucket is
->   not off-limits.** The distinction is what you are reacting to:
->
->   - **A verification failure is NOT a reason to reach for the other
->     bucket.** That is the reflex the next box exists to forbid, wearing a
->     different hat: the old Worker holds a `writeFiles` key and its own copy
->     of `BACKUP_ENCRYPTION_KEY`, so an object it serves can verify perfectly
->     and still be theirs. "This one failed, try the other" selects on
->     verifiability, and verification proves integrity, not provenance.
->   - **A copy whose OWN version timestamp predates the compromise window is
->     a legitimate candidate, from either bucket.** That is not the reflex —
->     it is the next box's step 2 applied to a second set of versions, and
->     the rule there is already "every object uploaded at or after the
->     boundary is attacker-controlled", which says nothing about which bucket
->     it sits in. Capture its file ID from a `--versions` listing and
->     download by ID, exactly as you would in the warm bucket.
->
->   So: a corrupt pre-window warm object does not force you backwards through
->   older nights if the archive bucket independently wrote that same night and
->   that copy is itself pre-window. Refusing it would trade a night of data
->   for no security gain — the object is admissible on the *same* test the
->   warm one passed. An earlier revision of this carve-out forbade the other
->   bucket outright, which read the "suspend the fallback" rule as "the other
->   bucket is untrusted"; those are different claims, and only the first is
->   true.
->
->   This carve-out was missing when the verification-failure condition was
->   first added, and the omission has a shape worth naming: the fallback was
->   written against the ordinary path, where the other bucket is a spare
->   copy, and never re-read against the adversarial path three paragraphs
->   below, where the same bucket is an attacker's write target. One
->   sentence, two paths, opposite meanings.
-> - **An empty listing in ONE bucket is still not "no backups exist"** —
->   that part stands. Re-run against the other before concluding anything.
-> - The compromise reasoning further down assumes ONE holder of a
->   `writeFiles` B2 key and one copy of the encryption key. **There are
->   two.** Treat the old Worker's credentials as in scope for any
->   rotation.
->
-> Delete this box once the old bucket is retired: at that point there is one
-> answer, and offering a choice becomes a hazard of its own.
+> **An empty listing is still not "no backups exist".** Check the bucket
+> name, the key's capabilities and the prefix before concluding anything.
 
 > ⚠️ **AFTER A COMPROMISE, "most recent that verifies" IS THE ATTACK.**
 > Skip to the selection rules below before running anything in this
@@ -1082,25 +989,10 @@ then deploy.
 >
 > So for a compromise, select by **time, not by recency**:
 >
-> 0. **There are TWO write-capable buckets, not one**, while #1977 is open —
->    see the box above. Steps 1, 2 and 4 apply to both: two `writeFiles` keys
->    to rotate, one compromise window governing both, and two sets of
->    versions to list — a forgery can sit in either.
->
->    Two things here do **not** simply double, and assuming they do is the
->    trap:
->
->    - **Step 5's retention numbers describe the WARM bucket only.** They
->      were read off `vaipakam-offchain-data-warm`; the old Worker's source
->      is not in this repository, and nothing here has ever established the
->      archive bucket's lifecycle rules. Its version-retention reach is
->      **unknown** — read it off that bucket with `b2_list_buckets` before
->      relying on a pre-window version having survived there, and do not
->      carry the ~29-day daily figure across. A bucket nobody configured
->      from this tree may retain for a day.
->    - **The ordinary-restore fallback is SUSPENDED, not doubled** — that is
->      the box above's carve-out, and the one rule here that inverts rather
->      than widening.
+> 0. **There is ONE write-capable bucket**, `vaipakam-offchain-data-warm`.
+>    The predecessor Worker was deleted on 2026-10-28 and its bucket,
+>    `vaipakam-offchain-data-archive`, on 2026-11-29 (#1977), so there is
+>    no second set of versions to list and no fallback bucket to reach for.
 > 1. **Rotate the B2 keys first** (§1 step 6) so nothing new can land
 >    mid-restore.
 > 2. **Establish the earliest possible compromise time** — first unexplained
@@ -1554,6 +1446,13 @@ For each table:
    > rather than publishing zeros. It is deliberately NOT imported from the
    > archive either: a restored copy would republish an old backing verdict
    > as a current one.
+   >
+   > **`auto_lend_share_daily` is the same kind of table** (#4145 part 2a):
+   > daily readings of the market ledger, written only by the scheduled
+   > capture, cleared on restore and not rebuilt by the replay. Its history
+   > starts again from the next capture, so the Auto-lend share reads "not
+   > enough activity" until it has 20 days again. That is the expected state
+   > after a restore, not a fault.
 
    ```bash
    wrangler d1 execute vaipakam-warm --file=restore/d1/<table>.sql --remote
@@ -1668,6 +1567,19 @@ DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
+DELETE FROM keeper_fallback_alert; \
+DELETE FROM terms_alert_sent; \
+DELETE FROM keeper_pass_run; \
+DELETE FROM match_availability_episode; \
+DELETE FROM match_availability_report; \
+DELETE FROM match_availability_look_week; \
+DELETE FROM match_availability_loan_look; \
+DELETE FROM keeper_decision; \
+DELETE FROM keeper_decision_history; \
+DELETE FROM keeper_send; \
+DELETE FROM keeper_switch_history; \
+DELETE FROM keeper_tier_evidence; \
+DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
 ```
@@ -1679,9 +1591,19 @@ wrangler d1 execute vaipakam-warm --remote --command="\
 DELETE FROM activity_events; \
 DELETE FROM chain_event_log; \
 DELETE FROM settings_history; \
+DELETE FROM statement_prices; \
 DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
+DELETE FROM rate_curve_daily; \
+DELETE FROM lender_pair_wait_daily; \
+DELETE FROM auto_lend_share_daily; \
+DELETE FROM loan_principal_at_match; \
+DELETE FROM offer_position_token; \
+DELETE FROM auto_lend_slot; \
+DELETE FROM lending_balance; \
+DELETE FROM terms_change; \
+DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
 DELETE FROM loan_lifecycle_state; \
 DELETE FROM loan_lifecycle_violation; \
@@ -2098,7 +2020,7 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`,
    `REWARD_SANCTIONS_KEEPER_ENABLED`,
    `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
+   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
    file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it held.
    Never paste a value from that file anywhere.
 
@@ -2352,20 +2274,19 @@ is committed-but-not-live, so the check exits non-zero on the restore's own
 incompleteness and reads as a failure of the thing it is confirming.
 
 Skip it and a successful restore ends with
-[`CloudflareCronSlots.md`](CloudflareCronSlots.md) still listing a live
-`vaipakam-offchain-data-archive` that exists only in the abandoned account —
-the authority then over-states occupancy and misdirects the next deploy, which
-is #1977 again by a different route.
+[`CloudflareCronSlots.md`](CloudflareCronSlots.md) describing the abandoned
+account rather than the fresh one, and the authority then misdirects the next
+deploy.
 
-1. Remove the `vaipakam-offchain-data-archive` row: on the fresh account that
-   Worker does not exist, and it has no source in this repository to restore
-   it from.
+1. Remove the row of any Worker the fresh account does not run. (The
+   predecessor `vaipakam-offchain-data-archive` row is already gone: that
+   Worker was deleted on 2026-10-28, #1977.)
 2. Re-derive **all three summary lines** — "Live right now", the `Committed`
    label, **and "Genuinely spare"** — from the rows that remain, and refresh
    the `Verified:` stamp.
 
    **The spare line is the one this step used to omit, and omitting it fails
-   the very next command** (Codex #1978 r42). Dropping the archive row
+   the very next command** (Codex #1978 r42). Dropping a row
    lowers committed by one, so spare must rise by one; `checkSummary`
    derives spare as `5 − committed` and rejects the stale value, so step
    3's `--live` exits non-zero and the reconciliation cannot complete. The three lines are one

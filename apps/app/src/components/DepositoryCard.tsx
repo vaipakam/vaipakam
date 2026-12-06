@@ -29,8 +29,9 @@
  * Approvals: the Diamond pulls the deposit, so an ERC-20 needs an allowance
  * (the shared `ensureAllowance`), an ERC-721 an approval of that token and an
  * ERC-1155 an operator approval. Each is read first and requested only when
- * missing, and the Terms verdict is checked BEFORE any approval, so a user
- * the gate would refuse is never left holding a standing approval.
+ * missing. A deposit never asks for the Terms (PLT-071, #4242); the live
+ * sanctions screen and the balance check run BEFORE any approval, so a
+ * deposit that cannot succeed never leaves an approval standing.
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ import { SECOND_READ_DELAY_MS } from '../chain/receiptSync';
 import { assertSettled } from '../contracts/ownReceipt';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
-import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
@@ -58,6 +59,8 @@ import { assertErc20BalanceLive } from '../contracts/preflights';
 import { recoverHref } from '../lib/recoverPrefill';
 import { assetLabel } from '../lib/recoverAsset';
 import { DisownUntracked } from './DisownUntracked';
+import { FirstDepositProtectionOffer } from './ProtectionOffer';
+import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
 
 const NFT_APPROVAL_ABI = [
@@ -157,7 +160,6 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const { data: walletClient } = useWalletClient();
   const { write } = useDiamondWrite();
-  const termsBlocked = useTermsBlockNonExitWrites();
   const queryClient = useQueryClient();
   const protection = useProtectedAccount(account);
   const d = copy.depository;
@@ -268,6 +270,10 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   // A deposit is offered only once protection is read, so the card can say
   // whose the deposited asset becomes.
   const canDeposit = ready && protectionKnown && !retiredSelf;
+  // #4064: the protection read names the wallet's vault on the network this
+  // card writes to; none yet means the next deposit creates it, so it is the
+  // first deposit and carries the protection offer.
+  const firstDeposit = protectionKnown && protection.data?.vault === null;
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -300,10 +306,8 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
-    const verdict = termsBlocked();
-    if (verdict !== 'ok') {
-      throw new Error(verdict === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted);
-    }
+    // #4242 — no Terms check: PLT-071 never asks for the Terms on a
+    // deposit, and the write gate lists `depositToVault` as an exit.
     const diamond = walletChain.diamondAddress;
     // The deposit refuses a sanctioned wallet; screen it live BEFORE any
     // approval, so a refused deposit never leaves an allowance (or an
@@ -496,6 +500,11 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       {withdrawal.kind === 'queueFull' ? <p className="banner banner-warn">{d.queueFullNote}</p> : null}
       {withdrawal.kind === 'unread' && !protection.isLoading ? <p className="muted">{d.protectionUnknown}</p> : null}
       {protectionKnown && !escapeKnown ? <p className="muted">{d.escapeUnknown}</p> : null}
+      {/* #4064: the deposit that creates the vault carries the protection
+          offer, once protection is read as off. */}
+      {!managed && !retiredSelf && protectionKnown && offerProtectionAtDeposit({ isFirstDeposit: firstDeposit, protectionOn: protectedOn }) ? (
+        <FirstDepositProtectionOffer />
+      ) : null}
       <div className="cluster">
         {!managed ? (
           <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => run(deposit)}>

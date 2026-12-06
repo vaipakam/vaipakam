@@ -20,6 +20,7 @@ import { useModal } from 'connectkit';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
+import { getDeployment, isNotInstalled, PLATFORM_TOKEN_AND_TRANSPORT } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount } from '../data/protectedAccount';
 import { formatExactSpan, shortAddress } from '../lib/format';
@@ -31,7 +32,6 @@ import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiT
 import {
   DIAMOND_ABI_VIEM,
   useDiamondWrite,
-  useTermsBlockNonExitWrites,
 } from '../contracts/diamond';
 import { SimulationPreview } from '../components/SimulationPreview';
 import { AmountPrecisionHint } from '../components/AmountPrecisionHint';
@@ -100,7 +100,6 @@ export function Vpfi() {
           ? copy.vpfi.depositRetired(shortAddress(funding.controller))
           : null;
   const depositReady = funding.kind === 'open';
-  const termsBlocked = useTermsBlockNonExitWrites();
   const permit2 = usePermit2Signing();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -326,18 +325,9 @@ export function Vpfi() {
           }
         }
         if (!deposited) {
-          // #1961 review round 5 P2 — refuse BEFORE the approval, not
-          // after. `useDiamondWrite` would reject the deposit anyway,
-          // but only once this allowance had been mined and paid for,
-          // leaving the user with a standing approval and no deposit.
-          const termsVerdict = termsBlocked();
-          if (termsVerdict !== 'ok') {
-            throw new Error(
-              termsVerdict === 'unknown'
-                ? copy.errors.termsCheckUnavailable
-                : copy.errors.termsNotAccepted,
-            );
-          }
+          // #4242 — no Terms check before the approval: PLT-071 never asks
+          // for the Terms on a deposit, and the write gate lists both VPFI
+          // deposits as exits.
           await ensureAllowance({
             onPrompt: () => setPhase('approving'),
             publicClient,
@@ -497,7 +487,15 @@ export function Vpfi() {
   }, [vpfi.isLoading, isConnected]);
 
   // ---- Page states -------------------------------------------------
-  if (vpfi.isLoading) {
+  // #3824 — the chain's own "not installed" declaration, written by the
+  // deploy from the launch list and proved on the chain then (the daily
+  // launch check compares it again). It is a positive statement, so it may
+  // say "not installed" without waiting for the live read, and a failed read
+  // does not turn it into "couldn't check". A chain that shows the token
+  // anyway (a registered snapshot) still gets the full page: the chain wins.
+  const declaredNotInstalled = isNotInstalled(getDeployment(readChain.chainId), PLATFORM_TOKEN_AND_TRANSPORT);
+
+  if (vpfi.isLoading && !declaredNotInstalled) {
     return (
       <div>
         <h1 className="page-title">{copy.vpfi.title}</h1>
@@ -512,8 +510,9 @@ export function Vpfi() {
 
   if (!snapshot?.registered) {
     // Honesty rule: "not installed" only when the chain POSITIVELY said
-    // so; a failed read gets a couldn't-check state.
-    if (vpfi.isError) {
+    // so (its live read, or its proved declaration); a failed read with no
+    // declaration gets a couldn't-check state.
+    if (vpfi.isError && !declaredNotInstalled) {
       return (
         <div className="stack">
           <div>

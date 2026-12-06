@@ -62,6 +62,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
+  // The late fee a partial repayment after the due date pays on the
+  // principal it retires; a companion of PartialRepaid, so it never
+  // represents the transaction on its own.
+  PartialRepayLateFee: { label: 'Late fee on a partial repayment', category: 'loan-repay', priority: 20 },
   LoanSettled: { label: 'Loan settled', category: 'loan-close', priority: 85 },
   // Companion breakdown of a settle — low priority so it never
   // represents a tx that also emitted the real LoanSettled.
@@ -79,6 +83,15 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // carries no value leg (the figure is stated on the claim), and the same
   // LOW priority keeps it from ever representing the transaction.
   OwedAtInternalMatchRecorded: { label: 'Amount cleared by internal matching recorded', category: 'loan-close', priority: 8 },
+  // #3819 — a match closed a loan in the fallback with its collateral used
+  // up and part of the lender's due unpaid; the record above does not cover
+  // a fallback loan, so this states the shortfall. Book-keeping beside the
+  // match, at the same LOW priority, so it never represents the transaction.
+  FallbackShortfallAtInternalMatch: {
+    label: 'Amount left unpaid at internal match recorded',
+    category: 'loan-close',
+    priority: 8,
+  },
   BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
@@ -96,6 +109,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BorrowerFundsClaimed: { label: 'Collateral claimed', category: 'loan-close', priority: 92 },
   OffsetCompleted: { label: 'Loan offset', category: 'loan-close', priority: 80 },
   OffsetOfferCreated: { label: 'Offset offer created', category: 'offer', priority: 50 },
+  TakeoverOfferPosted: { label: 'Takeover offer posted', category: 'offer', priority: 50 },
   LoanSold: { label: 'Loan sold', category: 'loan-modify', priority: 80 },
   LoanSaleCompleted: { label: 'Loan sale completed', category: 'loan-modify', priority: 82 },
   LoanSaleOfferLinked: { label: 'Loan listed for sale', category: 'loan-modify', priority: 60 },
@@ -104,6 +118,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentLoanRolled: { label: 'Loan rolled over', category: 'loan-modify', priority: 75 },
   CollateralAdded: { label: 'Collateral added', category: 'collateral', priority: 75 },
   InternalMatchExecuted: { label: 'Loan matched internally', category: 'loan-open', priority: 82 },
+  // #4131 — one leg of that match: the debt it cleared, the matcher fee paid
+  // on top and, where the fee is below the rate, why. A companion of the row
+  // above, so it ranks low.
+  InternalMatchLegSettled: { label: 'Internal match part settled', category: 'loan-close', priority: 9 },
   // #2625 item 3 — the match found for a loan in liquidation, default or a
   // fallback claim was skipped because a leg delivered short; the loan went
   // on to its own close-out in the same transaction.
@@ -126,6 +144,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // the failed liquidation, a claim, a cure, a match).
   SwapToRepayIntentLotPulled: { label: 'Swap-to-repay collateral taken', category: 'loan-repay', priority: 12 },
   FallbackCustodyMoved: { label: 'Collateral custody updated', category: 'collateral', priority: 12 },
+  // #3865 — emitted beside LiquidationFallback at entry: below it, so the
+  // failed sale names the row.
+  FallbackEndScheduled: { label: 'Settlement date set after a failed sale', category: 'loan-default', priority: 11 },
+  FallbackFinishedInKind: { label: 'Settled in kind on its settlement date', category: 'loan-default', priority: 90 },
   // Periodic interest
   PeriodicInterestSettled: { label: 'Interest settled', category: 'loan-repay', priority: 50 },
   PeriodicInterestAutoLiquidated: { label: 'Auto-liquidated for interest', category: 'loan-default', priority: 85 },
@@ -166,6 +188,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InstantLoanOpened: { label: 'Loan started by an instant borrow', category: 'loan-open', priority: 60 },
   InstantSlotSet: { label: 'Instant market settings updated', category: 'offer', priority: 40 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
   ReadyTopUpRequested: { label: 'Ready balance top-up requested', category: 'other', priority: 40 },
@@ -225,23 +248,62 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // the companion of `LoanExtended` in the same transaction, so it rides
   // inside that row (below the default of 20) and states where the charge
   // came from.
-  LoanReserveFunded: { label: 'Loan reserve funded', category: 'loan-modify', priority: 40 },
-  LoanReserveWithdrawn: { label: 'Loan reserve withdrawn', category: 'loan-modify', priority: 40 },
+  // #3760 — lender cash-out: the advance and "Sell now". The booking from a
+  // loan payment and a skipped buyer ride inside their parent rows.
+  AdvanceTaken: { label: 'Advance taken', category: 'loan-modify', priority: 60 },
+  AdvanceRepaidByHolder: { label: 'Advance repaid', category: 'loan-modify', priority: 50 },
+  AdvancePaidFromPosition: { label: 'Advance repaid from a loan payment', category: 'loan-modify', priority: 15 },
+  AdvancePaidOut: { label: 'Advance paid out', category: 'loan-modify', priority: 40 },
+  AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
+  AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
+  AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
+  AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
+  AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
+  BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SaleInstructionSet: { label: 'Sale instruction set', category: 'other', priority: 40 },
+  SaleInstructionCleared: { label: 'Sale instruction cleared', category: 'other', priority: 40 },
+  AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },
+  SellNowFilled: { label: 'Position sold', category: 'loan-modify', priority: 75 },
+  SellNowSourceSkipped: { label: 'Buyer skipped', category: 'loan-modify', priority: 15 },
+  // #3808 — the reserve is the borrowing's (a group of one owner's loans
+  // sharing reserves and standing instructions), and membership moves are
+  // recorded as their own rows.
+  BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
+  BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
+  BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
+  BorrowingLoanAdded: { label: 'Loan added to a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingLoanDropped: { label: 'Loan left a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingLoanSeparated: { label: 'Loan separated from its borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingGatherQueued: { label: 'Loan scheduled to join a borrowing', category: 'loan-modify', priority: 40 },
+  BorrowingGatherCancelled: { label: 'Scheduled join to a borrowing cancelled', category: 'loan-modify', priority: 40 },
   ExtendChargeDrawn: { label: 'Extension charge paid', category: 'loan-modify', priority: 15 },
   // #3681 — the loan reserves' runs and the standing instructions; the
   // interest booking and extension fee ride inside their parent rows.
   InterestPaidFromReserve: { label: 'Interest paid from loan reserve', category: 'loan-repay', priority: 30 },
+  InterestPaidFromWallet: { label: 'Interest paid', category: 'loan-repay', priority: 30 },
   DueRepaymentRun: { label: 'Repaid from loan reserve', category: 'loan-repay', priority: 30 },
   CollateralTopUpRun: { label: 'Collateral topped up from loan reserve', category: 'collateral', priority: 30 },
   StandingInstructionsSet: { label: 'Standing instructions set', category: 'loan-modify', priority: 40 },
   StandingInstructionsCleared: { label: 'Standing instructions cleared', category: 'loan-modify', priority: 40 },
   StandingInstructionSkipped: { label: 'Standing instruction skipped', category: 'loan-modify', priority: 40 },
+  // #3752 — the exit instruction (sell and repay before liquidation). A run
+  // leads its transaction's row, over the swap-to-repay event it settles by.
+  ExitInstructionSet: { label: 'Exit instruction set', category: 'loan-modify', priority: 40 },
+  ExitInstructionChangeQueued: { label: 'Exit instruction change scheduled', category: 'loan-modify', priority: 40 },
+  ExitInstructionCleared: { label: 'Exit instruction cleared', category: 'loan-modify', priority: 40 },
+  ExitInstructionChangeApplied: { label: 'Scheduled exit instruction change now in force', category: 'loan-modify', priority: 40 },
+  ExitInstructionChangeCancelled: { label: 'Scheduled exit instruction change cancelled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeQueued: { label: 'Automatic extension limit raise scheduled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeApplied: { label: 'Scheduled automatic extension limit raise now in force', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeCancelled: { label: 'Scheduled automatic extension limit raise cancelled', category: 'loan-modify', priority: 40 },
+  ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
+  ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },
   InterestPaymentBooked: { label: 'Interest payment booked', category: 'loan-repay', priority: 15 },
   HolderWalletPaymentToVault: { label: 'Payment credited to vault', category: 'other', priority: 30 },
   // #3681 / #3682 / #3722 / #3246 — reserve legs, Auto-lend settings, fee
   // shares, invitations and recovery moves.
   RepaymentLegsFromReserve: { label: 'Repayment paid from loan reserve', category: 'loan-repay', priority: 15 },
-  InterestPaymentAttemptFailed: { label: 'Interest payment from reserve did not go through', category: 'loan-repay', priority: 20 },
+  StandingInstructionAttemptFailed: { label: 'Standing instruction did not go through', category: 'loan-repay', priority: 20 },
   IntentCalmCheckSet: { label: 'Auto-lend price check changed', category: 'loan-modify', priority: 40 },
   LenderIntentIntegratorNamed: { label: 'Auto-lend integrator named', category: 'loan-modify', priority: 40 },
   LenderIntentRateTermsSet: { label: 'Auto-lend rate link set', category: 'loan-modify', priority: 40 },
@@ -286,6 +348,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },
+  OfferEscrowReturned: { label: 'Offer escrow returned to the vault', category: 'offer', priority: 60 },
+  OfferRefundCollected: { label: 'Held offer refund collected', category: 'offer', priority: 60 },
+  OfferRefundHeld: { label: 'Offer refund held for the token holder', category: 'offer', priority: 60 },
+  OfferFullTariffConsentBy: { label: 'Full-tariff consent given on an offer', category: 'offer', priority: 12 },
   CollateralSaleProceedsSplit: { label: 'Sale proceeds split', category: 'loan-close', priority: 75 },
   ParallelSaleLockReleased: { label: 'Collateral sale listing released', category: 'offer', priority: 45 },
   ParallelSaleReleaseConsolidationDeferred: { label: 'Collateral move deferred', category: 'collateral', priority: 40 },
@@ -374,10 +440,12 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   VPFIDiscountConsentChanged: { label: 'VPFI fee discount setting updated', category: 'other', priority: 40 },
   NotificationFeeConsentSet: { label: 'Paid notification billing consent updated', category: 'other', priority: 40 },
   LenderIntentSet: { label: 'Standing lending intent set', category: 'offer', priority: 50 },
-  LenderIntentFunded: { label: 'Standing lending intent funded', category: 'offer', priority: 50 },
-  LenderIntentCapitalWithdrawn: { label: 'Capital withdrawn from a standing lending intent', category: 'offer', priority: 50 },
   LenderIntentCancelled: { label: 'Standing lending intent cancelled', category: 'offer', priority: 50 },
   LenderIntentPrioritySet: { label: 'Priority routing setting updated', category: 'offer', priority: 30 },
+  LendingBalanceAdded: { label: 'Added to Auto-lend balance', category: 'offer', priority: 50 },
+  LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
+  LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
+  SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
   PerkPurchased: { label: 'Perk bought with VPFI', category: 'other', priority: 60 },
   PerkCreditConsumed: { label: 'Perk credit used', category: 'other', priority: 12 },
   RewardEntryHorizonStamped: { label: 'Reward claim window started', category: 'other', priority: 30 },

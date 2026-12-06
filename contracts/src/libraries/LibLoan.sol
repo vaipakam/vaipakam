@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibTerms} from "./LibTerms.sol";
+import {LibAdvance} from "./LibAdvance.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
@@ -43,6 +44,11 @@ library LibLoan {
         // is not asked. So a closing network refuses every sale and takeover.
         LibTerms.requireMayOpen(newLender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // #3760 — the stored lender is the advance's custody for its whole
+        // life: no migration while the position is locked. Every route
+        // already refuses at its own entry; this holds it at the one place
+        // the stored lender changes hands.
+        LibAdvance.requireUnlocked(s, loanId);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         _requirePositionMayLeave(loan.lenderTokenId);
         // Both sale routes have moved the held balance into the buyer's vault
@@ -255,10 +261,7 @@ library LibLoan {
     ///      grace sales, internal matching, refinance and the offset CLOSE
     ///      positions rather than hand them over, so none needs an exemption.
     function _requirePositionMayLeave(uint256 tokenId) private view {
-        address holder = LibPositionNFT.ownerOf(tokenId);
-        if (LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held) {
-            revert LibProtectedAccount.PositionNftsLocked(holder);
-        }
+        LibProtectedAccount.requirePositionNotHeld(LibPositionNFT.ownerOf(tokenId));
     }
 
     /// @dev Replaces the borrower on an existing loan. Symmetric to

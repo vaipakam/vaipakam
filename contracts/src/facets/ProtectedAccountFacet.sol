@@ -8,6 +8,8 @@ import {VaultBeacon} from "../VaultBeacon.sol";
 import {LibProtectedAccount, IVaultProtectionRead} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT, IPositionNFTCore} from "../libraries/LibPositionNFT.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 
@@ -138,6 +140,14 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
             if (handover) LibProtectedAccount.cancelAllRows(account, address(this));
             else LibProtectedAccount.cancelRowsBeforeLock(account, c.lockCount, address(this));
             if (handover || a.cosignOffLockGen < c.lockCount) a.pendingCosignOffAt = 0;
+            // Borrowing A — what the owner's borrowings will act on is held
+            // too: every gather, every exit-instruction change and every
+            // raise of the renewal limits waiting a
+            // delay is cancelled, due or not (a lock ends any change that
+            // waited but did not apply). Bounded per owner. The index key is
+            // the account itself, which a replacement never changes.
+            LibBorrowing.cancelPendingGathers(s, account, address(this));
+            LibStandingInstructions.cancelExitChangesOnLock(s, account, address(this));
             changed = true;
         }
         if (handover) {
@@ -313,6 +323,14 @@ contract ProtectedAccountFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         1 under the payout delay (protected, holder-locked), 2 held.
     function positionExitOf(address account) external view returns (uint8) {
         return uint8(LibProtectedAccount.positionExitLocal(account));
+    }
+
+    /// @notice The lock generation of `account` (#3790 K2, #3900): the
+    ///         PositionNFT holder-lock epoch plus the protected vault's lock
+    ///         count. It rises on every lock of either kind and never falls,
+    ///         so a standing setting stamped with it ends at the next lock.
+    function lockGenerationOf(address account) external view returns (uint256) {
+        return LibProtectedAccount.lockGenerationLocal(account);
     }
 
     /// @notice The wallet that manages `account`: its vault's owner record.

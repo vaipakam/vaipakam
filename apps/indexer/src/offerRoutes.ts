@@ -37,6 +37,7 @@ import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { offerPositionFlows, type PositionFlowJson } from './positionFlowMoves';
 import { nearestOpposite } from './nearestOpposite';
+import { makerStandings, type MakerTermsJson } from './termsStanding';
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
@@ -133,22 +134,69 @@ export interface OfferRow {
   // NULL = not known; `undefined` = a database before 0085.
   vehicle_loan_id?: number | null;
   created_log_index?: number | null;
+  // 0117 (#3845) — the loan a takeover offer names; 0 = an ordinary offer.
+  // `undefined` = a database before 0117 (read as 0: no takeover offer can
+  // exist on a chain the old build indexed).
+  takeover_loan_id?: number;
   first_seen_block: number;
   first_seen_at: number;
   updated_at: number;
 }
 
-/** Map rows with their #3205 `positionFlow` verdicts (one batched read). */
+/** Statuses under which an offer is still on the book (fillable in principle). */
+const OPEN_OFFER_STATUSES = new Set(['active', 'active_unknown_expiry']);
+
+/**
+ * #3734 — the maker's Terms standing an open offer carries. A lender's sale
+ * listing of its own loan is `exempt`: it only ends the lister's position,
+ * so its maker's standing never marks it (design section 3.2). Every other
+ * open offer gives its maker a new position (a lending, borrowing or rental
+ * offer, an offer to buy a loan, an offset offer) and carries the maker's
+ * standing. `null` = not an open offer, so there is nothing to fill.
+ */
+async function offerMakerTerms(
+  env: Env,
+  chainId: number,
+  rows: readonly OfferRow[],
+): Promise<Map<number, MakerTermsJson | null>> {
+  const out = new Map<number, MakerTermsJson | null>();
+  const marked: OfferRow[] = [];
+  for (const r of rows) {
+    if (!OPEN_OFFER_STATUSES.has(r.status)) out.set(r.offer_id, null);
+    else if (r.is_sale_vehicle === 1) out.set(r.offer_id, { state: 'exempt' });
+    else marked.push(r);
+  }
+  if (marked.length === 0) return out;
+  const standings = await makerStandings(
+    env,
+    chainId,
+    marked.map((r) => r.creator),
+  );
+  for (const r of marked) {
+    out.set(r.offer_id, standings.get(r.creator.toLowerCase()) ?? { state: 'unknown' });
+  }
+  return out;
+}
+
+/** Map rows with their #3205 `positionFlow` verdicts and #3734 maker
+ *  standings (one batched read each). */
 async function toJsonRows(
   env: Env,
   chainId: number,
   rows: readonly OfferRow[],
 ): Promise<Record<string, unknown>[]> {
-  const flows = await offerPositionFlows(env, chainId, rows);
-  return rows.map((r) => toJson(r, flows.get(r.offer_id) ?? null));
+  const [flows, terms] = await Promise.all([
+    offerPositionFlows(env, chainId, rows),
+    offerMakerTerms(env, chainId, rows),
+  ]);
+  return rows.map((r) => toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null));
 }
 
-function toJson(row: OfferRow, positionFlow: PositionFlowJson | null): Record<string, unknown> {
+function toJson(
+  row: OfferRow,
+  positionFlow: PositionFlowJson | null,
+  makerTerms: MakerTermsJson | null,
+): Record<string, unknown> {
   return {
     chainId: row.chain_id,
     offerId: row.offer_id,
@@ -187,6 +235,9 @@ function toJson(row: OfferRow, positionFlow: PositionFlowJson | null): Record<st
     isOffsetVehicle: row.is_offset_vehicle === 1,
     // #2528 — null means UNKNOWN (not read yet), never "not a refinance".
     refinanceTargetLoanId: row.refinance_target_loan_id ?? null,
+    // #3845 — the loan this offer was posted to take over, or null for an
+    // ordinary offer. Only that loan's obligation handover can consume it.
+    takeoverLoanId: row.takeover_loan_id ? row.takeover_loan_id : null,
     // #3205 — for an offer bound to a loan position (a lender-sale vehicle,
     // an offset vehicle, a refinance request): its kind, side, loan and
     // whether that side's position NFT moved since the offer opened. A moved
@@ -194,6 +245,12 @@ function toJson(row: OfferRow, positionFlow: PositionFlowJson | null): Record<st
     // tell. `positionFlow: null` = bound to no position (or a refinance
     // target not read yet, which `refinanceTargetLoanId: null` states).
     positionFlow,
+    // #3734 — whether the maker is current on the Terms, as the indexer reads
+    // the on-chain record. `state: 'not-current'` = not fillable now, with
+    // the reason; `unknown` = the record cannot be read (treat as not
+    // fillable); `exempt` = a sale listing, never marked; `null` = not open.
+    // A hint for lists: the contract preview decides at fill time.
+    makerTerms,
     firstSeenBlock: row.first_seen_block,
     firstSeenAt: row.first_seen_at,
     updatedAt: row.updated_at,
@@ -274,6 +331,7 @@ export async function handleOffersStats(req: Request, env: Env): Promise<Respons
            COUNT(*) as n
          FROM offers
           WHERE chain_id = ? AND is_sale_vehicle = 0 AND is_offset_vehicle = 0
+            AND takeover_loan_id = 0
           GROUP BY 1`,
       )
         // Bind order follows the SQL text, not the clause order you'd say
@@ -501,7 +559,8 @@ export async function handleOffersMarkets(req: Request, env: Env): Promise<Respo
 /**
  * GET /offers/active?chainId=8453&limit=50&before=<offer_id>
  *     [&lendingAsset=0x..&collateralAsset=0x..&durationDays=30]
- *     [&excludeExpired=1&excludeSaleVehicles=1&excludeOffsetVehicles=1&excludeUnknownExpiry=1]
+ *     [&excludeExpired=1&excludeSaleVehicles=1&excludeOffsetVehicles=1&excludeUnknownExpiry=1
+ *      &excludeTakeoverOffers=1]
  * Returns the page of active offers. Newest-first.
  *
  * Rate Desk (#1129) — the optional market params scope the page to one
@@ -514,10 +573,11 @@ export async function handleOffersMarkets(req: Request, env: Env): Promise<Respo
  * lazily on-chain, so a lapsed offer's row can still read status='active');
  * `excludeSaleVehicles=1` drops lender-sale bookkeeping offers;
  * `excludeOffsetVehicles=1` drops Preclose Option-3 offset bookkeeping
- * offers (Codex #1134 round-5 P2) — all opt-in flags (round-3 convention),
+ * offers (Codex #1134 round-5 P2); `excludeTakeoverOffers=1` drops offers
+ * posted for one named loan's handover (#3845) — all opt-in flags (round-3 convention),
  * mirroring /loans/recent's excludeSaleVehicles, so existing consumers of
  * the unfiltered feed keep byte-identical behaviour. The desk's fallback
- * book passes all three so non-book rows can't eat its bounded page-walk
+ * book passes all of them so non-book rows can't eat its bounded page-walk
  * budget.
  */
 export async function handleOffersActive(req: Request, env: Env): Promise<Response> {
@@ -539,6 +599,8 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
   // `activeUnknownExpiry`; a caller who asks for a book of offers known to
   // be fillable leaves them out with this flag.
   const excludeUnknownExpiry = url.searchParams.get('excludeUnknownExpiry') === '1';
+  const excludeTakeoverOffers =
+    url.searchParams.get('excludeTakeoverOffers') === '1';
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;
   try {
@@ -573,6 +635,11 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
     }
     if (excludeUnknownExpiry) {
       conds.push('is_stub = 0');
+    }
+    if (excludeTakeoverOffers) {
+      // #3845 — an offer posted for one named loan's handover; never
+      // fillable from the book.
+      conds.push('takeover_loan_id = 0');
     }
     const stmt = env.DB.prepare(
       `SELECT * FROM offers

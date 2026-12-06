@@ -778,6 +778,21 @@
             "name": "chainId",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "advanceOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "advanceOwed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "claimSplitPending",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -914,11 +929,6 @@
             "name": "startTime",
             "type": "uint64",
             "internalType": "uint64"
-          },
-          {
-            "name": "interestPaidSinceLastPeriod",
-            "type": "uint128",
-            "internalType": "uint128"
           },
           {
             "name": "durationDays",
@@ -2007,6 +2017,17 @@
     "type": "error",
     "name": "InvalidWindow",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "LedgerReadFailed",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

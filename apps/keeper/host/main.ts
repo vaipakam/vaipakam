@@ -26,7 +26,11 @@
  * one that is running.
  */
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { discountPathPosture } from '../src/discountPath';
+import { describePostures, sourcePostures, type MarketDataSettings } from '../src/marketDataSources';
+import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
@@ -36,12 +40,32 @@ function log(line: string): void {
   console.log(line);
 }
 
+/**
+ * #3920 — the build this process runs, as the decision record's run rows name
+ * it: the commit in `SOURCE_COMMIT` beside the bundle, which the update script
+ * writes into each release and the unit already compares with the kit. A
+ * bundle run from anywhere else (a test, a local build) names itself unknown.
+ */
+function readBuild(): string {
+  try {
+    return readFileSync(fileURLToPath(new URL('SOURCE_COMMIT', import.meta.url)), 'utf8').trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
 function main(): void {
+  setKeeperBuild(readBuild());
+  log(`[keeper-host] build: ${keeperBuild()}`);
   const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
   if (refusedD1 !== null) log(`[keeper-host] ${refusedD1}; every tick will decline`);
   // #2633 — the discount path's arming, stated once from the parser the
   // passes use, so it is readable without waiting for a loan to reach it.
   log(`[keeper-host] discount path: ${discountPathPosture(env.DISCOUNT_PATH_CHAIN_IDS)}`);
+  // #4077 — the outside market-data sources, stated once from the rule every
+  // pass runs. On a mainnet keeper a source switched on without its plan's
+  // key is refused here by name, and again on every run; no pass reads it.
+  log(`[keeper-host] market-data sources: ${describePostures(sourcePostures(process.env as MarketDataSettings))}`);
   if (process.argv.includes('--check')) {
     log(
       `[keeper-host] check: build loads; database ${missingD1.length > 0 ? `not configured (${missingD1.join(', ')} unset)` : 'configured'}`,

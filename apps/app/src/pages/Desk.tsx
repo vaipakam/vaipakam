@@ -9,9 +9,16 @@
  * fills), and bottom tabs for Open orders (cancel + the first amend
  * UI, #193) and Positions (current-holder reads + HF badges).
  *
- * A market = (lendingAsset, collateralAsset, durationDays) — the
- * on-chain matcher requires EXACT duration equality, so depth exists
- * per tenor and the tenor chip is a first-class market selector.
+ * The trading ladder lists one (lendingAsset, collateralAsset,
+ * durationDays) market at a time: every offer carries its own loan
+ * length, and the tenor chip picks which one is listed. That is a listing
+ * choice, not the matcher's rule — the matcher pairs equal lengths, and
+ * also a shorter borrower term with a longer lender term when both sides
+ * accrue interest pro rata, and an Auto-lend slot fills any term up to its
+ * longest. The market view (#4147, `MarketView`) states the money waiting
+ * to lend by term RANGE, Auto-lend slots included, above the terminal; in
+ * Basic mode it is the simple read-only view, with the #4145 time-to-fill
+ * facts beside it.
  *
  * Phase 2 (#1130) adds the executed-rate chart (central panel on
  * desktop; behind the mobile Book|Chart toggle per the ratified
@@ -34,6 +41,10 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { MarketFreshnessNote } from '../components/MarketFreshnessNote';
 import { DeskHeader } from '../components/desk/DeskHeader';
 import { RateLadder } from '../components/desk/RateLadder';
+import { MarketView } from '../components/desk/MarketView';
+import { AssetDepthView } from '../components/desk/AssetDepthView';
+import { LenderWaitFacts } from '../components/LenderWaitFacts';
+import { useMode } from '../app/ModeContext';
 import { signedDepthOf } from '../data/signedDepth';
 import { indexerConfigured } from '../data/indexer';
 import { OrderTicket } from '../components/desk/OrderTicket';
@@ -62,6 +73,7 @@ type MobileView = 'book' | 'chart';
 
 export function Desk() {
   const { address, readChain } = useActiveChain();
+  const { isAdvanced } = useMode();
 
   const [pair, setPair] = useState<DeskPair | null>(null);
   const [days, setDays] = useState<number>(OFFER_DURATION_DEFAULT_DAYS);
@@ -202,6 +214,28 @@ export function Desk() {
                   ? copy.desk.signed.depthRebuilding
                   : copy.desk.signed.depthPartial}
         </p>
+      ) : null}
+
+      {/* #4147 — the money waiting to lend on the pair, by term range. */}
+      <MarketView
+        pair={pair}
+        decimals={lendingMeta.data?.decimals}
+        symbol={lendingMeta.data?.symbol}
+        simple={!isAdvanced}
+      />
+      {/* #4147 — the same lending asset across every pair on this network:
+          waiting to lend and already lent, each from its own source. */}
+      <AssetDepthView
+        lendingAsset={pair?.lendingAsset ?? null}
+        decimals={lendingMeta.data?.decimals}
+        symbol={lendingMeta.data?.symbol}
+      />
+      {!isAdvanced && pair !== null ? (
+        <LenderWaitFacts
+          chainId={readChain.chainId}
+          lendingAsset={pair.lendingAsset}
+          collateralAsset={pair.collateralAsset}
+        />
       ) : null}
 
       <div

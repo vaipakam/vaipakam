@@ -3,8 +3,10 @@
 pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -29,6 +31,12 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
+
+/// @notice The one executor read the executor setter needs: the Diamond the
+///         executor was initialized for.
+interface IListingExecutorBinding {
+    function vaipakamDiamond() external view returns (address);
+}
 
 /**
  * @title PrepayListingFacet
@@ -96,6 +104,10 @@ contract PrepayListingFacet is
 
     error NotExecutor(address caller, address expected);
     error ExecutorNotSet();
+    /// @notice Deploy step 4: `setCollateralListingExecutor` refuses an
+    ///         address that is zero, has no code, or is an executor bound
+    ///         to another Diamond.
+    error CollateralListingExecutorInvalid(address executor);
     error PrepayLoanNotActive(uint256 loanId, LibVaipakam.LoanStatus actual);
     /// @notice T-086 Round-8 (#358) §19.7d — the 3 new offer-keyed
     ///         callbacks revert this when called from anyone other
@@ -454,10 +466,24 @@ contract PrepayListingFacet is
         // round-2 `OfferConsumedBySale` gate in `_acceptOffer`
         // rejects the reentrant accept.
         s.offerConsumedBySale[uint256(offerId)] = true;
+        // #3744 — the sold collateral was the offer's escrow, and the escrow's
+        // rights follow the offer's token: the proceeds belong to its holder,
+        // as free balance in the holder's vault. The fill screened that holder
+        // ({assertOfferFillNotSanctioned}); a vault is never created for a
+        // flagged one, so a holder flagged since reverts the fill here.
+        address holder = LibOfferRefund.holder(offer);
+        if (holder != borrower) {
+            borrower = holder;
+            vaultAddr = LibFacet.getOrCreateVault(holder);
+        }
         // #2440 — the tracked balance and the event record what the vault
         // received.
         amount = LibDelivery.pushMeasured(principalAsset, vaultAddr, amount);
         LibVaipakam.recordVaultDeposit(borrower, principalAsset, amount);
+        // Free balance, as every holder payout is (the policy's holder
+        // classes credit the same ledger): it leaves only through the
+        // holder's own withdrawal.
+        LibDepositoryLedger.credit(borrower, principalAsset, 0, amount);
         emit OfferSaleProceedsCredited(offerId, borrower, principalAsset, amount);
     }
 
@@ -820,8 +846,12 @@ contract PrepayListingFacet is
         //    original seller — NOT a live recipient. Applying the registry bar would
         //    let a stale/original-seller marker revert a clean current holder's fill,
         //    so keep the fail-open screen on that vestigial party.
+        //  - #3744: in Scenario A the proceeds go to the holder of the offer's
+        //    token, so that holder is screened with the same fail-closed bar.
         if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] == 0) {
             LibVaipakam.assertRecipientNotBarred(borrowerWallet);
+            address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
+            if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
         } else {
             LibVaipakam._assertNotSanctioned(borrowerWallet);
         }
@@ -858,11 +888,29 @@ contract PrepayListingFacet is
     /// @dev    ADMIN_ROLE-gated. On mainnet this address resolves to
     ///         the governance multisig at deploy, rotated to the
     ///         timelock post-handover (per CLAUDE.md Cross-Chain
-    ///         Security Policy). Setting to `address(0)` disables the
-    ///         prepay-listing path entirely (next callback reverts
-    ///         `ExecutorNotSet`).
+    ///         Security Policy). The address must be a contract whose
+    ///         `vaipakamDiamond()` is this Diamond; zero and anything else
+    ///         revert `CollateralListingExecutorInvalid` (deploy step 4).
+    ///         That read guards against a wrong address; it authorizes
+    ///         nothing, since any contract can return it.
+    ///         `ExecutorNotSet` now only describes a Diamond the deploy
+    ///         never wired.
     function setCollateralListingExecutor(address executor) external {
         LibAccessControl.checkRole(LibAccessControl.ADMIN_ROLE, msg.sender);
+        // Deploy step 4: a sanity check against a wrong address, NOT an
+        // authorization (any contract can answer `vaipakamDiamond()`; the
+        // authority is ADMIN_ROLE above). Zero is refused too: the listing
+        // path is stopped by the global pause, or more narrowly by the
+        // executor's owner revoking its conduit (`removeApprovedConduit`),
+        // never by unsetting the executor.
+        if (executor.code.length == 0) revert CollateralListingExecutorInvalid(executor);
+        // A raw staticcall, so a short or missing return is refused by name
+        // instead of reverting in the decoder.
+        (bool ok, bytes memory ret) =
+            executor.staticcall(abi.encodeCall(IListingExecutorBinding.vaipakamDiamond, ()));
+        if (!ok || ret.length != 32 || abi.decode(ret, (address)) != address(this)) {
+            revert CollateralListingExecutorInvalid(executor);
+        }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address previous = s.collateralListingExecutor;
         s.collateralListingExecutor = executor;

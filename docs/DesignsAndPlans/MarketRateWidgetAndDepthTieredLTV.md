@@ -76,6 +76,15 @@ Implementation snapshot (branch `feat/market-rate-widget-and-tiered-ltv`):
   show the asset enabled as collateral (DeFiLlama `/lendBorrow` LTV above
   zero on an Aave v3 / Compound v3 pool; Morpho Blue no longer counts), and
   ② or ③ must back it; with ① disabled nothing reaches Tier 3.
+  **Superseded again (owner decision 2026-11-29, approved confidence-tier
+  rule):** the platform's own sale routes decide every tier, confirmed by
+  the chain's own measurement, for 24 hours per step (7 days for the top),
+  with no time counted across a gap over one run interval; outside data
+  (each source behind its own switch, #4077) only holds the top tier back
+  on a clear answer against the asset. The min-checks / window knobs and
+  `LIQ_TIER3_DISABLE_DEFI_LISTING` are retired; sends sit behind
+  `LIQUIDITY_TIER_ENABLED`; the evidence moved to the keeper-private
+  `keeper_tier_evidence` table. See `apps/keeper/src/tierEvidence.ts`.
   Cron-wired (`runLiquidityConfidence` in `apps/keeper/src/index.ts`),
   tsc clean; not deployed.
 - **Piece B follow-up (c) — `LibOfferMatch.previewMatch` AND
@@ -437,6 +446,8 @@ Governance owns only the **global** knobs (test sizes, slippage
 thresholds, per-tier LTVs, kill-switch). So the on-chain check has to
 *be* the tier authority. Good news: a useful one is cheap.
 
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
+
 **The metric: simulated-swap slippage.** Instead of `pool.liquidity()`
 (not a USD figure — see §3) or its `L × sqrtP × price` reconstruction
 (over-states correlated/stable pools by 2–4 orders of magnitude),
@@ -750,6 +761,8 @@ allowlist, both permissionless-compatible:
   (Lender-sale vehicles / both-legs-illiquid loans keep their existing
   LTV/HF skip.)
 
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
+
 ### 4.3 Proposed launch defaults (all governance globals)
 
 | Knob | Default | Meaning |
@@ -932,6 +945,8 @@ liquidator bot has been hardened for it.
     *Amended 2026-11-22: while off, a tier's cap still holds and the
     `HF ≥ 1.5` floor is added to it. Turning the caps off acts at once, and
     turning them on waits as a setting does (`RiskFiguresDesign.md` §4).*
+
+> **Superseded reading (#3880).** The per-asset pause is now bound by the rule in [`IncidentRunbook.md`](../ops/IncidentRunbook.md) §3.8, which replaces the reading above: it is used only when the asset's own code takes, freezes or blocks what vaults hold or breaks a close-out, or when the platform's own reading of the asset is shown wrong (and only while it is), and never for reputation or an issuer's conduct.
 
 ### 9.ii — the keeper liquidity-confidence relay, in detail
 

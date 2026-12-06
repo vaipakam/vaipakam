@@ -201,6 +201,7 @@ A step that needs no price is untouched (PLT-041).
 
 - **Refused as:** the price guard is missing, its unit is not the platform's, or the price
   version is not one it answers.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on a close-out that would otherwise take the
   route for an asset with no price, and on a read at a version below the floor.
 
@@ -411,11 +412,60 @@ The answer is a distrusted price, of the unconfirmed kind, and the step is refus
 It can be tried again with a reading. A preview says so before a party signs (PRC-014).
 A mute of the cross-check does not lift it. A muted cross-check's reading still confirms here:
 it shows the answer is not stale, and casts no vote.
-Only a removal under its announced wait lifts it (PRC-213).
+Only a removal under its announced wait lifts it (PRC-213), or, for a close-out alone, the
+silence wait of PRC-113.
 
 - **Refused as:** a fresh reading from the cross-check is needed for this asset.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with no reading, a reading that confirms, a
   muted cross-check whose reading confirms, and a removed one.
+
+### PRC-113 · rule
+
+**Who:** anyone, and a close-out: a liquidation, a default for time, and the split of a loan left
+in the fallback state.
+**When:** PRC-112 refuses for an asset, and no reading that counts exists.
+
+Anyone may announce that the cross-check is silent for the asset. The announcement is refused while
+a reading that counts exists. It records its time, and says so in an event. Once the cross-check
+silence wait [PRM-114] has passed since the announcement, and for as long again, a close-out may go
+ahead on the primary answer, where that answer is inside its own feed's update window and the cross-
+check has published nothing since the announcement. A reading that counts, brought after the
+announcement, ends it. One that confirms lets the step go ahead as usual; one that differs refuses
+(PRC-111). After the second wait the announcement has lapsed, and is made again. No other step goes
+ahead on it: a new loan and a withdrawal stay refused.
+
+- **Tests owed:** the defaults for a rule, with an announcement refused while a reading counts,
+  a close-out an instant before and after the wait and after twice the wait, a reading after the
+  announcement that confirms and one that differs, a primary answer outside its window, the
+  source's last stale reading brought again after the announcement, and a new loan after the wait.
+
+### PRC-114 · never
+
+**Who:** any step that needs a price.
+**When:** a cross-check reading counts and differs from the primary answer (PRC-111).
+
+No passing of time lifts the refusal.
+It ends only when the reading no longer counts, or by a removal under its announced wait
+(PRC-213). A mute does not end it (PRC-122).
+Anyone may record that a close-out is held this way; an event says so, and another says when it
+ends.
+
+- **Against:** PRC-T06.
+- **Watch:** no step goes ahead on a primary answer while a reading that counts differs from it.
+- **Tests owed:** the defaults for a never, with a differing reading kept fresh past the silence
+  wait, an announcement made while it counts, a mute while it differs, and the two events.
+
+### PRC-115 · rule
+
+**Who:** the price guard.
+**When:** the cross-check silence wait of PRC-113 is counted on a network that has a sequencer.
+
+Time the network's sequencer is down does not count toward the wait, nor toward the second wait
+after it.
+
+- **Tests owed:** the defaults for a rule, with an outage inside the wait, one inside the second
+  wait, and a network with no sequencer.
 
 ## 2.4 Secondary sources
 
@@ -523,11 +573,30 @@ While the sequencer is down, and for the recovery window [PRM-034] after it is b
 the guard vouches for no price.
 Every asset with a primary source then reads as a distrusted price (PRC-012).
 A network that reports no such state is unaffected (PLT-091).
-A failed read of the sequencer's state is no information, and the read goes on without it.
-No outage is then known to a loan's deadlines either, so no end of grace moves (PLT-090).
+A state that cannot be read, on a network meant to report one, is treated as down. Prices read
+as distrusted, and the time counts as an outage for a loan's deadlines (PRC-136, PLT-090).
 
 - **Tests owed:** the defaults for a rule, with a read one second inside and one second after
-  the recovery window, and a failed read of the state.
+  the recovery window, a failed read of the state on a network that reports one and on one that
+  does not, and a price read during the failure.
+
+### PRC-136 · rule
+
+**Who:** anyone.
+**When:** the sequencer's state stops being readable or up, or is readable and up again.
+
+Anyone may record the start of an episode, and the first good read after it. A record is made
+only when the guard's own read at that block shows it, at the full read budget (PRC-040): a read
+starved of its budget fails the step and records nothing. A start is recorded only while no
+episode is open.
+A step that defaults, liquidates or settles periodic interest records the recovery itself when
+its own read is good and an episode is open. The recovery window runs from that record.
+Each record is published with its reason, state unreadable or sequencer down, and gives the
+caller nothing (KOP owed: the keeper pass that records sequencer episodes).
+
+- **Tests owed:** the defaults for a rule, with a start recorded by a stranger, a caller that
+  starves the read, a second start tried while an episode is open, a recovery recorded by each
+  of the three steps and by a stranger, a failure live and not yet recorded, and each reason.
 
 ## 2.7 How an asset is named to a source
 
@@ -653,6 +722,7 @@ Every safeguard of the rate leans toward a lower value. That protects a lender w
 is collateral, and would do the opposite where it is the debt.
 
 - **Refused as:** a token priced by an exchange rate cannot be lent.
+- **Refused for:** lender; borrower; owner.
 - **Tests owed:** the defaults for a refusal, on an offer, on a loan and on a standing
   instruction to lend.
 
@@ -710,7 +780,7 @@ Every setting of the guard that affects a price is changed by one route.
 The owner proposes it, it waits the guard's delay [PRM-039], and anyone carries it out once
 it is due. A keeper pass does
 (KOP owed: the keeper pass that carries out due changes of the guard and its register).
-The owner or the guardian may cancel a change until it is carried out.
+The owner or the guard's guardian may cancel a change until it is carried out.
 One change may wait for each setting, and each waits the delay in force when it was proposed.
 Each proposal, cancel and change is published.
 The platform has no way to propose or change a setting (PRC-002).
@@ -780,8 +850,8 @@ The confirmation of a rate's fall is not a step that acts at once (PRC-202).
 
 A removal is not a stop. It drops the source's refusals and its confirmations (PRC-122), and
 lifts the need for a reading (PRC-112).
-It waits its own time [PRM-040], and the owner or the guardian may cancel it until it is
-carried out.
+It waits its own time [PRM-040], and the owner or the guard's guardian may cancel it until
+it is carried out.
 It reaches every price version and every open loan on the network at once.
 Its proposal is told to both parties of every open loan, with what the loan's price rests on
 after it, as a retirement is (PRC-262).
@@ -882,21 +952,21 @@ needs no price: a repayment in full, which cures, and an early close the borrowe
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| Counted | Mute | The guardian | PRC-210, PRC-211 | Muted |
-| Counted, removal waiting | Mute | The guardian | PRC-210, PRC-213 | Muted, removal waiting |
+| Counted | Mute | The guard's guardian | PRC-210, PRC-211 | Muted |
+| Counted, removal waiting | Mute | The guard's guardian | PRC-210, PRC-213 | Muted, removal waiting |
 | Muted | Propose a restoring | The guard's owner | PRC-210 | Muted, restoring |
 | Removed | Propose a restoring | The guard's owner | PRC-213 | Removed, restoring |
 | Muted, restoring | Carry out the restoring, after the guard's delay | Anyone | PRC-201, PRC-210 | Counted |
 | Removed, restoring | Carry out the restoring, after the guard's delay | Anyone | PRC-201, PRC-213 | Counted |
-| Muted, restoring | Mute again | The guardian | PRC-210 | Muted |
-| Muted, restoring | Cancel the restoring | The guard's owner or the guardian | PRC-201, PRC-210 | Muted |
-| Removed, restoring | Cancel the restoring | The guard's owner or the guardian | PRC-201, PRC-213 | Removed |
+| Muted, restoring | Mute again | The guard's guardian | PRC-210 | Muted |
+| Muted, restoring | Cancel the restoring | The guard's owner or its guardian | PRC-201, PRC-210 | Muted |
+| Removed, restoring | Cancel the restoring | The guard's owner or its guardian | PRC-201, PRC-213 | Removed |
 | Counted | Propose a removal | The guard's owner | PRC-213 | Counted, removal waiting |
 | Muted | Propose a removal | The guard's owner | PRC-210, PRC-213 | Muted, removal waiting |
 | Counted, removal waiting | Carry out the removal, after its wait | Anyone | PRC-213 | Removed |
 | Muted, removal waiting | Carry out the removal, after its wait | Anyone | PRC-210, PRC-213 | Removed |
-| Counted, removal waiting | Cancel the removal | The guard's owner or the guardian | PRC-213 | Counted |
-| Muted, removal waiting | Cancel the removal | The guard's owner or the guardian | PRC-210, PRC-213 | Muted |
+| Counted, removal waiting | Cancel the removal | The guard's owner or its guardian | PRC-213 | Counted |
+| Muted, removal waiting | Cancel the removal | The guard's owner or its guardian | PRC-210, PRC-213 | Muted |
 
 **Refusals out of state:**
 
@@ -906,10 +976,10 @@ needs no price: a repayment in full, which cures, and an early close the borrowe
 | Propose a restoring | A source the price version did not name is never restored for it, PRC-210, PRC-231 |
 | Carry out the restoring, after the guard's delay | Before the delay has passed, PRC-201, PRC-202 |
 | Mute again | With no restoring waiting it changes nothing, PRC-210 |
-| Cancel the restoring | With nothing waiting, or by anyone but the owner or the guardian, PRC-201 |
+| Cancel the restoring | With nothing waiting, or by anyone but the guard's owner or its guardian, PRC-201 |
 | Propose a removal | A source that is removed, or has a removal waiting, PRC-213 |
 | Carry out the removal, after its wait | Before its wait has passed, PRC-202, PRC-213 |
-| Cancel the removal | With nothing waiting, or by anyone but the owner or the guardian, PRC-213 |
+| Cancel the removal | With nothing waiting, or by anyone but the guard's owner or its guardian, PRC-213 |
 
 **Dimensions:**
 
@@ -945,7 +1015,7 @@ Each proposal is published when it is made, and anyone can list the entries in f
 Anyone carries out a change that is due.
 What is carried out is exactly what waited: whoever carries it out chooses nothing in it.
 A proposer's entries are held to its categories again then (PRC-220).
-The guardian may refuse it until it is carried out.
+The register's guardian may refuse it until it is carried out.
 Each refusal and each change carried out is published.
 A change makes a new price version (PRC-230). An open loan keeps its own (PRC-231), so a change
 of the register reaches an open loan only through a retirement (PRC-260), a fresh agreement of
@@ -1002,6 +1072,7 @@ An entry refused when it takes effect stays waiting, and can be carried out agai
 The band is wide. It catches an entry wrong by a decimal place, not a feed that differs a little.
 
 - **Refused as:** the entry's implied price is outside the band of a named reference.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with an entry one decimal place out at the
   proposal and at the taking effect, against each reference alone and against two that differ,
   an entry that a second asset's route uses, and one refused at the taking effect and then
@@ -1119,6 +1190,8 @@ An alert fires when a guard is one below the most
 
 - **Refused as:** the guard has its most unretired price versions, or the last place is the
   owner's.
+- **Refused for:** guard-owner; guard-guardian; register-owner; register-proposer;
+  register-guardian; stranger.
 - **Tests owed:** the defaults for a refusal, with a change at two below the most, a stranger
   and the owner at one below, a change at the most, and one after a retirement.
 
@@ -1172,7 +1245,7 @@ The daily check reports a pinned version and the places the guard has left (PRC-
 | Not made | A change is carried out that makes it | Anyone, and the owner alone for the last place | PRC-201, PRC-223, PRC-230, PRC-235 | Current |
 | Current | A newer version is made | Anyone, and the owner alone for the last place | PRC-230, PRC-235 | Older |
 | Older | Propose a retirement that takes it | Governance | PRC-260, PRC-261 | Older, retirement waiting |
-| Older, retirement waiting | Cancel the retirement | Governance or the guardian | PRC-260 | Older |
+| Older, retirement waiting | Cancel the retirement | Governance or the pauser | PRC-260 | Older |
 | Older, retirement waiting | Carry out the retirement, after its notice | Anyone | PRC-260, PRC-270, PRC-271, PRC-274 | Retired, still answered |
 | Retired, still answered | The floor's moment comes | Nobody: the clock | PRC-233, PRC-271 | Refused |
 | Current | The guard is replaced | Anyone, by the step | PRC-300, PRC-326 | On a replaced guard |
@@ -1187,7 +1260,7 @@ The daily check reports a pinned version and the places the guard has left (PRC-
 | A change is carried out that makes it | At the most unretired versions, or at the last place by anyone but the owner, PRC-235 |
 | A newer version is made | At the most unretired versions, or at the last place by anyone but the owner, PRC-235 |
 | Propose a retirement that takes it | The current version, or a named replacement that is retired or not newer, PRC-261 |
-| Cancel the retirement | With no retirement waiting, or by anyone but governance or the guardian, PRC-260 |
+| Cancel the retirement | With no retirement waiting, or by anyone but governance or the pauser, PRC-260 |
 | Carry out the retirement, after its notice | Before the notice ends, PRC-260. Versions that do not agree, PRC-270. Inside a replacement's settling time, or before an earlier floor has taken effect, PRC-274 |
 | The floor's moment comes | No step raises a floor but the retirement that names it, PRC-234 |
 | The guard is replaced | While a retirement's floor has not taken effect, PRC-313 |
@@ -1314,7 +1387,7 @@ An asset the loan holds as unpriced keeps its terms when a later version adds a 
 **When:** a part of a set can no longer work, or a fault needs a source replaced.
 
 Governance may propose to retire one part: a price version, a route part or a marketplace part.
-The proposal waits at least the retirement's notice [PRM-041]. Governance or the guardian may
+The proposal waits at least the retirement's notice [PRM-041]. Governance or the pauser may
 cancel it until it is carried out.
 Anyone carries it out once it is due
 (KOP owed: the keeper pass that carries out a retirement).
@@ -1340,6 +1413,7 @@ loan lands on what its parties were told (PRC-263).
 A retirement of a price version lapses when its guard is replaced (PRC-300).
 
 - **Refused as:** the part is current, or the named replacement is retired or not newer.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a newer value made during the notice, a
   replacement that is not the current value, and the guard replaced during the notice.
 
@@ -1490,6 +1564,7 @@ A pause of the platform does not refuse it: a source that has died is a likely r
 retirement.
 
 - **Refused as:** another change of the guard is still settling.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the two cases, and in a pause.
 
 ## 3.8 The consent of both parties
@@ -1521,6 +1596,7 @@ An asset the loan holds as unpriced stays on its route on any set (PRC-018).
 
 - **Refused as:** the set is not current, the loan cannot be moved in its state, or an asset
   would lose its source.
+- **Refused for:** lender; borrower.
 - **Tests owed:** the defaults for a refusal, in each of the three cases, on a move by consent
   and on an extension, and a move onto a set that prices an asset the loan holds as unpriced.
 
@@ -1588,7 +1664,7 @@ Only the platform may carry out a waiting change of it, and only inside the step
 The record reads nothing from a guard that is only proposed, and knows nothing of units.
 
 - **Tests owed:** the defaults for a rule, with a waiting change carried out by its owner, by
-  the guardian and by a stranger.
+  the pauser and by a stranger.
 
 ### PRC-302 · rule
 
@@ -1659,18 +1735,19 @@ its delay can be set below the least the guard's delay may be [PRM-039];
 or it does not answer the read a vault already makes (VLT-245).
 
 - **Refused as:** the proposed guard cannot be the platform's, with the ground.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on each of the seven grounds, at the proposal and
   at the apply.
 
 ### PRC-312 · rule
 
-**Who:** governance, and the guardian.
+**Who:** governance, and the pauser.
 **When:** a replacement waits.
 
 A replacement that keeps the unit waits the wait of a replacement [PRM-049]. A change of unit
 waits at least the unit change wait [PRM-050].
 Neither is shorter than the guard's delay [PRM-039] or the vault code wait [PRM-002].
-Governance or the guardian may cancel either half until it is applied. Cancelling one cancels
+Governance or the pauser may cancel either half until it is applied. Cancelling one cancels
 the replacement and clears every check made for it.
 After its latest time the replacement lapses. The step refuses it, and its half on the record
 that names the guard in force is cancelled before a new proposal is made.
@@ -1693,6 +1770,7 @@ settling time (PRC-274). So no step reads one guard at more than two versions.
 
 - **Refused as:** the waiting guard is not the one proposed, its time has not come, or a
   retirement's floor has not taken effect.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with the waiting guard swapped one second before
   the earliest time, and an apply one second before a retirement's floor takes effect.
 
@@ -1743,6 +1821,7 @@ A first use of an asset as unpriced brings nothing into use, and no replacement 
 With no loan to name a version, the old guard is read at its newest (PRC-020).
 
 - **Refused as:** the asset cannot come into use while the replacement waits.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with an asset only the old guard prices, an
   asset already in use when the proposed guard cannot be read, and a first loan on an asset
   with no source on either guard.
@@ -1826,6 +1905,7 @@ On a checked proposal, the old guard has a source for an asset in use and cannot
 at that moment, and the proposal did not name the asset exempt.
 
 - **Refused as:** an asset in use is not vouched for, with the asset and the guard.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each case, during an outage of the sequencer,
   and with an asset named exempt.
 
@@ -1937,8 +2017,8 @@ nothing, and a source that has died is a likely reason for both.
 | --- | --- | --- | --- | --- |
 | Not proposed | Propose | Governance | PRC-310, PRC-311 | Waiting |
 | Waiting | The earliest time comes | Nobody: the clock | PRC-312 | Open to check |
-| Waiting | Cancel either half | Governance or the guardian | PRC-312 | Cancelled |
-| Open to check | Cancel either half | Governance or the guardian | PRC-312, PRC-329 | Cancelled |
+| Waiting | Cancel either half | Governance or the pauser | PRC-312 | Cancelled |
+| Open to check | Cancel either half | Governance or the pauser | PRC-312, PRC-329 | Cancelled |
 | Open to check | Run a page of the check | Anyone | PRC-321 | Open to check |
 | Open to check | Apply, by the final call | Anyone | PRC-300, PRC-313, PRC-322, PRC-323, PRC-325, PRC-326, PRC-330 | Applied, settling |
 | Open to check | The latest time passes | Nobody: the clock | PRC-312 | Lapsed |
@@ -1950,7 +2030,7 @@ nothing, and a source that has died is a likely reason for both.
 | --- | --- |
 | Propose | While another replacement waits, PRC-310. A guard that cannot be the platform's, PRC-311 |
 | The earliest time comes | Nothing shortens the wait, PRC-303, PRC-312 |
-| Cancel either half | After the apply, or by anyone but governance or the guardian, PRC-312 |
+| Cancel either half | After the apply, or by anyone but governance or the pauser, PRC-312 |
 | Run a page of the check | Before the earliest time, PRC-313 |
 | Apply, by the final call | Outside its times, another guard than the one proposed, or before a retirement's floor has taken effect, PRC-313. An asset not vouched for, PRC-323. A rate outside its drift, PRC-325. A vault code that is not ready, PRC-330 |
 | The latest time passes | A replacement that was applied does not lapse, PRC-312 |
@@ -1979,6 +2059,7 @@ If that change was cancelled alone, the step is refused until a new one has wait
 replacement lapses.
 
 - **Refused as:** the vault code is not ready for the new guard.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with no change waiting, a change that has not
   waited, and a live version left that names another guard.
 
@@ -2031,6 +2112,7 @@ check at par.
 
 - **Refused as:** the two guards' readings of the pair are too far apart, or the old guard
   cannot vouch, while the replacement settles.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on each of the five steps, in each of the two
   cases.
 
@@ -2220,6 +2302,7 @@ answer time.
 
 - **Refused as:** the guard answers, the source has answered since the record, the record is
   of this block, or a read ran out of its budget.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the four cases, with an answer between
   the record and the confirmation that cleared nothing, and a source with no answer time with
   and without the keeper's pass between.
@@ -2298,12 +2381,12 @@ wrongly is the exemption (PRC-324), and for one that is silent this path.
 
 ### PRC-362 · rule
 
-**Who:** governance.
+**Who:** governance, and the pauser.
 **When:** a rate was applied unchecked.
 
 Governance may correct it: the same unit, the same guard, a new rate, the full unit change
-wait [PRM-050], published as a change is.
-A rate that was checked is never corrected.
+wait [PRM-050], published as a change is. A rate that was checked is never corrected.
+Governance or the pauser may cancel a correction until it is carried out.
 A rate may be corrected more than once, each time with the full wait. The rate as corrected
 stays inside the range one change may have, so a run of corrections cannot rescale the
 thresholds.
@@ -2311,7 +2394,8 @@ A correction is not a change of unit, and lies outside the cool-down (PRC-412). 
 the reward weights is stated with the unit (PRC-422, PRC-423).
 
 - **Tests owed:** the defaults for a rule, with a correction of a checked rate tried, two
-  corrections one after the other, and a corrected rate outside the range.
+  corrections one after the other, a corrected rate outside the range, and a cancel of a
+  waiting correction by each of the two.
 
 ## Outcome under each condition of the platform (section 4)
 
@@ -2480,6 +2564,7 @@ The scale's range is wider than one rate's, so a few changes between units of ve
 size do not end a deployment's ability to change.
 
 - **Refused as:** the rate or the scale is outside its range.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a rate just inside and just outside each
   end of the range, and a scale carried past its range by a second change.
 
@@ -2546,10 +2631,10 @@ The measure of concentration compares against the same figure in the unit
 | Not proposed | Propose | Governance | PRC-410, PRC-411, PRC-412 | Waiting |
 | Waiting | Apply, with the rate checked | Anyone | PRC-325, PRC-410 | Applied, rate checked |
 | Waiting | Apply, with a rate nothing can check | Anyone | PRC-360, PRC-410 | Applied, rate unchecked |
-| Waiting | Cancel, or the latest time passes | Governance or the guardian, or the clock | PRC-312 | Cancelled or lapsed |
+| Waiting | Cancel, or the latest time passes | Governance or the pauser, or the clock | PRC-312 | Cancelled or lapsed |
 | Applied, rate unchecked | Propose a correction | Governance | PRC-362, PRC-411 | Applied, a correction waiting |
 | Applied, a correction waiting | Carry out the correction, after the full wait | Governance | PRC-362, PRC-422, PRC-430 | Applied, rate unchecked |
-| Applied, a correction waiting | Cancel the correction | Governance or the guardian | PRC-362 | Applied, rate unchecked |
+| Applied, a correction waiting | Cancel the correction | Governance or the pauser | PRC-362 | Applied, rate unchecked |
 
 **Refusals out of state:**
 
@@ -2561,7 +2646,7 @@ The measure of concentration compares against the same figure in the unit
 | Cancel, or the latest time passes | After the apply, PRC-312 |
 | Propose a correction | A rate that was checked, PRC-362. A rate outside the range, PRC-411 |
 | Carry out the correction, after the full wait | Before the full wait, PRC-362 |
-| Cancel the correction | With no correction waiting, PRC-362 |
+| Cancel the correction | With no correction waiting, or by anyone but governance or the pauser, PRC-362 |
 
 **Dimensions:**
 
@@ -3040,38 +3125,40 @@ risk figures
 
 ### PRC-521 · rule
 
-**Who:** the keeper, and governance.
+**Who:** anyone, and governance.
 **When:** an asset's confidence tier is kept.
 
-Each asset has a confidence tier, kept on the chain by the keeper from checks of real sale routes.
-It starts at none for every asset: a new asset has no credit.
-A step up is first recorded as waiting. It is held only after renewals have confirmed that step's
-depth, with no gap, for the time at depth [PRM-064]. Steps come one at a time.
-The keeper lowers a tier at once, by any number of steps, and the way back is earned again.
-Governance may lower a tier at once too, and its lowering stands until it is lifted (PRC-543).
-Governance may change the keeper
-(KOP owed: the keeper pass that keeps the confidence tier).
+Each asset has a confidence tier, kept on the chain and earned from readings (PRC-544). It starts
+at none for every asset: a new asset has no credit.
+A step up is held only when ended hours whose verdict cleared that step's size (PRC-545) add up
+to the time at depth of the step [PRM-064, PRM-101], all inside twice that time, and all after
+the step below became held. Steps come one at a time, and anyone may call a step that is due.
+A step is lost only by a confirmed failure (PRC-546), by silence (PRC-527) or by a lowering of
+governance, which stands until it is lifted (PRC-543). The way back is earned again.
+No keeper raises or lowers a confidence tier (PRC-528).
 
-- **Tests owed:** the defaults for a rule, with a step held one second before and after the time
-  at depth, two steps tried at once, a step down by the keeper and by governance, and a step up
-  tried straight after each lowering.
+- **Tests owed:** the defaults for a rule, with a step called one hour before the time at depth
+  and at it, clearing hours spread one hour wider than twice the time, hours counted before the
+  step below was held, the hour still running counted, two steps tried at once, a step called by
+  a stranger, and a step up tried straight after each kind of loss.
 
 ### PRC-522 · rule
 
 **Who:** any step that uses a tier.
 **When:** it reads an asset's tier.
 
-The effective tier is the lower of the measured tier and the confidence tier as it reads then
-(PRC-527).
+The effective tier is the lowest of the measured tier, the confidence tier as it reads then
+(PRC-527, PRC-546), and any hold in force (PRC-547).
 These read the effective tier: the cap on a new loan, the line and the discount of a liquidation,
 the floor of a forced sale, the graded response to concentration, and the class of assets an
 account admits.
 The exposure limit reads the measured and the proven tier instead (PRC-540, PRC-542).
-With the keeper down for longer than the confidence age, every asset reads with no tier. An asset
-stays liquid by PRC-500, which asks nothing of the keeper.
+With no reading for longer than the confidence age, an asset reads with no tier. It stays liquid
+by PRC-500, which asks nothing of anyone.
 
-- **Tests owed:** the defaults for a rule, with each tier lower than the other in turn, and the
-  keeper stopped for longer than the confidence age and for longer than the time at depth.
+- **Tests owed:** the defaults for a rule, with each of the three lower than the other two in
+  turn, and no reading recorded for longer than the confidence age and for longer than the time
+  at depth.
 
 ### PRC-523 · never
 
@@ -3080,8 +3167,9 @@ stays liquid by PRC-500, which asks nothing of the keeper.
 
 Nothing raises an asset's effective tier above its measured tier: no list of assets, no step of
 governance, no keeper and no figure that a caller sends.
-A step on a named asset either takes away, as its pause (PLT-050) and a lower confidence tier do,
-or records what the asset earned by the one rule every asset is held to (PRC-528).
+A step on a named asset either takes away, as its pause (PLT-050), a hold (PRC-547) and a
+lowering (PRC-543) do, or records what the asset earned by the one rule every asset is held to
+(PRC-544).
 
 - **Against:** PRC-T23.
 - **Watch:** every tier a loan recorded at its opening was at or below the asset's measured tier
@@ -3091,24 +3179,25 @@ or records what the asset earned by the one rule every asset is held to (PRC-528
 
 ### PRC-524 · never
 
-**Who:** the keeper, and anyone.
+**Who:** anyone.
 **When:** an asset's confidence tier would rise, or is read.
 
 No asset has credit it did not earn.
 A new asset never starts with a tier.
-No step up is held before renewals have confirmed that step's depth for the whole time at depth.
-Depth that left in between, or a renewal missed for longer than the confidence age, starts the
-time again.
-No confidence tier reads above none once its last renewal is older than the confidence age, and
+No step is held before ended hours with a clearing verdict add up to its time at depth, counted
+only after the step below was held. The hour still running never counts.
+No reading, no recorder and no figure that a caller sends raises a tier except through that
+count.
+No confidence tier reads above none once its last reading is older than the confidence age, and
 none reads above the measured tier at any moment (PRC-527).
 
-- **Against:** PRC-T22, PRC-T28, PRC-T29.
-- **Watch:** every step up follows renewals with no gap across the whole time at depth, and no
-  loan recorded a tier above the measured tier or one whose last renewal was older than the
-  confidence age.
-- **Tests owed:** the defaults for a never, with depth held for one second less than the time,
-  depth that left and came back, a renewal missed while a step waits, a new asset's first loan,
-  and a tier read one second after its age.
+- **Against:** PRC-T22, PRC-T28, PRC-T29, PRC-T43.
+- **Watch:** every step up followed ended hours with a clearing verdict that add up to its time
+  at depth, inside twice that time, and no loan recorded a tier above the measured tier or one
+  whose last reading was older than the confidence age.
+- **Tests owed:** the defaults for a never, with clearing hours one hour short of the time, depth
+  that left and came back, depth present for one hour in each day, a new asset's first loan, a
+  step called in the hour that completes the count, and a tier read one second after its age.
 
 ### PRC-525 · rule
 
@@ -3136,104 +3225,208 @@ That is judged figure by figure, whatever the order of the tiers: the lowest cap
 the widest floor of a forced sale, the smallest size for the graded response to concentration.
 They are terms a loan can open on, and they are stated with the risk figures
 (PRC-615).
-Such an asset is liquid only by the floor test, which is measured live and asks nothing of the
-keeper (PRC-500). A keeper's silence takes credit away, and never adds any.
+Such an asset is liquid only by the floor test, which is measured live and asks nothing of
+anyone (PRC-500). Silence takes credit away, and never adds any.
 
 - **Against:** PRC-T28, PRC-T29.
 - **Watch:** no loan on an asset with no tier recorded a figure better than the most conservative
   tier's.
 - **Tests owed:** the defaults for a never, with a new asset and an asset whose tier reads as
   none, each set against every figure a tier gives with the tiers listed in each order, a loan
-  opened on each, and the keeper stopped while the floor test passes and while it fails.
+  opened on each, and no reading recorded while the floor test passes and while it fails.
 
 ### PRC-527 · rule
 
 **Who:** any step that reads a confidence tier.
-**When:** the tier's last renewal is older than the confidence age.
+**When:** the asset's last reading is older than the confidence age.
 
-A held tier whose last renewal is older than the confidence age [PRM-065] is lapsed, and reads as
-none.
-The confidence tier may carry what the depth on the chain cannot show, so a tier nobody has
-renewed is not relied on.
-A lapse is not a step down. A renewal restores the step at once, with no new wait, while the last
-renewal is no older than the time at depth [PRM-064].
-After that the step is lost, and the asset starts again from none (PRC-521).
-No step up is recorded as waiting while a tier is lapsed.
+A held step whose last reading is older than the confidence age [PRM-065] is lapsed, and reads
+as none: a tier nobody has read is not relied on.
+A lapse is not a loss. Clearing verdicts in as many ended hours in a row as a loss needs
+[PRM-104], with no empty hour among them, restore the step with no new wait, while the silence
+has lasted no longer than the time at depth of the first steps [PRM-064].
+After that every held step is lost, and the asset starts again from none (PRC-521).
+No hour counts toward a step up or the proving time (PRC-542) while the step below is lapsed.
 
 - **Tests owed:** the defaults for a rule, with a tier read one second before and after the
-  confidence age, a renewal one second before and after the time at depth, and a step up tried
-  while lapsed.
+  confidence age, a restoring tried with one hour fewer than needed and with an empty hour among
+  the hours, a silence one second shorter and longer than the time at depth,
+  and an hour counted while lapsed.
 
 ### PRC-528 · rule
 
-**Who:** the keeper.
-**When:** its pass for confidence tiers runs.
+**Who:** the keeper, and governance.
+**When:** the keeper's pass for readings runs.
 
-The pass covers every asset that a live record names and every asset that anyone has asked it to
-check, by one published rule.
-It publishes each step with the check behind it, and each asset it did not renew with the reason.
-It withholds a tier from no asset by choice. A tier not given is a check that did not pass, and
-anyone can see which (PLT-123).
-Anyone may ask for an asset to be checked, and the asking gives the asset nothing.
+The pass records readings for every asset that a live record names and every asset that anyone
+has asked it to cover, by one published rule, at times that cannot be foretold inside the hour.
+It has no power that a stranger lacks. Anyone may record a reading for any asset (PRC-544), and
+the asking and the recording give the asset nothing but the reading.
+It publishes each asset it did not read with the reason, and anyone can see which (PLT-123).
+Governance may change the keeper
+(KOP owed: the keeper pass that records readings).
 
-- **Tests owed:** the defaults for a rule, with an asset no record names that is asked for, an
-  asset whose check fails, and two assets of the same depth compared.
+- **Tests owed:** the defaults for a rule, with an asset no record names that is asked for, a
+  reading by a stranger beside the keeper's in one hour, and two assets of the same depth
+  compared.
 
 ### PRC-529 · rule
 
 **Who:** the keeper.
-**When:** the platform is paused, is not yet launched, or the pass falls silent.
+**When:** the platform is paused, is not yet launched, or no reading is recorded.
 
-The pass runs while the platform is paused and before a launch, so tiers are earned by the time
-lending opens.
+Readings are recorded while the platform is paused and before a launch, so tiers are earned by
+the time lending opens.
 The launch check reports each asset's measured tier and confidence tier
 (DPL owed: the launch check's report of each asset's two tiers).
-A pass that is silent for longer than the confidence age raises an alert
-(KOP owed: the alert for confidence tiers not renewed).
-Its silence puts new loans on the most careful figures (PRC-526) until the next renewal, and never
-lowers the exposure limit (PRC-540).
+An asset of a live record with no reading for longer than the confidence age raises an alert
+(KOP owed: the alert for assets with no reading).
+Silence puts new loans on the most careful figures (PRC-526) until the step is restored
+(PRC-527), and never lowers the exposure limit (PRC-540).
 
-- **Tests owed:** the defaults for a rule, with the pass run under a pause, a launch check on an
-  asset with each pair of tiers, and a silence one second past the confidence age.
+- **Tests owed:** the defaults for a rule, with a reading recorded under a pause, a launch check
+  on an asset with each pair of tiers, and a silence one second past the confidence age.
+
+### PRC-544 · rule
+
+**Who:** anyone.
+**When:** a reading of an asset is recorded.
+
+A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out
+reads depth (PRC-514): on each pool's average price and average depth over the reading window
+[PRM-103] alone. The moment's depth takes no part, and the check of a pool's present price
+(PRC-515) is not applied, so nothing done in one block changes a reading.
+A size whose sale would leave the range the measurement can follow is not passed.
+Recording a reading moves no balance and gives the recorder nothing.
+Each reading is published with the asset, the tier read, the pools read and who recorded it.
+
+- **Tests owed:** the defaults for a rule, with depth added in the block of the reading and one
+  block before it, depth removed and a price moved in that block, a size that leaves the range,
+  a reading by the keeper and by a stranger, and the recorder's balances before and after.
+
+### PRC-545 · rule
+
+**Who:** the platform.
+**When:** an hour of readings ends.
+
+An hour's verdict for an asset is the lowest reading recorded in it, whoever recorded first.
+An hour with no reading has no verdict: it adds nothing to any count and takes nothing from one.
+A verdict is final when its hour has ended, and only a final verdict is counted.
+
+- **Tests owed:** the defaults for a rule, with several readings in one hour and the lowest
+  first, last and between, an empty hour between two clearing hours, and a count read in the
+  hour's last second and the next hour's first.
+
+### PRC-546 · never
+
+**Who:** anyone.
+**When:** a reading is below a step the asset holds.
+
+A failing reading never decides alone.
+No step is lost on fewer than the hours a loss needs [PRM-104]: ended hours whose verdicts are
+below the step, with no clearing verdict among them.
+From the first such hour until then, new loans read one step below the held step, and the count
+toward the next step is paused. A clearing verdict ends both, and resets nothing.
+On the last of those hours the step is lost at once, by the least loss any of their verdicts
+shows, and every count of that asset starts again from none.
+
+- **Against:** PRC-T44.
+- **Watch:** every loss of a step by readings followed that many ended hours with failing
+  verdicts and no clearing verdict among them, and no count was reset by fewer.
+- **Tests owed:** the defaults for a never, with one failing hour and a new loan in the next, a
+  clearing hour after it and the count read again, failing hours one fewer than needed, the
+  hours with a clearing hour among them, verdicts that show different losses, and a failing
+  reading recorded by a stranger in every hour.
+
+### PRC-547 · rule
+
+**Who:** the keeper.
+**When:** it holds an asset below its confidence tier.
+
+The keeper may hold an asset one or more steps below its confidence tier, with a published
+reason from a fixed list: a sale route that does not clear the size, or a clear answer against
+the asset from an outside source that is switched on (PRC-548).
+A hold lapses by itself after the confidence age [PRM-065] unless it is renewed.
+A hold never raises anything. It leaves the confidence tier, the proven tier and every count as
+they are, and changes no open loan (PRC-620)
+(KOP owed: the keeper pass that holds an asset on its own evidence).
+
+- **Tests owed:** the defaults for a rule, with a hold of each reason, a hold with no reason and
+  with a reason off the list, a hold one second before and after the confidence age, a hold
+  renewed, a hold above the confidence tier, a step called while a hold stands, and an open loan
+  read before and after.
+
+### PRC-548 · never
+
+**Who:** the keeper, and governance.
+**When:** an outside source is read.
+
+No answer of any outside source raises a tier, earns an hour or lifts anything.
+Each outside source has its own switch. A failed or missing answer holds nothing and lifts
+nothing.
+A source with no clear answer for the silent time [PRM-105] counts as off, which is published and
+raises an alert
+(KOP owed: the alert for a silent outside source).
+With every source off, tiers are decided by readings alone.
+
+- **Against:** PRC-T23.
+- **Watch:** no rise of a confidence tier, of a proven tier or of a count followed anything but
+  ended hours of readings on the chain.
+- **Tests owed:** the defaults for a never, with each source on and off, an answer for the asset,
+  against it, failed and missing, a source silent one second less and more than the silent time,
+  and every source off across the earning of each step.
+
+### PRC-549 · rule
+
+**Who:** the platform.
+**When:** an asset's pools keep no average record.
+
+A pool that keeps no average record over the reading window gives no reading, as it gives no
+depth (PRC-513).
+An asset whose only pools keep none has no reading, earns no step and holds none. It reads with
+no tier (PRC-526).
+
+- **Tests owed:** the defaults for a rule, with an asset whose only pools keep no record, one
+  with a pool of each kind, and a pool whose record is shorter than the reading window.
 
 ### Model: one step of an asset's confidence tier
 
 **States:**
 
-- Not recorded (start): the asset does not hold this step, and it is not waiting.
-- Waiting: the step is recorded, and its time at depth runs. A step held below it still reads.
-- Held: the step reads, and its last renewal is within the confidence age.
-- Lapsed: the last renewal is older than the confidence age. The step reads as none.
-- Lost (end): the step was lowered, or its hold ran out. Earning it again is a new life.
+- Not recorded (start): the asset does not hold this step, and no hour is counted toward it.
+- Waiting: clearing hours are counted toward the step. A step held below it still reads.
+- Held: the step reads, and the asset's last reading is within the confidence age.
+- Lapsed: the last reading is older than the confidence age. The step reads as none.
+- Lost (end): the step was lost. Earning it again is a new life.
 
 **Steps:**
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| Not recorded | Record the step as waiting | The keeper | PRC-521, PRC-528 | Waiting |
-| Waiting | Renew | The keeper | PRC-521 | Waiting |
-| Waiting | A renewal is missed for longer than the confidence age | Nobody: the clock | PRC-524 | Waiting |
-| Waiting | Hold the step | The keeper | PRC-521, PRC-524 | Held |
-| Held | Renew | The keeper | PRC-521 | Held |
-| Held | The confidence age passes with no renewal | Nobody: the clock | PRC-527 | Lapsed |
-| Lapsed | Renew, which restores the step | The keeper | PRC-527 | Held |
-| Lapsed | The time at depth passes with no renewal | Nobody: the clock | PRC-527 | Lost |
-| Waiting | Lower | The keeper or governance | PRC-521, PRC-523 | Lost |
-| Held | Lower | The keeper or governance | PRC-521, PRC-523 | Lost |
-| Lapsed | Lower | The keeper or governance | PRC-521, PRC-523 | Lost |
+| Not recorded | A clearing verdict ends | Anyone, by a reading | PRC-544, PRC-545 | Waiting |
+| Waiting | A clearing verdict ends | Anyone, by a reading | PRC-545 | Waiting |
+| Waiting | Call the step | Anyone | PRC-521, PRC-524 | Held |
+| Held | Record a reading | Anyone | PRC-544 | Held |
+| Held | The confidence age passes with no reading | Nobody: the clock | PRC-527 | Lapsed |
+| Lapsed | Clearing verdicts restore the step | Anyone, by readings | PRC-527 | Held |
+| Lapsed | The time at depth passes with no reading | Nobody: the clock | PRC-527 | Lost |
+| Held | The last failing verdict a loss needs ends | Anyone, by a reading | PRC-546 | Lost |
+| Waiting | Lower | Governance | PRC-543 | Lost |
+| Held | Lower | Governance | PRC-543 | Lost |
+| Lapsed | Lower | Governance | PRC-543 | Lost |
 
 **Refusals out of state:**
 
 | Step | Refused by |
 | --- | --- |
-| Record the step as waiting | While the step below it is not held, or is lapsed, PRC-521, PRC-527 |
-| Renew | By anyone but the keeper, PRC-521 |
-| Renew, which restores the step | After the time at depth: the step is lost, PRC-527 |
-| A renewal is missed for longer than the confidence age | The waiting time starts again, and nothing carries it over, PRC-524 |
-| Hold the step | Before the whole time at depth, or after a gap, PRC-524 |
-| The confidence age passes with no renewal | Nothing keeps a tier from lapsing but a renewal, PRC-527 |
-| The time at depth passes with no renewal | Nothing keeps a lapsed tier past it, PRC-524, PRC-527 |
-| Lower | By anyone but the keeper or governance, PRC-521 |
+| A clearing verdict ends | It counts for nothing while the step below is not held, or is lapsed, PRC-521, PRC-527 |
+| Call the step | Before the hours add up, or with hours outside twice the time at depth, PRC-524 |
+| Record a reading | Around the moment's price or depth, PRC-544 |
+| The confidence age passes with no reading | Nothing keeps a tier from lapsing but a reading, PRC-527 |
+| Clearing verdicts restore the step | With fewer hours than needed, or after the time at depth: the step is lost, PRC-527 |
+| The time at depth passes with no reading | Nothing keeps a lapsed tier past it, PRC-524, PRC-527 |
+| The last failing verdict a loss needs ends | With a clearing verdict among the hours, PRC-546 |
+| Lower | By anyone but governance, PRC-543 |
 
 **Dimensions:**
 
@@ -3241,8 +3434,10 @@ lowers the exposure limit (PRC-540).
 | --- | --- | --- |
 | The step | First, second, third | PRC-520 |
 | The measured tier beside it | Above, equal, below | PRC-522 |
-| Who lowers | The keeper, governance | PRC-521 |
-| How far a lowering goes | This step alone; every step down to none | PRC-521 |
+| Who recorded | The keeper, a stranger | PRC-528, PRC-544 |
+| The readings in the hour | One; several with the lowest first, last | PRC-545 |
+| The pool's average record | Kept, not kept, shorter than the window | PRC-549 |
+| The keeper's hold | None, in force, lapsed | PRC-547 |
 | The platform | Running, paused, not yet launched | PRC-529 |
 
 ## 6.4 Worth and consent
@@ -3294,6 +3489,7 @@ The maker posts again.
 
 - **Refused as:** an asset's liquidity is not what was agreed, with the asset; or its price is
   distrusted.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, in each of the three cases, with an asset that gains
   and one that loses its depth between a posting and its fill.
 
@@ -3361,7 +3557,7 @@ The record follows the pattern of a loan's standing: fixed at opening, in both d
 No new exposure takes the value pledged in one asset past the exposure limit [PRM-066] of that
 asset's depth: the size of the lower of its measured tier (PRC-520) and its proven tier (PRC-542),
 or the floor size [PRM-058], the lowest, where either is none. The first is read live and the
-second does not lapse, so a silent keeper refuses no loan here and adds no room.
+second does not lapse, so silence refuses no loan here and adds no room.
 A step past the limit is refused, by name, with the asset and the room left. An open loan is never
 changed by a later rise in what is pledged or a later fall in depth.
 Below the limit the graded response to concentration applies
@@ -3371,8 +3567,8 @@ Below the limit the graded response to concentration applies
 - **Watch:** at every step that took on new exposure the asset's pledged value, with that step,
   was at or below the limit of the lower of its measured tier and its proven tier at that block.
 - **Tests owed:** the defaults for a never, with a loan one unit inside and one unit outside the
-  room left, an asset with no measured tier, one whose measured tier is above its proven tier, the
-  keeper stopped, and a fall of the tier that puts open loans past the limit.
+  room left, an asset with no measured tier, one whose measured tier is above its proven tier, no
+  reading recorded, and a fall of the tier that puts open loans past the limit.
 
 ### PRC-541 · rule
 
@@ -3394,25 +3590,26 @@ what is pledged.
 
 ### PRC-542 · never
 
-**Who:** the keeper, governance and anyone.
+**Who:** anyone, the keeper and governance.
 **When:** an asset's proven tier is written.
 
-Each asset has a proven tier: the highest confidence tier it has held (PRC-521). It starts at
-none.
-Nothing raises it but a step up becoming held, after renewals across the whole time at depth
-(PRC-524). No list of assets, no step of governance and no figure that a caller sends raises it.
-A lapse, a lost step and a lowering by the keeper leave it as it is. So do a mute, and a change of
-the primary source that leaves the asset with one.
-A lowering by governance lowers it to the tier governance set. It returns to none only when the
-asset's primary source leaves the register of feeds.
+Each asset has a proven tier, which starts at none. The first two steps are proven when they
+become held (PRC-521). The top step is proven only when it has been held, with no confirmed
+failure and no lapse, across ended hours with a clearing verdict that add up to the proving time
+[PRM-102], all inside twice that time. Nothing else raises it: no list of assets, no step of
+governance, no keeper, no outside source and no figure that a caller sends.
+A lapse, a lost step, a hold, a mute, and a change of the primary source that leaves the asset
+with one leave it as it is. A lowering by governance lowers it to the tier governance set. It
+returns to none only when the asset's primary source leaves the register of feeds.
 
-- **Against:** PRC-T22, PRC-T23, PRC-T28.
-- **Watch:** every rise of a proven tier was in the block a step up of that asset became held, and
-  to that step.
+- **Against:** PRC-T22, PRC-T23, PRC-T28, PRC-T43.
+- **Watch:** every rise of a proven tier to one of the first two steps was in the block that step
+  became held, and every rise to the top step followed the proving time of clearing hours.
 - **Tests owed:** the defaults for a never, with depth staged on an asset that never held a tier,
-  a proven tier across a lapse, a lost step and a keeper's lowering, a lowering by governance, a
-  mute, a change of the primary source, a source that leaves and returns, and a rise tried by
-  governance and by a caller.
+  the top step held one hour short of the proving time and at it, a failure and a lapse inside
+  the proving time, silent hours counted toward it, a proven tier across a lapse, a lost step and
+  a hold, a lowering by governance, a mute, a change of the primary source, a source that leaves
+  and returns, and a rise tried by governance and by a caller.
 
 ### PRC-543 · never
 
@@ -3420,7 +3617,7 @@ asset's primary source leaves the register of feeds.
 **When:** governance has lowered an asset's confidence tier.
 
 A lowering of an asset's confidence tier by governance stands until governance lifts it. While it
-stands, no renewal, no step of the keeper and no passing of time raises the tier above the one
+stands, no reading, no call of a step and no passing of time raises the tier above the one
 governance set.
 Governance publishes each lowering with its grounds, as each pause of an asset is published
 (PLT-051), and each lifting
@@ -3430,9 +3627,9 @@ a time (PRC-521, PRC-523).
 
 - **Against:** PRC-T40.
 - **Watch:** no confidence tier rose above a tier governance set while that lowering stood.
-- **Tests owed:** the defaults for a never, with renewals across the time at depth while a
-  lowering stands, a step up tried by the keeper, a lowering lifted and the first step after it,
-  and a lowering published with no grounds.
+- **Tests owed:** the defaults for a never, with clearing hours across the time at depth while a
+  lowering stands, a step called by the keeper and by a stranger, a lowering lifted with earlier
+  hours on record and the first step after it, and a lowering published with no grounds.
 
 ## 6.6 The settings
 
@@ -3476,7 +3673,8 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | --- | --- | --- | --- | --- | --- |
 | Reading whether an asset is liquid, and its tier (PRC-501) | Open | Open | Open | Open | Open |
 | Opening a loan on the reading (PRC-531, PRC-532, PRC-540, PRC-541) | As the step that opens the loan | As that step (PLT-050) | As that step | As that step | As that step |
-| The keeper's step up or down of a confidence tier, and its renewal (PRC-521, PRC-528) | Open (PRC-529) | Open | Not a party's step | Not a party's step | Not a party's step |
+| Recording a reading, and calling a step of a confidence tier (PRC-544, PRC-521) | Open (PRC-529) | Open | Open: it moves no balance (PRC-544) | Open | Open |
+| The keeper's hold of an asset (PRC-547) | Open | Open | Not a party's step | Not a party's step | Not a party's step |
 | A change of the venues, the fee cap, the quote list or the window (PRC-551) | Open: a step on the guard's side, which does not read the platform | Open | Not a party's step | Not a party's step | Not a party's step |
 
 ## Section 7: risk figures
@@ -3552,6 +3750,20 @@ repeating a step at the smallest amount.
   bound of this section, and a step repeated many times at the smallest amount.
 
 ## 7.2 What a tier gives
+
+### PRC-609 · rule
+
+**Who:** governance.
+**When:** a default cap or a ceiling of a tier is set.
+
+Every default cap, and every ceiling of a tier, is set to be safe with no peer reading and no
+outside source. The platform needs neither to open a loan on safe terms.
+A peer reading moves a cap only as PRC-612 says, and never past the tier's ceiling.
+An outside source of a tier (PRC-548) only holds an asset back.
+
+- **Tests owed:** the defaults for a rule, with a loan opened at each tier with no peer reading
+  and every outside source off, a peer reading above the ceiling, and each figure compared with
+  and without an outside source.
 
 ### PRC-610 · rule
 
@@ -3849,7 +4061,7 @@ times.
 At or above caution [PRM-078] the interface warns, with the ratio, and the loan records the level
 its collateral was at.
 The level a loan records is measured against the size the exposure limit uses (PRC-540), which
-does not lapse. So no loan is marked for its life because the keeper was silent (PRC-529).
+does not lapse. So no loan is marked for its life because no reading was recorded (PRC-529).
 A loan that opened at caution or above is not eligible for the reserve
 (FEE owed: the reserve for a lender's shortfall).
 Nothing is asked of the user, and no loan is refused.
@@ -3936,6 +4148,7 @@ for the asset says that new loans on it are stopped until the record is correcte
 (APP owed: the notice that new loans on an asset are stopped).
 
 - **Refused as:** new exposure in an asset whose pledged amount is short, with the asset.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a new loan, a top-up, a cure, a repayment, a
   release, a refinance and a roll on that asset while its amount is short and after it is set
   right, the two events, and the preview.
@@ -4139,7 +4352,7 @@ A change reaches loans that open after it, and no figure an open loan recorded m
 The three settings a sale reads reach every sale after it (PRC-621).
 A figure that is a value in the unit follows a change of unit as every threshold does (PRC-401).
 No setting of this section gives a named asset a figure of its own. A named asset is made more
-careful only by its pause (PLT-050), a lower confidence tier (PRC-543) and a short pledged amount.
+careful only by its pause (PLT-050), a hold, a lowering (PRC-543) and a short pledged amount.
 
 - **Tests owed:** the defaults for a rule, with each figure at both ends of its range, an open
   loan read before and after a change, a sale after a change of each of the three settings, and a

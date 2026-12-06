@@ -16,6 +16,7 @@ import { MetricsFacetABI } from '@vaipakam/contracts/abis';
 import { deadlineClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { priorStageCutoffMs } from './runWindow';
+import { chainIdForDiamond, noteRead } from './decisionRecord';
 
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 
@@ -98,6 +99,12 @@ async function readWindow(
       blockNumber,
     })) as bigint[];
     ids.push(...page);
+  }
+  // #3920 — the run row says what this pass looked at, so a loan outside the
+  // window is a finding about the feed, not a silence.
+  const chainId = chainIdForDiamond(diamond);
+  if (chainId !== null) {
+    noteRead({ chainId, feed: 'active-loan window', count: ids.length, from: Number(from), to: Number(to), of: Number(total), block: blockNumber.toString() });
   }
   return { ids, blockNumber, window };
 }

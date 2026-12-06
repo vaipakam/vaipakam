@@ -95,7 +95,7 @@ test('declining at Connect keeps only the close-out actions, with a standing not
   await connectWallet(page);
   const sent = flags.sentTransactions;
   await closeOutOnly(page);
-  await expect(page.getByTestId('connect-terms-exits')).toContainText('can repay, close, add collateral, claim, withdraw and cancel here');
+  await expect(page.getByTestId('connect-terms-exits')).toContainText('can deposit, repay, close, add collateral, claim, withdraw, cancel and change its account safety settings here');
   expect(flags.sentTransactions).toBe(sent);
   expect(await sc.read('isTermsCurrent', [accountFor('freshLender').address])).toBe(false);
   await fitsWidth(page);

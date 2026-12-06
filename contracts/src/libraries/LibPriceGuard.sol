@@ -111,15 +111,20 @@ library LibPriceGuard {
     // config, never on the caller's gas limit.
 
     /// @notice The gas the guard is given for one read: exactly this much,
-    ///         never more and never less. Measured on Base Sepolia
-    ///         (2026-11-11), a whole `getAssetPrice` through the Diamond
-    ///         costs 45,000-57,000 gas; a mainnet guard with Pyth, three
-    ///         secondary sources, the sequencer feed and a two-hop pivot
-    ///         reads more external contracts, so the budget sits several
-    ///         times above that. The trade is stated: a guard that one day
-    ///         needs more than this reads as refusing the price (fail
-    ///         closed) until a facet refresh raises the budget.
-    uint256 internal constant GUARD_READ_GAS = 500_000;
+    ///         never more and never less. It is the guard's own
+    ///         `GUARD_ENTRY_GAS` (#4003), rounded up: inside, every outside
+    ///         source is read with a fixed bound of its own, and the bounds
+    ///         of every read one
+    ///         price read can make, with the read's own work, fit in what this
+    ///         hands it, so no source can leave another without its bound.
+    ///         A whole `getAssetPrice` costs far less than this (45,000-57,000
+    ///         gas on Base Sepolia, 2026-11-11); the figure is the headroom a
+    ///         caller must hold, not what a read spends. A guard built with a
+    ///         larger entry figure refuses every read from a Diamond that
+    ///         hands less (fail closed) until a facet refresh raises it;
+    ///         PriceGuardReadBudgetTest holds this at or above the guard's
+    ///         figure, by less than 5,000.
+    uint256 internal constant GUARD_READ_GAS = 1_080_000;
 
     /// @dev The cost of the call itself that the 63/64 rule is applied
     ///      after (base and cold-account charges, the calldata), rounded up.

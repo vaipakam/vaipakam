@@ -161,7 +161,22 @@ abstract contract DiamondFacetNames {
     ///      governance, split off BackstopFacet), #3843, both for EIP-170.
     ///      139 → 140 with `IntentPreviewFacet` (the standing-intent fill
     ///      preview, split off RiskPreviewFacet in #3843 for EIP-170).
-    function cutFacetNames() internal pure returns (string[140] memory) {
+    ///      140 → 141 with `ExitInstructionFacet` (#3752).
+    ///      141 → 142 with `LendingBalanceFacet` (#3811, a lender's one
+    ///      lending balance per lending asset).
+    ///      142 → 143 with `BorrowingFacet` (Borrowing A).
+    ///      143 → 145 with `StandingInstructionPlanFacet` and
+    ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
+    ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
+    ///      `RewardStagingViewFacet` (EIP-170).
+    ///      147 → 152 with `AutoExtendChargeFacet` (the in-place
+    ///      extension's charge, split off AutoLifecycleFacet for EIP-170),
+    ///      `LenderCashOutFacet`, `LenderAdvanceFacet` and `LenderSideFacet`
+    ///      (#3760) and `PositionWorthFacet` (#3667 part D).
+    ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
+    ///      side of an internal match leg, split off
+    ///      RiskMatchLiquidationFacet for EIP-170).
+    function cutFacetNames() internal pure returns (string[153] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -360,6 +375,28 @@ abstract contract DiamondFacetNames {
             "StandingOfferCheckFacet",
             // The referral share: binding, settings, quote, payment (#3722).
             "ReferralFacet",
+            // Sell and repay before liquidation (#3752).
+            "ExitInstructionFacet",
+            // A lender's one lending balance per lending asset (#3811).
+            "LendingBalanceFacet",
+            // A borrower's loans on one pair as one record (Borrowing A).
+            "BorrowingFacet",
+            // The walks' sizing and the exit settings (Borrowing A splits).
+            "StandingInstructionPlanFacet",
+            "ExitInstructionSettingsFacet",
+            // #3902 — split off near-full facets (EIP-170).
+            "EarlyWithdrawalSettleFacet",
+            "RewardStagingViewFacet",
+            // The in-place extension's charge (EIP-170 split).
+            "AutoExtendChargeFacet",
+            "LenderCashOutFacet",
+            "LenderAdvanceFacet",
+            "LenderSideFacet",
+            // The one public read of a position's worth (#3667 part D).
+            "PositionWorthFacet",
+            // The fallback record's side of an internal match leg (EIP-170
+            // split off RiskMatchLiquidationFacet).
+            "FallbackMatchLegFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

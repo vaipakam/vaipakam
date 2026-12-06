@@ -1,4 +1,4 @@
-import { ZERO_ADDRESS, OFFER_LENDER, type StoredOffer } from './acceptTerms';
+import { FILL_PARTIAL, ZERO_ADDRESS, OFFER_LENDER, type StoredOffer } from './acceptTerms';
 
 type Hex = `0x${string}`;
 
@@ -38,6 +38,7 @@ export function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     refinanceTargetLoanId: 0n,
     parallelSaleOrderHash: `0x${'00'.repeat(32)}`,
     periodicInterestCadence: 0,
+    fillMode: FILL_PARTIAL,
     lifecycleFlex: 0,
     expiresAt: 0n,
     accepted: false,

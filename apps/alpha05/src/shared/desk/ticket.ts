@@ -61,10 +61,19 @@ export interface TicketInput {
   minFill: string;
   /** How it is sent; absent (a ticket typed before OFF-59) is posting. */
   mode?: TicketMode;
+  /** #4204 — the one wallet a private order names as its taker, as typed;
+   *  read only in private mode. */
+  taker?: string;
 }
 
-/** Posted on the chain, or signed without gas and listed on the offer book. */
-export type TicketMode = 'post' | 'sign';
+/** Posted on the chain, signed without gas and listed on the offer book, or
+ *  signed without gas for one named wallet and shared by link (#4204). */
+export type TicketMode = 'post' | 'sign' | 'private';
+
+/** Whether the ticket is signed rather than posted (listed or private). */
+export function signsOrder(mode: TicketMode): boolean {
+  return mode !== 'post';
+}
 
 export const DEFAULT_TICKET: TicketInput = { side: 'lender', amount: '', collateral: '', rate: '', expiry: '7d', fillMode: 'aon', minFill: '', mode: 'post' };
 
@@ -74,7 +83,7 @@ export function ticketMode(input: Pick<TicketInput, 'mode'>): TicketMode {
 
 /** The fill mode the ticket sends: all or none for a signed order. */
 export function sentFillMode(input: Pick<TicketInput, 'mode' | 'fillMode'>): FillMode {
-  return ticketMode(input) === 'sign' ? 'aon' : input.fillMode;
+  return signsOrder(ticketMode(input)) ? 'aon' : input.fillMode;
 }
 
 /** The market a ticket posts on. */
@@ -98,7 +107,14 @@ export interface TicketContext {
   /** Whether the Terms in force could be read (a needed acceptance is not
    *  a blocker: the review asks for it first). */
   terms: 'ready' | 'loading' | { failed: string };
+  /** The connected wallet, which a private order may not name as its
+   *  taker. */
+  viewer?: Hex | null;
 }
+
+/** Why a typed taker cannot be named: nothing typed, not an address, the
+ *  zero address, or the signer's own wallet. */
+export type TakerError = 'empty' | 'invalid' | 'zero' | 'self';
 
 export type TicketField = 'amount' | 'collateral' | 'minFill';
 
@@ -116,11 +132,25 @@ export type TicketBlocker =
   /** A signed order must lapse: only an on-chain cancel would stop one
    *  that never does. */
   | { code: 'sign-never' }
+  /** #4204 — a private order names one other wallet. */
+  | { code: 'taker'; error: TakerError }
   | { code: 'terms-unread'; reason: string };
 
 /** `amount` is the whole amount; `minFill` the smallest single fill, equal
  *  to `amount` for an all-or-none ticket. */
-export type TicketCheck = { ok: true; amount: bigint; minFill: bigint; collateral: bigint; rateBps: bigint } | { ok: false; blocker: TicketBlocker };
+export type TicketCheck =
+  | { ok: true; amount: bigint; minFill: bigint; collateral: bigint; rateBps: bigint; taker: Hex | null }
+  | { ok: false; blocker: TicketBlocker };
+
+/** The taker a private ticket names, read from what was typed. */
+export function parseTaker(typed: string | undefined, viewer: Hex | null | undefined): { ok: true; taker: Hex } | { ok: false; error: TakerError } {
+  const t = (typed ?? '').trim();
+  if (t === '') return { ok: false, error: 'empty' };
+  if (!/^0x[0-9a-fA-F]{40}$/.test(t)) return { ok: false, error: 'invalid' };
+  if (/^0x0{40}$/i.test(t)) return { ok: false, error: 'zero' };
+  if (viewer != null && t.toLowerCase() === viewer.toLowerCase()) return { ok: false, error: 'self' };
+  return { ok: true, taker: t.toLowerCase() as Hex };
+}
 
 /** The ticket's verdict: the parsed figures, or the first thing in the way. */
 export function checkTicket(input: TicketInput, ctx: TicketContext): TicketCheck {
@@ -149,11 +179,18 @@ export function checkTicket(input: TicketInput, ctx: TicketContext): TicketCheck
     if (part.value >= amount.value) return stop({ code: 'min-fill' });
     minFill = part.value;
   }
-  if (ticketMode(input) === 'sign' && input.expiry === 'never') return stop({ code: 'sign-never' });
+  const mode = ticketMode(input);
+  let taker: Hex | null = null;
+  if (mode === 'private') {
+    const named = parseTaker(input.taker, ctx.viewer);
+    if (!named.ok) return stop({ code: 'taker', error: named.error });
+    taker = named.taker;
+  }
+  if (signsOrder(mode) && input.expiry === 'never') return stop({ code: 'sign-never' });
   const fill = fillModeBlock(fillMode, minFill !== amount.value, input.expiry);
   if (fill !== null) return stop({ code: 'fill', block: fill });
   if (ctx.terms !== 'ready') return stop({ code: 'terms-unread', reason: ctx.terms.failed });
-  return { ok: true, amount: amount.value, minFill, collateral: collateral.value, rateBps: rate.value };
+  return { ok: true, amount: amount.value, minFill, collateral: collateral.value, rateBps: rate.value, taker };
 }
 
 /** The field posting locks in the poster's own vault: the amount for a

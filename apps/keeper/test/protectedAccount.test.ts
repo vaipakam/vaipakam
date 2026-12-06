@@ -132,6 +132,9 @@ class FakeDiamond {
   sent: { fn: string; args: readonly unknown[] }[] = [];
   /** Accounts that granted the keeper the lock bit. */
   lockGranted = new Set<Address>();
+  /** Each borrowing's owner; a borrowing in `borrowingUnreadable` fails to read. */
+  borrowings = new Map<bigint, Address>();
+  borrowingUnreadable = new Set<bigint>();
   codeFails = false;
   /** The co-sign switch-off call lands but applies nothing (a cancel between
    *  the read and the send). */
@@ -200,6 +203,10 @@ class FakeDiamond {
       case 'getProtection': {
         const r = this.acct(a[0]);
         return [vaultOf(a[0]), r.requireCosign, r.pendingCosignOffAt];
+      }
+      case 'getBorrowing': {
+        if (this.borrowingUnreadable.has(a[0])) throw new Error('rpc down');
+        return { owner: this.borrowings.get(a[0]) ?? ZERO };
       }
       case 'requestCode':
         if (this.codeFails) throw new Error('rpc down');
@@ -1052,6 +1059,11 @@ describe('the Telegram steps', () => {
     });
     for (const a of sent.slice(0, 3)) expect(a.text, 'the Push text is the wording the agent renders').toBe(tgText(a));
     expect(tgText(sent[0])).toContain(`locked by ${SIGNER}, a wallet allowed to lock it`);
+    // The lock settles the borrowings' waiting changes too, and says so.
+    expect(tgText(sent[0])).toContain('Every loan waiting to join one of the account\'s borrowings was cancelled too');
+    expect(tgText(sent[0])).toContain('so was every exit-instruction change still waiting');
+    expect(tgText(sent[0])).not.toContain('applied');
+    expect(tgText(sent[0])).toContain('Set any of them again after unlocking');
     expect(tgText(sent[1])).toContain(`to ${DEST}`);
     expect(tgText(sent[1])).toContain('Request code AADYSA');
     expect(tgText(sent[1])).toContain('lock the vault in the app');
@@ -1063,6 +1075,30 @@ describe('the Telegram steps', () => {
     sent = [];
     await run(false, true);
     expect(sent).toEqual([]);
+  });
+
+  it('alerts the borrowing owner on a queued gather, and waits while the owner cannot be read', async () => {
+    store.subs.set(`${CHAIN}:${ALICE}`, { push: true, locale: 'en' });
+    store.chats.set(ALICE, '42');
+    const at = NOW_SEC - 30;
+    const effectiveAt = NOW_SEC + 86_400;
+    d.borrowings.set(4n, ALICE);
+    d.borrowingUnreadable.add(4n);
+    ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: at, block: 1, log: 0, tx: '0x' });
+    ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '5', loanId: '12', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: NOW_SEC - 7200, block: 2, log: 0, tx: '0x' }); // stale: no read
+    let r = await run(false, true);
+    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0 });
+    expect(sent).toEqual([]);
+    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBeUndefined();
+    d.borrowingUnreadable.clear();
+    r = await run(false, true);
+    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0 });
+    expect(sent.map((a) => [tgTo(a), a.pushSubscriber])).toEqual([[ALICE, ALICE]]);
+    expect(sent[0].telegram!.message.wallet).toBe(ALICE);
+    expect(sent[0].telegram!.message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
+    expect(sent[0].text).toBe(tgText(sent[0]));
+    expect(tgText(sent[0])).toContain('Locking the vault also cancels it');
+    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
   });
 
   describe('the LOCK advice in a payout alert', () => {

@@ -62,6 +62,7 @@
     "INTERACTION_LAUNCH_TIMESTAMP",
     "KEEPER_BACKUP_OWNER",
     "KEEPER_BOT_OWNER",
+    "LAUNCH_LIST_FILE",
     "MIRROR_REWARD_DEPLOYMENTS",
     "MWETH_USD_FEED",
     "MWETH_USD_FEED_MAX_AGE",
@@ -96,6 +97,7 @@
     "POLYGON_BALANCER_V2_VAULT",
     "POST_HANDOVER",
     "PRICE_GUARD_DELAY_SECONDS",
+    "PUBLIC_REPO",
     "REHEARSAL_ALLOW_CHAIN_ID",
     "REWARD_CUSTODY_FUND_LIVE_FRESH",
     "REWARD_CUSTODY_FUND_OVERAGE",
@@ -321,6 +323,10 @@
     {
       "pattern": "REHEARSAL_GATE_*",
       "reason": "The rehearsal gate's own state (#3896): the plan, the override and the gate's result, set by the deploy script from its flags. The gate compares the inputs; it is not one."
+    },
+    {
+      "pattern": "STORAGE_LAYOUT_BASE",
+      "reason": "A baseline golden file the pre-deploy check compares the storage layout against (CI's merge check). It adds a check and changes nothing the deploy sends; the once-per-tree helper always runs the check when it is set."
     }
   ],
   "hashedPatterns": [

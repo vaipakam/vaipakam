@@ -1933,15 +1933,14 @@ contract ConfigFacet is DiamondAccessControl {
     ///           bad-debt buffer above each tier's liquidation
     ///           threshold (worst-case absolute external floor =
     ///           tier-3 max 95% + 5% window = 100%, still bounded).
-    ///         - `internalMatchIncentivePerLegBps` ∈
-    ///           `[MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG,
-    ///             MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG]`
-    ///           (0 – 300 BPS per leg). Floor 0 zeros the bot
-    ///           incentive without disabling the path; cap 3% per
-    ///           leg keeps total bot take ≤ 6% on a 2-way match,
-    ///           still under the 5-7.7% external-liquidation
-    ///           discount borrowers would otherwise pay — borrowers
-    ///           always net out ahead of external.
+    ///         - `internalMatchIncentivePerLegBps` — the matcher's fee
+    ///           per leg, the REAL rate: 0 to 300 BPS, every value
+    ///           including 0 (#4131, design ruling 2026-12-01). It is
+    ///           NOT the 0 ⇒ default convention: 0 sets a fee of
+    ///           exactly zero, which runs matches with no fee while
+    ///           leaving the path on. Storage holds the rate plus one,
+    ///           so a stored 0 means never set (the 150 BPS default);
+    ///           the event and the getter carry the real rate.
     function setInternalMatchConfig(
         uint16 externalLiquidationPriorityWindowBps_,
         uint16 internalMatchIncentivePerLegBps_
@@ -1949,9 +1948,7 @@ contract ConfigFacet is DiamondAccessControl {
         uint256 window = externalLiquidationPriorityWindowBps_ == 0
             ? uint256(LibVaipakam.DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
             : uint256(externalLiquidationPriorityWindowBps_);
-        uint256 incentive = internalMatchIncentivePerLegBps_ == 0
-            ? uint256(LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            : uint256(internalMatchIncentivePerLegBps_);
+        uint256 incentive = uint256(internalMatchIncentivePerLegBps_);
         if (window > uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)) {
             revert InternalMatchWindowAboveCap(
                 window,
@@ -1966,7 +1963,7 @@ contract ConfigFacet is DiamondAccessControl {
         }
         LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
         c.externalLiquidationPriorityWindowBps = externalLiquidationPriorityWindowBps_;
-        c.internalMatchIncentivePerLegBps = internalMatchIncentivePerLegBps_;
+        c.internalMatchIncentivePerLegBps = internalMatchIncentivePerLegBps_ + 1;
         emit InternalMatchConfigSet(
             externalLiquidationPriorityWindowBps_,
             internalMatchIncentivePerLegBps_
@@ -1976,18 +1973,27 @@ contract ConfigFacet is DiamondAccessControl {
     /// @notice One-call effective-values bundle for the internal-match
     ///         path. Frontend renders the priority-window disclosure
     ///         + bot dashboard against this.
+    /// @return enabled The kill-switch.
+    /// @return externalLiquidationPriorityWindowBps The priority window.
+    /// @return internalMatchIncentivePerLegBps The fee rate a leg charges
+    ///         now, the real rate (0 is a fee of zero).
+    /// @return internalMatchIncentiveSet Whether that rate was set by the
+    ///         admin (`true`) or is the default (`false`), so a reader
+    ///         never infers it from the figure (#4131).
     function getInternalMatchConfigBundle()
         external
         view
         returns (
             bool enabled,
             uint256 externalLiquidationPriorityWindowBps,
-            uint256 internalMatchIncentivePerLegBps
+            uint256 internalMatchIncentivePerLegBps,
+            bool internalMatchIncentiveSet
         )
     {
         enabled = LibVaipakam.cfgInternalMatchEnabled();
         externalLiquidationPriorityWindowBps = LibVaipakam.cfgExternalLiquidationPriorityWindowBps();
         internalMatchIncentivePerLegBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
+        internalMatchIncentiveSet = LibVaipakam.storageSlot().protocolCfg.internalMatchIncentivePerLegBps != 0;
     }
 
     /// @notice Replace the PAA list — the per-chain "predominantly

@@ -239,7 +239,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     function _stagePostA(RepriceTarget memory t, Actors memory a, address mUsdc) internal {
         uint256 p0 = vm.envOr("IM_P0_E8", uint256(2_000e8));
         uint256 principalA = vm.envOr("IM_PRINCIPAL_A", uint256(1e18)); // 1 tLIQ
-        (bool wasEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool wasEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         require(
             !wasEnabled || vm.envOr("IM_ORIGINALLY_ENABLED", false),
             "BaseSepoliaInternalMatch: internal matching is already ON - if a partial run left it on, switch it off first; set IM_ORIGINALLY_ENABLED=true only if ON is the intended state"
@@ -336,7 +336,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         _reportExposure(t, loanA, loanB);
         // What each lender gives the matcher, from the live config and the
         // live principals - the deduction the claim card should reflect.
-        (, , uint256 incentiveBps) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (, , uint256 incentiveBps, ) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("matcher incentive from lender A (tLIQ wei, at most):", (la.principal * incentiveBps) / 10_000);
         console.log("matcher incentive from lender B (mUSDC raw, at most):", (lb.principal * incentiveBps) / 10_000);
         // On right before the trigger, off right after it - two windows, see the header.
@@ -469,7 +469,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         if (vm.envOr("IM_ORIGINALLY_ENABLED", false) || vm.envOr("IM_KEEP_ENABLED", false)) {
             _setMatching(t.diamond, a.adminKey, true);
         }
-        (bool endEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool endEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("internalMatchEnabled after:", endEnabled);
     }
 
@@ -513,7 +513,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     function _requireMatchingOff(address diamond) internal view {
-        (bool on,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        (bool on,,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
         require(!on, "BaseSepoliaInternalMatch: internal matching is ON mid-run - run `restore`, or switch it off");
     }
 
@@ -525,7 +525,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     ///      enabled: the window that blocks external liquidation while
     ///      matching is on, and the incentive each lender gives the matcher.
     function _logMatchConfig(address diamond) internal view {
-        (, uint256 windowBps, uint256 incentiveBps) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        (, uint256 windowBps, uint256 incentiveBps, ) = ConfigFacet(diamond).getInternalMatchConfigBundle();
         // While matching is ON, a liquid loan whose LTV sits in
         // [liq floor, liq floor + window) cannot be liquidated externally
         // (RiskFacet: InternalMatchOnlyBand) - flagged per loan in each report.
@@ -738,7 +738,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     ///      Simulation-time log only; writes nothing.
     function _reportExposure(RepriceTarget memory t, uint256 skipA, uint256 skipB) internal view {
         uint256 pageSize = 200;
-        (, uint256 windowBps,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (, uint256 windowBps,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("[simulation-time snapshot - positions created after it are not listed]");
         console.log("Other matchable tLIQ loans - Active and FallbackPending (id, status, LTV bps, liq floor bps):");
         for (uint256 offset;; offset += pageSize) {
@@ -824,12 +824,14 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     function _logRecord(string memory tag, address diamond, uint256 loanId) internal view {
-        (uint256 principal, uint256 interest, uint256 lateFee, uint256 proceeds, uint64 at, bool incomplete) =
+        (uint256 principal, uint256 interest, uint256 lateFee, uint256 proceeds, uint64 at, bool incomplete,,) =
             ClaimViewFacet(diamond).getOwedAtInternalMatch(loanId);
         console.log(string.concat("getOwedAtInternalMatch(", tag, ") id:"), loanId);
         console.log("  status:", uint256(LoanFacet(diamond).getLoanDetails(loanId).status));
         console.log("  principal / interest:", principal, interest);
         console.log("  lateFee / lenderProceeds:", lateFee, proceeds);
         console.log("  recordedAt / incomplete:", uint256(at), incomplete);
+        (,,,,,, uint256 fee, uint256 unpaid) = ClaimViewFacet(diamond).getOwedAtInternalMatch(loanId);
+        console.log("  matcherFee / principalUnpaid:", fee, unpaid);
     }
 }

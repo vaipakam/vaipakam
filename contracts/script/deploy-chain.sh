@@ -198,8 +198,12 @@ source "$SCRIPT_DIR/lib/sentinel-reads.sh"
 source "$SCRIPT_DIR/lib/worker-secrets.sh"
 # shellcheck source=lib/artifact-code-check.sh
 source "$SCRIPT_DIR/lib/artifact-code-check.sh"
+# shellcheck source=lib/launch-list.sh
+source "$SCRIPT_DIR/lib/launch-list.sh"
 # shellcheck source=lib/rehearsal-gate.sh
 source "$SCRIPT_DIR/lib/rehearsal-gate.sh"
+# shellcheck source=lib/predeploy-once.sh
+source "$SCRIPT_DIR/lib/predeploy-once.sh"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
 
 # ── Provenance snapshot — MUST be taken BEFORE this script writes anything ──
@@ -422,6 +426,12 @@ if [ -z "$RPC" ]; then
   echo "Error: \$$RPC_VAR not set in .env." >&2
   exit 1
 fi
+
+# #3824 — the launch list decides whether this chain carries the platform
+# token and its transport; `--skip-vpfi` must agree with it, both ways,
+# before anything is broadcast. Every chain this script accepts is a test
+# network (mainnets are refused above).
+require_skip_vpfi_agrees "$CHAIN_ID" 0 "$SKIP_VPFI" "$CONTRACTS_DIR/deployments/$CHAIN_SLUG/addresses.json" || exit 1
 
 # Per-chain CCIP Router + RMN-proxy dispatch. `DeployCrosschain.s.sol`
 # reads a single `CCIP_ROUTER` / `CCIP_RMN_PROXY` pair — the CURRENT
@@ -761,9 +771,14 @@ fi
 # wrote the marker then failed at step [2] could, on a later rerun
 # after edits, broadcast the Diamond without re-validating it. It is
 # cheap relative to the deploy itself.
+#
+# Keyed on the tree instead (#3896): a verdict recorded by a passing run of
+# the check is reused only while the tree digest is unchanged (any tracked or
+# untracked file outside deployments/), with the same toolchain, so an edit
+# always runs the check again.
 echo
 echo "[1b] Pre-deploy sanity check"
-bash "$SCRIPT_DIR/predeploy-check.sh"
+predeploy_check_once
 
 # ── Arbitrum L2-block override (#853 Codex P2) ────────────────────────
 # forge sim can't emulate `ArbSys(0x64)`, so `Deployments.currentL2Block()`
@@ -953,6 +968,13 @@ else
   echo
   echo "[4] Skipping CCIP cross-chain stack (--skip-vpfi)"
 fi
+
+# #3824 — the chain's "not installed" declaration, written from the launch
+# list and the live chain together (read-only; refuses a chain that
+# disagrees with the list).
+echo
+echo "[4z] RecordLaunchList.s.sol  (the chain's not-installed declaration)"
+record_launch_list "$RPC" || exit 1
 # The last identity-bearing write of this run is behind us: clear the marker
 # and record the publication (bumps liveGeneration). A failure here leaves the
 # marker for the operator to clear with the token; nothing on chain is undone.

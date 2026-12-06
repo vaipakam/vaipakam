@@ -22,7 +22,8 @@
 // Exit code is 0 in every case: the workflow decides what to warn about.
 
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // A statement id: a three-letter domain code, a dash, three digits.
 const ID = /\b([A-Z]{3})-(\d{3})\b/g;
@@ -187,4 +188,5 @@ function main(argv) {
   console.log(JSON.stringify(evaluate(body, folderIds(folder))));
 }
 
-main(process.argv.slice(2));
+// Run only as a command: the specification tools import evaluate().
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main(process.argv.slice(2));

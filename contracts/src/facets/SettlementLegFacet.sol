@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -19,6 +20,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
 /**
  * @title  SettlementLegFacet
@@ -56,12 +58,18 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondPausable {
     /// @notice The gas each attempt to move a leg is given: exactly this,
     ///         well above a vault-to-vault move that also creates the payee's
-    ///         vault. The tier-record refresh a VPFI move triggers (#1820) is
-    ///         not part of it: the attempt defers it (LibTierRecord deferral)
-    ///         and {_attempt} runs it after a successful move, in the
-    ///         settling frame, so a stale record cannot make a deliverable
-    ///         leg park.
-    uint256 internal constant ATTEMPT_GAS = 1_000_000;
+    ///         vault. A treasury leg values its fee for the fee log, a
+    ///         Diamond self-call that must be able to hand the price guard
+    ///         its whole read budget, so the figure is that self-call's
+    ///         headroom ({LibPriceGuard.SELF_READ_GAS}) plus the room the
+    ///         move itself needs; it moves with the guard's figure (#4003)
+    ///         and is headroom, not gas spent. The tier-record refresh a
+    ///         VPFI move triggers (#1820) is not part of it: the attempt
+    ///         defers it (LibTierRecord deferral) and {_attempt} runs it
+    ///         after a successful move, in the settling frame, so a stale
+    ///         record cannot make a deliverable leg park.
+    uint256 internal constant ATTEMPT_GAS =
+        (LibPriceGuard.SELF_READ_GAS * 64) / 63 + LibPriceGuard.CALL_OVERHEAD_GAS + 400_000;
     /// @dev The CALL's own cost that the 63/64 rule applies after.
     uint256 private constant CALL_OVERHEAD_GAS = 20_000;
 
@@ -449,6 +457,64 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (loan.collateralAssetType != LibVaipakam.AssetType.ERC20) arrived = loan.collateralAmount;
     }
 
+    // ─── A fallback's lender slice at its dated end ─────────────────────
+
+    /**
+     * @notice #3865 — the lender slice of a loan left in the fallback state,
+     *         at the dated in-kind finish (`FallbackCustodyFacet.
+     *         finishFallbackInKind`): from the borrower's vault into the vault
+     *         of the loan's stored lender, or, when the token refuses that
+     *         move, left in the borrower's vault under a lien for the lender
+     *         side, so the finish still completes and the lender's claim
+     *         releases the slice once the token moves it.
+     * @dev    The caller has already taken the slice off the custody row and
+     *         the loan's collateral lien, so the vault's withdraw guard lets
+     *         it leave and a park re-liens it under the parked-leg ledger.
+     * @param loanId The FallbackPending loan being finished.
+     * @param amount The lender slice.
+     * @return arrived What reached the lender's vault, or `amount` when parked.
+     * @return parked  Whether the slice was parked.
+     */
+    function moveFallbackSliceOrPark(uint256 loanId, uint256 amount)
+        external
+        returns (uint256 arrived, bool parked)
+    {
+        _onlySelf();
+        if (amount == 0) return (0, false);
+        (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.fallbackSliceMove, (loanId, amount)));
+        if (ok) return (abi.decode(ret, (uint256)), false);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address borrower = loan.borrower;
+        address c = loan.collateralAsset;
+        // The vault must hold the whole slice: otherwise the failure is not
+        // the token's refusal of the move, and it surfaces as it always did.
+        if (IERC20(c).balanceOf(s.userVaipakamVaults[borrower]) < amount) {
+            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
+        }
+        LibEncumbrance.encumberParkedLeg(borrower, c, amount);
+        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false);
+        return (amount, true);
+    }
+
+    /// @notice The move itself, run as the attempt above. Self-only. Out of
+    ///         the borrower's vault behind the move-out exemption, into the
+    ///         stored lender's vault behind the receive-side exemption (#821),
+    ///         measured: a flagged party never blocks it, and the claim names
+    ///         what arrived. VPFI is reserved until the holder claims, as a
+    ///         released leg is (#592), because VPFI has a user-facing exit
+    ///         from the vault.
+    function fallbackSliceMove(uint256 loanId, uint256 amount) external returns (uint256 arrived) {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address c = loan.collateralAsset;
+        arrived = _moveToStoredLender(
+            s, loan, loanId, loan.borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, OutflowReason.DEFAULT_TRANSFER
+        );
+        if (c == s.vpfiToken) LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, c, arrived);
+    }
+
     // ─── Release ───────────────────────────────────────────────────────
 
     /**
@@ -475,11 +541,14 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         );
         if (p.assetType == LibVaipakam.AssetType.ERC20) {
             // The claim pays what reached the lender's vault.
-            s.lenderClaims[loanId].amount = arrived;
+            // #3760 — the money reached the lender side's vault now, so an
+            // open advance on the position takes its part here; the row and
+            // the reservation carry the holder's.
+            uint256 kept = LibLenderSide.setFinalAmount(s, loanId, arrived);
             // VPFI has a user-facing exit from the vault: reserve the proceeds
             // until the holder claims, as a delivered leg is (#592).
             if (p.asset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, p.asset, arrived);
+                LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, p.asset, kept);
             }
         }
         emit SettlementLegReleased(loanId, p.payer, arrived);
@@ -513,6 +582,15 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
     }
 
+    /// @dev Writes the loan's ONE parked lender-leg row. Invariant: a lender
+    ///      leg is parked only by a step that ends the loan (a repayment, the
+    ///      forced sale's terminal booking, the in-kind default) or by the
+    ///      dated fallback finish (#3865), so a loan that stays open never
+    ///      carries a row and each such step's park is the first. A later
+    ///      change that parks on a loan that stays open must first make this
+    ///      ledger hold a row per asset: otherwise the dated finish (which
+    ///      refuses by name, `FallbackLenderLegParked`) and the lender's claim
+    ///      are stopped by it.
     function _park(
         LibVaipakam.Storage storage s,
         uint256 loanId,

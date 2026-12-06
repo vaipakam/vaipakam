@@ -12,6 +12,7 @@ import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {ProtectedAccountFacet} from "../../src/facets/ProtectedAccountFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "../helpers/LibTestProtection.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
@@ -70,8 +71,21 @@ contract AuthorityHandler is Test {
         uint16 maxRateBps;
         uint64 maxNewExpiry;
     }
-    /// loanId => side (0 lender, 1 borrower) => the extend caps that side set.
-    mapping(uint256 => mapping(uint8 => CapGhost)) internal extendGhost;
+    /// loanId => the extend caps the lender side set (per loan).
+    mapping(uint256 => CapGhost) internal lenderExtendGhost;
+    /// The borrower's extend limits are not per loan: since Borrowing A they
+    /// live on the borrowing (a borrower's loans on one pair), so a write
+    /// through one loan is the limit of every loan counted in it, and a loan
+    /// that closes or leaves stops reading it. The record is therefore kept
+    /// per borrowing: the manager that last set it and the limits it
+    /// intends ({_borrowerLimitsHash}).
+    struct BorrowingCapGhost {
+        bool set;
+        address setter;
+        bytes32 limits;
+    }
+    mapping(uint256 => BorrowingCapGhost) internal borrowerExtendGhost;
+    uint256[] internal ghostBorrowings;
     /// loanId => the refinance caps the borrower side set.
     mapping(uint256 => CapGhost) internal refiGhost;
     /// loanId => side => the per-loan keeper value that side last set.
@@ -280,12 +294,17 @@ contract AuthorityHandler is Test {
             try AutoLifecycleSettingsFacet(diamond).setAutoExtendLenderCaps(loanId, enabled, 0, rate, expiry) {
                 ok = true;
             } catch {}
+            if (ok) lenderExtendGhost[loanId] = CapGhost(true, m, enabled, rate, expiry);
         } else {
-            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(loanId, enabled, 0, rate, expiry, 0) {
-                ok = true;
+            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0)
+            returns (uint256 b) {
+                // The record is what the write left on the borrowing, read
+                // back: on a protected account a raise waits the delay, and
+                // what it intends is then the waiting change.
+                if (!borrowerExtendGhost[b].set) ghostBorrowings.push(b);
+                borrowerExtendGhost[b] = BorrowingCapGhost(true, m, _borrowerLimitsHash(b));
             } catch {}
         }
-        if (ok) extendGhost[loanId][side] = CapGhost(true, m, enabled, rate, expiry);
     }
 
     /// @notice The borrower side's manager sets the auto-refinance caps.
@@ -319,7 +338,7 @@ contract AuthorityHandler is Test {
         if (targetSide == 0) {
             try AutoLifecycleSettingsFacet(diamond).setAutoExtendLenderCaps(loanId, enabled, 0, rate, expiry) {} catch {}
         } else {
-            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(loanId, enabled, 0, rate, expiry, 0) {}
+            try AutoLifecycleSettingsFacet(diamond).setAutoExtendBorrowerCaps(0, loanId, enabled, 0, rate, expiry, 0) {}
                 catch {}
             try AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(loanId, enabled, rate, expiry) {} catch {}
         }
@@ -356,6 +375,7 @@ contract AuthorityHandler is Test {
         _checkRetiredValue();
         _checkTrackedPositions();
         _checkCaps();
+        _checkBorrowerLimits();
     }
 
     /// Invariant 1 (value): a retired wallet's balance never rises.
@@ -395,7 +415,9 @@ contract AuthorityHandler is Test {
         }
     }
 
-    /// Invariant 2: a side's caps change only by that side. A change of
+    /// Invariant 2: a side's caps change only by that side (the lender's
+    /// per-loan caps and the borrower's refinance caps here; the borrower's
+    /// extend limits per borrowing, {_checkBorrowerLimits}). A change of
     /// the side's manager (a sale, a recovery) ends the record: the new
     /// manager's caps are its own.
     function _checkCaps() internal {
@@ -403,12 +425,9 @@ contract AuthorityHandler is Test {
         for (uint256 i; i < n; ++i) {
             uint256 loanId = inner.loanIdAt(i);
             LibVaipakam.Loan memory L = LoanFacet(diamond).getLoanDetails(loanId);
-            for (uint8 side; side < 2; ++side) {
-                CapGhost memory g = extendGhost[loanId][side];
-                if (!g.set || _managerOfSide(L, side) != g.setter) continue;
-                LibVaipakam.AutoExtendCaps memory c = side == 0
-                    ? AutoLifecycleSettingsFacet(diamond).getAutoExtendLenderCaps(loanId)
-                    : AutoLifecycleSettingsFacet(diamond).getAutoExtendBorrowerCaps(loanId);
+            CapGhost memory g = lenderExtendGhost[loanId];
+            if (g.set && _managerOfSide(L, 0) == g.setter) {
+                LibVaipakam.AutoExtendCaps memory c = AutoLifecycleSettingsFacet(diamond).getAutoExtendLenderCaps(loanId);
                 if (
                     (c.enabled != g.enabled || c.maxRateBps != g.maxRateBps || c.maxNewExpiry != g.maxNewExpiry)
                         && bytes(capViolation).length == 0
@@ -436,6 +455,30 @@ contract AuthorityHandler is Test {
 
     // ═══ Internals ═══════════════════════════════════════════════════════
 
+    /// @dev Invariant 2, borrower side: a borrowing's renewal limits change
+    ///      only by its owner's manager. A replacement of the owner ends the
+    ///      record: the new manager's limits are its own.
+    function _checkBorrowerLimits() internal {
+        for (uint256 i; i < ghostBorrowings.length; ++i) {
+            uint256 b = ghostBorrowings[i];
+            BorrowingCapGhost memory g = borrowerExtendGhost[b];
+            address owner = BorrowingFacet(diamond).getBorrowing(b).owner;
+            if (ProtectedAccountFacet(diamond).protectionManagerOf(owner) != g.setter) continue;
+            if (_borrowerLimitsHash(b) != g.limits && bytes(capViolation).length == 0) {
+                capViolation = string.concat("extend limits of borrowing ", vm.toString(b), " changed by another party");
+            }
+        }
+    }
+
+    /// @dev The renewal limits borrowing `b` intends: the waiting change when
+    ///      one waits, else the limits stored. Promoting a waiting change once
+    ///      its time comes moves it into the stored limits without changing
+    ///      this value, so only a write can.
+    function _borrowerLimitsHash(uint256 b) internal view returns (bytes32) {
+        BorrowingFacet.BorrowingView memory v = BorrowingFacet(diamond).getBorrowing(b);
+        return keccak256(abi.encode(v.extendCapsPendingAt != 0 ? v.extendCapsPending : v.extendCaps));
+    }
+
     function _pickLoan(uint256 seed) internal view returns (uint256 loanId, LibVaipakam.Loan memory L) {
         uint256 n = inner.loanIdsLength();
         if (n == 0) return (0, L);
@@ -462,6 +505,11 @@ contract AuthorityHandler is Test {
     }
 
     // ═══ Accessors ═══════════════════════════════════════════════════════
+
+    /// @notice Borrowings whose renewal limits the suite holds a record of.
+    function ghostBorrowingsLength() external view returns (uint256) {
+        return ghostBorrowings.length;
+    }
 
     function retiredKeysLength() external view returns (uint256) {
         return retiredKeys.length;

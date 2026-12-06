@@ -2,8 +2,11 @@
 pragma solidity ^0.8.29;
 
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -274,6 +277,45 @@ contract SwapToRepayFacetTest is SetupTest {
     // ── ─────────────────────────────────────────────────────── ──
     // Test #5 — Partial blocked when allowsPartialRepay = false
     // ── ─────────────────────────────────────────────────────── ──
+
+    /// Wave 2 review P2-b — a swap part repayment after the due date pays the
+    /// late fee on the principal it retires, by the one late-fee rule: what
+    /// the swap leaves after the interest pays principal and the fee on that
+    /// principal together, never principal alone.
+    function test_swapToRepayPartial_afterDueDate_paysLateFeeOnRetiredPrincipal() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(1);
+        uint256 maturity = l.startTime + l.durationDays * 1 days;
+        vm.warp(maturity + 1 days + 1); // 150 bps
+
+        vm.recordLogs();
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(
+            1, 250 ether, _adapterTryList(1), type(uint64).max
+        );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 retired;
+        uint256 lateFee;
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != SwapToRepayPartialFacet.PartialRepayLateFee.selector) continue;
+            uint256 from;
+            (retired, lateFee, from) = abi.decode(logs[i].data, (uint256, uint256, uint256));
+            assertEq(from, maturity, "measured from the due date");
+            seen = true;
+        }
+        assertTrue(seen, "late fee stated");
+        assertEq(lateFee, (retired * 150) / 10_000, "the one rule on the principal retired");
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(1).principal,
+            LOAN_PRINCIPAL - retired,
+            "principal falls by what was retired"
+        );
+        // Principal plus its fee fit in what the swap left after the interest.
+        assertLt(retired + lateFee, 250 ether, "inside the swap output");
+        assertGt(retired + lateFee, 240 ether, "and uses the rest of it (the interest is a few ether)");
+    }
 
     function test_swapToRepayPartial_RevertWhen_AllowsPartialRepayFalse() public {
         _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
@@ -1233,5 +1275,62 @@ contract SwapToRepayFacetTest is SetupTest {
             held,
             "current lender-NFT holder receives the payout"
         );
+    }
+
+    // ── #3887 — no priced collateral close while the holder is Held ──
+
+    /// @dev A holder lock without protected mode reads Held: nothing would
+    ///      hold the sale's proceeds behind a delay, so the full close is
+    ///      refused by name.
+    function test_swapToRepayFull_RevertWhen_HolderHeld() public {
+        _scaffoldLoan(1, false, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+    }
+
+    /// @dev The partial close holds the same rule.
+    function test_swapToRepayPartial_RevertWhen_HolderHeld() public {
+        _scaffoldLoan(1, true, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(1, 250 ether, _adapterTryList(1), type(uint64).max);
+    }
+
+    /// @dev UnderDelay is unchanged: a protected holder under the holder lock
+    ///      may still close, because what comes back lands in its vault under
+    ///      the payout delay.
+    function test_swapToRepayFull_UnderDelay_StillCloses() public {
+        _scaffoldLoan(1, false, false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibTestProtection.enableWithNfts(address(diamond), borrowerEoa, 2 days);
+        assertEq(
+            uint256(LibProtectedAccount.PositionExit.UnderDelay),
+            uint256(_positionExit(borrowerEoa)),
+            "fixture: the borrower is UnderDelay"
+        );
+
+        vm.prank(borrowerEoa);
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+        assertEq(
+            uint256(LoanFacet(address(diamond)).getLoanDetails(1).status),
+            uint256(LibVaipakam.LoanStatus.Repaid),
+            "the close still runs UnderDelay"
+        );
+    }
+
+    function _positionExit(address account) internal view returns (LibProtectedAccount.PositionExit) {
+        (bool ok, bytes memory ret) =
+            address(diamond).staticcall(abi.encodeWithSignature("positionExitOf(address)", account));
+        require(ok, "positionExitOf");
+        return LibProtectedAccount.PositionExit(abi.decode(ret, (uint8)));
     }
 }

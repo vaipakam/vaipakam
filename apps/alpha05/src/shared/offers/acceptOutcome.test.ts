@@ -16,7 +16,15 @@ function log(address: Hex, topics: readonly Hex[], data: Hex): Log {
 
 function loanInitiated(loanId: bigint, offerId: bigint, borrower: Hex, at: Hex = DIAMOND): Log {
   const topics = encodeEventTopics({ abi: LoanFacetABI as Abi, eventName: 'LoanInitiated', args: { loanId, offerId, lender: LENDER } }) as Hex[];
-  return log(at, topics, encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'uint256' }], [borrower, 2n, 5n]));
+  // borrower, principal, collateralAmount, then each side's holder as the loan opens (#3744).
+  return log(
+    at,
+    topics,
+    encodeAbiParameters(
+      [{ type: 'address' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
+      [borrower, 2n, 5n, LENDER, borrower],
+    ),
+  );
 }
 
 function transfer(token: Hex, from: Hex, to: Hex, value: bigint): Log {

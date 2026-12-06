@@ -9,6 +9,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -206,6 +207,34 @@ library LibVaipakam {
     ///      date (the holder's own setting, 0 = at the due date).
     uint32 constant STANDING_REPAY_LEAD_MAX = 1 days;
 
+    // ─── Borrowing A — the list cap (BorrowingDesign §4) ─────────────
+    /// @dev The default cap on a borrowing's stored list of loans, and its
+    ///      governed bounds (design ruling 2026-11-20). Lowering the cap
+    ///      refuses new entries only; it never cuts a list.
+    uint8 constant BORROWING_MAX_LOANS_DEFAULT = 8;
+    uint8 constant BORROWING_MAX_LOANS_MIN = 1;
+    uint8 constant BORROWING_MAX_LOANS_MAX = 16;
+
+    // ─── #3752 — exit before liquidation ─────────────────────────────
+    // Defaults and outer bounds for the governed settings of the fourth
+    // standing instruction (health factors 1e18-scaled). A field of
+    // `ExitInstructionConfig` that reads 0 takes its default here.
+    uint64 constant EXIT_LEVEL_MIN_HF_DEFAULT = 1.03e18;
+    uint64 constant EXIT_LEVEL_MAX_HF_DEFAULT = 1.40e18;
+    uint16 constant EXIT_TOLERANCE_MIN_BPS_DEFAULT = 50;
+    /// @dev The tolerance a holder gets when they leave it at 0.
+    uint16 constant EXIT_TOLERANCE_DEFAULT_BPS = 100;
+    /// @dev No governed value may put the level at or below 1.0 (the
+    ///      liquidation line) or above 2.0, or the least tolerance below
+    ///      0.1%. The tolerance's upper bound is the manual route's cap
+    ///      (`cfgMaxSwapToRepaySlippageBps`), read live.
+    uint64 constant EXIT_LEVEL_CEILING = 2e18;
+    uint16 constant EXIT_TOLERANCE_MIN_FLOOR_BPS = 10;
+    /// @dev The two forms. `EXIT_FORM_NONE` = no instruction.
+    uint8 constant EXIT_FORM_NONE = 0;
+    uint8 constant EXIT_FORM_CLOSE = 1;
+    uint8 constant EXIT_FORM_REDUCE = 2;
+
     uint256 constant FLOOR_SIZE_PAD_DEFAULT = 5_000 * 1e6; // clear ⇒ `Liquid`; fail ⇒ `Illiquid`
     uint256 constant TIER1_SIZE_PAD_DEFAULT = 50_000 * 1e6; // → Tier 1 (50% init-LTV)
     uint256 constant TIER2_SIZE_PAD_DEFAULT = 500_000 * 1e6; // → Tier 2 (60% init-LTV)
@@ -272,18 +301,19 @@ library LibVaipakam {
     //   `loan.liquidationLtvBpsAtInit + externalLiquidationPriorityWindowBps`,
     //   external opens up. Default 200 BPS = 2% LTV window.
     //
-    // - `internalMatchIncentivePerLegBps` — % withheld from each
-    //   matched leg's transferred collateral, paid to `msg.sender`
-    //   (the bot). Default 100 BPS = 1%. Cap 300 BPS = 3% per leg.
-    //   At the cap, a 2-way match nets the bot 6% of single-side
-    //   notional total, still well under the 5–7.7% external-
-    //   liquidation discount the borrowers would have paid.
+    // - `internalMatchIncentivePerLegBps` — the matcher's fee per leg,
+    //   on the debt the leg clears, out of the paying collateral, on top
+    //   of the debt (the lender is paid first; the fee gives way when the
+    //   collateral is short). Default 150 BPS = 1.5% (#4131, owner
+    //   decision 2026-12-01: a fixed published figure, so nobody gains by
+    //   waiting for a higher one). Cap 300 BPS = 3% per leg. No fee is
+    //   taken for a flagged matcher or a party to a matched loan.
     //
     // Plus a kill-switch (`internalMatchEnabled`, default false).
     uint16 constant DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 200; // 2%
     uint16 constant MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 0;       // governance can collapse the window
     uint16 constant MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 500;     // 5% cap — keep bad-debt buffer above 100% LTV
-    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 100;     // 1%
+    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 150;     // 1.5% (#4131, owner 2026-12-01)
     uint16 constant MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 0;           // governance can zero the bot incentive
     uint16 constant MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 300;         // 3% per leg ceiling
     // ── Treasury-conversion (T-600) governance defaults ────────────────
@@ -1507,11 +1537,11 @@ library LibVaipakam {
         // `[MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
         //   MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS]` (0 – 5%).
         uint16 externalLiquidationPriorityWindowBps;
-        // GLOBAL — % withheld from each matched leg's transferred
-        // collateral and paid to the calling bot (`msg.sender`). 1%
-        // default; 3% cap keeps even worst-case bot take below the
-        // 5–7.7% external-liquidation discount borrowers would
-        // otherwise pay. `0` ⇒ DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG.
+        // GLOBAL — the matcher's fee per leg, on the debt cleared, out of
+        // the paying collateral. Stored as the RATE PLUS ONE (#4131): `0`
+        // ⇒ never set, reads as DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
+        // (1.5%); `1` ⇒ a fee of exactly zero; cap 3% (stored 301). Read it
+        // only through `cfgInternalMatchIncentivePerLegBps`.
         uint16 internalMatchIncentivePerLegBps;
         // ── Treasury-conversion (T-600) eligibility thresholds ─────────
         // The convert *target allocation* itself is the fully
@@ -1632,20 +1662,58 @@ library LibVaipakam {
     /// @dev Instant market §8 — one Declared counter (see `LibMarketLedger`).
     ///      `nextDay` is the first day (numbered from 1 = 1970-01-01 UTC) whose
     ///      expiry bucket is still in `total`; 0 = never written.
-    struct DeclaredCounter {
+    struct DayCounter {
         uint256 total;
         uint64 nextDay;
         mapping(uint64 => uint256) expiring;
     }
 
-    /// @dev What one Auto-lend slot last added to Declared, and the day its
-    ///      fill window closes (0 = no lend-until time). `available` (#3714):
-    ///      what it last added to Available, its fillable amount, in the same
-    ///      day's bucket.
-    struct DeclaredRecord {
-        uint256 amount;
+    /// @dev #3811 — the most distinct closing days one lender's record
+    ///      holds per lending asset. The governed limit
+    ///      (`cfgMaxClosingDays`, at most 4) never exceeds it, so a live day
+    ///      always finds a place once passed days are cleared.
+    uint8 internal constant LEDGER_DAY_SLOTS = 4;
+
+    /// @dev #3811 — what one Auto-lend slot last added to its lender's open
+    ///      room, and the UTC day its fill window closes (0 = none). A
+    ///      slot's room is capped at `LibMarketLedger.SLOT_ROOM_CAP`
+    ///      (2^128 - 1), so every sum of rooms, overall and per closing
+    ///      day, is exact.
+    struct SlotRoomRecord {
+        uint192 room;
         uint64 day;
-        uint256 available;
+    }
+
+    /// @dev #3811 — an amount tied to one UTC day: the room that closes on
+    ///      it, or what a lender put in its bucket.
+    struct LedgerDay {
+        uint64 day;
+        uint192 amount;
+    }
+
+    /// @dev #3811 — one lender's ledger record on one lending asset.
+    ///      `room` is the open room of the lender's active slots as last
+    ///      recorded, including slots whose closing day has since passed
+    ///      until that day's place is cleared; `closing[0..dayCount)` the part
+    ///      closing on each day. `floor` is the smallest fill among the
+    ///      lender's active slots on the asset (0 = none). `put` is what the
+    ///      lender last added to `availableByAsset`, and
+    ///      `rec[0..recCount)` what it put in each day's bucket. Only the
+    ///      used places are ever read.
+    struct LenderLedgerRecord {
+        uint256 room;
+        uint128 put;
+        uint128 floor;
+        uint8 dayCount;
+        uint8 recCount;
+        LedgerDay[LEDGER_DAY_SLOTS] closing;
+        LedgerDay[LEDGER_DAY_SLOTS] rec;
+    }
+
+    /// @dev #3811 — the (owner, lending asset) a funded-balance key names.
+    struct BalanceKey {
+        address owner;
+        address lendingAsset;
     }
 
     /// @dev Instant market §8 — the Lent figures: `all` is the open principal
@@ -1680,6 +1748,170 @@ library LibVaipakam {
         bool renewal;
         bool takeover;
         uint64 setAt;
+    }
+
+    /// @notice #3760 — an Auto-lend slot owner's consent to advance on loans
+    ///         (LenderCashOutDesign §6.1). Its own record beside the slot,
+    ///         keyed like `lenderIntent`, cleared whenever the slot's terms
+    ///         are set again (the `InstantSlot` precedent), so a consent never
+    ///         outlives the terms it was given against.
+    /// @param consent     The slot advances on loans.
+    /// @param maxShareBps The largest share of a loan's outstanding principal
+    ///                    the slot advances, interest to the grace end
+    ///                    included (default 7,000; never above 8,500).
+    /// @param setAt       When the consent was given (the minimum-age rule).
+    struct AdvanceSlot {
+        bool consent;
+        uint16 maxShareBps;
+        uint64 setAt;
+    }
+
+    /// @notice #3667 Part B — an Auto-lend slot owner's consent to buy the
+    ///         lender side of existing loans at a price
+    ///         (SecondaryDebtMarketDesign §5). Its own record beside the slot,
+    ///         separate from the instant market's takeover consent (which
+    ///         stays face value only), cleared whenever the slot's terms are
+    ///         set again or the slot is cancelled, so a consent never outlives
+    ///         the terms it was given against.
+    /// @param consent The slot buys existing loans.
+    /// @param setAt   When the consent was given (a fill waits the intent age).
+    struct BuyingSlot {
+        bool consent;
+        uint64 setAt;
+    }
+
+    /// @notice #3790 K2 — what a lender's sale instruction lets anyone do
+    ///         with the position (`LibSaleInstruction`).
+    enum SaleInstructionKind {
+        None,
+        FaceValue,
+        AtPrice
+    }
+
+    /// @notice #3790 K2 — a lender position holder's per-loan sale
+    ///         instruction, run by anyone (`LibSaleInstruction`).
+    /// @param holder     The holder who set it.
+    /// @param kind       FaceValue (to a takeover slot) or AtPrice (to a
+    ///                   buying slot, at exactly `priceBps`).
+    /// @param priceBps   AtPrice only: the price, basis points of the
+    ///                   principal outstanding at the sale, 1 to 10,000.
+    /// @param earliest   The first moment it may run (0 = at once).
+    /// @param validUntil The last moment it may run.
+    /// @param tokenId    The lender token it was set on.
+    /// @param moves      That token's transfer count when it was set: any
+    ///                   later move of the token lapses it.
+    struct SaleInstruction {
+        address holder;
+        SaleInstructionKind kind;
+        uint16 priceBps;
+        uint64 earliest;
+        uint64 validUntil;
+        uint256 tokenId;
+        uint256 moves;
+        /// @dev The holder's lock generation when set (#3790 K2, #3900:
+        ///      holder-lock epoch + protected vault lock count): any lock
+        ///      of either kind ends it.
+        uint256 lockGeneration;
+    }
+
+    /// @notice #3760 — an advance against a lender position, kept BY LOAN
+    ///         (LenderCashOutDesign §6.5): the final claim retires the lender
+    ///         token while the advance may still be owed from it. Opened by
+    ///         `LenderAdvanceFacet`, then booked and paid only by
+    ///         `LenderSideFacet` (the host `LibLenderSide` self-calls).
+    /// @param slotOwner       The Auto-lend slot owner who advanced the money.
+    /// @param collateralAsset The collateral asset of the slot's key (the
+    ///                        loan's collateral asset); the lending asset is
+    ///                        the loan's principal asset.
+    /// @param slot            The slot index it came from.
+    /// @param open            True while anything is owed.
+    /// @param rateBps         The advance's fixed yearly rate, by time.
+    /// @param treasuryFeeBps  The treasury's cut of the advance's interest,
+    ///                        fixed at the advance's start.
+    /// @param openedAt        When the advance was taken.
+    /// @param accruedAt       When interest was last brought up to date.
+    /// @param advanced        The principal advanced at the start (gross,
+    ///                        before the initiation fee was taken from it).
+    /// @param principalOwed   Advance principal still owed.
+    /// @param interestOwed    Interest accrued and not yet paid.
+    /// @param setAside        Paid to the advance as the money arrived for the
+    ///                        position, and still in `custody`'s vault under the
+    ///                        advance's lien, for the slot owner. Interest has
+    ///                        stopped on it.
+    /// @param setAsideInterest The interest part of `setAside` (in the
+    ///                        principal asset), so its payout takes the
+    ///                        treasury's cut from the interest only.
+    /// @param setAsideAsset   The asset `setAside` is in: the principal asset,
+    ///                        or the collateral asset after an in-kind split.
+    /// @param custody         Whose vault holds `setAside` (the loan's stored
+    ///                        lender; consolidation leaves a locked lender
+    ///                        side where it is, so this does not move).
+    /// @param interestPaid    Interest booked as paid over the advance's life.
+    /// @param shortfall       What the loan's end left unpaid, stated at close.
+    /// @param finalBooked     The whole final lender claim the advance has been
+    ///                        booked against so far (0 = none yet), so a later
+    ///                        change to that claim books only its difference.
+    /// @param finalToAdvance  How much of that final claim went to the advance.
+    /// @param inKindSetAside  Collateral (in `collateralAsset`) a fallback's
+    ///                        in-kind split gave the advance, in `custody`'s
+    ///                        vault under the advance's lien for the slot owner.
+    /// @param inKindInterest  The part of `inKindSetAside` that stands for
+    ///                        interest, so its payout takes the treasury's cut
+    ///                        from the interest only.
+    /// @param heldElsewhere   Cash set aside for the slot owner in vaults
+    ///                        other than `custody` (a holder's own repayment
+    ///                        while the slot owner is flagged), listed by
+    ///                        vault in `advanceHolds`; their sum.
+    /// @param inKindRateNum   Collateral units per `inKindRateDen` principal
+    ///                        units: the rate an in-kind end of the loan is
+    ///                        split at. A fallback's own stored rate, or, for
+    ///                        a default that delivers collateral directly, the
+    ///                        rate read when the default wrote its claim.
+    ///                        `inKindRateDen` 0: no price (the advance takes
+    ///                        the whole slice).
+    /// @param inKindRateDen   See `inKindRateNum`.
+    /// @param inKindRateRead  The rate was read at a direct in-kind default
+    ///                        (not copied from a fallback), so a release of a
+    ///                        parked leg later splits at that same rate.
+    struct Advance {
+        address slotOwner;
+        address collateralAsset;
+        uint8 slot;
+        bool open;
+        uint16 rateBps;
+        uint16 treasuryFeeBps;
+        uint64 openedAt;
+        uint64 accruedAt;
+        uint256 advanced;
+        uint256 principalOwed;
+        uint256 interestOwed;
+        uint256 setAside;
+        uint256 setAsideInterest;
+        address setAsideAsset;
+        address custody;
+        uint256 interestPaid;
+        uint256 shortfall;
+        uint256 finalBooked;
+        uint256 finalToAdvance;
+        uint256 inKindSetAside;
+        uint256 inKindInterest;
+        uint256 heldElsewhere;
+        uint256 inKindRateNum;
+        uint256 inKindRateDen;
+        bool inKindRateRead;
+    }
+
+    /// @notice #3760 — cash set aside for an advance's slot owner in one
+    ///         vault other than the advance's `custody`, under the advance's
+    ///         lien there (LenderCashOutDesign §6.4: money is booked where it
+    ///         arrived, and interest stops on it then).
+    /// @param vault    Whose vault holds it.
+    /// @param amount   How much (in the loan's principal asset).
+    /// @param interest The interest part of `amount`.
+    struct AdvanceHold {
+        address vault;
+        uint256 amount;
+        uint256 interest;
     }
 
     /// @dev #3328 — the kind of collateral set a collection offer names.
@@ -1733,7 +1965,8 @@ library LibVaipakam {
     }
 
     /// @dev Instant market (#3656) — the master switch (off by default) and
-    ///      the most fills one instant borrow opens (0 = the default, 8).
+    ///      the most fills one instant borrow opens (0 = the default, which is
+    ///      the network's fill limit in `InstantMarketFacet`).
     struct InstantMarketConfig {
         bool enabled;
         uint8 maxFills;
@@ -1780,8 +2013,8 @@ library LibVaipakam {
     uint8 internal constant PROTOCOL_INTENT_SLOT = 0;
 
     /// @dev #625 WI-2a — the (owner, lendingAsset, collateralAsset, slot) key of a
-    ///      `LenderIntent`, stored so the `activeIntentKeys` enumerable set can be resolved
-    ///      back to a concrete intent by `getActiveLenderIntents`. `slot` (#3626) appended.
+    ///      `LenderIntent`, stored so an owner's slot lists (`ownerIntentKeys`,
+    ///      `assetSlotKeys`) can be resolved back to a concrete slot. `slot` (#3626) appended.
     struct IntentKey {
         address owner;
         address lendingAsset;
@@ -1800,64 +2033,6 @@ library LibVaipakam {
         uint8 slot
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
-    }
-
-    /// @dev #625 WI-2a — keep the active-intent discovery registry
-    ///      (`getActiveLenderIntents`) in sync with an intent's (active, funded) state.
-    ///      The feed advertises ONLY intents that are active AND have funded capital, so
-    ///      (a) a keeper never pages a zero-capital row, and (b) a bare zero-capital
-    ///      registration can't bloat the global feed — entering it costs committed
-    ///      capital. SHARED in this library (not a facet-private helper) so EVERY
-    ///      `(active | capital)` transition can call it: `setLenderIntent` /
-    ///      `cancelLenderIntent` / `fundLenderIntent` / `withdrawLenderIntentCapital` /
-    ///      `rollIntentLoan` (LenderIntentFacet), `matchIntent` (OfferMatchFacet, the
-    ///      fill draw-down), and the backstop's direct seeding (BackstopFacet). Call it
-    ///      after EVERY `lienIntentCapital` / `unlienIntentCapital` / active flip;
-    ///      idempotent (add/remove are no-ops when membership already matches).
-    function syncIntentRegistry(
-        address owner,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot
-    ) internal {
-        Storage storage s = storageSlot();
-        LenderIntent storage intent =
-            s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
-        bytes32 ik = intentKeyHash(owner, lendingAsset, collateralAsset, slot);
-        uint256 capital =
-            s.lenderIntentCapital[owner][lendingAsset][collateralAsset][slot];
-
-        // #755 — per-OWNER registry: list while the intent EXISTS for the
-        // lender to manage in the dapp — `active` OR carrying reserved capital
-        // (a PAUSED intent) — and drop it only once fully torn down (inactive
-        // AND no reserved capital). Broader than the global feed below, and the
-        // first place the key->tuple resolution is recorded (active or funded
-        // both imply owner-listed, so the global feed can read the tuple
-        // without re-stamping it).
-        if (intent.active || capital > 0) {
-            if (s.ownerIntentKeys[owner].add(ik)) {
-                s.intentKeyTuple[ik] = IntentKey({
-                    owner: owner,
-                    lendingAsset: lendingAsset,
-                    collateralAsset: collateralAsset,
-                    slot: slot
-                });
-            }
-        } else {
-            s.ownerIntentKeys[owner].remove(ik);
-        }
-
-        // Global keeper feed (#625 WI-2a): list ONLY if active AND funded enough
-        // for at least one VALID fill: a fill must be >= minFillAmount AND <=
-        // available capital, so available capital below `minFillAmount` means no
-        // fill is possible — don't advertise an unfillable intent (Codex WI-2a
-        // r3). `intentKeyTuple` is already set by the per-owner branch above
-        // (active ⇒ owner-listed).
-        if (intent.active && capital >= intent.minFillAmount) {
-            s.activeIntentKeys.add(ik);
-        } else {
-            s.activeIntentKeys.remove(ik);
-        }
     }
 
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
@@ -2437,25 +2612,15 @@ library LibVaipakam {
         address principalAsset;
         // Slot 8
         uint256 interestRateBps;
-        // Slot 9: startTime(8) + interestPaidSinceLastPeriod(16)
-        //        = 24 bytes packed; 8 free
-        // T-034 downsized startTime from uint256 to uint64 to free 24
-        // bytes for `interestPaidSinceLastPeriod` and future expansion.
-        // uint64 holds Unix-seconds through year 2554 — well past any
-        // plausible loan horizon. Every reader implicitly widens to
-        // uint256 via Solidity arithmetic; only the three write sites
-        // (`LoanFacet.initiateLoan`, `RepayFacet`, `PrecloseFacet`) need
-        // explicit `uint64(block.timestamp)` casts.
+        // Slot 9: startTime(8); 24 bytes free.
+        // T-034 downsized startTime from uint256 to uint64. uint64 holds
+        // Unix-seconds through year 2554 — well past any plausible loan
+        // horizon. Every reader implicitly widens to uint256 via Solidity
+        // arithmetic. #3779 removed the per-period interest counter that
+        // shared this slot: a period's standing is read from the loan's
+        // settled interest against its accrual
+        // ({LibPeriodicInterest.periodShortfall}).
         uint64 startTime; // Timestamp of initiation
-        // T-034 — interest paid by the borrower since the most recent
-        // periodic checkpoint (or since `startTime` for the first
-        // period). Reset to zero on each settlement. Only the interest
-        // portion of `repayPartial` payments accumulates here — under
-        // T-034's interest-first allocation, that's the same value as
-        // `min(payment, accruedThisPeriod)`. uint128 is plenty: it
-        // overflows at ~3.4 × 10^38 wei, far above any conceivable
-        // single-period interest amount in any asset.
-        uint128 interestPaidSinceLastPeriod;
         // Slot 10
         uint256 durationDays;
         // Slot 11
@@ -2729,6 +2894,25 @@ library LibVaipakam {
         uint256 treasuryPrincipalDue;
         bool active;
         bool retryAttempted;
+        /// @dev #3819 — the fallback bonus part of `lenderPrincipalDue`
+        ///      (principal asset), written at entry and reduced only by what an
+        ///      internal match pays of it. A match pays the due's frozen
+        ///      interest, then principal, then this bonus last, so an unpaid
+        ///      bonus never reads as principal lost. It moves only with
+        ///      `lenderPrincipalDue`: the entry (`FallbackCustodyFacet.enterFallback`)
+        ///      and the internal match's partial leg are today the only
+        ///      writers of either, and any new writer that lowers the due must
+        ///      lower this field in the same step, or the match reads interest
+        ///      as bonus.
+        uint256 lenderBonusDue;
+        // #3760 — the collateral-per-principal rate the fallback priced its
+        // split at (`rateNum / rateDen`, LibFallback.Rate), recorded only when
+        // an advance is open on the loan, so the advance's in-kind share after
+        // the one retry uses the fallback's own rate. `rateDen == 0`: the
+        // fallback had no price (the advance then takes the whole lender
+        // slice, LenderCashOutDesign §6.6). Appended.
+        uint256 rateNum;
+        uint256 rateDen;
     }
 
     /**
@@ -2758,24 +2942,18 @@ library LibVaipakam {
     }
 
     /**
-     * @notice #2427 — what internal matching cleared from an ERC-20 loan that
-     *         it closed: the debt every match step discharged, and what the
-     *         lender was paid for it.
+     * @notice #2427 — what internal matching charged an ERC-20 loan that it
+     *         closed, and what the lender was paid for it.
      * @dev    A match can clear a loan in several steps while it stays
      *         `Active`, so one snapshot at the closing step would miss the
-     *         earlier ones. Each step instead adds the debt it discharged —
-     *         the principal it moved, the accrued interest that is now never
-     *         charged on that principal, and the late fee on it — measured on
-     *         the {OwedAtDefault} basis, before and after the step's principal
-     *         decrement at the step's own timestamp. Repayments between steps
-     *         are not match steps and are not counted.
-     *
-     *         `principal + interest + lateFee` is GROSS debt: had the loan
-     *         been repaid, the protocol's share of interest and late fee would
-     *         have come out of it first. `lenderProceeds` is what the lender
-     *         side was actually paid by the steps: each step's moved principal
-     *         less the matcher incentive. Interest and late fee are never
-     *         charged on this path.
+     *         earlier ones. Each step adds what it charged (#3819): it pays
+     *         interest first, then the late fee, then principal, so
+     *         `principal + interest + lateFee` is the debt the steps cleared.
+     *         `lenderProceeds` is what the lender side received for it (the
+     *         treasury's ordinary share of interest and late fee aside);
+     *         `matcherFee` was paid on top, out of the other loan's collateral.
+     *         `principalUnpaid` is the principal a close with no collateral
+     *         left wrote off, zero on a full match.
      */
     struct OwedAtInternalMatch {
         uint256 principal;
@@ -2793,6 +2971,11 @@ library LibVaipakam {
         ///      held proceeds when the first recorded step ran (a step before
         ///      this record existed, or a preclose / offset). Never stamped.
         bool incomplete;
+        /// @dev #3819 — the matchers' fees the steps paid on top.
+        uint256 matcherFee;
+        /// @dev #3819 — principal written off by a close that left the loan
+        ///      with no collateral; zero on a full match.
+        uint256 principalUnpaid;
     }
 
     /**
@@ -3935,8 +4118,11 @@ library LibVaipakam {
         // ─── Per-Asset Pause (governance-controlled reserve pause) ──────
         // Governance can pause a specific asset without flipping the
         // protocol-wide pause. Creation paths (createOffer, acceptOffer,
-        // addCollateral, refinance, preclose-offset) consult this map
-        // via {LibFacet.requireAssetNotPaused}; exit paths (repay,
+        // refinance, preclose-offset) consult this map via
+        // {LibFacet.requireAssetNotPaused}, and the steps that let backing
+        // leave an open loan or open a new term on it via
+        // {LibFacet.requireLoanAssetsNotPaused} (#3887); a top-up or a
+        // pay-down does not consult it; exit paths (repay,
         // liquidate, triggerDefault, claim, withdraw, stake) always
         // remain callable so users can close out existing exposure on
         // an asset that is being wound down. Toggled via
@@ -4266,9 +4452,9 @@ library LibVaipakam {
         // recovery-induced ban.
         mapping(address => address) vaultBannedSource;
         // ── RETIRED: the ERC-20-only tracked balance (T-051 / T-054) ──
-        // Replaced by `protocolTrackedVaultHolding[user][asset][tokenId]`
-        // (depository vault), which tracks every asset kind under the same
-        // key as `encumbered`. The slot keeps its place under this retired
+        // Replaced by the tracked figure of the owner's vault record
+        // (#3379 B3; `protocolTrackedVaultHolding` before it, itself retired),
+        // which tracks every asset kind under the same key as the liens. The slot keeps its place under this retired
         // name (declared in storage-layout/renames.json) and nothing reads or
         // writes it. The history below describes the rule the new ledger
         // carries on.
@@ -5235,7 +5421,11 @@ library LibVaipakam {
         ///         for `extendLoanInPlace` to succeed. The keeper
         ///         picks new terms within the intersection of both
         ///         caps.
-        mapping(uint256 => AutoExtendCaps) autoExtendBorrowerCaps;
+        ///      Borrowing A: the BORROWER side moved to the borrowing record
+        ///      (`Borrowing.extendCaps`); this slot now holds each loan's
+        ///      membership entry (the borrower token's transfer count when it
+        ///      was added, and a gather waiting out a protected delay).
+        mapping(uint256 => BorrowingEntry) borrowingEntry;
         mapping(uint256 => AutoExtendCaps) autoExtendLenderCaps;
 
         // ── #407 (2026-06-12) — Vault encumbrance sub-ledger ─────────
@@ -5271,7 +5461,8 @@ library LibVaipakam {
         //
         // See `PerLoanCollateralLien.md` §3.3 + §7.2 (the offer-
         // principal extension uses the same map).
-        mapping(address => mapping(address => mapping(uint256 => uint256))) encumbered;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredEncumbered;
 
         // Per-offer principal lock storage (Lender offers with ERC20
         // lending asset only). Created at
@@ -5367,20 +5558,15 @@ library LibVaipakam {
         // lender-position SALE mutates `loan.lender` (migrateLenderPosition).
         // `owner == address(0)` ⇒ the loan did NOT originate from an intent.
         mapping(uint256 => IntentOrigin) intentOrigin;
-        // #393 v1-d — un-lent, LIENED working capital a lender has funded into
-        // their vault for `owner`'s intent on the `(lendingAsset,
-        // collateralAsset)` pair. Mirrors an offer's `offerPrincipalLien`: the
-        // amount here is also held in `encumbered[owner][lendingAsset][0]`, so
-        // it is NOT free balance and cannot be drained by any other vault-
-        // withdraw door. `fundLenderIntent` adds; `matchIntent` releases each
-        // fill slice (→ free, consumed by the existing materialize path);
-        // `withdrawLenderIntentCapital` releases the remainder back to the
-        // wallet (the cancel-offer pattern). Keyed by the FULL intent (slot
-        // included, #3626) so two intents never share capital. Repaid proceeds NEVER land here — they return as a
-        // separate free-balance + Position-NFT claim — so the exit door can
-        // never double-spend them.
-        mapping(address => mapping(address => mapping(address => mapping(uint8 => uint256))))
-            lenderIntentCapital;
+        // #3811 (LendingBalanceDesign §3.2) — per owner and lending asset,
+        // the owner's ONE lending balance: an amount in the owner's own vault
+        // under one lien (also held in `encumbered[owner][lendingAsset][0]`,
+        // so no other withdraw door can drain it) that only the owner's
+        // Auto-lend slots on that asset may lend. Written only by
+        // `LibEncumbrance.lienLendingBalance` / `unlienLendingBalance`:
+        // `LendingBalanceFacet` adds and withdraws, a slot fill draws, and
+        // the roll of a repaid loan and the re-commit of held payments add.
+        mapping(address => mapping(address => uint256)) lendingBalance;
         // #398 v1.5 — ERC-4626 aggregator-adapter factory state. Mirrors the
         // per-user vault version machinery user vaults had before #3204 (one
         // shared template, a version counter, a mandatory floor): one shared
@@ -5708,14 +5894,14 @@ library LibVaipakam {
         // again once A is re-published. `revealRiskTermsBump` rejects any hash
         // already marked here.
         mapping(bytes32 => bool) riskTermsHashUsed;
-        // #625 WI-2a — enumerable registry of ACTIVE lender intents, so a keeper can
-        // page them (`getActiveLenderIntents`) instead of needing an off-chain index of
-        // `LenderIntentSet`/`Cancelled` events. `activeIntentKeys` holds the
-        // `intentKeyHash(owner, lend, coll)` of every currently-active intent (added on
-        // `setLenderIntent`, removed on `cancelLenderIntent`); `intentKeyTuple` resolves a
-        // key hash back to its (owner, lend, coll) so the view can read the concrete
-        // intent + its live-principal + funded capital.
-        EnumerableSet.Bytes32Set activeIntentKeys;
+        // #3811 — the keeper feed of FUNDED lending balances (LendingBalanceDesign
+        // §3.6): the `balanceKeyHash(owner, lendingAsset)` of every balance whose
+        // owner has an active slot on the asset and which is at least the floor
+        // (the smallest fill among those slots). Kept by
+        // `LibLendingBalance.syncFeed`. `intentKeyTuple` resolves a slot key
+        // hash back to its (owner, lend, coll, slot); it is stamped when the
+        // slot is first listed by `LibLendingBalance.syncSlot`.
+        EnumerableSet.Bytes32Set fundedBalanceKeys;
         mapping(bytes32 => IntentKey) intentKeyTuple;
         // #625 WI-2c — enumerable registry of LIVE intent-originated LOANS, so a keeper
         // can page them (`getRollableIntentLoans`) to find fully-repaid ones to AUTO-ROLL
@@ -5727,13 +5913,9 @@ library LibVaipakam {
         // to `LoanStatus.Repaid` for the keeper's roll candidates.
         EnumerableSet.UintSet activeIntentLoans;
         // #625 #755 — per-OWNER enumerable registry so the dapp can list a
-        // single lender's standing intents across pairs (the global
-        // `activeIntentKeys` feed is owner-agnostic and funded-active only).
-        // Membership is BROADER than the global feed — `active || capital > 0`
-        // — so it includes PAUSED (cancelled-but-capital-reserved) intents the
-        // lender still needs to manage; it drops a key only once the intent is
-        // fully torn down (inactive AND no reserved capital). Maintained by
-        // `syncIntentRegistry` at the same sites as `activeIntentKeys`.
+        // single lender's slots across pairs. Since #3811 a slot holds no
+        // money, so it is listed while it is active and nothing is left behind
+        // when it is switched off. Maintained by `LibLendingBalance.syncSlot`.
         // APPENDED AT THE END of the struct (after the pre-existing
         // `activeIntentLoans`) per the append-only storage rule — a new shared
         // field must never shift an existing field's slot (Codex #756 P1).
@@ -7176,7 +7358,7 @@ library LibVaipakam {
         mapping(uint256 => bool) strandedReturnTerminalized;
         // #1659 — sale proceeds held in Diamond custody by `OfferAcceptFacet`
         //   on the resting-listing accept, consumed by
-        //   `EarlyWithdrawalFacet._completeLoanSaleImpl`'s net settlement so the
+        //   `EarlyWithdrawalSettleFacet._completeLoanSaleImpl`'s net settlement so the
         //   rate shortfall is deducted from the INCOMING proceeds rather than pulled from the
         //   seller's wallet (which cannot work when the buyer is the caller).
         //   Keyed by the UNDERLYING loan id, not the sale offer id. Written and
@@ -8472,7 +8654,9 @@ library LibVaipakam {
         ///      extension draws it first, and the depositor may withdraw what is
         ///      left at any time. Written only by `LibEncumbrance`. Appended —
         ///      append-only.
-        mapping(uint256 => mapping(address => uint256)) paymentReserve;
+        ///      Borrowing A: keyed by BORROWING id and depositor (was per
+        ///      loan), so one reserve serves every loan of a borrowing.
+        mapping(uint256 => mapping(address => uint256)) borrowingPaymentReserve;
         /// @dev #1558 — per refinance request (a borrower offer, by id): the
         ///      borrower's single-use Permit2 authorisation to pay off the loan
         ///      that request refinances. Whoever completes the refinance uses
@@ -8556,7 +8740,8 @@ library LibVaipakam {
         ///      an earmarked amount cannot be queued twice, lent or pledged.
         ///      Same key as `encumbered`. Written only by
         ///      `LibProtectedAccount`. Appended — append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) pendingPayoutEarmark;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredPendingPayoutEarmark;
         /// @dev Protected account mode — every pending position-NFT transfer
         ///      row by id. Written only by `LibProtectedAccount`. Appended —
         ///      append-only.
@@ -8603,7 +8788,8 @@ library LibVaipakam {
         ///      read through `LibVaipakam.trackedHolding`. Replaces the
         ///      ERC-20-only `retiredProtocolTrackedVaultBalance`. Appended —
         ///      append-only.
-        mapping(address => mapping(address => mapping(uint256 => uint256))) protocolTrackedVaultHolding;
+        /// @dev #3379 B3 — retired: the owner's vault record holds this figure.
+        mapping(address => mapping(address => mapping(uint256 => uint256))) retiredProtocolTrackedVaultHolding;
         /// @dev Depository vault — the depository ledger: per owner, asset
         ///      and token id (zero for an ERC-20), what is the owner's to take
         ///      out through `VaultDepositoryFacet.withdrawFromVault`: what the
@@ -8816,17 +9002,20 @@ library LibVaipakam {
         ///      unchanged. Written only by `LibRefinanceRequest.record`.
         ///      Appended — append-only.
         mapping(uint256 => uint256) refinanceRequestTokenId;
-        /// @dev Instant market §8 — the common ledger's Declared total, per
-        ///      lending asset and per (lending asset, collateral asset), with
-        ///      the per-day expiry buckets that take a slot out once its fill
-        ///      window has closed. Written only by `LibMarketLedger`.
-        ///      Appended — append-only.
-        mapping(address => DeclaredCounter) declaredByAsset;
-        mapping(address => mapping(address => DeclaredCounter)) declaredByPair;
-        /// @dev Per Auto-lend slot (keyed by `intentKeyHash`), what it last
-        ///      added to Declared and in which day's bucket. Written only by
-        ///      `LibMarketLedger.syncIntent`.
-        mapping(bytes32 => DeclaredRecord) intentDeclaredRecord;
+        /// @dev #3811 — the common ledger's Set aside total per lending
+        ///      asset: the sum of every lender's lending balance in it.
+        ///      Written only by `LibEncumbrance`'s two balance writers.
+        mapping(address => uint256) setAsideByAsset;
+        /// @dev #3811 — per lender and lending asset, the record behind the
+        ///      lender's share of Available: its slots' open room by closing
+        ///      day, the smallest fill among its active slots, and the
+        ///      schedule it last put into `availableByAsset`. Written only by
+        ///      `LibMarketLedger`.
+        mapping(address => mapping(address => LenderLedgerRecord)) lenderLedger;
+        /// @dev #3811 — per Auto-lend slot (keyed by `intentKeyHash`), the
+        ///      open room it last added to its lender's record and the day its
+        ///      fill window closes. Written only by `LibMarketLedger.syncSlot`.
+        mapping(bytes32 => SlotRoomRecord) slotRoomRecord;
         /// @dev Instant market §8 — the common ledger's Lent totals, per
         ///      lending asset and per pair. Written only by `LibMarketLedger`.
         mapping(address => LentTotals) lentByAsset;
@@ -8839,12 +9028,16 @@ library LibVaipakam {
         mapping(address => mapping(address => mapping(address => mapping(uint8 => InstantSlot)))) instantSlot;
         /// @dev Instant market (#3656) — the master switch and fill bound.
         InstantMarketConfig instantCfg;
-        /// @dev The last instant-borrow group id issued (ids start at 1).
-        uint256 lastInstantGroupId;
-        /// @dev Per loan, the instant-borrow group that opened it (0 = none).
-        ///      A label only: each loan keeps its own collateral, health
-        ///      factor and liquidation.
-        mapping(uint256 => uint256) instantGroupOf;
+        /// @dev Borrowing A (BorrowingDesign §4) — the last borrowing id
+        ///      issued (ids start at 1). Replaced the instant-borrow group
+        ///      label's counter in place (prelive, fresh deploy).
+        uint256 lastBorrowingId;
+        /// @dev Per loan, the borrowing it was last added to (0 = none). The
+        ///      loan counts in that borrowing only while `LibBorrowing.counts`
+        ///      says so (its borrower token has not moved since the add, it
+        ///      is open). A record only: each loan keeps its own collateral,
+        ///      health factor and liquidation. Written only by `LibBorrowing`.
+        mapping(uint256 => uint256) borrowingOf;
         /// @dev #3328 — per parent offer id, its collection-offer record
         ///      (`set.kind == None` for every other offer). Written only by
         ///      `CollectionOfferFacet`; it stays after the offer closes, as
@@ -8913,11 +9106,16 @@ library LibVaipakam {
         ///      no liquidation, default or health factor reads it. Encumbered
         ///      like the payment reserve; written only by `LibEncumbrance`.
         ///      Appended — append-only.
-        mapping(uint256 => mapping(address => uint256)) collateralReserve;
+        ///      Borrowing A: keyed by BORROWING id and depositor (was per
+        ///      loan).
+        mapping(uint256 => mapping(address => uint256)) borrowingCollateralReserve;
         /// @dev #3681 — per loan, the borrower-position holder's standing
         ///      instructions. Written only by `StandingInstructionFacet`.
         ///      Appended — append-only.
-        mapping(uint256 => StandingInstructions) standingInstructions;
+        ///      Borrowing A: the settings moved to the borrowing record; what
+        ///      stays per loan is its own run state (the last top-up and the
+        ///      last reduction).
+        mapping(uint256 => LoanRunState) loanRunState;
         /// @dev #3681 — the platform's bounds for the instructions. Zero
         ///      fields read as their defaults; written only by
         ///      `StandingInstructionFacet.setStandingInstructionConfig`.
@@ -8957,13 +9155,17 @@ library LibVaipakam {
         ///      number inside the minimum-to-latest range never counts.
         ///      Written only by `LegalFacet`. Appended — append-only.
         mapping(uint32 => uint64) tosVersionInForceAt;
-        /// @dev #3714 (TermAverageAndLinkGuardsDesign §7) — the common
-        ///      ledger's Available total, per lending asset and per pair: the
-        ///      sum of every Auto-lend slot's fillable amount, with the same
-        ///      per-day expiry buckets as Declared. Written only by
-        ///      `LibMarketLedger.syncIntent`. Appended — append-only.
-        mapping(address => DeclaredCounter) availableByAsset;
-        mapping(address => mapping(address => DeclaredCounter)) availableByPair;
+        /// @dev #3714, #3811 — the common ledger's Available total per
+        ///      lending asset: over lenders, the lesser of the lending balance
+        ///      and the open room of the lender's slots, with per-day buckets
+        ///      that take room out once a slot's fill window has closed.
+        ///      Written only by `LibMarketLedger`.
+        mapping(address => DayCounter) availableByAsset;
+        /// @dev #3811 — per owner and lending asset, the owner's ACTIVE
+        ///      Auto-lend slots on that asset across every pair (their
+        ///      `intentKeyHash`), bounded by `cfgMaxSlotsPerAsset`. Written
+        ///      only by `LibLendingBalance.syncSlot`.
+        mapping(address => mapping(address => bytes32[])) assetSlotKeys;
         /// @dev #3649 stage 3 — the treasury floors of the two fees that feed
         ///      the reserve (`ShortfallReserveDesign.md` section 8). Zero in a
         ///      field ⇒ its default. Written only by
@@ -9073,13 +9275,16 @@ library LibVaipakam {
         ///      day it names. Written only by `LibBackstopDailyLimit.consume`,
         ///      from `MarketLedgerFacet.onSlotFilled`.
         mapping(address => BackstopDayUse) backstopDayUse;
-        /// @dev #3849 — per lending asset, the backstop's lending capital:
-        ///      the sum over its (lending, collateral) pairs of `backstopPairCapital`.
+        /// @dev #3849 — per lending asset, the principal out on the backstop's
+        ///      open loans: the sum over its (lending, collateral) pairs of
+        ///      `backstopPairCapital`. Its lending capital is this plus its
+        ///      lending balance in the asset (`LibBackstopDailyLimit.capitalOf`).
         ///      Written only by `LibBackstopDailyLimit.syncPair`, from
         ///      `MarketLedgerFacet`'s slot sync.
         mapping(address => uint256) backstopCapital;
         /// @dev #3849 — per (lending, collateral) pair, the backstop slot's
-        ///      reserved capital plus its live principal as last synced.
+        ///      live principal as last synced (the waiting money is the one
+        ///      lending balance per asset, not a pair figure).
         ///      Written only by `LibBackstopDailyLimit.syncPair`. Appended —
         ///      append-only.
         mapping(address => mapping(address => uint256)) backstopPairCapital;
@@ -9091,6 +9296,132 @@ library LibVaipakam {
         ///      (`LegalFacet.requireMayOpen`, through `LibTerms`). Appended —
         ///      append-only.
         uint64 networkClosingSince;
+        /// @dev #3865 — the wait, in days, after which anyone may finish a
+        ///      loan left in the fallback state in kind. 0 = never set, read
+        ///      as `LibFallbackEnd.DEFAULT_WAIT_DAYS` (30). Written only by
+        ///      `FallbackCustodyFacet.setFallbackEndWaitDays` (ADMIN_ROLE,
+        ///      behind the governance timelock), bounded 14 to 90.
+        uint16 fallbackEndWaitDays;
+        /// @dev #3865 — per loan, when it last entered the fallback state and
+        ///      the wait in force at that moment. Overwritten at every entry
+        ///      (`FallbackCustodyFacet.enterFallback`, through
+        ///      `LibFallbackEnd.record`) and never moved otherwise: a part
+        ///      internal match and a top-up that does not cure leave it as it
+        ///      is. A cure leaves a stale record behind, which no reader
+        ///      treats as current: `LibFallbackEnd.endAt` reads it only while
+        ///      the loan is FallbackPending under a live snapshot, which only
+        ///      a new entry (that overwrites it) can bring back. Appended —
+        ///      append-only.
+        mapping(uint256 => FallbackEndRecord) fallbackEnd;
+        /// @dev Borrowing A (BorrowingDesign §4, §6) — each borrowing: its
+        ///      owner, pair, settings (the standing instructions, the exit
+        ///      before liquidation with a change waiting out a protected
+        ///      delay, the borrower's renewal limits) and its stored list of
+        ///      loans. Written only by `LibBorrowing` and the facets that set
+        ///      the settings. Replaced #3752's per-loan exit record, in its slot.
+        mapping(uint256 => Borrowing) borrowings;
+        /// @dev #3752 — the governed bounds for that instruction. Written
+        ///      only by `ExitInstructionSettingsFacet.setExitInstructionConfig`.
+        ExitInstructionConfig exitInstructionCfg;
+        /// @dev #3811 — a slot's 1-based place in its owner's
+        ///      `assetSlotKeys` list (0 = not listed). Appended — append-only.
+        mapping(bytes32 => uint256) assetSlotPos;
+        /// @dev #3811 — resolves a `balanceKeyHash` in `fundedBalanceKeys`
+        ///      back to its owner and lending asset.
+        mapping(bytes32 => BalanceKey) balanceKeyTuple;
+        /// @dev #3811 — per owner, the lending assets carrying a lending
+        ///      balance or an active slot (the owner's paged list).
+        mapping(address => EnumerableSet.AddressSet) ownerLendingAssets;
+        /// @dev #3811 — governed bounds on one owner's active slots on one
+        ///      lending asset: how many (8 to 32) and on how many distinct
+        ///      closing days (2 to 4). Zero ⇒ the default (16, 4).
+        uint8 cfgMaxSlotsPerAsset;
+        uint8 cfgMaxClosingDays;
+        /// @dev Borrowing A — the governed bounds for borrowings (the list
+        ///      cap). Zero reads as the default.
+        BorrowingConfig borrowingCfg;
+        /// @dev Borrowing A — per borrowing owner, the loans with a gather
+        ///      queued into one of the owner's borrowings (a protected
+        ///      delay). A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        mapping(address => EnumerableSet.UintSet) pendingGathersOf;
+        /// @dev Borrowing A — per borrowing owner, the borrowings with a
+        ///      settings change waiting out a protected delay: an exit
+        ///      instruction change, a raise of the renewal limits, or both.
+        ///      A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        mapping(address => EnumerableSet.UintSet) pendingExitChangesOf;
+        /// @dev #3744 — an open offer's escrow that a step someone else
+        ///      triggered could not pay to the holder of the offer's position
+        ///      token, kept in the creator's vault under a reservation, per
+        ///      position token, asset and asset token id. Written only by
+        ///      `LibEncumbrance.holdForOfferToken` / `releaseOfferTokenHold`;
+        ///      the token's holder collects it
+        ///      (`OfferCancelFacet.collectOfferRefund`). Appended — append-only.
+        mapping(uint256 => mapping(address => mapping(uint256 => uint256))) offerTokenHeld;
+        /// @dev #3744 — the creator whose vault holds an offer token's held
+        ///      escrow ({offerTokenHeld}). Set once, at the first hold; an
+        ///      offer token belongs to one offer, so it never changes.
+        ///      Appended — append-only.
+        mapping(uint256 => address) offerTokenHeldFrom;
+        /// @dev #3744 — the wallet that gave an offer's Full-tariff consent
+        ///      (`Offer.creatorFull`), recorded with it by
+        ///      `ProfileFacet.setOfferCreatorFullTariff` and by a signed
+        ///      offer's materialization. The consent counts at a fill only
+        ///      while this wallet holds the offer's position token
+        ///      (`LibFeeEntitlement.offerFullConsented`); a transfer lapses it.
+        ///      Appended — append-only.
+        mapping(uint256 => address) offerFullTariffBy;
+        /// @dev #3744 — the offer token's transfer count when
+        ///      `offerFullTariffBy` gave the consent. The consent counts only
+        ///      while the count is unchanged, so a round trip (away and back)
+        ///      lapses it too. Appended — append-only.
+        mapping(uint256 => uint256) offerFullTariffMoves;
+        /// @dev #3844 — per borrower offer, the loan whose obligation it was
+        ///      posted to take over (0 = an ordinary request). Written once, by
+        ///      `OfferCreateFacet.createTakeoverOffer`, inside the creation
+        ///      transaction. An obligation handover consumes only an offer
+        ///      that names the loan it hands over, and an offer that names a
+        ///      loan is refused by every route that would open a new loan from
+        ///      it (accept, match and their previews). Appended — append-only.
+        mapping(uint256 => uint256) takeoverOfferLoan;
+        /// @dev #3760 — the advance against each loan's lender position, by
+        ///      loan. Opened by `LenderAdvanceFacet`, then written only by
+        ///      `LenderSideFacet`. Appended — append-only.
+        mapping(uint256 => Advance) advances;
+        /// @dev #3760 — each Auto-lend slot's consent to advance on loans,
+        ///      keyed like `lenderIntent`. Written only by
+        ///      `LenderAdvanceFacet.setAdvanceSlot` and cleared by
+        ///      `LenderIntentFacet.setLenderIntent` / `cancelLenderIntent`.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => AdvanceSlot)))) advanceSlot;
+        /// @dev #3760 — the advance feature's own switch (off at deploy).
+        ///      Off refuses new advances; an open one still runs to its end.
+        bool advancesEnabled;
+        /// @dev #3760 — per loan, the advance's cash set aside in vaults other
+        ///      than its custody, by vault ({AdvanceHold}). Written only by
+        ///      `LenderSideFacet`. Appended — append-only.
+        mapping(uint256 => AdvanceHold[]) advanceHolds;
+        /// @dev #3667 Part B — each Auto-lend slot's consent to buy existing
+        ///      loans at a price ({BuyingSlot}), keyed like `lenderIntent`.
+        ///      Written only by `LenderCashOutFacet.setBuyingSlot` and
+        ///      cleared by `LenderIntentFacet.setLenderIntent` /
+        ///      `cancelLenderIntent`.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => BuyingSlot)))) buyingSlot;
+        /// @dev #3790 K2 — per loan, its lender position holder's sale
+        ///      instruction ({SaleInstruction}). Written only by
+        ///      `LenderCashOutFacet.setSaleInstruction` /
+        ///      `clearSaleInstruction`; deleted by any slot sale or takeover
+        ///      of the loan (`InstantTakeoverFacet`).
+        mapping(uint256 => SaleInstruction) saleInstruction;
+    }
+
+    /// @notice #3865 — when a loan entered the fallback state and the wait,
+    ///         in seconds, recorded for it then. The date itself is never
+    ///         stored: `LibLoanClock.fallbackEnd` derives it, adding the
+    ///         paused time since entry like every other loan deadline.
+    struct FallbackEndRecord {
+        uint64 enteredAt;
+        uint32 waitSeconds;
     }
 
     /// @notice #3849 — what the backstop lent in one lending asset on one UTC
@@ -9153,21 +9484,125 @@ library LibVaipakam {
     }
 
 
-    /// @notice #3681 — one loan's standing instructions, set by the
-    ///         borrower-position holder `owner`. An instruction runs only
-    ///         while `owner` still holds the position and spends only
-    ///         `owner`'s reserves for the loan.
+    /// @notice #3681, Borrowing A — a borrowing's standing instructions,
+    ///         set by its owner (or the owner's protected-account manager).
+    ///         They apply to every loan that counts in the borrowing and
+    ///         spend only the borrowing's reserve.
     /// @dev    Health factors are 1e18-scaled. `topUpTriggerHf == 0` means
-    ///         the top-up is off. `lastTopUpAt` spaces two top-ups by the
-    ///         configured interval.
-    struct StandingInstructions {
-        address owner;
+    ///         the top-up is off.
+    struct BorrowerInstructions {
         uint64 topUpTriggerHf;
         uint64 topUpTargetHf;
-        uint64 lastTopUpAt;
         bool payInterest;
         bool repayAtDue;
         uint32 repayLeadSeconds;
+    }
+
+    /// @notice Borrowing A — what stays per loan of the instructions: its own
+    ///         run state. `lastTopUpAt` spaces two top-ups of the loan by the
+    ///         configured interval; `lastReduceAt` does the same for two exit
+    ///         reductions.
+    struct LoanRunState {
+        uint64 lastTopUpAt;
+        uint64 lastReduceAt;
+    }
+
+    /// @notice Borrowing A (BorrowingDesign §4) — one loan's membership.
+    /// @param transferCount The borrower token's transfer count when the loan
+    ///                      was added; the loan counts only while it is
+    ///                      unchanged, so a moved token leaves for good.
+    /// @param pendingTo     A gather into this borrowing waiting out the
+    ///                      owner's protected delay (0 = none). Until
+    ///                      `pendingAt` the loan keeps its current borrowing.
+    /// @param pendingAt     When the waiting gather may complete.
+    struct BorrowingEntry {
+        uint64 transferCount;
+        uint64 pendingAt;
+        uint64 pendingTransferCount;
+        uint256 pendingTo;
+    }
+
+    /// @notice Borrowing A — the borrower's renewal limits for a borrowing's
+    ///         loans (BorrowingDesign §6): the highest rate an extension may
+    ///         carry, the latest end, and the most added fee. `minRateBps` is
+    ///         kept for the shared extension-limits shape and is not read on
+    ///         the borrower side.
+    struct BorrowerExtendLimits {
+        bool enabled;
+        uint16 minRateBps;
+        uint16 maxRateBps;
+        uint64 maxNewExpiry;
+        uint256 maxExtensionFee;
+        /// @dev The wallet that wrote these limits: the owner's manager at
+        ///      the time. Limits written by a manager the account no longer
+        ///      has (a protected replacement since) do not count.
+        address setter;
+    }
+
+    /// @notice Borrowing A (BorrowingDesign §4) — one borrowing: a record
+    ///         over a borrower's loans on one pair. It holds no debt,
+    ///         collateral, lien or health factor; those stay on each loan.
+    /// @param owner           The wallet whose loans these are.
+    /// @param settingsVersion Rises by one on every settings change.
+    /// @param instructions    The standing instructions (§6).
+    /// @param exitLive        The exit before liquidation in force.
+    /// @param exitPending     An exit change waiting out the owner's delay.
+    /// @param exitPendingAt   When `exitPending` takes effect (0 = none).
+    /// @param extendCaps      The borrower's renewal limits (§6).
+    /// @param loans           The stored list, pruned lazily; never longer
+    ///                        than the governed cap.
+    /// @param extendCapsPending   A raise of the renewal limits waiting out
+    ///                            the owner's protected delay (switching
+    ///                            them on, or a higher highest rate).
+    /// @param extendCapsPendingAt When `extendCapsPending` takes effect
+    ///                            (0 = none).
+    struct Borrowing {
+        address owner;
+        uint64 settingsVersion;
+        uint64 exitPendingAt;
+        address lendingAsset;
+        address collateralAsset;
+        BorrowerInstructions instructions;
+        ExitSettings exitLive;
+        ExitSettings exitPending;
+        BorrowerExtendLimits extendCaps;
+        uint256[] loans;
+        BorrowerExtendLimits extendCapsPending;
+        uint64 extendCapsPendingAt;
+    }
+
+    /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
+    ///         is the cap on a borrowing's stored list (0 = the default).
+    struct BorrowingConfig {
+        uint8 maxLoans;
+    }
+
+    /// @notice #3752 — the settings of a "sell and repay before liquidation"
+    ///         instruction, as they apply.
+    /// @param form            `EXIT_FORM_CLOSE` (sell the least that repays
+    ///                        the whole debt and close the loan) or
+    ///                        `EXIT_FORM_REDUCE` (sell the least that
+    ///                        restores `targetHf`, keeping the loan open).
+    /// @param actInFastMarket The holder switched the calm-market wait off.
+    /// @param toleranceBps    How far below the oracle value the sale may
+    ///                        fill.
+    /// @param levelHf         The health factor below which it runs.
+    /// @param targetHf        The health factor a reduction restores (0 on
+    ///                        a close).
+    struct ExitSettings {
+        uint8 form;
+        bool actInFastMarket;
+        uint16 toleranceBps;
+        uint64 levelHf;
+        uint64 targetHf;
+    }
+
+    /// @notice #3752 — the governed bounds for the exit instruction. Every
+    ///         field reads 0 as its default (the `EXIT_*` constants).
+    struct ExitInstructionConfig {
+        uint64 levelMinHf;
+        uint64 levelMaxHf;
+        uint16 toleranceMinBps;
     }
 
     /// @notice #3681 — the governed bounds for the standing instructions.
@@ -10890,7 +11325,7 @@ library LibVaipakam {
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
     // drive for a given NFT holder. Bits are OR'd together; up to 16 actions
-    // (7 defined today; bit 4 retired by #3042, bits 8–15 spare). The constants are `uint16` to match
+    // (4 defined today: bits 5–8; bits 0–4 retired, bits 9–15 spare). The constants are `uint16` to match
     // the `approvedKeeperActions[user][keeper]` storage type. The container was
     // widened from `uint8` in #1221 (E-4/E-10 prereq): the original 8 bits
     // filled the byte, so adding a 9th action would otherwise force a storage +
@@ -10899,10 +11334,13 @@ library LibVaipakam {
     // `KEEPER_ACTION_ALL`, and add the executor's `requireKeeperFor` check. No
     // storage migration (mapping values are one-per-slot, right-aligned, so a
     // value written as `uint8` reads back identically as `uint16`).
-    uint16 internal constant KEEPER_ACTION_COMPLETE_LOAN_SALE = 1 << 0; // 0x01
-    uint16 internal constant KEEPER_ACTION_COMPLETE_OFFSET = 1 << 1; // 0x02
-    uint16 internal constant KEEPER_ACTION_INIT_EARLY_WITHDRAW = 1 << 2; // 0x04
-    uint16 internal constant KEEPER_ACTION_INIT_PRECLOSE = 1 << 3; // 0x08
+    // Bits 0–3 (0x01 COMPLETE_LOAN_SALE, 0x02 COMPLETE_OFFSET,
+    // 0x04 INIT_EARLY_WITHDRAW, 0x08 INIT_PRECLOSE) are retired. K1 made the
+    // early close (direct close, obligation handover, offset) the borrower
+    // position holder's own and removed the external `completeOffset`; K2
+    // (#3790) made the listing the lender position holder's own and removed the
+    // external `completeLoanSale`, so none of the four has a reader left. They
+    // are outside `KEEPER_ACTION_ALL`, so granting any of them reverts.
     // Bit 4 (0x10) was `KEEPER_ACTION_REFINANCE`, the delegation a keeper
     // needed to complete a refinance after the fact. #3042 retired that
     // completion: every refinance now completes inside the accept of its
@@ -10939,7 +11377,9 @@ library LibVaipakam {
     ///      widened this from 0x1F to 0x3F at the same time the
     ///      `extendLoanInPlace` executor landed; #393 v1-c widened it 0x3F →
     ///      0x7F with SIGNED_FILL; #393 v1-d.2 widened it 0x7F → 0xFF with
-    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF. The
+    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF; #3088
+    ///      added LOCK_VAULT (0x1EF); K1 / K2 (#3790) retired bits 0–3,
+    ///      leaving 0x1E0. The
     ///      container is now uint16 (#1221); a bit 8–15 action, when defined,
     ///      is OR'd in here.
     /// @dev Protected account mode — the one delegation that may LOCK the
@@ -10949,7 +11389,7 @@ library LibVaipakam {
     ///      no entry accepts this bit for an unlock or for any payout.
     ///      Principal-keyed, checked via `requireKeeperForPrincipal`.
     uint16 internal constant KEEPER_ACTION_LOCK_VAULT = 1 << 8; // 0x100
-    uint16 internal constant KEEPER_ACTION_ALL = 0x1EF;
+    uint16 internal constant KEEPER_ACTION_ALL = 0x1E0;
 
     /**
      * @notice Retrieves the Vaipakam storage slot.
@@ -11773,14 +12213,17 @@ library LibVaipakam {
             : uint256(v);
     }
 
-    /// @dev Internal-liquidation match path (B.2) — bot incentive,
-    ///      in BPS, withheld from each matched leg's transferred
-    ///      collateral. `0` ⇒ default 100 BPS (1% per leg).
+    /// @dev Internal-liquidation match path (B.2) — the matcher's fee per
+    ///      leg in BPS, the real rate (0 is a fee of zero). Stored as the
+    ///      rate plus one; a stored `0` was never set and reads as the
+    ///      default 150 BPS (#4131).
     function cfgInternalMatchIncentivePerLegBps() internal view returns (uint256) {
+        // #4131 — stored as the rate plus one: 0 = never set (the default),
+        // 1 = a fee of exactly zero.
         uint16 v = storageSlot().protocolCfg.internalMatchIncentivePerLegBps;
         return v == 0
             ? uint256(DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            : uint256(v);
+            : uint256(v) - 1;
     }
 
     /// @dev T-600 — per-token numeraire-value (1e18) accumulation
@@ -12081,18 +12524,6 @@ library LibVaipakam {
             : uint256(loan.startTime);
     }
 
-    /// @notice #641 — seed the interest clock from the term for a loan that
-    ///         predates the fields, BEFORE the first partial re-stamps it. A
-    ///         no-op for loans originated with the clock set. Called at the head
-    ///         of every interest-clock re-stamp (partial liquidation, partial
-    ///         repay, swap-to-repay) so a legacy loan's first partial doesn't
-    ///         compute elapsed from timestamp 0 and zero out the remaining term.
-    function seedInterestClockIfUnset(Loan storage loan) internal {
-        if (loan.interestAccrualStart == 0) {
-            loan.interestAccrualStart = loan.startTime;
-        }
-    }
-
     /// @notice T-034 — interval-in-days lookup for a cadence enum value.
     /// @dev Pure helper (no storage reads) so callers can fold it inline
     ///      cheaply. Returns 0 for `None` (the no-cadence sentinel) so
@@ -12194,7 +12625,29 @@ library LibVaipakam {
         returns (uint256 fee)
     {
         Loan storage loan = storageSlot().loans[loanId];
-        return (loan.principal * lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp)) / 10000; // Basis points
+        return lateFeeOnPrincipal(loan, loan.principal, asOfTimestamp);
+    }
+
+    /// @dev The late-fee rate `loan` owes at `asOfTimestamp`, in BPS of the
+    ///      principal it is charged on: {lateFeeBpsAt} measured from the
+    ///      loan's own late-fee start ({LibLoanClock.lateFeeStart}). The one
+    ///      reading of the schedule for an ERC-20 loan; every late fee below
+    ///      is this rate on some principal.
+    function loanLateFeeBpsAt(Loan storage loan, uint256 asOfTimestamp) internal view returns (uint256) {
+        return lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp);
+    }
+
+    /// @dev The late fee on `principalAmount` of `loan`'s principal at
+    ///      `asOfTimestamp` ({loanLateFeeBpsAt}, rounded down). The whole
+    ///      principal for a full settlement ({calculateLateFeeAt}); the part a
+    ///      partial repayment retires after the due date, so retiring the
+    ///      principal in parts never escapes the fee the whole would owe.
+    function lateFeeOnPrincipal(Loan storage loan, uint256 principalAmount, uint256 asOfTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        return (principalAmount * loanLateFeeBpsAt(loan, asOfTimestamp)) / BASIS_POINTS;
     }
 
     /// @dev The late-fee schedule, in BPS of the principal the fee is based
@@ -13030,7 +13483,8 @@ library LibVaipakam {
         view
         returns (uint256)
     {
-        return storageSlot().protocolTrackedVaultHolding[user][asset][tokenId];
+        // #3379 B3 — the figure lives in the vault's own balance record.
+        return LibVaultLedger.tracked(user, asset, tokenId);
     }
 
     /// @notice Record an ERC-20 the protocol put into `user`'s vault.
@@ -13055,7 +13509,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] += amount;
+        // #3379 B3 — booked in the vault's own balance record, not here.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, true);
         // #1820 — this and {recordVaultWithdraw} are the only writers of the
         // tracked holding the VPFI fee-discount tier reads, so a change to a
         // user's tracked VPFI refreshes their tier record here, on every
@@ -13077,7 +13532,8 @@ library LibVaipakam {
         uint256 amount
     ) internal {
         Storage storage s = storageSlot();
-        s.protocolTrackedVaultHolding[user][asset][tokenId] -= amount;
+        // #3379 B3 — the vault's record refuses a decrement past the figure.
+        LibVaultLedger.adjust(user, LibVaultLedger.TRACKED, asset, tokenId, amount, false);
         // #1820 — see {recordVaultDeposit}.
         if (amount != 0 && tokenId == 0 && asset == s.vpfiToken && asset != address(0)) {
             LibTierRecord.refresh(user);

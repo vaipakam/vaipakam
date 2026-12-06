@@ -163,6 +163,12 @@ contract Handover is Script {
         address vpfiToken;
         /// @dev The CCIP `TokenAdminRegistry`; zero skips the CCT leg.
         address cctRegistry;
+        /// @dev Deploy step 4: the chain's `SanctionsList` (`.sanctionsList`),
+        ///      zero when none is recorded. Its owner moves to the Timelock
+        ///      with the other found contracts; before that the governance
+        ///      Safe becomes its direct remover and the admin keeps no adder
+        ///      or remover role.
+        address sanctionsList;
     }
 
     function run() external {
@@ -199,8 +205,10 @@ contract Handover is Script {
         c.diamond = _readAddrOrRevert(addrJson, "diamond", addressesPath);
         c.timelock = _readAddrOrRevert(addrJson, "timelock", addressesPath);
         c.targets = HandoverPlan.targets(addrJson, c.diamond, c.timelock);
+        HandoverPlan.logTestnetAdminHeld(addrJson, c.diamond);
         c.vpfiToken = HandoverPlan.vpfiToken(addrJson);
         c.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
+        c.sanctionsList = HandoverPlan.readOptional(addrJson, "sanctionsList");
     }
 
     /// @dev The admin signer for `c`: its key when the config carries one (a
@@ -216,6 +224,7 @@ contract Handover is Script {
         _preflight(c);
         _rotateDiamond(c);
         _rotateGuardians(c);
+        _rotateSanctionsRoles(c);
 
         // ── Owned contracts → Timelock ──────────────────────────────────
         // The whole CCIP stack is ADMIN-owned two-step: `DeployCrosschain`
@@ -272,6 +281,36 @@ contract Handover is Script {
             Signers.broadcastNext(_adminSigner(c));
             IFeedRegistryGuardian(t.addr).setGuardian(c.pauserSafe);
             console.log(string.concat(t.label, " guardian -> Pauser Safe:"), c.pauserSafe);
+        }
+    }
+
+    /// @dev Deploy step 4: while the admin still owns the sanctions list,
+    ///      make the governance Safe its direct remover and take the adder
+    ///      and remover roles off the admin. Ownership itself then moves to
+    ///      the Timelock with the other found contracts (two-step). The
+    ///      automated adder and the delisting timelock keep their roles; the
+    ///      gate checks the result.
+    function _rotateSanctionsRoles(Config memory c) internal {
+        if (c.sanctionsList == address(0)) return;
+        ISanctionsListRoles list = ISanctionsListRoles(c.sanctionsList);
+        if (IOwnable2Step(c.sanctionsList).owner() != c.admin) {
+            console.log("sanctionsList: not owned by the admin; roles left as they are (the gate checks them)");
+            return;
+        }
+        if (!list.isRemover(c.governanceSafe)) {
+            Signers.broadcastNext(_adminSigner(c));
+            list.setRemover(c.governanceSafe, true);
+            console.log("sanctionsList remover -> governance Safe:", c.governanceSafe);
+        }
+        if (list.isRemover(c.admin)) {
+            Signers.broadcastNext(_adminSigner(c));
+            list.setRemover(c.admin, false);
+            console.log("sanctionsList: admin remover role removed");
+        }
+        if (list.isAdder(c.admin)) {
+            Signers.broadcastNext(_adminSigner(c));
+            list.setAdder(c.admin, false);
+            console.log("sanctionsList: admin adder role removed");
         }
     }
 
@@ -373,6 +412,12 @@ contract Handover is Script {
         // named here could revoke but never queue a repair, while an
         // unverified multisig controlled every delayed action (Codex #2642
         // r3). Refuse before the admin gives anything up.
+        // The Pauser Safe is also the one urgent approver: an urgent fix waits
+        // only the restart delay when it approved that exact operation.
+        require(
+            ITimelockRoles(c.timelock).hasRole(HandoverPlan.URGENT_APPROVER_ROLE, c.pauserSafe),
+            "timelock does not grant URGENT_APPROVER_ROLE to PAUSER_ADDRESS - redeploy it with DeployTimelock"
+        );
         require(
             ITimelockRoles(c.timelock).hasRole(HandoverPlan.PROPOSER_ROLE, c.governanceSafe),
             "timelock does not grant PROPOSER_ROLE to EMERGENCY_REVOKER_ADDRESS - the Governance Safe must be TIMELOCK_PROPOSER"
@@ -387,9 +432,23 @@ contract Handover is Script {
         uint256 tlDelay = ITimelockRoles(c.timelock).getMinDelay();
         uint256 tlFloor = ITimelockRoles(c.timelock).MIN_DELAY_FLOOR();
         require(tlFloor > 0, "timelock has a zero MIN_DELAY_FLOOR - redeploy it with DeployTimelock");
+        // The 48-hour restart route reaches only this Diamond, and only calls
+        // it routes (design ruling on #3828).
+        string memory restartProblem = HandoverPlan.restartListProblem(c.timelock, c.diamond);
+        require(bytes(restartProblem).length == 0, string.concat("timelock restart list: ", restartProblem));
         if (Deployments.requiresProductionGovernance()) {
-            require(tlDelay >= 48 hours, "timelock delay < 48h on a production chain");
+            require(tlDelay >= 48 hours, "timelock restart delay < 48h on a production chain");
             require(tlFloor >= 48 hours, "timelock MIN_DELAY_FLOOR < 48h on a production chain");
+            // Owner decision 2026-11-19 (option A): every change but a restart
+            // or a Pauser-approved urgent fix waits at least 7 days.
+            require(
+                ITimelockRoles(c.timelock).STANDARD_DELAY_FLOOR() >= 7 days,
+                "timelock STANDARD_DELAY_FLOOR < 7 days on a production chain"
+            );
+            require(
+                ITimelockRoles(c.timelock).standardDelay() >= 7 days,
+                "timelock standard delay < 7 days on a production chain"
+            );
         }
     }
 
@@ -614,11 +673,20 @@ interface IAccessControl {
 interface ITimelockRoles {
     function getMinDelay() external view returns (uint256);
     function MIN_DELAY_FLOOR() external view returns (uint256);
+    function standardDelay() external view returns (uint256);
+    function STANDARD_DELAY_FLOOR() external view returns (uint256);
     function hasRole(bytes32 role, address account) external view returns (bool);
 }
 
 interface IOwnership {
     function transferOwnership(address newOwner) external;
+}
+
+interface ISanctionsListRoles {
+    function isAdder(address account) external view returns (bool);
+    function isRemover(address account) external view returns (bool);
+    function setAdder(address account, bool enabled) external;
+    function setRemover(address account, bool enabled) external;
 }
 
 interface IFeedRegistryGuardian {

@@ -428,6 +428,35 @@ contract PartialWithdrawalFacetTest is Test {
         assertEq(loan.collateralAmount, COLLATERAL - 30 ether);
     }
 
+    // ─── #3887 — refused while either of the loan's assets is paused ─────────
+
+    /// @dev A paused collateral asset refuses the withdrawal by name and the
+    ///      sizing view reads 0; the same withdrawal runs after the unpause.
+    function testPartialWithdraw_refusedWhileCollateralAssetPaused() public {
+        MockVaultWithdraw.deliversAll(address(diamond));
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        assertEq(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "nothing withdrawable");
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(activeLoanId, 30 ether);
+
+        AdminFacet(address(diamond)).unpauseAsset(mockCollateralERC20);
+        assertGt(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "straddle: sized again");
+        vm.prank(borrower);
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(activeLoanId, 30 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAmount, COLLATERAL - 30 ether);
+    }
+
+    /// @dev The debt side opens the same gap (a principal read low overstates
+    ///      the health factor), so a paused principal asset refuses it too.
+    function testPartialWithdraw_refusedWhilePrincipalAssetPaused() public {
+        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        assertEq(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "nothing withdrawable");
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20));
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(activeLoanId, 30 ether);
+    }
+
     // ─── calculateMaxWithdrawable ─────────────────────────────────────────────
 
     function testCalculateMaxWithdrawableReturnsZeroInactiveLoan() public view {

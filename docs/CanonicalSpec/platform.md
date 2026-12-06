@@ -14,6 +14,9 @@ Figures are named by parameter id and are in the parameters table (`parameters.m
 The amount is paid into a vault.
 It is free balance at once when the party's own step releases it.
 When someone else's step pays it, it is held for the position and its holder collects it.
+When someone else's step ends an offer's claim on what it set aside (a match, a fill, or the
+cleanup of an expired offer), the rest is free at once in the vault of the offer token's holder,
+or held for that token, to collect, where that holder cannot be paid.
 For an amount owed to a position, the party is whoever holds that position's token at that moment.
 
 - **Tests owed:** the defaults for a rule, and a place on every path that pays a party.
@@ -26,8 +29,8 @@ For an amount owed to a position, the party is whoever holds that position's tok
 Only two steps pay a party's own wallet:
 the owner's own withdrawal from their own vault, and the release of a payout that owner queued.
 With protection on, either may instead pay a destination the owner set for that account.
-A protected account's recovery address is paid only by the steps of a recovery
-(VLT owed: the steps of a protected account's recovery).
+An account's recovery address is paid from that account only by the steps of a recovery
+(VLT-624).
 A caller's unspent network fee, sent with a call, is returned to that caller in the same call.
 
 - **Tests owed:** the defaults for a rule.
@@ -41,7 +44,8 @@ The caller is paid at their wallet, in the same step:
 one who liquidates, one who buys at a liquidation, one who matches, one who runs a keeper step.
 An inviter is paid a stated part of that one loan's opening fee, once, in the lending asset,
 at their wallet.
-An integrator's part of that fee, and an invited user's, is paid once into a vault.
+An integrator's part of that fee is paid once into a vault.
+An invited borrower's part is a reduction of the fee charged, and nothing is paid.
 A payee whose account has protection on is credited in its vault instead.
 
 - **Tests owed:** the defaults for a rule.
@@ -65,9 +69,13 @@ The payee is read from the position's token, and from nothing the caller supplie
 **Who:** the platform, whoever asks or authorizes it.
 **When:** a balance rests in a vault or in the treasury.
 
-The platform has no step that places such a balance with an outside venue.
-The one exception is a loan that returns in the same transaction,
-from the part not lent of an amount set aside to lend, whose owner chose to allow it.
+The platform has no step that places such a balance with an outside venue by the platform's own
+choice.
+There are two exceptions, each from an amount set aside to lend and each chosen by its owner.
+One is a loan that returns in the same transaction, from the part not lent.
+The other is a holding in a venue from the platform's published list: the owner chose the venue
+and the amount, the shares rest in the owner's own vault, and they are the owner's alone.
+The treasury's balance is never placed.
 A sale or a swap that completes in one transaction is not a placement.
 
 - **Against:** PLT-T03, PLT-T04.
@@ -154,8 +162,10 @@ Every step is refused, and nothing moves.
 That includes a step that only releases an amount inside a vault, and a step that moves no funds.
 The only steps not refused are the two of PLT-041, the escape withdrawal (VLT-091),
 and a step whose own statement says it stays open in a pause.
+(AUT owed: who places and who lifts the platform's pause, and how each use is published.)
 
 - **Refused as:** the platform is paused.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, on every step.
 
 ### PLT-041 · always possible
@@ -170,6 +180,9 @@ A borrower can repay from their own funds, and can add collateral.
 - **Except under:** an asset whose own code refuses or shortens the transfer (VLT-071),
   a flagged payer adding collateral (PLT-060),
   and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+- **Holds through:** paused; asset-paused; outage-window; price-not-vouched; no-price; protected;
+  locked; cool-down; recovered; lien-split (a repayment of all the loan owes); flagged-party;
+  flagged-caller (a repayment); screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### PLT-042 · rule
@@ -208,6 +221,7 @@ So is an extension of a loan in place, when the paused asset is the loan's colla
 lending asset. The loan keeps its due date and its end of grace.
 
 - **Refused as:** the asset is paused.
+- **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal.
 
 ### PLT-051 · rule
@@ -235,11 +249,16 @@ have it start a liquidation or run a match, or move a position token into or out
 The step is refused, and nothing moves.
 It makes no difference who sends the transaction:
 the wallet acted for, the payer, the recipient and the position's holder are each screened.
+A flagged wallet that sends the step is refused as PLT-066 states.
 On a step that PLT-061 keeps open, PLT-062 and PLT-063 apply in place of this refusal.
 The platform's own issue, retirement and settlement of a position token that finish a loan
 still happen.
 
 - **Refused as:** the wallet is flagged, naming the wallet.
+- **Refused for:** flagged caller; flagged owner; flagged holder; flagged lender; flagged borrower;
+  flagged seller; flagged incoming-lender; flagged leaving-holder; flagged filler; flagged
+  liquidator; flagged matcher; flagged inviter; flagged integrator; flagged destination; flagged
+  recovery-address.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-061 · always possible
@@ -258,6 +277,9 @@ a liquidation, and the completion of a sale already committed.
   window after a sequencer outage (PLT-090);
   an asset whose own code refuses or shortens the transfer;
   and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+- **Holds through:** running; paused (a repayment); asset-paused; outage-window (a repayment);
+  price-not-vouched (a repayment); no-price; protected; locked; cool-down; recovered; lien-split (a
+  repayment of all the loan owes); screen-unreadable; terms-not-current.
 - **Tests owed:** the defaults for an always possible.
 
 ### PLT-062 · rule
@@ -299,7 +321,8 @@ A flag on an earlier holder never holds back or redirects what a clean holder is
 **Who:** any caller.
 **When:** a network's sanctions screen is set and cannot be read.
 
-A step that opens a position or takes a new commitment is refused, and nothing moves.
+A step that opens a position, takes a new commitment, brings new money into a vault that is
+not a cure of an open loan, or buys from the platform is refused, and nothing moves.
 On every other step a wallet that was never confirmed flagged is treated as not flagged:
 a wallet's own withdrawal and collection, and every close-out, stay open.
 A wallet confirmed flagged while the screen answered stays flagged:
@@ -309,6 +332,25 @@ A network with no screen set checks nothing (DPL owed: where that is allowed).
 
 - **Refused as:** the screen cannot be read.
 - **Tests owed:** the defaults for a rule, with the screen failing on each step that asks it.
+
+### PLT-066 · rule
+
+**Who:** a flagged wallet that sends a step, whoever the step is for.
+**When:** the step lets value leave a vault.
+
+The step is refused as PLT-060 refuses. A vault's own listing-lockers count as the vault here:
+what leaves one for anywhere but its vault leaves the vault (VLT-354).
+This statement does not refuse a step that moves nothing out of a vault (VLT-200, VLT-631),
+a flagged borrower's own repayment of its own loan, which PLT-061 keeps open and where what
+the step owes it is held (PLT-041, PLT-062), or a step PLT-063 keeps open.
+The screens of PLT-060 still apply to each of the three.
+A default is not one of PLT-063's steps: no flagged wallet sends one, party or not, and any
+other caller may.
+
+- **Tests owed:** the defaults for a rule, with a flagged sender of a step that lets value
+  leave a vault and of each of the three kinds not refused, a flagged borrower's repayment from
+  its own vault with what it is owed held, a default sent by a flagged party and by a flagged
+  wallet that is no party, and a lot that leaves a listing-locker.
 
 ### PLT-070 · refusal
 
@@ -321,6 +363,8 @@ Setting any standing instruction asks, also one that opens nothing.
 A refused fill cancels nothing: the offer or the setting stays, and fills once its owner accepts.
 
 - **Refused as:** the wallet is not current on the Terms, naming the wallet.
+- **Refused for:** not-current lender; not-current borrower; not-current incoming-lender;
+  not-current owner; not-current filler.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-071 · rule
@@ -364,15 +408,20 @@ A price the guard distrusts refuses the step, and never takes the no-price route
 ### PLT-090 · rule
 
 **Who:** nobody.
-**When:** a network's sequencer was down, on a network that reports it.
+**When:** a network's sequencer was down, or its state could not be read, on a network that
+reports it.
 
 No loan becomes defaultable inside an outage or the recovery window after it.
 An end of grace that falls inside moves to the window's end.
 Until then the borrower may repay from their own funds.
 No late fee is charged for time inside the latest outage and its recovery window.
 A step that sells an asset waits for the window to end (PLT-080).
+Time in which the state cannot be read counts as an outage (PRC-135), for at most the cap
+[PRM-106] in one episode. Past the cap that episode protects no loan: deadlines run again and a
+loan may become defaultable, while prices stay distrusted until the state is read.
 
-- **Tests owed:** the defaults for a rule, and a path with an outage across an end of grace.
+- **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, and an
+  unreadable state one second shorter and longer than the cap.
 
 ### PLT-091 · rule
 
@@ -396,6 +445,7 @@ A network that reports no sequencer state is unaffected.
 The coin is refused, and stays with the sender.
 
 - **Refused as:** the platform's address takes the coin only inside a step that asks for it.
+- **Refused for:** anyone.
 - **For the mistake:** PLT-M01, refuse.
 - **Tests owed:** the defaults for a refusal.
 
@@ -515,8 +565,8 @@ An asset with no price is used only where both parties consented to it for that 
 
 ### PLT-124 · never
 
-**Who:** the platform, whoever governs it, the guardian, a keeper, and anyone who records a
-reading.
+**Who:** the platform, governance, the guard's owner and its guardian, the register's owner
+and proposer, the keeper, and anyone who records a reading.
 **When:** at any time.
 
 No step of the platform names an asset to admit it, or to give it better terms than its
@@ -536,13 +586,13 @@ PLT-125 and PLT-126 list every such step.
 
 ### PLT-125 · rule
 
-**Who:** the platform, whoever governs it, the guardian, a keeper, and anyone who records a
+**Who:** the platform, governance, the guard's guardian, the keeper, and anyone who records a
 reading.
 **When:** a step takes from a named asset.
 
 The steps that take from a named asset are its pause (PLT-050) and these of the price rules:
 the mute of a rate source, the confirmed fall and the stop of its price (PRC-154, PRC-152,
-PRC-214), the steps of its confidence tier (PRC-521, PRC-528, PRC-543), the count of what is
+PRC-214), the steps of its confidence tier (PRC-546, PRC-547, PRC-543), the count of what is
 pledged in it (PRC-636, PRC-637), and a rate binding, which closes the token as an asset lent
 (PRC-155, PRC-156).
 Each only takes away, or records what a stated reading or count found.
@@ -551,7 +601,7 @@ Each only takes away, or records what a stated reading or count found.
 
 ### PLT-126 · rule
 
-**Who:** the platform, whoever governs it, and the guardian.
+**Who:** the platform, governance, the register's owner and proposer, and the guard's owner.
 **When:** a step gives a named asset a source for a reading, or names it as a reference.
 
 A step that gives a named asset a source for a reading (its entry in the register of feeds, a

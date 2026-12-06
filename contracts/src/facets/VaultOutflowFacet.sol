@@ -9,10 +9,12 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibBatchCredit} from "../libraries/LibBatchCredit.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibSellerPayAuth} from "../libraries/LibSellerPayAuth.sol";
+import {LibAdvancePayAuth} from "../libraries/LibAdvancePayAuth.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibFillLock} from "../libraries/LibFillLock.sol";
@@ -29,7 +31,8 @@ interface IVaultOutflowPayoutGate {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        bool allowlisted
     ) external returns (bool held);
 }
 
@@ -252,6 +255,10 @@ contract VaultOutflowFacet is IVaipakamErrors {
         // Nothing to move is a no-op, as a zero withdrawal always was.
         if (o.amount == 0) return 0;
         address proxy = LibFacet.getOrCreateVault(user);
+        // Payout rule (2026-11-19) — an amount already in the account's own
+        // vault, just released from its lien or reservation, becomes free
+        // balance. Nothing moves, so no position mark and no payout gate.
+        if (o.class_ == VaultOutflowTypes.OutflowClass.OwnRelease) return _releaseOwn(user, proxy, o);
         // #3413 / #3710 — THE seam for payouts: every outflow that names a
         // loan takes value out of its positions, so its tokens cool down and
         // its state number goes up. A consolidation keeps the value under the
@@ -264,6 +271,14 @@ contract VaultOutflowFacet is IVaipakamErrors {
                 o.class_ == VaultOutflowTypes.OutflowClass.PositionHolder
                     || o.class_ == VaultOutflowTypes.OutflowClass.Counterparty
             ) LibPositionNFT.markHolderMove(o.positionToken);
+        } else if (o.class_ == VaultOutflowTypes.OutflowClass.OfferHolder) {
+            // #3744 — an offer refund takes value out of the offer's own
+            // token: its state number goes up and it waits (the long wait
+            // when the caller holds it). The token is marked by its id, not
+            // through the offer record, so a held refund collected after the
+            // offer is gone (retired token, deleted record) is marked too.
+            LibPositionNFT.markTokenValueOut(o.positionToken);
+            LibPositionNFT.markHolderMove(o.positionToken);
         }
         address payeeOwner = _resolveRecipient(user, o);
         // A listing's lot moving into the vault's own escrow stays under its
@@ -281,7 +296,13 @@ contract VaultOutflowFacet is IVaipakamErrors {
         if (
             o.class_ != VaultOutflowTypes.OutflowClass.Recovery && LibProtectedAccount.isProtected(user)
                 && IVaultOutflowPayoutGate(address(this)).applyPayoutGate(
-                    user, _assetType(o.kind), o.asset, o.tokenId, o.amount, o.to
+                    user,
+                    _assetType(o.kind),
+                    o.asset,
+                    o.tokenId,
+                    o.amount,
+                    o.to,
+                    o.class_ == VaultOutflowTypes.OutflowClass.OwnerAllowlisted
                 )
         ) return o.amount;
 
@@ -457,6 +478,24 @@ contract VaultOutflowFacet is IVaipakamErrors {
             // A consolidation moves custody under the lien: the move books it.
             // A holder payout is free money for the holder: booked here.
             payeeOwner = holder;
+        } else if (c == VaultOutflowTypes.OutflowClass.OfferHolder) {
+            // #3744 — offer `ref`'s escrow, from its creator's vault (the
+            // paying vault) to the vault of whoever holds the offer's
+            // position token now. The token must be that offer's, or the
+            // token whose held escrow sits in this vault (the offer record
+            // may be gone by the time its holder collects).
+            LibVaipakam.Offer storage offer = s.offers[o.ref];
+            if (
+                o.positionToken == 0
+                    || !(
+                        (offer.positionTokenId == o.positionToken && offer.creator == user)
+                            || s.offerTokenHeldFrom[o.positionToken] == user
+                    )
+            ) revert OutflowPositionMismatch(o.ref, o.positionToken);
+            address holder = LibPositionNFT.core().holderOf(o.positionToken);
+            if (holder == address(0)) revert OutflowRecipientInvalid(c, address(0));
+            o.to = LibFacet.getOrCreateVault(holder);
+            payeeOwner = holder;
         } else if (c == VaultOutflowTypes.OutflowClass.ClaimCustody) {
             // The STORED party of the receiving side of THAT loan, from loan
             // state: `o.positionToken` names the side. Its vault must exist
@@ -474,13 +513,19 @@ contract VaultOutflowFacet is IVaipakamErrors {
             if (o.to == address(0)) revert OutflowRecipientInvalid(c, address(0));
         } else if (c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower) {
             // The borrower side of THIS accept of offer `ref`, derived here:
-            // a borrower offer's creator, or a lender offer's acceptor as the
-            // accept recorded it in this transaction. Paid into its vault as
-            // free money, which the borrower withdraws.
+            // for a borrower offer the holder of the offer's position token
+            // at the fill (#3744: the offer's rights follow its token, so
+            // whoever holds it takes the principal), else the creator while
+            // no token is live; for a lender offer the acceptor as the accept
+            // recorded it in this transaction. Paid into its vault as free
+            // money, which the borrower withdraws.
             LibVaipakam.Offer storage offer = s.offers[o.ref];
-            payeeOwner = offer.offerType == LibVaipakam.OfferType.Borrower
-                ? offer.creator
-                : LibAcceptContext.acceptor(o.ref);
+            if (offer.offerType == LibVaipakam.OfferType.Borrower) {
+                if (offer.positionTokenId != 0) payeeOwner = LibPositionNFT.core().holderOf(offer.positionTokenId);
+                if (payeeOwner == address(0)) payeeOwner = offer.creator;
+            } else {
+                payeeOwner = LibAcceptContext.acceptor(o.ref);
+            }
             if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
             o.to = LibFacet.getOrCreateVault(payeeOwner);
         } else if (c == VaultOutflowTypes.OutflowClass.Treasury) {
@@ -537,11 +582,61 @@ contract VaultOutflowFacet is IVaipakamErrors {
             // wallet (a protected inviter's vault, below).
             o.to = LibReferral.activeInviter(o.to);
             if (o.to == address(0) || o.to == address(this)) revert OutflowRecipientInvalid(c, o.to);
+        } else if (c == VaultOutflowTypes.OutflowClass.AdvanceToHolder) {
+            // #3760 — loan `ref`'s advance, paid by its slot owner into the
+            // vault of whoever holds the loan's lender token now, exactly what
+            // the advance host authorized in this transaction.
+            LibVaipakam.Loan storage loan = s.loans[o.ref];
+            if (o.positionToken == 0 || o.positionToken != loan.lenderTokenId || s.advances[o.ref].slotOwner != user) {
+                revert OutflowPositionMismatch(o.ref, o.positionToken);
+            }
+            LibAdvancePayAuth.consume(o.ref, LibAdvancePayAuth.TO_HOLDER, o.amount);
+            payeeOwner = LibPositionNFT.core().holderOf(o.positionToken);
+            if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
+            o.to = LibFacet.getOrCreateVault(payeeOwner);
+        } else if (c == VaultOutflowTypes.OutflowClass.AdvanceRepayment) {
+            // #3760 — money booked to loan `ref`'s advance, to the advance's
+            // slot owner as the record names it, exactly what the advance
+            // host authorized in this transaction.
+            payeeOwner = s.advances[o.ref].slotOwner;
+            if (payeeOwner == address(0)) revert OutflowPositionMismatch(o.ref, 0);
+            LibAdvancePayAuth.consume(o.ref, LibAdvancePayAuth.REPAYMENT, o.amount);
+            o.positionToken = s.loans[o.ref].lenderTokenId;
+            o.to = LibFacet.getOrCreateVault(payeeOwner);
         } else {
             // Incentive, LiquidationBuyer: the caller names the actor; never
             // this Diamond or a vault-less zero.
             if (o.to == address(0) || o.to == address(this)) revert OutflowRecipientInvalid(c, o.to);
         }
+    }
+
+    /// @dev The own-balance release (OwnRelease). The caller has just dropped
+    ///      a lien or reservation on `user`'s own vault by exactly `o.amount`;
+    ///      the lien guard then confirms the vault holds it unencumbered, and
+    ///      the depository ledger rises by it. The credit is capped so the
+    ///      ledger never exceeds the vault's unencumbered balance: a ledger
+    ///      already at or above it (a VPFI figure the depository does not
+    ///      debit on every spend, see LibDepositoryLedger) loses nothing,
+    ///      since the withdrawal is bounded by that balance anyway, and a
+    ///      release can never create a credit tokens do not back.
+    function _releaseOwn(address user, address proxy, VaultOutflowTypes.Outflow memory o)
+        private
+        returns (uint256)
+    {
+        uint256 free = LibEncumbrance.vaultFree(user, o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId);
+        if (o.amount > free) revert WithdrawWouldUnderflowLien(user, o.asset, o.tokenId, o.amount, free);
+        uint256 held = LibDepositoryLedger.holding(user, o.asset, o.tokenId);
+        uint256 room = free > held ? free - held : 0;
+        uint256 booked = o.amount < room ? o.amount : room;
+        LibDepositoryLedger.credit(user, o.asset, o.tokenId, booked);
+        // Codex #3805 — the batch's "and withdraw" figure counts the whole
+        // release, not the capped ledger increment: a ledger already at or
+        // above the free balance (a platform-token figure the depository does
+        // not debit on every spend) still makes all of `o.amount` newly
+        // withdrawable. The credit above already counted `booked`.
+        LibBatchCredit.onCredit(user, o.asset, o.tokenId, o.amount - booked);
+        emit VaultOutflow(user, proxy, o.asset, o.tokenId, o.amount, o.amount, proxy, o.class_, o.reason, o.ref);
+        return o.amount;
     }
 
     /// @dev The lien guard: the amount must be free (balance, capped by the
@@ -599,7 +694,10 @@ contract VaultOutflowFacet is IVaipakamErrors {
     function _credits(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
         return c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
             || c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower
-            || c == VaultOutflowTypes.OutflowClass.IntegratorShare;
+            || c == VaultOutflowTypes.OutflowClass.IntegratorShare
+            || c == VaultOutflowTypes.OutflowClass.OfferHolder
+            || c == VaultOutflowTypes.OutflowClass.AdvanceToHolder
+            || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment;
     }
 
     function _paysWallet(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
@@ -617,7 +715,8 @@ contract VaultOutflowFacet is IVaipakamErrors {
         return c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
             || c == VaultOutflowTypes.OutflowClass.MatchedCounterparty
             || c == VaultOutflowTypes.OutflowClass.ClaimCustody || c == VaultOutflowTypes.OutflowClass.SellerClaim
-            || c == VaultOutflowTypes.OutflowClass.LiquidationBuyer;
+            || c == VaultOutflowTypes.OutflowClass.LiquidationBuyer
+            || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment;
     }
 
     /// @dev Where a payout from `user`'s vault to `recipient` must land instead

@@ -27,6 +27,14 @@ import { DOMAIN_DOT, PLAIN } from './plainText';
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
 export type LockOutcomeKind = (typeof LOCK_OUTCOMES)[number];
 
+/** Which position the holder of a loan left in the fallback state holds. */
+export const FALLBACK_ROLES = ['lender', 'borrower'] as const;
+export type FallbackRole = (typeof FALLBACK_ROLES)[number];
+/** The three notices before a fallback loan's dated end (#3865): when the
+ *  keeper first sees the date, a week before it and a day before it. */
+export const FALLBACK_STAGES = ['entered', 'week', 'day'] as const;
+export type FallbackStage = (typeof FALLBACK_STAGES)[number];
+
 /** One message, as the keeper posts it. `wallet` names the vault the message
  *  is about; the agent sends to the chat linked to `wallet` on `chainId`
  *  unless `to` names the wallet whose chat receives it (a protected account's
@@ -34,10 +42,19 @@ export type LockOutcomeKind = (typeof LOCK_OUTCOMES)[number];
 export type TelegramAlert =
   | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
+  | { kind: 'fallbackEnd'; loanId: number; role: FallbackRole; stage: FallbackStage; endAt: number }
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
-  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean };
+  /** A loan queued to join a borrowing of a protected account (a delayed
+   *  change: it joins no earlier than `effectiveAt`, and from then that
+   *  borrowing's exit instruction can sell its collateral). */
+  | { kind: 'gather'; loanId: number; borrowingId: number; by: string; effectiveAt: number }
+  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean }
+  /** #3734 — a new version of the Terms is announced, and the wallet holds
+   *  commitments it would affect: which kinds, the version, and when it comes
+   *  into force. Sent once per wallet per announcement. */
+  | { kind: 'termsAnnounced'; version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean };
 
 /** A message with where it goes. */
 export interface AddressedAlert {
@@ -89,6 +106,11 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     case 'preGrace':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.hoursToEnd, 0, 24 * 365)) return null;
       return { kind: 'preGrace', loanId: a.loanId, hoursToEnd: a.hoursToEnd };
+    case 'fallbackEnd':
+      if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.endAt, 1, 2 ** 40)) return null;
+      if (!(FALLBACK_ROLES as readonly unknown[]).includes(a.role)) return null;
+      if (!(FALLBACK_STAGES as readonly unknown[]).includes(a.stage)) return null;
+      return { kind: 'fallbackEnd', loanId: a.loanId, role: a.role as FallbackRole, stage: a.stage as FallbackStage, endAt: a.endAt };
     case 'lock':
       if (!(LOCK_OUTCOMES as readonly unknown[]).includes(a.outcome)) return null;
       if (a.outcome === 'refused') {
@@ -103,6 +125,11 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (typeof a.nominee !== 'string' || !ADDRESS.test(a.nominee)) return null;
       if (typeof a.by !== 'string' || !ADDRESS.test(a.by)) return null;
       return { kind: 'replacement', nominee: a.nominee.toLowerCase(), by: a.by.toLowerCase() };
+    case 'gather':
+      if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.borrowingId, 0, Number.MAX_SAFE_INTEGER)) return null;
+      if (typeof a.by !== 'string' || !ADDRESS.test(a.by)) return null;
+      if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+      return { kind: 'gather', loanId: a.loanId, borrowingId: a.borrowingId, by: a.by.toLowerCase(), effectiveAt: a.effectiveAt };
     case 'payout':
       if (typeof a.what !== 'string' || !PLAIN.test(a.what)) return null;
       if (typeof a.recipient !== 'string' || !ADDRESS.test(a.recipient)) return null;
@@ -110,6 +137,12 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (typeof a.code !== 'string' || !CODE.test(a.code)) return null;
       if (typeof a.lockHint !== 'boolean') return null;
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
+    case 'termsAnnounced':
+      if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+      if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
+      // An announcement with nothing it affects is not an alert.
+      if (!a.offers && !a.autoLend && !a.instructions && !a.plans) return null;
+      return { kind: 'termsAnnounced', version: a.version, effectiveAt: a.effectiveAt, offers: a.offers, autoLend: a.autoLend, instructions: a.instructions, plans: a.plans };
     default:
       return null;
   }
@@ -138,6 +171,11 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'preGrace':
       return { text: formatPreGraceWarning(ctx.chainName, a.loanId, a.hoursToEnd, ctx.appOrigin), title: 'Auto-refinance: no match found yet' };
+    case 'fallbackEnd':
+      return {
+        text: formatFallbackEndNotice(ctx.chainName, a.loanId, a.role, a.stage, a.endAt, ctx.appOrigin),
+        title: fallbackEndTitle(a.stage),
+      };
     case 'lock': {
       const text =
         a.outcome === 'locked'
@@ -162,11 +200,50 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'replacement':
       return { text: copy.alertReplacement(w, c, a.nominee, a.by), title: copy.pushTitle };
+    case 'gather': {
+      const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+      return { text: copy.alertGather(w, c, a.loanId, a.borrowingId, a.by, when), title: copy.pushTitle };
+    }
     case 'payout': {
       const when = new Date(a.releaseAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint), title: copy.pushTitle };
     }
+    case 'termsAnnounced':
+      return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };
   }
+}
+
+/**
+ * #3734 — the Terms announcement (TermsAcceptanceEnforcementDesign §5.2). It
+ * states what changes on the date and what does not: offers and Auto-lend
+ * stop filling until the wallet accepts; a loan set to extend or roll does
+ * not start a new term and runs to its agreed end; a standing instruction
+ * keeps running as set, but setting or changing one waits for acceptance and
+ * switching one off is always open; nothing else about open loans changes. English only for now, like the
+ * pre-grace warning.
+ */
+export function formatTermsAnnounced(
+  chainName: string,
+  a: { version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean },
+  frontendOrigin: string,
+): string {
+  const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  const stops: string[] = [];
+  if (a.offers) stops.push('• your open offers stop filling');
+  if (a.autoLend) stops.push('• your Auto-lend stops filling');
+  const lines = [
+    `📜 New Terms of use on ${chainName}`,
+    ``,
+    `Version ${a.version} comes into force on ${when} UTC.`,
+    `To keep your commitments working after that, open ${frontendOrigin} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
+  ];
+  lines.push(``, `Until you accept, from that date:`, ...stops);
+  if (a.plans) lines.push(`• a loan of yours set to extend or roll does not start a new term; it runs to its agreed end`);
+  if (a.instructions) {
+    lines.push(`• your standing instructions keep running as set, but you cannot set or change one until you accept; switching one off is always open`);
+  }
+  lines.push(``, `Nothing else about your open loans changes.`);
+  return lines.join('\n');
 }
 
 /** The pre-grace warning (moved from the keeper's pre-grace watcher). English
@@ -182,5 +259,58 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `• Open ${frontendOrigin}/loans/${loanId} to review terms`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
+  ].join('\n');
+}
+
+/** The title of a fallback-end notice (#3865), also the Push title. */
+export function fallbackEndTitle(stage: FallbackStage): string {
+  return stage === 'entered'
+    ? 'Loan in fallback: an end date is set'
+    : stage === 'week'
+      ? 'Fallback loan ends in about a week'
+      : 'Fallback loan ends in about a day';
+}
+
+/**
+ * A notice to one holder of a loan left in the fallback state (#3865): the
+ * collateral could not be sold through any route, so it waits in the
+ * borrower's vault under the loan's lien, split three ways, until the date.
+ * After the date anyone may finish the loan in kind. The notice names the
+ * date as it stands when sent and says it can still move later (paused time
+ * does not count, and a sequencer outage moves it), and it names no amount:
+ * the split is the contract's record, not the keeper's. English only for now,
+ * as the pre-grace warning is.
+ */
+export function formatFallbackEndNotice(
+  chainName: string,
+  loanId: number,
+  role: FallbackRole,
+  stage: FallbackStage,
+  endAt: number,
+  frontendOrigin: string,
+): string {
+  const when = `${new Date(endAt * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const lead =
+    stage === 'entered'
+      ? `Loan #${loanId} on ${chainName} could not be sold through any route, so it is in the fallback state. Its collateral waits in the borrower's vault, split between the lender, the treasury and the borrower as the contract recorded it.`
+      : `Loan #${loanId} on ${chainName} is still in the fallback state, and its end date is about ${stage === 'week' ? 'a week' : 'a day'} away.`;
+  const before =
+    role === 'lender'
+      ? 'Until then you can claim your part yourself.'
+      : 'Until then you can still cure the loan by repaying it or adding collateral.';
+  const after =
+    role === 'lender'
+      ? 'After it, anyone may finish the loan in kind: the recorded split is applied as it stands, your part moves into your vault for your claim, and the loan becomes Defaulted. Nothing is sold.'
+      : 'After it, anyone may finish the loan in kind: the recorded split is applied as it stands, your part stays in your vault as your claim, and the loan becomes Defaulted. Nothing is sold.';
+  return [
+    `\u23F3 ${fallbackEndTitle(stage)}`,
+    ``,
+    lead,
+    ``,
+    `End date: ${when}, as it stands now. Time the protocol is paused does not count, and a sequencer outage can move it later.`,
+    before,
+    after,
+    ``,
+    `Open ${frontendOrigin}/loans/${loanId} to review the loan.`,
   ].join('\n');
 }

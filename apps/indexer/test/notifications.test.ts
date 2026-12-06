@@ -15,6 +15,8 @@ import {
   type NotifSourceLog,
 } from '../src/notifications';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
+import { loanOpenedTermsData, planTermsAlertNotifications } from '@vaipakam/lib/termsAlertNotifications';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import { notifiedFloor, notifiedFrontier, planNotifiedWatermark, replayNotificationsFromArchive, reviveArchiveArgs } from '../src/notifications';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -73,6 +75,31 @@ describe('planNotifications', () => {
     expect(rows.every((r) => r.createdAt === 1000)).toBe(true); // block time
   });
 
+  it('tells the side holders an opening names, and the record parties as such when they differ (#3744)', () => {
+    const HOLDER_L = '0x00000000000000000000000000000000000000ee';
+    const opening: NotifSourceLog = {
+      eventName: 'LoanInitiated',
+      args: { loanId: 7n, lender: LENDER, borrower: BORROWER, lenderHolder: HOLDER_L, borrowerHolder: BUYER },
+      blockNumber: 100n,
+      logIndex: 0,
+    };
+    // The indexer seeded the current holders from the opening.
+    const rows = planNotifications(84532, [opening], new Map([[7, parties(LENDER, BORROWER, HOLDER_L, BUYER)]]), new Map(), 1);
+    const told = rows.map((r) => [r.recipient, r.dataJson === null ? null : JSON.parse(r.dataJson).recordParty ?? null]);
+    expect(told).toEqual([
+      [HOLDER_L, null],
+      [BUYER, null],
+      [LENDER, 'lender'],
+      [BORROWER, 'borrower'],
+    ]);
+    expect(new Set(rows.map((r) => r.dedupKey)).size).toBe(4);
+    // A token that never moved: one row per wallet, none as a record party.
+    const plain: NotifSourceLog = { ...opening, args: { ...opening.args, lenderHolder: LENDER, borrowerHolder: BORROWER } };
+    const same = planNotifications(84532, [plain], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1);
+    expect(same.map((r) => r.recipient)).toEqual([LENDER, BORROWER]);
+    expect(same.every((r) => r.dataJson === null || JSON.parse(r.dataJson).recordParty === undefined)).toBe(true);
+  });
+
   it('materializes only the lender for partial_repay', () => {
     const rows = planNotifications(
       84532,
@@ -116,6 +143,23 @@ describe('planNotifications', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].recipient).toBe(BORROWER);
     expect(rows[0].kind).toBe('loan_defaulted');
+  });
+
+  it('tells both holders their claim is ready when a fallback loan is finished in kind (#3865)', () => {
+    // FallbackFinishedInKind terminalizes FallbackPending -> Defaulted with
+    // no LoanDefaulted companion; both position tokens stay live (each side
+    // collects with its ordinary claim), so both current holders get a row.
+    // The caller who ran the step is not a party and gets none.
+    const rows = planNotifications(
+      84532,
+      [{ eventName: 'FallbackFinishedInKind', args: { loanId: 7n, caller: BUYER }, blockNumber: 100n, logIndex: 0 }],
+      new Map([[7, parties(LENDER, BORROWER)]]),
+      new Map([[100n, 1000]]),
+      1,
+    );
+    expect(rows.map((r) => r.recipient).sort()).toEqual([LENDER, BORROWER].sort());
+    expect(rows.every((r) => r.kind === 'loan_defaulted')).toBe(true);
+    expect(EVENT_NOTIF_MAP.FallbackFinishedInKind).toEqual({ kind: 'loan_defaulted', recipients: 'both' });
   });
 
   it('self-dedups a wallet on both sides of its own loan', () => {
@@ -696,5 +740,373 @@ describe('planNotifiedWatermark — what one tick replays and where it stamps (s
       replayThrough: 20_000n,
       stampTo: 30_000n,
     });
+  });
+});
+
+// ─── #3719 — the platform's own terms and protection rows ───────────────────
+
+describe('#3719 — terms and protection rows', () => {
+  const CHAIN = 84532;
+  const USDC = '0x0000000000000000000000000000000000000Ab1';
+  const WETH = '0x0000000000000000000000000000000000000Ab2';
+  const SITE = '0x0000000000000000000000000000000000000Ab3';
+  const KEEPER = '0x0000000000000000000000000000000000000Ab4';
+  const DIAMOND = getDeployment(CHAIN)!.diamond;
+  const ev = (eventName: string, args: Record<string, unknown>, blockNumber = 400n, logIndex = 0): NotifSourceLog => ({
+    eventName,
+    args,
+    blockNumber,
+    logIndex,
+  });
+  const plan = (logs: NotifSourceLog[]) =>
+    planTermsAlertNotifications(CHAIN, logs, { platform: new Set([DIAMOND.toLowerCase()]) }, new Map([[400n, 1_700]]), 9);
+
+  it('a loan opening carries its true terms on both parties\' loan_matched rows', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active');
+    const logs = [
+      ev('LoanInitiated', { loanId: 7n, offerId: 3n, lender: LENDER, borrower: BORROWER, principal: 1_000_000n, collateralAmount: 5n * 10n ** 17n }, 100n, 0),
+      ev('LoanInitiatedDetails', {
+        loanId: 7n,
+        lender: LENDER,
+        borrower: BORROWER,
+        details: {
+          principalAsset: USDC,
+          interestRateBps: 1_250n,
+          durationDays: 30n,
+          dueTimestamp: 1_800_000_000n,
+          assetType: 0,
+          collateralAssetType: 0,
+          collateralAsset: WETH,
+          collateralAmount: 5n * 10n ** 17n,
+          integrator: SITE,
+          warnings: 2,
+          rateFromLink: false,
+        },
+      }, 100n, 1),
+    ];
+    await materializeNotifications(h.d1 as never, CHAIN, logs, new Map([[100n, 500]]), 999);
+    const rows = h.db.prepare('SELECT recipient, kind, data_json FROM notifications ORDER BY recipient').all() as Array<{
+      recipient: string;
+      kind: string;
+      data_json: string;
+    }>;
+    expect(rows.map((r) => r.kind)).toEqual(['loan_matched', 'loan_matched']);
+    for (const r of rows) {
+      expect(JSON.parse(r.data_json)).toEqual({
+        principal: '1000000',
+        collateralAmount: '500000000000000000',
+        principalAsset: USDC.toLowerCase(),
+        collateralAsset: WETH.toLowerCase(),
+        assetType: 0,
+        collateralAssetType: 0,
+        rateBps: 1_250,
+        durationDays: 30,
+        dueAt: 1_800_000_000,
+        rateFromLink: false,
+        integrator: SITE.toLowerCase(),
+        warnings: 2,
+      });
+    }
+  });
+
+  it('an NFT rental keeps the rented NFT, its quantity and the payment token of its daily fee', () => {
+    const NFT = '0x0000000000000000000000000000000000000Ab4';
+    const bag = loanOpenedTermsData(
+      { principal: 1_000_000n, collateralAmount: 0n },
+      {
+        details: {
+          principalAsset: NFT,
+          assetType: 2,
+          tokenId: 42n,
+          quantity: 3n,
+          prepayAsset: USDC,
+          collateralAssetType: 1,
+          collateralAsset: WETH,
+          collateralTokenId: 9n,
+          collateralQuantity: 1n,
+          interestRateBps: 0n,
+          durationDays: 7n,
+        },
+      },
+    );
+    expect(bag).toMatchObject({
+      principal: '1000000',
+      principalAsset: NFT.toLowerCase(),
+      assetType: 2,
+      tokenId: '42',
+      quantity: '3',
+      prepayAsset: USDC.toLowerCase(),
+      collateralTokenId: '9',
+      collateralQuantity: '1',
+    });
+    // An ERC-20 leg's zero token id, quantity and prepay token say nothing.
+    const erc20 = loanOpenedTermsData(
+      { principal: 5n },
+      { details: { principalAsset: USDC, assetType: 0, tokenId: 0n, quantity: 0n, prepayAsset: ZERO, collateralAssetType: 0, collateralTokenId: 0n, collateralQuantity: 0n } },
+    );
+    expect(erc20).toEqual({ principal: '5', principalAsset: USDC.toLowerCase(), assetType: 0, collateralAssetType: 0 });
+  });
+
+  it('an NFT rental offer keeps the rented NFT\'s id; an ERC-20 offer carries none', () => {
+    const NFT = '0x0000000000000000000000000000000000000Ab4';
+    const fields = (assetType: number) => ({ offerType: 0, assetType, collateralAssetType: 0, amount: 1_000_000n, tokenId: assetType === 0 ? 0n : 42n, durationDays: 7n });
+    const rows = plan([
+      ev('OfferCreatedDetails', { offerId: 12n, creator: LENDER, lendingAsset: NFT, fields: fields(1) }, 400n, 0),
+      ev('OfferCreatedDetails', { offerId: 13n, creator: LENDER, lendingAsset: USDC, fields: fields(0) }, 400n, 1),
+    ]);
+    expect(JSON.parse(rows[0].dataJson)).toMatchObject({ assetType: 1, tokenId: '42', amount: '1000000' });
+    expect(JSON.parse(rows[1].dataJson).tokenId).toBeUndefined();
+  });
+
+  it('a loan opening with no details companion still gets its row, stating the amounts only', () => {
+    const rows = planNotifications(
+      CHAIN,
+      [ev('LoanInitiated', { loanId: 7n, principal: 10n, collateralAmount: 20n }, 100n, 0)],
+      new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]),
+      new Map(),
+      9,
+    );
+    expect(rows).toHaveLength(2);
+    expect(JSON.parse(rows[0].dataJson!)).toEqual({ principal: '10', collateralAmount: '20' });
+  });
+
+  it('an offer created and an offer edited each give the creator a terms row; an edit states only what its event carries', () => {
+    const rows = plan([
+      ev('OfferCreatedDetails', {
+        offerId: 11n,
+        creator: BORROWER,
+        lendingAsset: USDC,
+        fields: {
+          offerType: 1,
+          assetType: 0,
+          collateralAssetType: 0,
+          amount: 100n,
+          amountMax: 200n,
+          collateralAsset: WETH,
+          collateralAmount: 3n,
+          collateralAmountMax: 3n,
+          interestRateBps: 500n,
+          interestRateBpsMax: 900n,
+          durationDays: 60n,
+          integrator: ZERO,
+          linkKind: 0,
+          linkMarginBps: 0,
+          warnings: 0,
+        },
+      }, 400n, 0),
+      ev('OfferModified', {
+        offerId: 11n,
+        creator: BORROWER,
+        amount: 150n,
+        amountMax: 150n,
+        interestRateBps: 700n,
+        interestRateBpsMax: 700n,
+        collateralAmount: 3n,
+        collateralAmountMax: 3n,
+        integrator: SITE,
+        linkKind: 1,
+        linkMarginBps: -25,
+        warnings: 4,
+      }, 400n, 1),
+    ]);
+    expect(rows.map((r) => [r.kind, r.recipient, r.loanId, r.createdAt])).toEqual([
+      ['offer_terms', BORROWER, null, 1_700],
+      ['offer_terms', BORROWER, null, 1_700],
+    ]);
+    const created = JSON.parse(rows[0].dataJson);
+    expect(created).toMatchObject({ step: 'created', offerId: '11', lendingAsset: USDC.toLowerCase(), durationDays: 60, rateBps: 500, rateBpsMax: 900, warnings: 0 });
+    expect(created.integrator, 'no integrator named: the key is absent, not the zero address').toBeUndefined();
+    const edited = JSON.parse(rows[1].dataJson);
+    expect(edited).toEqual({
+      step: 'edited',
+      offerId: '11',
+      amount: '150',
+      amountMax: '150',
+      rateBps: 700,
+      rateBpsMax: 700,
+      collateralAmount: '3',
+      collateralAmountMax: '3',
+      integrator: SITE.toLowerCase(),
+      linkKind: 1,
+      linkMarginBps: -25,
+      warnings: 4,
+    });
+    expect(edited.lendingAsset, 'the edit event names no asset, so none is rebuilt').toBeUndefined();
+  });
+
+  it('a lending slot\'s terms go to the slot owner', () => {
+    const [row] = plan([
+      ev('LenderIntentRateTermsSet', { owner: LENDER, lendingAsset: USDC, collateralAsset: WETH, slot: 2, linkKind: 1, linkMarginBps: 50, warnings: 0 }),
+    ]);
+    expect(row).toMatchObject({ kind: 'slot_terms', recipient: LENDER });
+    expect(JSON.parse(row.dataJson)).toEqual({ slot: 2, lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), linkKind: 1, linkMarginBps: 50, warnings: 0 });
+  });
+
+  it('each step that LOWERS protection is a row; the same event raising it is not', () => {
+    const steps = (logs: NotifSourceLog[]) => plan(logs).map((r) => `${r.recipient}:${JSON.parse(r.dataJson).step}`);
+    expect(
+      steps([
+        ev('IlliquidPairConsentSet', { vault: LENDER, pairKey: '0x' + '1'.repeat(64), consent: true, lendAsset: USDC, collAsset: WETH, usableFrom: 99n }, 400n, 0),
+        ev('IlliquidPairConsentSet', { vault: LENDER, pairKey: '0x' + '1'.repeat(64), consent: false, lendAsset: USDC, collAsset: WETH, usableFrom: 0n }, 400n, 1),
+        ev('VaultRiskTierSet', { vault: LENDER, level: 2, previousLevel: 1, usableFrom: 99n }, 400n, 2),
+        ev('VaultRiskTierSet', { vault: LENDER, level: 0, previousLevel: 2, usableFrom: 0n }, 400n, 3),
+        ev('ProtectNftsSet', { account: BORROWER, on: false }, 400n, 4),
+        ev('ProtectNftsSet', { account: BORROWER, on: true }, 400n, 5),
+        ev('ProtectionApplied', { account: BORROWER, enabled: false, locked: false, retired: false, delaySeconds: 0 }, 400n, 6),
+        ev('ProtectionApplied', { account: BORROWER, enabled: true, locked: false, retired: false, delaySeconds: 86_400 }, 400n, 7),
+        ev('KeeperAccessUpdated', { user: LENDER, enabled: true }, 400n, 8),
+        ev('KeeperAccessUpdated', { user: LENDER, enabled: false }, 400n, 9),
+        ev('KeeperActionsUpdated', { user: LENDER, keeper: KEEPER, actions: 3, previousActions: 1 }, 400n, 10),
+        ev('KeeperActionsUpdated', { user: LENDER, keeper: KEEPER, actions: 1, previousActions: 3 }, 400n, 11),
+        ev('LoanKeeperEnabled', { loanId: 7n, keeper: KEEPER, enabled: true, owner: BORROWER }, 400n, 12),
+        ev('OfferKeeperEnabled', { offerId: 11n, keeper: KEEPER, enabled: true, owner: BORROWER }, 400n, 13),
+        ev('OfferKeeperEnabled', { offerId: 11n, keeper: KEEPER, enabled: false, owner: BORROWER }, 400n, 14),
+        ev('Approval', { owner: LENDER, approved: BUYER, tokenId: 5n }, 400n, 15),
+        ev('Approval', { owner: LENDER, approved: ZERO, tokenId: 5n }, 400n, 16),
+        ev('Approval', { owner: LENDER, approved: DIAMOND, tokenId: 5n }, 400n, 17),
+        ev('ApprovalForAll', { owner: LENDER, operator: BUYER, approved: true }, 400n, 18),
+        ev('ApprovalForAll', { owner: LENDER, operator: BUYER, approved: false }, 400n, 19),
+      ]),
+    ).toEqual([
+      `${LENDER}:illiquid_pair_consent`,
+      `${LENDER}:asset_access_raised`,
+      `${BORROWER}:nft_protection_off`,
+      `${BORROWER}:protected_mode_off`,
+      `${LENDER}:keeper_access_on`,
+      `${LENDER}:keeper_actions_added`,
+      `${BORROWER}:loan_keeper_on`,
+      `${BORROWER}:offer_keeper_on`,
+      `${LENDER}:position_approval`,
+      `${LENDER}:position_approval_all`,
+    ]);
+  });
+
+  it('a keeper enabled on one loan deep-links the row to that loan', () => {
+    const [row] = plan([ev('LoanKeeperEnabled', { loanId: 7n, keeper: KEEPER, enabled: true, owner: BORROWER })]);
+    expect(row.loanId).toBe(7);
+  });
+
+  it('materializes idempotently, and the archive replay re-derives the same rows', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const logs = [ev('ProtectNftsSet', { account: BORROWER, on: false }, 400n, 0)];
+    await materializeNotifications(h.d1 as never, CHAIN, logs, new Map([[400n, 1_700]]), 999);
+    await materializeNotifications(h.d1 as never, CHAIN, logs, new Map([[400n, 1_700]]), 999);
+    expect((h.db.prepare('SELECT COUNT(*) AS n FROM notifications').get() as { n: number }).n).toBe(1);
+
+    const r = createSqliteD1(ALL_MIGRATIONS);
+    r.db
+      .prepare(
+        `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+         VALUES (?, 400, 0, ?, 'ProtectNftsSet', ?, 1700)`,
+      )
+      .run(CHAIN, '0x' + '0'.repeat(64), JSON.stringify({ account: BORROWER, on: false }));
+    expect(await replayNotificationsFromArchive(r.d1 as never, CHAIN, 0n, 500n, 999)).toBe(1);
+    const row = r.db.prepare('SELECT kind, data_json FROM notifications').get() as { kind: string; data_json: string };
+    expect(row.kind).toBe('protection_lowered');
+    expect(JSON.parse(row.data_json)).toEqual({ step: 'nft_protection_off' });
+  });
+
+  it("a protected account's role change is a protection_changed row to that account, naming the role and both addresses", () => {
+    const rows = plan([
+      ev('ProtectionRoleChanged', { account: LENDER, role: 1, oldAddr: '0x0000000000000000000000000000000000000000', newAddr: KEEPER }, 400n, 1),
+      ev('ProtectionRoleChanged', { account: LENDER, role: 3, oldAddr: SITE, newAddr: KEEPER }, 400n, 2),
+      ev('ProtectionRoleChanged', { account: '0x0000000000000000000000000000000000000000', role: 0, oldAddr: SITE, newAddr: KEEPER }, 400n, 3),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.kind === 'protection_changed' && r.recipient === LENDER.toLowerCase())).toBe(true);
+    // An added role leaves the zero old address out rather than stating it.
+    expect(JSON.parse(rows[0].dataJson)).toEqual({ step: 'protection_role', role: 1, newAddr: KEEPER.toLowerCase() });
+    expect(JSON.parse(rows[1].dataJson)).toEqual({
+      step: 'protection_role',
+      role: 3,
+      oldAddr: SITE.toLowerCase(),
+      newAddr: KEEPER.toLowerCase(),
+    });
+    expect(rows[0].createdAt).toBe(1_700);
+  });
+});
+
+// ─── #3808 — a queued gather's row, updated in place ─────────────────────────
+
+describe('#3808 — the queued gather row', () => {
+  const setup = () => createSqliteD1(ALL_MIGRATIONS);
+  const OTHER = '0x00000000000000000000000000000000000000ee';
+  const gatherLog = (
+    eventName: string,
+    args: Record<string, unknown>,
+    blockNumber: bigint,
+    logIndex = 0,
+  ): NotifSourceLog => ({ eventName, args: { loanId: 7n, borrowingId: 3n, ...args }, blockNumber, logIndex });
+  const queued = (blockNumber: bigint, borrowingId = 3n) =>
+    gatherLog('BorrowingGatherQueued', { borrowingId, setBy: OTHER, effectiveAt: 9_000n }, blockNumber);
+  const rowsOf = (h: SqliteD1) =>
+    (
+      h.db
+        .prepare("SELECT recipient, block_number, data_json FROM notifications WHERE kind = 'borrowing_gather' ORDER BY block_number")
+        .all() as Array<{ recipient: string; block_number: number; data_json: string }>
+    ).map((r) => ({ recipient: r.recipient, block: r.block_number, data: JSON.parse(r.data_json) }));
+
+  it('writes a pending row to the borrower-position holder, naming the borrowing, the time it takes effect and who queued it', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    expect(rowsOf(h)).toEqual([
+      { recipient: BORROWER, block: 100, data: { state: 'pending', borrowingId: '3', effectiveAt: 9000, setBy: OTHER } },
+    ]);
+  });
+
+  it('closes the row as joined when the waiting gather completes', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', {}, 120n)], new Map([[120n, 700]]), 999);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'joined', closedAt: 700 });
+  });
+
+  it('marks a row waiting for B replaced when the loan is gathered at once into C (#4096 r7), live and on replay', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n)], new Map([[100n, 500]]), 999);
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', { borrowingId: 4n }, 110n)], new Map([[110n, 650]]), 999);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'replaced', closedAt: 650, borrowingId: '3' });
+    // A later add into B itself does not relabel the closed row.
+    await materializeNotifications(h.d1 as never, 84532, [gatherLog('BorrowingLoanAdded', {}, 120n)], new Map(), 999);
+    expect(rowsOf(h)[0].data.state).toBe('replaced');
+
+    // The archive replay of the same two events gives the same row.
+    const r = setup();
+    seedLoan(r, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    const archive = r.db.prepare(
+      `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, args_json, block_at)
+       VALUES (84532, ?, 0, ?, ?, 7, ?, ?)`,
+    );
+    archive.run(100, '0x' + '1'.repeat(64), 'BorrowingGatherQueued', JSON.stringify({ loanId: '7', borrowingId: '3', setBy: OTHER, effectiveAt: '9000' }), 500);
+    archive.run(110, '0x' + '2'.repeat(64), 'BorrowingLoanAdded', JSON.stringify({ loanId: '7', borrowingId: '4' }), 650);
+    await replayNotificationsFromArchive(r.d1 as never, 84532, 0n, 200n, 999);
+    expect(rowsOf(r)).toEqual(rowsOf(h));
+  });
+
+  it('closes the row on cancel, naming who cancelled, and a replay changes nothing twice', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    const logs = [queued(100n), gatherLog('BorrowingGatherCancelled', { by: BORROWER }, 101n)];
+    await materializeNotifications(h.d1 as never, 84532, logs, new Map([[101n, 600]]), 999);
+    expect(rowsOf(h)).toHaveLength(1);
+    expect(rowsOf(h)[0].data).toMatchObject({ state: 'cancelled', closedAt: 600, closedBy: BORROWER });
+    // A later join of the same pair does not reopen or relabel it.
+    await materializeNotifications(h.d1 as never, 84532, [...logs, gatherLog('BorrowingLoanAdded', {}, 130n)], new Map(), 999);
+    expect(rowsOf(h)).toHaveLength(1);
+    expect(rowsOf(h)[0].data.state).toBe('cancelled');
+  });
+
+  it('marks an earlier waiting row replaced when the loan is queued again', async () => {
+    const h = setup();
+    seedLoan(h, 7, LENDER, BORROWER, LENDER, BORROWER, 'active', 0);
+    await materializeNotifications(h.d1 as never, 84532, [queued(100n), queued(140n, 5n)], new Map(), 999);
+    expect(rowsOf(h).map((r) => [r.block, r.data.state, r.data.borrowingId])).toEqual([
+      [100, 'replaced', '3'],
+      [140, 'pending', '5'],
+    ]);
   });
 });

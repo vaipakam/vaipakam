@@ -150,7 +150,8 @@ Keys and accounts:
   equal the proposer). Required by `phase_preflight` and `DeployTimelock`
   (GovernanceRunbook "1. Deploy the Timelock"). `PAUSER_ADDRESS` is also the
   feed-registry guardian at deploy (DeployDiamond.s.sol `setPriceGuardInputs`).
-- `TIMELOCK_MIN_DELAY` (optional; testnet floor 1h, default 48h),
+- `TIMELOCK_MIN_DELAY` (optional; testnet floor 1h, default 48h; the restart wait),
+  `TIMELOCK_STANDARD_DELAY` (optional; default 7 days, never below the restart wait),
   `TIMELOCK_EXECUTOR` (leave unset = open execution).
 - `KEEPER_ADDRESS`, `WATCHER_ADDRESS`, `NOTIF_BILLER_ADDRESS` — bot EOAs;
   required only by the `handover` phase. `KEEPER_BOT_OWNER` (same EOA as the
@@ -297,8 +298,15 @@ guard; `[1e]` permissionless-steps ledger; `[2/4]` deploy-sanity suite
 `[3/4]` deploy shell-script lint; `[4/4]`/`[4b]` committed ABIs and TS
 `Deployment` keys match.
 
-The `contracts` phase re-runs this same check per chain (`[1b]`), ~30 min each
-(FreshDeployHardeningPlan lesson 10; not yet cached).
+A passing run records its verdict against the tree digest (every tracked or
+untracked file outside `contracts/deployments`, plus the commit) under the
+ignored `deployments/.forge-test/predeploy/`. The rehearsal driver and the
+`contracts` phase's step `[1b]` reuse that verdict while the tree and the forge
+version are unchanged, so the check runs once per tree instead of once per
+chain (FreshDeployHardeningPlan lesson 10, #3896). Any edit to the tree runs
+the check again. The full regression (`--full`, the mainnet deploy) is never
+reused: its live-fork suites read chains and deployment records outside the
+tree. A full pass is recorded and covers a later default check.
 
 ### 2.3 Storage-layout records
 
@@ -761,7 +769,7 @@ handover** on any testnet ("Both remain owned by the admin key; there was no
 governance handover, as on every testnet"), and CcipCutoverRunbook §4 says
 "Testnet rehearsals stay deployer/admin-owned — no governance handover".
 `deploy-testnet.sh` nevertheless carries `handover` / `handover-gate`, and
-GovernanceRunbook "Testnet rehearsal" walks it with `TIMELOCK_MIN_DELAY=3600`.
+GovernanceRunbook "Testnet rehearsal" walks it with `TIMELOCK_MIN_DELAY=3600` and `TIMELOCK_STANDARD_DELAY=3600`.
 **Recommendation: skip it** on the live testnets (after it, every setting —
 including §5 — needs a Timelock proposal; the keeper/bot roles must then be
 granted by the handover itself).

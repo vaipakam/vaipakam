@@ -33,7 +33,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *         names no matcher, so no match share is paid: the borrower is never
  *         paid out of their own fee. Principal arrives in the borrower's
  *         vault as free balance, less the fee, as every loan's principal does.
- *         A slot fill draws from the slot's capital lien and runs the one
+ *         A slot fill draws from its owner's lending balance and runs the one
  *         slot rule (`LibIntentFill`) the solver route runs.
  *
  *         Its own facet: the fill rules are most of its size, and the
@@ -111,7 +111,9 @@ contract InstantFillFacet {
         bool isSlot = r.source.kind == 0;
         uint256 lenderOfferId;
         uint256 reqColl;
-        (res.amount, res.rateBps, res.collateral, reqColl) = _size(s, r);
+        // Live state: an earlier fill of this borrow already drew its share of
+        // the owner's lending balance, so nothing is carried here.
+        (res.amount, res.rateBps, res.collateral, reqColl) = _size(s, r, 0);
         if (isSlot) {
             lenderOfferId = LibIntentFill.drawAndMaterialize(
                 r.source.owner, r.lendingAsset, r.collateralAsset, r.source.slot, res.amount, reqColl,
@@ -154,26 +156,39 @@ contract InstantFillFacet {
     ///         risk access, sanctions, the ageing and price-move rules) and
     ///         the collateral funding are not in it; `borrowInstant` reports
     ///         a fill they refuse as a skipped source.
-    function quoteFill(FillRequest calldata r)
+    /// @param r                 The fill's request.
+    /// @param ownerBalanceDrawn For a slot source, what earlier fills of the
+    ///                          same borrow would already have drawn from the
+    ///                          slot owner's lending balance in the asset
+    ///                          (zero for the first, and ignored for an offer
+    ///                          source). A fill draws the balance itself, so
+    ///                          a quote made ahead of the borrow has to be
+    ///                          told what the fills before it took; it is the
+    ///                          one figure a fill changes that a later
+    ///                          source's sizing reads.
+    function quoteFill(FillRequest calldata r, uint256 ownerBalanceDrawn)
         external
         view
         returns (uint256 amount, uint256 rateBps, uint256 collateral)
     {
-        (amount, rateBps, collateral, ) = _size(LibVaipakam.storageSlot(), r);
+        (amount, rateBps, collateral, ) = _size(LibVaipakam.storageSlot(), r, ownerBalanceDrawn);
     }
 
     /// @dev The one sizing rule for a fill: the source's amount and price,
     ///      then the fill's share of the borrower's collateral, in proportion
     ///      to principal, the fill that completes the request taking the
     ///      remainder. `reqColl` is a slot's collateral requirement (zero for
-    ///      an offer source).
-    function _size(LibVaipakam.Storage storage s, FillRequest calldata r)
+    ///      an offer source). `drawn` is what earlier fills of the same
+    ///      borrow took from a slot owner's lending balance and the stored
+    ///      balance does not show yet (zero on the fill itself, which reads
+    ///      the balance after them).
+    function _size(LibVaipakam.Storage storage s, FillRequest calldata r, uint256 drawn)
         private
         view
         returns (uint256 amount, uint256 rateBps, uint256 collateral, uint256 reqColl)
     {
         if (r.source.kind == 0) {
-            (amount, rateBps, reqColl) = _sizeSlot(s, r);
+            (amount, rateBps, reqColl) = _sizeSlot(s, r, drawn);
         } else {
             (amount, rateBps) = _sizeOffer(s, r);
         }
@@ -185,7 +200,7 @@ contract InstantFillFacet {
     /// @dev A slot source: the instant-market consent (aged like the slot's
     ///      terms), the price limit, then the one slot rule. The draw is the
     ///      fill's.
-    function _sizeSlot(LibVaipakam.Storage storage s, FillRequest calldata r)
+    function _sizeSlot(LibVaipakam.Storage storage s, FillRequest calldata r, uint256 drawn)
         private
         view
         returns (uint256 amount, uint256 rateBps, uint256 reqColl)
@@ -203,7 +218,7 @@ contract InstantFillFacet {
         // term (the linked rate when it is higher).
         rateBps = LibIntentFill.slotFloor(intent, r.lendingAsset, r.termDays);
         if (rateBps > r.maxRateBps) revert InstantRateAboveLimit(rateBps, r.maxRateBps);
-        amount = _slotRoom(s, intent, owner, r);
+        amount = _slotRoom(s, intent, owner, r, drawn);
         reqColl = LibIntentFill.admitFill(
             s, intent, owner, r.lendingAsset, r.collateralAsset, slot,
             r.termDays, false, r.allowsPartialRepay, amount
@@ -211,21 +226,27 @@ contract InstantFillFacet {
     }
 
     /// @dev The most this slot can lend now: what is still wanted, capped at
-    ///      the slot's exposure room and its funded capital. A result below
-    ///      the slot's smallest fill is refused by the slot rule.
+    ///      the slot's exposure room and its owner's lending balance in the
+    ///      asset (#3811) less `drawn`, what earlier fills of this borrow
+    ///      took from it and the stored balance does not show yet (the fill
+    ///      reads the balance live, after them, and passes zero; the
+    ///      preview passes what its earlier quotes would draw). A result
+    ///      below the slot's smallest fill is refused by the slot rule.
     function _slotRoom(
         LibVaipakam.Storage storage s,
         LibVaipakam.LenderIntent memory intent,
         address owner,
-        FillRequest calldata r
+        FillRequest calldata r,
+        uint256 drawn
     ) private view returns (uint256 amount) {
         uint8 slot = r.source.slot;
         uint256 live = s.lenderIntentLivePrincipal[owner][r.lendingAsset][r.collateralAsset][slot];
         amount = r.remaining;
         uint256 room = intent.maxExposure > live ? intent.maxExposure - live : 0;
         if (room < amount) amount = room;
-        uint256 capital = s.lenderIntentCapital[owner][r.lendingAsset][r.collateralAsset][slot];
-        if (capital < amount) amount = capital;
+        uint256 balance = s.lendingBalance[owner][r.lendingAsset];
+        balance = balance > drawn ? balance - drawn : 0;
+        if (balance < amount) amount = balance;
     }
 
     /// @dev An offer source: an ERC-20 lender offer on this pair with

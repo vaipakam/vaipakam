@@ -20,35 +20,36 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 
 | Id | Mark | Sources | Approved |
 | --- | --- | --- | --- |
-| PLT-001 | K | Owner decision 2026-11-19 ("all to the vault, one Withdraw"). PD "2. The rule", item 1, and "4.2 Own action, or someone else's" | afeaf51a8287a43f |
-| PLT-002 | K | PD "2. The rule", item 2; "4.3 One door to a wallet"; "4.6", the rows for the recovery address and a caller's unspent fee. | 3af373ed0be026ca |
-| PLT-003 | K | PD "2. The rule", item 3, and "4.6" (the last paragraph for the protected payee). OP "3.7.4", the row for an integrator's or a referred user's share: a budget set from the opening fee, paid to a vault. | eeff9c5e4204b2cd |
+| PLT-001 | K | Owner decision 2026-11-19 ("all to the vault, one Withdraw"). PD "2. The rule", item 1, and "4.2 Own action, or someone else's", including its third case (an offer's leftover, #3744, owner decision 2026-11-18). The offer sentence added with text approved by the owner on 2026-12-06, 03:10 UTC. | dbf21e15dcf21bb3 |
+| PLT-002 | K | PD "2. The rule", item 2; "4.3 One door to a wallet"; "4.6", the rows for the recovery address and a caller's unspent fee. Changed with section 7: an account's recovery address is paid from that account only by the steps of a recovery, which it cites (VLT-624). Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 43ff89d54575a440 |
+| PLT-003 | K | PD "2. The rule", item 3, and "4.6" (the last paragraph for the protected payee). OP "3.7.4", the row for an integrator's or a referred user's share: a budget set from the opening fee, paid to a vault. Changed by the owner decision of 2026-12-02 (15:26 UTC) on the opening fee: the invited borrower's part is a reduction of the fee charged, not a payment. Text approved by the owner on 2026-12-06, 00:12 UTC. | 6b6b7aa83a52cc1a |
 | PLT-004 | K | PD "4.1": "No step names a payee" | edc27ee9cfde63fe |
-| PLT-010 | K | Owner decision 2026-11-19 (idle funds are never routed outside, except a loan that completes in one transaction). FL "2. The rule", item 1, as amended 2026-11-19 (the part not lent of a lending balance). For the treasury: the repository's architecture notes, the treasury row ("deploys nothing into external yield venues") | 8cffcc379e45ed4a |
+| PLT-010 | C | Kept: owner decision 2026-11-19 (idle funds are never routed outside, except a loan that completes in one transaction). FL "2. The rule", item 1, as amended 2026-11-19 (the part not lent of a lending balance). For the treasury: the repository's architecture notes, the treasury row ("deploys nothing into external yield venues"). Changed: a second exception, a holding in a venue from the platform's published list that the owner of an amount set aside to lend chose, with the shares in the owner's own vault; and a sentence that the treasury's balance is never placed. `docs/DesignsAndPlans/OutsideVenueHoldingDesign.md` "2. The rule". The owner approved the text on 2026-12-02, 06:58 UTC. Built by #4168. | 507a5256fc88ff4c |
 | PLT-011 | K | Owner decisions 2026-11-19 and 2026-11-20. `docs/DesignsAndPlans/BorrowingDesign.md`. OP "3.7.2", "A borrowing holds no lien" | aaa92e54580d28b5 |
 | PLT-012 | K | Owner decision 2026-11-19 (no pooling, no shared interest; a third party gathering funds above the platform is outside the rule) | c57e6266d54388cf |
 | PLT-013 | K | OP "3.7", "What the vault promises after B3". Restated for the vault as VLT-080. | f5ea99cdf5a94567 |
 | PLT-020 | K | Owner decision 2026-11-19, 18:56 UTC (card 19:05 UTC): no campaign, no advice to move, no comparison with another lender's rate, facts the platform can substantiate, neutral ids. `docs/DesignsAndPlans/DefaultPathsDesign.md` for a pre-selected setting shown before signing. | f1e8ae0a6b7e07c6 |
 | PLT-030 | K | Owner decisions 2026-11-17 (the fee levels) and 2026-11-19, 17:25 UTC (the same for every loan) | d458e4e81bfbbb89 |
-| PLT-040 | K | Owner decision 2026-10-20. D2 "The decision", and "3. Gating": "Everything else stays paused" | 2bb86315fa95250f |
-| PLT-041 | K | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | c1f98711330d312d |
+| PLT-040 | K | Owner decision 2026-10-20. D2 "The decision", and "3. Gating": "Everything else stays paused". Changed: it owes a line for who places and who lifts the pause. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 65d45acf2ba9f3fe |
+| PLT-041 | K | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | 0422268a1195c559 |
 | PLT-042 | K | D2 "The decision", "Time credit", and "2. One loan clock" | 27b33f7062e0baab |
 | PLT-043 | K | D2 "5. What the credit does not cover". OP "3.7.2", item 3: interest accrues for as long as a loan is open. | a1e4a0fee4436c9f |
-| PLT-050 | K | PK "8. The guards", item 3, the fourth and sixth points (cards #3880, #3887, #3909) | d4b06cae05ee27bc |
+| PLT-050 | K | PK "8. The guards", item 3, the fourth and sixth points (cards #3880, #3887, #3909) | 3fe11b592f290eee |
 | PLT-051 | K | PK "8. The guards", item 3, the fourth and fifth points. Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | def67bb3bd0abae0 |
-| PLT-060 | K | PR "16. Regulatory Compliance Considerations": "Address-Level Sanctions Screening", and "Sanctioned Proceeds and Position Freeze" for the position token. | 672dd9be7c5bfaac |
-| PLT-061 | K | PR same section, "Sanctions Wind-Down Carve-Out". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | b44899231211720f |
+| PLT-060 | C | PR "16. Regulatory Compliance Considerations": "Address-Level Sanctions Screening", and "Sanctioned Proceeds and Position Freeze" for the position token. Changed: a flagged wallet that sends a step is refused as PLT-066 states. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 253e4da6ba12281d |
+| PLT-061 | K | PR same section, "Sanctions Wind-Down Carve-Out". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | 019328d7bcf6ebe3 |
 | PLT-062 | K | PR same section, "Sanctioned Proceeds and Position Freeze" and "Central Freeze Enforcement" | 046519acf50e53fa |
 | PLT-063 | K | PR same section, "Sanctions Wind-Down Carve-Out", its last sentence. | 8d9f8e111aa5acaa |
 | PLT-064 | K | PR same section, "Secondary-Market Protection" | 77b197cda0ff54fb |
-| PLT-065 | C | Kept: PR same section: "Sanctions Oracle Availability" (#1006), "Fail-Closed Frozen-Proceeds Release", "Confirmed-Flagged Position Movement". Changed: a step that opens a position or takes a new commitment is refused while the screen cannot be read. The owner approved as option 2 on 2026-11-22 09:17 UTC. | 76bf8e6d9047f133 |
-| PLT-070 | K | TA "3. The rule" and "3.1 Where it is checked" | a129b6fad9475aa1 |
+| PLT-065 | C | Kept: PR same section: "Sanctions Oracle Availability" (#1006), "Fail-Closed Frozen-Proceeds Release", "Confirmed-Flagged Position Movement". Changed: a step that opens a position or takes a new commitment is refused while the screen cannot be read. The owner approved as option 2 on 2026-11-22 09:17 UTC. Changed again: the first sentence also names a step that brings new money into a vault that is not a cure of an open loan, and a step that buys from the platform. The owner approved on 2026-12-02 06:40 UTC. | cd549c1053934a1f |
+| PLT-066 | N | New id. Raised by the read of the parties each refusal names: PLT-060 screened the wallet acted for, the payer, the recipient and the holder, and did not say what happens when a flagged wallet only sends the step, while VLT-511, VLT-542 and VLT-632 refused it and VLT-200 and VLT-631 kept it open. The owner approved these sentences for PLT-060 on 2026-11-29, 09:31 UTC. They are placed in a statement of their own to keep PLT-060 within a statement's length, and as a statement of its own it is entered for his confirmation with this folder. | 7a2204d2a1eaea35 |
+| PLT-070 | K | TA "3. The rule" and "3.1 Where it is checked" | 5535e871508cd5ba |
 | PLT-071 | K | TA "3.2 What is never checked" | a84484a4df342ca5 |
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
 | PLT-080 | K | `docs/DesignsAndPlans/PriceGuardDesign.md`. PR "A Distrusted Price Refuses The Close-Out; It Never Gives The Lender Everything" (owner decision 2026-10-22) | 1bad4ed4dc829725 |
-| PLT-090 | K | PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. | 0a2951c0e46a4037 |
+| PLT-090 | K | PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. | 7163ecee4b59425e |
 | PLT-091 | K | Same paragraph: the due date, the interest and a periodic deadline are not moved; only the latest outage is known. | 9aa7d79488a94490 |
-| PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | a6838f6b5c479fcc |
+| PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | 25bc07ffdec6a7dc |
 | PLT-101 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 69a275ed34d08d81 |
 | PLT-102 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 751c493b45e45da6 |
 | PLT-110 | N | New. Raised by the security review. Approved by the owner on 2026-11-22, 09:17 UTC. | 7158e0b83a48b355 |
@@ -58,22 +59,34 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-121 | K | Owner directive 2026-09-09, as `AGENTS.md` records it under "Standing principle": funds and lifecycle state get stated, never implied. | a565c6bf2894a25d |
 | PLT-122 | K | The owner's standing rule that a liquidation makes the lender whole first (owner decision 2026-10-20 for the sale routes). PK "8. The guards", item 3: "a lender is made whole first and every close-out stays open" | 1d4c5df852c66ea4 |
 | PLT-123 | C | PR, the liquid and illiquid asset rules: an asset with no price is valued at nothing, is handed over whole on a default, and needs both parties' consent. The owner's standing rule that the contracts do not curate assets. Changed: where this statement said that the one step acting on a named asset is its pause, it cites PLT-124. The wording is entered for the owner's confirmation with this folder, under his approval of the price rules on 2026-11-22 (13:30, 15:05 and 16:24 UTC). | 443f90f117e905df |
-| PLT-124 | N | New. Raised by threat PLT-T17 and by the conflict read of PLT-123: the owner's principle that no asset is gated, as a never. Entered for his confirmation with this folder, under his adoption of the principles on 2026-11-22. | c1a75ec627d268c1 |
-| PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. | 93fc0b9d6e824215 |
-| PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. | b5e1e88951eb2ba8 |
+| PLT-124 | N | New. Raised by threat PLT-T17 and by the conflict read of PLT-123: the owner's principle that no asset is gated, as a never. Entered for his confirmation with this folder, under his adoption of the principles on 2026-11-22. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | cc54629c3fabbc85 |
+| PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3fc8608fedc791d2 |
+| PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3980fb74cf351fce |
 
-41 statements. Kept: 31. Changed: 2. New: 8.
+42 statements. Kept: 30. Changed: 3. New: 9.
 
 ## Approvals
 
 - The platform's rules were approved by the owner on 2026-11-22 at 09:17 UTC, with his answers
   to the six questions put to him.
+- The glossary's parties, qualifiers and conditions were approved by the owner on 2026-11-29 at
+  09:31 UTC, with the changes they brought to statements. In this domain PLT-040, PLT-060,
+  PLT-124, PLT-125 and PLT-126 changed. Every refusal gained its "Refused for:" line, and PLT-041
+  and PLT-061 their "Holds through:" line. Those two lines are form only: each names what the
+  statement's own words, and the statements it cites, already cover.
 
 ## Changed after an approval
 
 These changes were made after the approval above, and are entered with this folder for the
 owner's confirmation. Each was read for conflict before it was entered.
 
+- PLT-090, on 2026-11-29: time in which the sequencer's state cannot be read counts as an
+  outage, for at most a cap in one episode, after which deadlines run again. Approved by the
+  owner at 15:34 UTC, with PRC-135.
+- PLT-125, on 2026-11-29: the steps of an asset's confidence tier it cites are now PRC-546,
+  PRC-547 and PRC-543, since the tier is decided on the chain (the owner's approval of 14:02
+  UTC). Form only: the list still names the steps that take from an asset. The glossary's
+  keeper cites PRC-528, where the keeper is now named.
 - PLT-123 is reworded, and PLT-124, PLT-125 and PLT-126 are new. PLT-123 said that the one
   step which acts on a named asset is its pause. The owner has since approved the steps of the
   price rules that name an asset. PLT-124 states, as a never, that no step names an asset to
@@ -84,6 +97,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   repayment of all the loan owes is taken (VLT-155).
 - A keeper pass that a statement owes is cited under the keeper's own code, where the draft he
   read cited it under the authority rules. Form only.
+- PLT-066 is a new id. It holds the sentences on a flagged wallet that sends a step, which the
+  owner approved for PLT-060 on 2026-11-29, placed in a statement of their own to keep PLT-060
+  within a statement's length. PLT-060 cites it, and so do the two cells of the vault's outcome
+  tables that name the caller.
 
 ## Mistakes answered
 
@@ -105,7 +122,7 @@ when that domain is entered.
 | --- | --- |
 | APP owed: the tests of each surface | PLT-020, PLT-121 |
 | AUT owed: when the per-asset pause may be placed, and how each use is published. | PLT-051 |
+| AUT owed: who places and who lifts the platform's pause, and how each use is published. | PLT-040 |
 | DPL owed: where that is allowed | PLT-065 |
 | FCL owed: the order among the lender's side, the fees and a caller's reward. | PLT-122 |
 | FEE owed: the schedule, and how it applies to an NFT rental. | PLT-030 |
-| VLT owed: the steps of a protected account's recovery | PLT-002 |

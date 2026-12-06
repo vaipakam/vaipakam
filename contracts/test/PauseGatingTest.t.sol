@@ -14,6 +14,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -71,12 +72,14 @@ contract PauseGatingTest is SetupTest {
 
     // ── OfferFacet ──────────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_createOffer() public {
         LibVaipakam.CreateOfferParams memory p;
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
     }
 
+    /// @custom:spec PLT-040 functional
     function test_pause_acceptOffer() public {
         // #662 — the typed-accept signature now carries an AcceptTerms + sig,
         // but the pause modifier runs before any term decode/validation, so an
@@ -86,6 +89,7 @@ contract PauseGatingTest is SetupTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(0, t, "");
     }
 
+    /// @custom:spec PLT-040 functional
     function test_pause_cancelOffer() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         OfferCancelFacet(address(diamond)).cancelOffer(0);
@@ -93,6 +97,7 @@ contract PauseGatingTest is SetupTest {
 
     // ── LoanFacet ───────────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_initiateLoan() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         LoanFacet(address(diamond)).initiateLoan(0, address(0), false);
@@ -106,10 +111,12 @@ contract PauseGatingTest is SetupTest {
     // on the pause. The end-to-end repay under a pause is proven in
     // GlobalPauseLoanClockTest.
 
+    /// @custom:spec PLT-041 functional paused
     function test_pause_repayLoan_staysOpen() public {
         _assertNotPauseGated(abi.encodeCall(RepayFacet.repayLoan, (0)));
     }
 
+    /// @custom:spec PLT-041 functional paused
     function test_pause_repayPartial_staysOpen() public {
         _assertNotPauseGated(abi.encodeCall(RepayFacet.repayPartial, (0, 0)));
     }
@@ -121,6 +128,7 @@ contract PauseGatingTest is SetupTest {
 
     // ── PrecloseFacet ───────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_precloseDirect() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         PrecloseFacet(address(diamond)).precloseDirect(0);
@@ -141,9 +149,10 @@ contract PauseGatingTest is SetupTest {
         );
     }
 
-    function test_pause_completeOffset() public {
+    function test_pause_completeOffsetInternal() public {
+        vm.prank(address(diamond));
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        PrecloseOffsetFacet(address(diamond)).completeOffset(0);
+        PrecloseOffsetFacet(address(diamond)).completeOffsetInternal(0);
     }
 
     // ── RefinanceFacet ──────────────────────────────────────────────────────
@@ -164,6 +173,7 @@ contract PauseGatingTest is SetupTest {
 
     // ── EarlyWithdrawalFacet ────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_sellLoanViaBuyOffer() public {
         LibTestTiming.waitOutTermsAge(address(diamond), 0); // #3443
         vm.expectRevert(LibPausable.EnforcedPause.selector);
@@ -176,12 +186,14 @@ contract PauseGatingTest is SetupTest {
     }
 
     function test_pause_completeLoanSale() public {
+        vm.prank(address(diamond));
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        EarlyWithdrawalFacet(address(diamond)).completeLoanSale(0);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(0);
     }
 
     // ── PartialWithdrawalFacet ──────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_partialWithdrawCollateral() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(0, 0);
@@ -190,6 +202,7 @@ contract PauseGatingTest is SetupTest {
     // ── AddCollateralFacet ──────────────────────────────────────────────────
 
     /// @dev #668 / #935 (owner decision D2) — open under a global pause.
+    /// @custom:spec PLT-041 functional paused
     function test_pause_addCollateral_staysOpen() public {
         _assertNotPauseGated(abi.encodeCall(AddCollateralFacet.addCollateral, (0, 0)));
     }
@@ -205,11 +218,13 @@ contract PauseGatingTest is SetupTest {
 
     // ── ClaimFacet ──────────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_claimAsLender() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         ClaimFacet(address(diamond)).claimAsLender(0);
     }
 
+    /// @custom:spec PLT-040 functional
     function test_pause_claimAsBorrower() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         ClaimFacet(address(diamond)).claimAsBorrower(0);
@@ -217,6 +232,7 @@ contract PauseGatingTest is SetupTest {
 
     // ── RiskFacet ───────────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_triggerLiquidation() public {
         uint256 sellQuote = liquidationQuote(address(diamond), 0);
         vm.expectRevert(LibPausable.EnforcedPause.selector);
@@ -236,6 +252,7 @@ contract PauseGatingTest is SetupTest {
 
     // ── DefaultedFacet ──────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-040 functional
     function test_pause_triggerDefault() public {
         uint256 sellQuote = defaultQuote(address(diamond), 0);
         vm.expectRevert(LibPausable.EnforcedPause.selector);

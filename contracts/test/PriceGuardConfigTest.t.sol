@@ -12,6 +12,7 @@ import {ITellor} from "../src/interfaces/ITellor.sol";
 import {IApi3ServerV1} from "../src/interfaces/IApi3ServerV1.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
 /**
  * @title  PriceGuardConfigTest
@@ -573,7 +574,7 @@ contract PriceGuardConfigTest is Test {
     }
 
     /// @dev A sequencer feed that reports a start time in the future is
-    ///      read as down, never left to underflow.
+    ///      read as down, never left to underflow: a distrusted price.
     function test_ASequencerStartingInTheFutureIsDown() public {
         address seq = _sentinel("sequencer");
         PriceGuardState.Change[] memory c = new PriceGuardState.Change[](3);
@@ -590,7 +591,7 @@ contract PriceGuardConfigTest is Test {
         vm.expectRevert(IPriceGuard.SequencerDown.selector);
         g.getAssetPrice(asset);
         (IPriceGuard.PriceStatus st,,) = g.getAssetPriceStatus(asset);
-        assertEq(uint8(st), uint8(IPriceGuard.PriceStatus.Unavailable));
+        assertEq(uint8(st), uint8(IPriceGuard.PriceStatus.Divergent));
     }
 
     // ─── Guardian and owner ──────────────────────────────────────────────
@@ -688,20 +689,22 @@ contract PriceGuardConfigTest is Test {
     }
 
     function test_StableReferencesAreCapped() public {
-        PriceGuardState.Change[] memory c = new PriceGuardState.Change[](18);
+        uint256 cap = 3; // MAX_STABLE_REFS
+        PriceGuardState.Change[] memory c = new PriceGuardState.Change[](2 + cap);
         c[0] = _change(PriceGuardState.Kind.FeedRegistry, 0, registry);
         c[1] = _change(PriceGuardState.Kind.EthNumeraireFeed, 0, anchor);
-        for (uint256 i; i < 16; ++i) {
+        for (uint256 i; i < cap; ++i) {
             c[2 + i] = PriceGuardState.Change(
                 PriceGuardState.Kind.StableRef, bytes32(bytes2(uint16(0x4130 + i))), _word(_sentinel(vm.toString(i)))
             );
         }
         PriceGuard g = _new(owner, guardian, _identity(), 0, c);
-        assertEq(g.stableRefSymbols().length, 16);
+        assertEq(g.MAX_STABLE_REFS(), cap);
+        assertEq(g.stableRefSymbols().length, cap);
 
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"), _word(directFeed));
-        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.TooManyStableRefs.selector, 16));
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.TooManyStableRefs.selector, cap));
         g.executeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"));
 
         // Removing one frees a slot once no answered version can read it
@@ -712,11 +715,11 @@ contract PriceGuardConfigTest is Test {
         g.proposeChange(PriceGuardState.Kind.StableRef, first, bytes32(0));
         vm.stopPrank();
         g.executeChange(PriceGuardState.Kind.StableRef, first);
-        assertEq(g.stableRefSymbols().length, 15);
+        assertEq(g.stableRefSymbols().length, cap - 1);
         assertEq(g.stableRefFeed(first), address(0));
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"), _word(directFeed));
-        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.TooManyStableRefs.selector, 16));
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.TooManyStableRefs.selector, cap));
         g.executeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"));
 
         // The sentinel registry has no code; give it an epoch so the guard can
@@ -731,7 +734,7 @@ contract PriceGuardConfigTest is Test {
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"), _word(directFeed));
         g.executeChange(PriceGuardState.Kind.StableRef, bytes32("XAU"));
-        assertEq(g.stableRefSymbols().length, 16);
+        assertEq(g.stableRefSymbols().length, cap);
     }
 
     /// @dev Whatever the timing, a change applies exactly when its delay has
@@ -849,7 +852,7 @@ contract PriceGuardConfigTest is Test {
 
     function _sentinel(string memory name) internal returns (address a) {
         a = makeAddr(name);
-        vm.etch(a, hex"00");
+        LibTestPriceGuard.etchShapeStub(a);
     }
 
     function _word(address a) internal pure returns (bytes32) {

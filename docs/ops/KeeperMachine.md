@@ -498,6 +498,8 @@ journalctl -u vaipakam-keeper -f
    `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
    own),
+   `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
+   availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
@@ -523,6 +525,28 @@ journalctl -u vaipakam-keeper -f
    which the #3359 forced-sale floor reads, and of open offers carrying a
    #3358 price-move guard; while it is unarmed every forced sale uses the
    full slippage cap and a guarded offer cannot be filled),
+   `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
+   calls `RateReference.update` for each asset whose series would pass its
+   interval before the next run; while it is unarmed every series goes stale
+   three intervals after its last update and every rate link is refused,
+   #3337),
+   `SEQUENCER_RECORD_ENABLED` (`sequencerRecord`, every minute: on a
+   network whose price guard has a sequencer feed, calls the guard's
+   `recordSequencerState` when the feed has just become unreadable or reads
+   again, so the loan clock knows how long it could not be read; alerts the
+   ops chat while it is unreadable, #4003),
+   `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
+   exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
+   due with no skip; while it is unarmed an instruction does nothing and the
+   loan drifts on to the liquidation it was set to avoid, #3752),
+   `STANDING_TOPUP_ENABLED` and `STANDING_PAYMENTS_ENABLED`
+   (`standingInstructions`, every minute: runs a borrowing's top-up walk and
+   its payment walk when the contract's own plan moves something; while
+   unarmed a borrower's standing instructions run only by hand, #3681),
+   `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
+   of a loan left in the fallback state its dated end, when it is set, a
+   week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
+   arming its `finishFallbackInKind` sends for loans past that end,
    `ASSET_RANKINGS_ENABLED` (`assetRankings`, hourly at :56: once a UTC day
    per source and mainnet chain, writes the top 500 tokens by market-cap rank
    from two public market-data sources to the shared `asset_ranking` table

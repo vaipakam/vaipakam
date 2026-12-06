@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { serializeErc6492Signature } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import {
   buildErasureMessage,
@@ -546,6 +547,35 @@ describe('handleDiagErasure', () => {
     const remaining = db.errors.filter((e) => e.wallet_hash === hash);
     expect(remaining).toHaveLength(3);
     expect(remaining.every((e) => e.chain_id !== 84532)).toBe(true);
+  });
+
+  it('erases for an account not deployed yet (EIP-6492, #4203)', async () => {
+    // A counterfactual account at A: its owner key B signs, and the
+    // signature is wrapped with the factory call that would deploy A. The
+    // read-only simulated call on the named chain decides, and it sees the
+    // wrapped bytes as posted.
+    const hash = await seedErrors(db, ACCOUNT_A.address, 2, 84532);
+    const issuedAt = nowSec();
+    const inner = await ACCOUNT_B.signMessage({ message: buildErasureMessage(ACCOUNT_A.address, issuedAt) });
+    const signature = serializeErc6492Signature({
+      address: '0x00000000000000000000000000000000000000f1',
+      data: `0x${'cd'.repeat(196)}`,
+      signature: inner,
+    });
+    const seen: string[] = [];
+    const res = await handleDiagErasure(
+      post('/diag/erasure', { wallet: ACCOUNT_A.address, issuedAt, signature, chainId: 84532 }),
+      withChain(makeEnv(db)),
+      CORS,
+      async (_rpc, _chainId, _wallet, _message, sig) => {
+        seen.push(sig);
+        return true;
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'processed', scope: 'chain', chainId: 84532 });
+    expect(seen).toEqual([signature]);
+    expect(db.errors.filter((e) => e.wallet_hash === hash)).toHaveLength(0);
   });
 
   it('rejects a signature that recovers to a different wallet with 400', async () => {

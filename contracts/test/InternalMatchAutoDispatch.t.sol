@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -24,6 +25,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 
 /**
  * @title InternalMatchAutoDispatch.t.sol
@@ -73,6 +75,10 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         l.principalLiquidity = LibVaipakam.LiquidityStatus.Liquid;
         l.collateralLiquidity = LibVaipakam.LiquidityStatus.Liquid;
         l.liquidationLtvBpsAtInit = 8_500;
+        // #3819 — inside its term, so the match charges no late fee: these
+        // suites test the match's mechanics, the late fee has its own.
+        l.startTime = uint64(block.timestamp);
+        l.durationDays = 30;
         // #658 (Codex #680 P2) — give the synthetic loan distinct minted
         // position-NFT IDs so the liquidation family's eager-consolidation hook
         // can resolve `ownerOf`; mocking each to its stored owner (below) makes
@@ -131,8 +137,8 @@ contract InternalMatchAutoDispatchTest is SetupTest {
     ///         liquidation (which pays the lender first), and nothing the
     ///         match would have moved has moved.
     function test_2625_autoDispatch_shortLeg_refusedNothingMoves() public {
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1000);
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1000);
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1010);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1010);
         _mockLtv(LOAN_A, 9_000);
         _mockLtv(LOAN_B, 9_000);
 
@@ -140,7 +146,8 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         address aBorrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
         address bBorrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrowerB);
         // Leg X moves B's collateral (mockERC20) out of borrowerB's vault:
-        // lender share 990, charge 9, so A's lender would receive 981.
+        // A's lender is owed the whole 1000, the charge takes 10, so it
+        // would receive 990.
         _chargeTransfersFrom(mockERC20, bBorrowerVault);
 
         uint256 aLenderX = IERC20(mockERC20).balanceOf(aLenderVault);
@@ -152,7 +159,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         LibTestGuard.hold(address(diamond));
         vm.expectEmit(true, true, false, true, address(diamond));
         emit RiskMatchLiquidationFacet.InternalMatchRefusedShortDelivery(
-            LOAN_A, LOAN_B, mockERC20, 990, 981
+            LOAN_A, LOAN_B, mockERC20, 1000, 990
         );
         vm.prank(address(diamond));
         bool dispatched = RiskMatchLiquidationFacet(address(diamond))
@@ -166,8 +173,8 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         assertEq(uint8(bAfter.status), uint8(LibVaipakam.LoanStatus.Active), "B untouched");
         assertEq(aAfter.principal, 1000, "A owes what it owed");
         assertEq(bAfter.principal, 1000, "B owes what it owed");
-        assertEq(aAfter.collateralAmount, 1000, "A keeps its collateral");
-        assertEq(bAfter.collateralAmount, 1000, "B keeps its collateral");
+        assertEq(aAfter.collateralAmount, 1010, "A keeps its collateral");
+        assertEq(bAfter.collateralAmount, 1010, "B keeps its collateral");
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault), aLenderX, "nothing reached A's lender");
         assertEq(IERC20(mockERC20).balanceOf(bBorrowerVault), bBorrowerX, "nothing left B's vault");
         assertEq(IERC20(mockCollateralERC20).balanceOf(aBorrowerVault), aBorrowerY, "leg Y unwound too");
@@ -205,7 +212,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         _chargeTransfersFrom(mockERC20, VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrowerB));
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         vm.mockCall(
@@ -260,8 +267,8 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         // Two opposing-direction Active loans, both liquidatable. The
         // helper should match them, transition both to InternalMatched,
         // and pay the 1% matcher bonus to `msg.sender`.
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1000);
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1000);
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1010);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1010);
         // LTV mocks — both legs need LTV >= floor (8500) to pass the
         // view's gate AND _executeTwoWayMatch's per-leg LTV check.
         _mockLtv(LOAN_A, 9_000);
@@ -292,9 +299,10 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         assertEq(aAfter.principal, 0);
         assertEq(bAfter.principal, 0);
 
-        // Lender payouts: 990 each leg (1000 - 1% matcher fee).
-        assertEq(IERC20(mockERC20).balanceOf(aLenderVault) - aLenderXBefore, 990);
-        assertEq(IERC20(mockCollateralERC20).balanceOf(bLenderVault) - bLenderYBefore, 990);
+        // Lender payouts: the whole 1000 each leg; the 1% matcher fee came
+        // on top, out of the paying collateral (#3819).
+        assertEq(IERC20(mockERC20).balanceOf(aLenderVault) - aLenderXBefore, 1000);
+        assertEq(IERC20(mockCollateralERC20).balanceOf(bLenderVault) - bLenderYBefore, 1000);
         // Matcher bonus (1% per leg) goes to the `matcher` threaded
         // into `attemptInternalMatchAutoDispatch` — NOT `msg.sender`,
         // which inside the `onlyDiamondInternal` cross-facet call is
@@ -309,12 +317,15 @@ contract InternalMatchAutoDispatchTest is SetupTest {
     ///         match (skipping would let a flagged caller degrade settlement to
     ///         the external/FallbackPending path). The match still executes and
     ///         transitions both legs to InternalMatched, but the 1% bonus is
-    ///         DENIED: the incentive is zeroed and folded into each lender's
-    ///         share, so the honest lenders are made fully whole (full `moved`,
-    ///         not `moved − incentive`) and no value reaches the flagged wallet.
+    ///         DENIED: the incentive is zeroed, so nothing is taken on top of
+    ///         the debt cleared (#3819: the lenders are paid the whole debt
+    ///         either way, and a zero fee leaves its collateral with the
+    ///         paying borrower) and no value reaches the flagged wallet.
     function test_attemptAutoDispatch_sanctionedMatcher_settlesWithoutBonus() public {
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1000);
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1000);
+        // #4131 — collateral above the debt plus the whole fee, so only the
+        // flag can explain a zero fee.
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1100);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1100);
         _mockLtv(LOAN_A, 9_000);
         _mockLtv(LOAN_B, 9_000);
 
@@ -329,11 +340,26 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         m.setFlagged(matcher, true);
 
         LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
+        vm.recordLogs();
         vm.prank(address(diamond));
         bool dispatched = RiskMatchLiquidationFacet(address(diamond))
             .attemptInternalMatchAutoDispatch(LOAN_A, matcher);
         LibTestGuard.release(address(diamond));
         assertTrue(dispatched, "match must still execute for a sanctioned matcher");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 legs;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != RiskMatchLiquidationFacet.InternalMatchLegSettled.selector) continue;
+            (, uint256 fee, RiskMatchLiquidationFacet.MatchFeeReason r) =
+                abi.decode(logs[i].data, (uint256, uint256, RiskMatchLiquidationFacet.MatchFeeReason));
+            assertEq(fee, 0, "no fee to a flagged matcher");
+            assertEq(uint8(r), uint8(RiskMatchLiquidationFacet.MatchFeeReason.FlaggedMatcher), "the event says why");
+            ++legs;
+        }
+        assertEq(legs, 2, "one event per leg");
+        // The fee was never taken: it stays with each paying borrower.
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN_A).collateralAmount, 100, "A keeps the fee");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN_B).collateralAmount, 100, "B keeps the fee");
 
         // Both legs settled.
         assertEq(
@@ -344,7 +370,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
             uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN_B).status),
             uint8(LibVaipakam.LoanStatus.InternalMatched)
         );
-        // Lenders get the FULL moved amount (incentive folded back), not 990.
+        // Lenders get the whole debt cleared.
         assertEq(IERC20(mockERC20).balanceOf(aLenderVault) - aBefore, 1000);
         assertEq(IERC20(mockCollateralERC20).balanceOf(bLenderVault) - bBefore, 1000);
         // No bonus reached the flagged matcher.
@@ -400,8 +426,8 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         // `onlyDiamondInternal` cross-facet call, so `msg.sender`
         // inside it is the Diamond; the fix threads the triggering
         // EOA explicitly as `matcher`.
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1000);
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1000);
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1010);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1010);
         // Both legs need LTV >= floor (8500) for the candidate view's
         // gate AND `_executeTwoWayMatch`'s per-leg LTV check.
         _mockLtv(LOAN_A, 9_000);
@@ -409,7 +435,7 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         // `triggerLiquidation` gates: sequencer healthy + HF < 1e18.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         vm.mockCall(
@@ -442,5 +468,61 @@ contract InternalMatchAutoDispatchTest is SetupTest {
         assertEq(IERC20(mockCollateralERC20).balanceOf(keeper), 10, "leg-Y incentive to the EOA caller");
         assertEq(IERC20(mockERC20).balanceOf(address(diamond)), 0, "incentive not stranded on Diamond");
         assertEq(IERC20(mockCollateralERC20).balanceOf(address(diamond)), 0, "incentive not stranded on Diamond");
+    }
+
+    /// @notice #3819 security review P2 — with the fee at zero (a sanctioned
+    ///         matcher) and 6- and 18-decimal assets at uneven prices, the two
+    ///         rounding paths can tie or miss by a unit. Whatever the sizes,
+    ///         the match never leaves a loan open with debt and collateral too
+    ///         small for any later match to size: such a loan closes in it.
+    function testFuzz_feeZero_mixedDecimals_noLoanLeftOpenWithoutCollateral(
+        uint256 aCollateral,
+        uint256 bCollateral,
+        uint256 xPrice,
+        uint256 yPrice
+    ) public {
+        address x = address(new ERC20Mock("SixDec", "SIX", 6));
+        address y = address(new ERC20Mock("EighteenDec", "EIG", 18));
+        xPrice = bound(xPrice, 1e6, 1e10);
+        yPrice = bound(yPrice, 1e6, 1e10);
+        mockOraclePrice(x, xPrice, 8);
+        mockOraclePrice(y, yPrice, 8);
+        aCollateral = bound(aCollateral, 1e12, 1e24);
+        bCollateral = bound(bCollateral, 1, 1e12);
+        _seedLoan(LOAN_A, lender, borrower, x, 1_000e6, y, aCollateral);
+        _seedLoan(LOAN_B, lenderB, borrowerB, y, 1_000e18, x, bCollateral);
+        _mockLtv(LOAN_A, 9_000);
+        _mockLtv(LOAN_B, 9_000);
+
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(matcher, true);
+
+        LibTestGuard.hold(address(diamond));
+        vm.prank(address(diamond));
+        try RiskMatchLiquidationFacet(address(diamond)).attemptInternalMatchAutoDispatch(LOAN_A, matcher) returns (
+            bool dispatched
+        ) {
+            LibTestGuard.release(address(diamond));
+            if (!dispatched) return;
+        } catch {
+            LibTestGuard.release(address(diamond));
+            return;
+        }
+        uint256[2] memory ids = [LOAN_A, LOAN_B];
+        for (uint256 i; i < 2; ++i) {
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(ids[i]);
+            if (l.status == LibVaipakam.LoanStatus.InternalMatched) continue;
+            uint256 value = l.collateralAmount == 0
+                ? 0
+                : NumeraireValueFacet(address(diamond)).getNumeraireValue(l.collateralAsset, l.collateralAmount, false);
+            // A later match sizes debt as the amount this value buys back,
+            // rounded down: an open loan keeps collateral that sizes a unit.
+            uint256 sizable = value == 0
+                ? 0
+                : NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(l.collateralAsset, value, false);
+            assertGt(sizable, 0, "an open loan keeps collateral a match can size debt from");
+        }
     }
 }

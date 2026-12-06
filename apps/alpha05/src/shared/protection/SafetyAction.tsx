@@ -19,6 +19,8 @@ import { Notice } from '../ui/Notice';
 import { landedBeforeOutcome, measureSafety, readSafetyReview, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, stepCall, type SafetyAction, type SafetyDraft, type SafetyReview, type SafetySend } from './safety';
 import type { RecoveryProof } from './recovery';
 import { safetyReceipt } from './safetyReceipt';
+import { passkeyRecoveryRefusalNow, usePasskeyRecoveryRefusal } from '../passkey/usePasskeyRecoveryRefusal';
+import type { RecoveryRefusal } from '../passkey/setup';
 
 /** The store key the card's safety action keeps its state under: one at a
  *  time, shared by every page that shows the card. */
@@ -214,10 +216,22 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
         kind: 'refused',
         refusal: { code: next.dryRun !== null && next.dryRun !== 'unread' ? next.dryRun.code : 'SafetyBlocked', reason: blockers[0]!, reopensAt: null, remedy: null },
       };
+    // #4203 (C11), #4223: read again right before the send, because the
+    // vault does not check the account's owners and the review may have
+    // been kept while an owner was added.
+    if (action === 'recovery' && proof !== null) {
+      const refusal = await passkeyRecoveryRefusalNow(config, proof.recovery);
+      if (refusal !== null) return { kind: 'refused', refusal: { code: 'RecoveryAddressRefused', reason: recoveryRefusalText(refusal), reopensAt: null, remedy: null } };
+    }
     return { kind: 'ok' };
   };
 
-  const blockers = review ? safetyBlockers(review, copy) : [];
+  // The same refusal on the review's own gate, so it shows before any send.
+  const recoveryRefusal = usePasskeyRecoveryRefusal(action === 'recovery' ? (proof?.recovery ?? null) : null);
+  const recoveryRefusalText = (r: RecoveryRefusal) => text(r === 'is-owner' ? 'recovery.proofIsOwner' : 'recovery.proofControlled');
+  const blockers = review
+    ? [...safetyBlockers(review, copy), ...(recoveryRefusal.refusal !== null ? [recoveryRefusalText(recoveryRefusal.refusal)] : []), ...(recoveryRefusal.checking ? [text('flow.reading')] : [])]
+    : [];
   const gate = review
     ? {
         ready: blockers.length === 0,

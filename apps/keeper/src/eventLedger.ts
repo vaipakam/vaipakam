@@ -8,6 +8,7 @@
 // a read that fails returns null, which a pass treats as "not read this run".
 // A row only NOMINATES work: every decision is still an on-chain read.
 
+import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import { deploymentFloor } from './db';
 
 /** One decoded event the indexer recorded. */
@@ -71,18 +72,28 @@ export function d1EventLedger(db: D1Database): EventLedger {
     async matching(chainId, kinds, arg, values) {
       if (values.length === 0) return [];
       try {
-        const k = kinds.map((_, i) => `?${i + 3}`).join(', ');
-        const v = values.map((_, i) => `?${i + 3 + kinds.length}`).join(', ');
-        const rows = await db
-          .prepare(
-            `SELECT kind, args_json, block_at, block_number, log_index, tx_hash FROM activity_events
-              WHERE chain_id = ?1 AND block_number >= ?2 AND kind IN (${k})
-                AND CAST(json_extract(args_json, '$.${arg.replace(/[^A-Za-z0-9_]/g, '')}') AS TEXT) IN (${v})
-              ORDER BY block_number ASC, log_index ASC`,
-          )
-          .bind(chainId, deploymentFloor(chainId), ...kinds, ...values)
-          .all<Row>();
-        return decode(rows.results ?? []);
+        // The values go in chunks under D1's bound-parameter cap: a caller's
+        // list (every wallet of a batch, in two spellings) is not bounded by
+        // it. A row carries one value of `arg`, so the chunks' rows are
+        // disjoint, and the merge is ordered as one statement would be.
+        const field = arg.replace(/[^A-Za-z0-9_]/g, '');
+        const k = kinds.map(() => '?').join(', ');
+        const all: Row[] = [];
+        for (const c of chunkD1InList(values, { before: [chainId, deploymentFloor(chainId), ...kinds] })) {
+          // eslint-disable-next-line no-await-in-loop
+          const rows = await db
+            .prepare(
+              `SELECT kind, args_json, block_at, block_number, log_index, tx_hash FROM activity_events
+                WHERE chain_id = ? AND block_number >= ? AND kind IN (${k})
+                  AND CAST(json_extract(args_json, '$.${field}') AS TEXT) IN (${c.placeholders})
+                ORDER BY block_number ASC, log_index ASC`,
+            )
+            .bind(...c.binds)
+            .all<Row>();
+          all.push(...(rows.results ?? []));
+        }
+        all.sort((x, y) => Number(x.block_number) - Number(y.block_number) || Number(x.log_index) - Number(y.log_index));
+        return decode(all);
       } catch {
         return null;
       }

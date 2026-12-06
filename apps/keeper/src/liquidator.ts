@@ -47,7 +47,8 @@ import { HF_LIQUIDATION_THRESHOLD } from './hfLine';
 import { getChainConfigs } from './env';
 import { readCutoffMs, runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
-import { maybeAutonomousLiquidate, passIsArmed, resetKeeperDedupe } from './keeper';
+import { maybeAutonomousLiquidate, passIsArmed, resetKeeperDedupe, subStepArmed } from './keeper';
+import { runMatchAvailability } from './matchAvailabilityPass';
 import { recordHfBandNotifications, type HfReading } from './hfBandNotifications';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
@@ -124,13 +125,13 @@ export async function runLiquidator(env: Env, tick: PassTick): Promise<void> {
   // Chains run side by side (#2572 r5, `runWindow.ts` rule 1): one deadline
   // covers the pass, so in series a slow chain would spend the window of every
   // chain after it. Each chain has its own RPC and its own nonce lane.
-  const bandQueue: { chain: ChainConfig; readings: HfReading[] }[] = [];
+  const bandQueue: { chain: ChainConfig; scan: ChainScan }[] = [];
   const run = runIndex(tick, 60_000);
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
-        const readings = await liquidatePassForChain(env, chain, tick.deadlineMs, run);
-        bandQueue.push({ chain, readings });
+        const scan = await liquidatePassForChain(env, chain, tick.deadlineMs, run);
+        bandQueue.push({ chain, scan });
       } catch (err) {
         console.error(
           `[keeper] runLiquidator chain=${chain.name} err=${redactedError(err, { stack: false }).slice(0, 250)}`,
@@ -138,9 +139,28 @@ export async function runLiquidator(env: Env, tick: PassTick): Promise<void> {
       }
     }),
   );
-  for (const { chain, readings } of bandQueue) {
-    await hfBandPass(env, chain, readings);
+  for (const { chain, scan } of bandQueue) {
+    await hfBandPass(env, chain, scan.readings);
   }
+  // Third phase (#4142), read-only and off the liquidation path like the band
+  // pass: the internal match availability look, at each chain's scan block.
+  if (bandQueue.length > 0 && subStepArmed(env, 'liquidator', 'match-availability', 'MATCH_AVAILABILITY_ENABLED')) {
+    await Promise.all(
+      bandQueue.map(({ chain, scan }) =>
+        scan.block === null
+          ? Promise.resolve()
+          : runMatchAvailability(env, chain, scan.readings, scan.block, tick.deadlineMs),
+      ),
+    );
+  }
+}
+
+/** What one chain's scan leaves for the second phase: every successful HF
+ *  reading, and the block the scan was pinned to (null when it could not be
+ *  read), at which the match availability look (#4142) reads. */
+interface ChainScan {
+  readings: HfReading[];
+  block: bigint | null;
 }
 
 /** Scan + submit for one chain. Returns EVERY successful HF reading
@@ -156,7 +176,7 @@ async function liquidatePassForChain(
   deadlineMs: number,
   /** This run's index ({@link runIndex}), which picks the page the scan starts at. */
   run = 0,
-): Promise<HfReading[]> {
+): Promise<ChainScan> {
   // The scan stops here, leaving the liquidations it found time to be sent
   // (#2572 r5, `runWindow.ts` rule 3). A scan cut short acts on what it read
   // and is not reported complete.
@@ -185,7 +205,7 @@ async function liquidatePassForChain(
     console.error(
       `[keeper] liquidator chain=${chain.name} getBlockNumber failed: ${redactedError(err, { stack: false }).slice(0, 200)}`,
     );
-    return [];
+    return { readings: [], block: null };
   }
 
   let total: bigint;
@@ -200,7 +220,7 @@ async function liquidatePassForChain(
     console.error(
       `[keeper] liquidator chain=${chain.name} getActiveLoansCount failed: ${redactedError(err, { stack: false }).slice(0, 200)}`,
     );
-    return [];
+    return { readings: [], block: pinnedBlock };
   }
   if (total === 0n) {
     // A healthy chain with nothing to do STILL emits completion (Codex #1924
@@ -212,7 +232,7 @@ async function liquidatePassForChain(
     // No active loan, so nothing remembered can still be active.
     knownIlliquidLoans(chain.id, diamond).clear();
     logScanComplete(chain, 0, 0, 0, 0);
-    return [];
+    return { readings: [], block: pinnedBlock };
   }
 
   // Page the loan-id list.
@@ -268,7 +288,7 @@ async function liquidatePassForChain(
   }
   if (ids.length === 0) {
     if (pagesComplete) logScanComplete(chain, 0, 0, 0, 0);
-    return [];
+    return { readings: [], block: pinnedBlock };
   }
   const candidates = ids.filter((id) => !illiquid.has(id));
 
@@ -355,7 +375,7 @@ async function liquidatePassForChain(
   if (atRisk.length === 0) {
     if (pagesComplete && unevaluated === 0) logScanComplete(chain, readings.length, 0, 0, noHealthFactor);
     await remember();
-    return readings;
+    return { readings, block: pinnedBlock };
   }
   // Lowest HF first — the keeper's gas budget goes to the most-at-risk
   // loans first when the submit cap is hit.
@@ -385,7 +405,7 @@ async function liquidatePassForChain(
     logScanComplete(chain, readings.length, atRisk.length, submits, noHealthFactor);
   }
   await remember();
-  return readings;
+  return { readings, block: pinnedBlock };
 }
 
 /**

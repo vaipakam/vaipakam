@@ -24,7 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Abi, AbiFunction, Hex } from 'viem';
-import { encodeFunctionResult, getAbiItem, toFunctionSelector } from 'viem';
+import { encodeFunctionResult, getAbiItem, serializeErc6492Signature, toFunctionSelector } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from '../src/diamondAbi';
 import {
@@ -43,6 +43,7 @@ import {
   type SignedOrderWire,
 } from '../src/signedOfferEip712';
 import { getChainConfigs, type Env } from '../src/env';
+import { TERMS_EVENTS_WIRED } from '../src/termsStanding';
 
 const TEST_PK =
   '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80' as Hex; // anvil key 0
@@ -479,7 +480,13 @@ const MIGRATION_0033 =
   '\n' +
   readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8') +
   '\n' +
-  readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0094_signed_offer_set.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #3921 B2: the last-event columns the POST names for a seeded fill.
+  readFileSync(new URL('../migrations/0129_signed_offers_last_event.sql', import.meta.url), 'utf8') +
+  '\n' +
+  // #3734: the Terms record the book reads each maker's standing from.
+  readFileSync(new URL('../migrations/0133_terms_acceptance.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -594,6 +601,18 @@ describe('GET /signed-offers — per-side price-relevant caps (Codex #1145 r4)',
     expect(offers[2].orderHash).toBe('spam-000');
     expect(offers[99].orderHash).toBe('spam-097');
     expect(offers.map((o) => o.orderHash)).not.toContain('spam-149');
+  });
+
+  it('#3734: every order carries its maker Terms standing', async () => {
+    const rows: SeedRow[] = [
+      { orderHash: 'ask-1', offerType: 0, rateBps: 100, rateBpsMax: 100, createdAt: 1_000 },
+      { orderHash: 'bid-1', offerType: 1, rateBps: 0, rateBpsMax: 400, createdAt: 1_100 },
+    ];
+    const offers = (await getBook(seedBook(rows))) as { orderHash: string; makerTerms?: unknown }[];
+    // An empty record: unknown while this build cannot decode the Terms
+    // events, otherwise no Terms in force.
+    const empty = TERMS_EVENTS_WIRED ? { state: 'no-terms-in-force' } : { state: 'unknown' };
+    expect(offers.map((o) => o.makerTerms)).toEqual([empty, empty]);
   });
 
   it('borrower bids rank highest-rate-first and are capped independently of lender spam', async () => {
@@ -779,6 +798,8 @@ describe('GET /signed-offers — truncation flag + signer scope (#1247 PAG-011)'
 // through GET.
 
 const RPC_MOCK = 'http://rpc.mock';
+/** The head block the stub names; the gate pins its reads there. */
+const STUB_HEAD = 4_321n;
 
 const SEL_NONCE_USED = toFunctionSelector(
   getAbiItem({
@@ -845,8 +866,15 @@ function stubRpc(state: {
           : await new Request(url, init).text();
       const parsed = JSON.parse(raw) as RpcReq | RpcReq[];
       const answer = (r: RpcReq) => {
+        if (r.method === 'eth_blockNumber') {
+          return { jsonrpc: '2.0', id: r.id, result: `0x${STUB_HEAD.toString(16)}` };
+        }
         if (r.method !== 'eth_call') {
           throw new Error(`unexpected RPC method ${r.method}`);
+        }
+        // #4147 — every gate read is pinned at the head block it named.
+        if (r.params[1] !== `0x${STUB_HEAD.toString(16)}`) {
+          throw new Error(`eth_call not pinned at the named block: ${String(r.params[1])}`);
         }
         const data = (r.params[0] as { data: string }).data;
         let result: string;
@@ -956,6 +984,9 @@ describe('POST /signed-offers — an order signed as one of a set (#3327 part 2)
     return { orders, signature, placements: placementsOf(orders.map(orderHashOf)) };
   }
 
+  // A signature the signer's key does not recover now goes on to the
+  // simulated call (#4203). For a wallet with no code the validator answers
+  // no, so the checker here answers as the chain would.
   function postRaw(env: Env, body: unknown): Promise<Response> {
     return handleSignedOfferPost(
       new Request('http://indexer.test/signed-offers', {
@@ -964,6 +995,7 @@ describe('POST /signed-offers — an order signed as one of a set (#3327 part 2)
         body: JSON.stringify(body),
       }),
       env,
+      async () => false,
     );
   }
 
@@ -1045,10 +1077,18 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block, last_event_tx_index, last_event_log_index
+           FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '300' });
+      .get(orderHashOf(order));
+    // #4147 — the seeded fill names the block it was read at.
+    expect(row).toEqual({
+      status: 'active',
+      filled_amount: '300',
+      last_event_block: Number(STUB_HEAD),
+      last_event_tx_index: null,
+      last_event_log_index: null,
+    });
   });
 
   it('a ledger AT the ceiling stays 409 order-consumed (filled or cancel-poisoned)', async () => {
@@ -1094,10 +1134,18 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block, last_event_tx_index, last_event_log_index
+           FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '300' });
+      .get(orderHashOf(order));
+    // #4147 — the seeded fill names the block it was read at.
+    expect(row).toEqual({
+      status: 'active',
+      filled_amount: '300',
+      last_event_block: Number(STUB_HEAD),
+      last_event_tx_index: null,
+      last_event_log_index: null,
+    });
   });
 
   it('a burned nonce stays 409 nonce-used (batch invalidation is terminal)', async () => {
@@ -1131,10 +1179,11 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     expect(res.status).toBe(201);
     const row = db
       .prepare(
-        `SELECT status, filled_amount FROM signed_offers WHERE order_hash = ?`,
+        `SELECT status, filled_amount, last_event_block FROM signed_offers WHERE order_hash = ?`,
       )
-      .get(orderHashOf(order)) as { status: string; filled_amount: string };
-    expect(row).toEqual({ status: 'active', filled_amount: '0' });
+      .get(orderHashOf(order));
+    // A zero fill names no block: the order's whole range holds at every block.
+    expect(row).toEqual({ status: 'active', filled_amount: '0', last_event_block: null });
   });
 
   it('GET serves the partially-filled row as active depth with the seeded filledAmount', async () => {
@@ -1189,5 +1238,216 @@ describe('POST /signed-offers — the offer-book value floor (#3242)', () => {
   it('admits the order when the floor read fails, leaving the refusal to the protocol', async () => {
     stubRpc({ nonceUsed: false, filled: 0n });
     expect((await post(makeChainEnv().env, rangedPartialOrder())).status).toBe(201);
+  });
+});
+
+describe('POST /signed-offers — an EIP-6492 signature is normalised at intake (#4203)', () => {
+  const FACTORY = '0x00000000000000000000000000000000000000fa' as Hex;
+  const SMART = '0x00000000000000000000000000000000000000aa';
+
+  /** The EOA fixture's signature wrapped as an account would send it, on an
+   *  order signed by the contract account SMART. The inner bytes never
+   *  recover to SMART, so only the simulated call can pass them. */
+  async function wrappedPost(
+    env: Env,
+    checker: Parameters<typeof handleSignedOfferPost>[2],
+    codeReader: Parameters<typeof handleSignedOfferPost>[3],
+  ) {
+    const order = makeOrder({ signer: SMART });
+    const inner = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_TYPES,
+      primaryType: 'SignedOffer',
+      message: toTypedMessage(order),
+    });
+    const signature = serializeErc6492Signature({ address: FACTORY, data: '0xdeadbeef', signature: inner });
+    const req = new Request('http://indexer.test/signed-offers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+    });
+    return { res: await handleSignedOfferPost(req, env, checker, codeReader), order, inner };
+  }
+
+  it('unwraps it once the account has code, checks the inner signature, and stores that', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const seen: unknown[][] = [];
+    const reads: unknown[][] = [];
+    const { res, order, inner } = await wrappedPost(
+      env,
+      async (...args) => {
+        seen.push(args);
+        return true;
+      },
+      async (...args) => {
+        reads.push(args);
+        return true;
+      },
+    );
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
+    expect(reads).toHaveLength(1);
+    expect(reads[0][1]).toBe(CHAIN_ID);
+    expect(reads[0][2]).toBe(SMART);
+    // The simulated call saw the inner signature, never the wrapper.
+    expect(seen).toHaveLength(1);
+    expect(seen[0][4]).toBe(inner);
+    const row = db.prepare(`SELECT signature FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order));
+    expect(row).toEqual({ signature: inner });
+  });
+
+  it('refuses it while the account has no code, and lists nothing', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    let checked = 0;
+    const { res, order } = await wrappedPost(
+      env,
+      async () => {
+        checked += 1;
+        return true;
+      },
+      async () => false,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'account-not-deployed',
+      message: 'This account is not set up on this network yet. Set it up, then post again.',
+    });
+    expect(checked).toBe(0);
+    expect(db.prepare(`SELECT 1 FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toBeUndefined();
+  });
+
+  it('answers 503 when the code read could not run', async () => {
+    const { res } = await wrappedPost(
+      makeEnv(null),
+      async () => true,
+      async () => {
+        throw new Error('rpc timeout');
+      },
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
+  });
+
+  it('refuses the inner signature as bad when the simulated call says no', async () => {
+    const { res } = await wrappedPost(makeEnv(null), async () => false, async () => true);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'bad-signature' });
+  });
+
+  it('answers 503, never bad-signature, when the simulated call could not run', async () => {
+    const { res } = await wrappedPost(
+      makeEnv(null),
+      async () => {
+        throw new Error('rpc timeout');
+      },
+      async () => true,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'signature-check-unavailable' });
+  });
+
+  it('takes the empty signature of an account that approved the hash on chain to the simulated call', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = makeOrder({ signer: SMART });
+    const seen: unknown[] = [];
+    const res = await handleSignedOfferPost(
+      new Request('http://indexer.test/signed-offers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chainId: CHAIN_ID, order, signature: '0x' }),
+      }),
+      env,
+      async (...args) => {
+        seen.push(args[4]);
+        return true;
+      },
+      async () => true,
+    );
+    expect(res.status).toBe(201);
+    expect(seen).toEqual(['0x']);
+    expect(db.prepare(`SELECT signature FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toEqual({
+      signature: '0x',
+    });
+  });
+
+  it('replaces the stored signature of an active order when a contract account re-posts a fresh one', async () => {
+    stubRpc({ nonceUsed: false, filled: 300n });
+    const { env, db } = makeChainEnv();
+    const order = rangedPartialOrder({ signer: SMART });
+    const postWith = (signature: string) =>
+      handleSignedOfferPost(
+        new Request('http://indexer.test/signed-offers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+        }),
+        env,
+        async () => true,
+        async () => true,
+      );
+    expect((await postWith(`0x${'11'.repeat(65)}`)).status).toBe(201);
+    const fresh = `0x${'22'.repeat(80)}`;
+    expect((await postWith(fresh)).status).toBe(200);
+    // The signature moved; the fill ledger and status did not.
+    expect(
+      db.prepare(`SELECT signature, status, filled_amount FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order)),
+    ).toEqual({ signature: fresh, status: 'active', filled_amount: '300' });
+  });
+
+  it('moves the set placement with the refreshed signature, so the two still make one digest', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = makeOrder({ signer: SMART });
+    const postWith = (signature: string, set?: unknown) =>
+      handleSignedOfferPost(
+        new Request('http://indexer.test/signed-offers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chainId: CHAIN_ID, order, signature, ...(set === undefined ? {} : { set }) }),
+        }),
+        env,
+        async () => true,
+        async () => true,
+      );
+    const set = { others: [`0x${'1'.repeat(64)}`], index: 0 };
+    expect((await postWith(`0x${'11'.repeat(65)}`, set)).status).toBe(201);
+    // Re-signed alone: the stored placement goes with the old signature.
+    expect((await postWith(`0x${'22'.repeat(65)}`)).status).toBe(200);
+    expect(db.prepare(`SELECT signature, offer_set FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order))).toEqual({
+      signature: `0x${'22'.repeat(65)}`,
+      offer_set: null,
+    });
+    // And signed in a set again: the new placement is stored with it.
+    expect((await postWith(`0x${'33'.repeat(65)}`, set)).status).toBe(200);
+    const row = db.prepare(`SELECT offer_set FROM signed_offers WHERE order_hash = ?`).get(orderHashOf(order)) as { offer_set: string };
+    expect(JSON.parse(row.offer_set)).toEqual(set);
+  });
+
+  it('never calls the chain for an ordinary wallet signature', async () => {
+    let calls = 0;
+    const env = makeEnv('active');
+    const order = makeOrder();
+    const signature = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_TYPES,
+      primaryType: 'SignedOffer',
+      message: toTypedMessage(order),
+    });
+    const req = new Request('http://indexer.test/signed-offers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: CHAIN_ID, order, signature }),
+    });
+    const count = async () => {
+      calls += 1;
+      return true;
+    };
+    const res = await handleSignedOfferPost(req, env, count, count);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ chainId: CHAIN_ID, orderHash: orderHashOf(order) });
+    expect(calls).toBe(0);
   });
 });

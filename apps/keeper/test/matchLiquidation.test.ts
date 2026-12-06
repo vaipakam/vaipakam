@@ -13,6 +13,7 @@ import {
   keccak256,
   type Abi,
   type Address,
+  encodeErrorResult,
   type Hex,
   type PublicClient,
   type WalletClient,
@@ -32,11 +33,17 @@ const KEEPER = A(0xee);
 const LOAN_ID = 21n;
 const topicOf = (id: bigint) => `0x${id.toString(16).padStart(64, '0')}`;
 const SIGNED: Hex = '0x02f86b0182';
+/** `InternalMatchOnlyBand(8100, 8500)`, as the node returns it. */
+const BAND_REFUSAL = encodeErrorResult({
+  abi: [{ type: 'error', name: 'InternalMatchOnlyBand', inputs: [{ type: 'uint256' }, { type: 'uint256' }] }],
+  errorName: 'InternalMatchOnlyBand',
+  args: [8100n, 8500n],
+});
 
 interface Scene {
   /** What the simulation reports: a match naming `matchLeg` as leg A, a
    *  success with no match, a revert, or a node that cannot simulate. */
-  ending?: 'match' | 'none' | 'revert' | 'unsupported' | 'no-logs';
+  ending?: 'match' | 'none' | 'band' | 'revert' | 'unsupported' | 'no-logs';
   matchLeg?: bigint;
   /** The match was emitted by a contract other than the Diamond. */
   foreignEmitter?: boolean;
@@ -58,7 +65,8 @@ function harness(scene: Scene) {
       previews.push(args);
       const ending = scene.ending ?? 'match';
       if (ending === 'unsupported') throw new Error('eth_simulateV1 unsupported');
-      if (ending === 'revert') return { results: [{ status: 'failure', logs: [] }] };
+      if (ending === 'revert') return { results: [{ status: 'failure', data: '0xdeadbeef', logs: [] }] };
+      if (ending === 'band') return { results: [{ status: 'failure', data: BAND_REFUSAL, logs: [] }] };
       if (ending === 'no-logs') return { results: [{ status: 'success' }] };
       const logs =
         ending === 'match'
@@ -109,7 +117,7 @@ describe('attemptMatchLiquidation', () => {
   });
 
   it('sends nothing unless the preview affirmatively shows a match', async () => {
-    for (const ending of ['none', 'revert', 'unsupported', 'no-logs'] as const) {
+    for (const ending of ['none', 'band', 'revert', 'unsupported', 'no-logs'] as const) {
       const h = harness({ ending });
       const out = await attemptMatchLiquidation(h.deps, LOAN_ID);
       expect(out.kind).toBe('skipped');
@@ -125,6 +133,13 @@ describe('attemptMatchLiquidation', () => {
     expect(await attemptMatchLiquidation(harness({ ending: 'revert' }).deps, LOAN_ID)).toEqual({
       kind: 'skipped',
       reason: 'preview=unknown',
+    });
+  });
+
+  it('reads the priority window\'s refusal, raised only after the auto-dispatch found no match, as no match', async () => {
+    expect(await attemptMatchLiquidation(harness({ ending: 'band' }).deps, LOAN_ID)).toEqual({
+      kind: 'skipped',
+      reason: 'preview=no-match',
     });
   });
 

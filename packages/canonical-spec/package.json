@@ -3,12 +3,16 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "The canonical specification's folder check (#3948): reads docs/CanonicalSpec and refuses what the folder rules forbid. No dependencies.",
+  "description": "The canonical specification's tools (#3948): the folder check, the generated test catalogue, and the test tags with their gap report. No dependencies.",
   "bin": {
-    "canonical-spec-check": "./bin/check.mjs"
+    "canonical-spec-check": "./bin/check.mjs",
+    "canonical-spec-catalogue": "./bin/catalogue.mjs",
+    "canonical-spec-tags": "./bin/tags.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node bin/check.mjs"
+    "check": "node bin/check.mjs",
+    "catalogue": "node bin/catalogue.mjs",
+    "tags": "node bin/tags.mjs"
   }
 }

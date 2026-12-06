@@ -15,8 +15,8 @@ describe('balanceLines', () => {
       ],
       {
         slots: [
-          { lendingAsset: USDC, availableCapital: 40n, active: true },
-          { lendingAsset: usdcLower(), availableCapital: 10n, active: false },
+          { lendingAsset: USDC, balance: 40n, active: true },
+          { lendingAsset: usdcLower(), balance: 10n, active: false },
         ],
         complete: true,
       },
@@ -38,11 +38,11 @@ describe('balanceLines', () => {
     expect(balanceLines([{ standard: 'erc20', asset: USDC, withdrawable: null }], { slots: [], complete: true }, LENT0)).toEqual([
       { asset: USDC, free: null, waiting: 0n, waitingPartial: false, inLoans: 0n, inLoansPartial: false },
     ]);
-    expect(balanceLines([{ standard: 'erc20', asset: USDC, withdrawable: 0n }], { slots: [{ lendingAsset: WETH, availableCapital: 0n, active: true }], complete: true }, LENT0)).toEqual([]);
+    expect(balanceLines([{ standard: 'erc20', asset: USDC, withdrawable: 0n }], { slots: [{ lendingAsset: WETH, balance: 0n, active: true }], complete: true }, LENT0)).toEqual([]);
   });
   it('never shows unread Auto-lend capital as zero, and marks a partial slot list as a floor', () => {
     expect(balanceLines([{ standard: 'erc20', asset: USDC, withdrawable: 5n }], null, LENT0)).toEqual([{ asset: USDC, free: 5n, waiting: null, waitingPartial: false, inLoans: 0n, inLoansPartial: false }]);
-    expect(balanceLines([], { slots: [{ lendingAsset: USDC, availableCapital: 9n, active: true }], complete: false }, LENT0)).toEqual([
+    expect(balanceLines([], { slots: [{ lendingAsset: USDC, balance: 9n, active: true }], complete: false }, LENT0)).toEqual([
       { asset: USDC, free: 0n, waiting: 9n, waitingPartial: true, inLoans: 0n, inLoansPartial: false },
     ]);
   });

@@ -338,6 +338,12 @@ FACETS=(
   "IntegratorFacet"
   "StandingOfferCheckFacet"
   "ReferralFacet"
+  "LenderCashOutFacet"
+  "PositionWorthFacet"
+  # The fallback record's side of an internal match leg (EIP-170 split).
+  "FallbackMatchLegFacet"
+  "LenderAdvanceFacet"
+  "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
   # link admission); the app previews the band and the linked bound with it.
   "RateLinkFacet"
@@ -348,6 +354,17 @@ FACETS=(
   "BackstopAbsorbFacet"
   # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
   "IntentPreviewFacet"
+  # Sell and repay before liquidation (#3752).
+  "ExitInstructionFacet"
+  "LendingBalanceFacet"
+  # Borrowing A — a borrower's loans on one pair as one record.
+  "BorrowingFacet"
+  # Borrowing A — the walks' sizing and the exit settings (EIP-170 splits).
+  "StandingInstructionPlanFacet"
+  "ExitInstructionSettingsFacet"
+  # #3902 — split off EarlyWithdrawal and RewardStagingDomain.
+  "EarlyWithdrawalSettleFacet"
+  "RewardStagingViewFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"
@@ -355,6 +372,8 @@ FACETS=(
   "AutoLifecycleFacet"
   # #3410 — the consent and caps surface, split off AutoLifecycleFacet.
   "AutoLifecycleSettingsFacet"
+  # The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+  "AutoExtendChargeFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"
@@ -479,6 +498,10 @@ FACETS=(
   # facet). The rate reference per series, its averages, the term average
   # and the band; the rate-curve page and the indexer read it.
   "RateReference"
+  # #3337 part 2 — the RateReference's read side (standalone; deployed by the
+  # reference, found through its READS()): term average, linked rate, band,
+  # unusual state and status.
+  "RateReferenceReads"
   # #3379 B2 — the vault code (standalone; NOT a diamond facet). Every user
   # vault runs it; the app reads its protected record and its owner from it
   # and sends protected-mode writes to it (`protect`).
@@ -678,8 +701,19 @@ echo "  facet list -> $OUT_DIR/_source.json"
 echo "  combined Diamond ABI -> $CONTRACTS_PKG_DIR/src/diamondAbi.json"
 echo "  error catalogue -> $CONTRACTS_PKG_DIR/src/errorCatalogue.json (+ errorRaisers.json)"
 
+# #4096 — alpha05 types the structs it builds from typed copies of the
+# facets it calls with a struct (functions only). Regenerate them from the
+# ABIs just published, so a struct change shows as a compile error in the
+# app's own code rather than as a stale-module refusal in its typecheck.
+ALPHA05_TYPED_GEN="$CONTRACTS_PKG_DIR/../../apps/alpha05/scripts/gen-typed-abis.mjs"
+if [ -f "$ALPHA05_TYPED_GEN" ]; then
+  node "$ALPHA05_TYPED_GEN"
+  echo "  alpha05 typed ABI modules -> apps/alpha05/src/shared/abi/typed/"
+fi
+
 echo ""
 echo "Done. Next steps:"
 echo "  git diff packages/contracts/src/abis/   # review the change"
 echo "  pnpm --filter @vaipakam/app exec tsc -b --noEmit   # confirm consumers still typecheck"
+echo "  (cd apps/alpha05 && npm run -s typecheck)          # alpha05 structs against the new ABIs"
 echo "  git commit -am 'Sync ABIs with contracts@$(git -C "$CONTRACTS_DIR" rev-parse --short HEAD 2>/dev/null || echo '<commit>')'"

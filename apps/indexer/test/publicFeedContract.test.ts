@@ -224,7 +224,7 @@ describe('(a) each route takes only the parameters it lists', () => {
 
   it('pins the parameters the feed fixes itself', () => {
     expect(Object.fromEntries(FEED_ROUTES.filter((r) => r.fixed).map((r) => [r.path, r.fixed]))).toEqual({
-      '/offers/active': { excludeExpired: '1', excludeUnknownExpiry: '1' },
+      '/offers/active': { excludeExpired: '1', excludeUnknownExpiry: '1', excludeTakeoverOffers: '1' },
     });
   });
 
@@ -340,10 +340,13 @@ describe('(c) the tables each route reads', () => {
     // The record. A route that starts reading another table changes this
     // on purpose, in review, and the class check above still applies.
     expect(recorded).toEqual({
-      '/offers/active': ['indexer_cursor', 'offers'],
-      '/offers/recent': ['indexer_cursor', 'offers'],
+      // #3734: each offer's maker Terms standing (active, recent, one offer) (`makerTerms`) folds the
+      // network's Terms record; the acceptances are read only once a
+      // version is in force, which this seed has none of.
+      '/offers/active': ['indexer_cursor', 'offers', 'terms_change'],
+      '/offers/recent': ['indexer_cursor', 'offers', 'terms_change'],
       '/offers/stats': ['indexer_cursor', 'offers'],
-      '/offers/{id}': ['indexer_cursor', 'offers'],
+      '/offers/{id}': ['indexer_cursor', 'offers', 'terms_change'],
       '/loans/active': ['indexer_cursor', 'loans', 'protocol_config'],
       '/loans/recent': ['indexer_cursor', 'loans', 'protocol_config'],
       '/loans/stats': ['activity_events', 'indexer_cursor', 'loans'],

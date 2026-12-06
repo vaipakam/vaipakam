@@ -24,6 +24,7 @@ import {
 } from 'viem';
 import { loopClosureBody, recyclingBody } from './recycling-fixture.mjs';
 import { planOwnerNotifications } from '@vaipakam/lib/rewardOwnerNotifications';
+import { planTermsAlertNotifications } from '@vaipakam/lib/termsAlertNotifications';
 import { activityActor } from '@vaipakam/lib/activityActor';
 
 const CHAIN_ID = 84532;
@@ -80,6 +81,20 @@ const OWNER_NOTIF_EVENTS = ['RewardEntryExpiryArmed', 'RewardEntryExpiryBegun'].
 });
 
 /**
+ * #3719 — the protection-lowering event this stub derives rows from: keeper
+ * access switched on, which only spec 58 emits (on a wallet no other spec
+ * uses). The other #3719 events (offers, slots, illiquid consents, risk
+ * access, approvals) are emitted by many specs on the wallets spec 22's
+ * synthetic feed is served to, so deriving from them would change that
+ * spec's feed behind it. The rows still go through the indexer's own planner.
+ */
+const TERMS_ALERT_STUB_EVENTS = ['KeeperAccessUpdated'].map((name) => {
+  const ev = DIAMOND_ABI_VIEM.find((e) => e.type === 'event' && e.name === name);
+  if (!ev) throw new Error(`the Diamond ABI carries no ${name} event`);
+  return ev;
+});
+
+/**
  * The owner-addressed inbox rows (RL-3, #1956) for `addr`, derived from the
  * chain's real claim-horizon logs exactly as the indexer derives them: the
  * logs are read by their indexed owner, decoded by the compiled ABI, stamped
@@ -100,6 +115,18 @@ async function ownerNotificationsFromChain(addr) {
     });
     logs.push(...found);
   }
+  const termsLogs = [];
+  for (const event of TERMS_ALERT_STUB_EVENTS) {
+    const found = await pub.getLogs({
+      address: DIAMOND,
+      event,
+      args: { user: addr },
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: 'latest',
+    });
+    termsLogs.push(...found);
+  }
+  logs.push(...termsLogs);
   if (logs.length === 0) return [];
   logs.sort((a, b) =>
     a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
@@ -111,12 +138,11 @@ async function ownerNotificationsFromChain(addr) {
     blockTimestamps.set(l.blockNumber, Number(block.timestamp));
   }
   const nowSec = Number((await pub.getBlock({ blockTag: 'latest' })).timestamp);
-  const rows = planOwnerNotifications(
-    CHAIN_ID,
-    logs.map((l) => ({ eventName: l.eventName, args: l.args, blockNumber: l.blockNumber, logIndex: l.logIndex })),
-    blockTimestamps,
-    nowSec,
-  );
+  const sourceLogs = logs.map((l) => ({ eventName: l.eventName, args: l.args, blockNumber: l.blockNumber, logIndex: l.logIndex }));
+  const rows = [
+    ...planOwnerNotifications(CHAIN_ID, sourceLogs, blockTimestamps, nowSec),
+    ...planTermsAlertNotifications(CHAIN_ID, sourceLogs, { platform: new Set([DIAMOND.toLowerCase()]) }, blockTimestamps, nowSec),
+  ].sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber - b.blockNumber));
   return rows
     .map((r, i) => ({
       id: i + 1,
@@ -265,10 +291,13 @@ async function mapOffer(id, chainNowSec) {
   // is_offset_vehicle on OffsetOfferCreated (always a lender-style
   // offer, Codex #1134 round-5), so linked + offerType decides which
   // flag a row carries.
-  const [o, stateRaw, linkedLoanId] = await Promise.all([
+  const [o, stateRaw, linkedLoanId, takeoverLoanId] = await Promise.all([
     read('getOffer', [BigInt(id)]),
     read('getOfferState', [BigInt(id)]),
     read('getOfferLinkedLoanId', [BigInt(id)]),
+    // #3845 — the worker's `takeover_loan_id` (migration 0117), read live:
+    // the loan a borrower offer was posted to take over, 0 if none.
+    read('getTakeoverOfferLoan', [BigInt(id)]),
   ]);
   if (!o) return null;
   if (!o.creator || /^0x0{40}$/i.test(o.creator)) return null; // slot deleted
@@ -343,6 +372,8 @@ async function mapOffer(id, chainNowSec) {
     // #2528 — the worker's `refinance_target_loan_id` (migration 0068), read
     // live off the same struct: the loan a refinance request is for, 0 if none.
     refinanceTargetLoanId: n(o.refinanceTargetLoanId),
+    // Same null-for-none shape the worker serves.
+    takeoverLoanId: n(takeoverLoanId) || null,
   };
 }
 
@@ -636,11 +667,15 @@ function applyOfferFlags(offers, url, chainNowSec) {
   const excludeSaleVehicles = url.searchParams.get('excludeSaleVehicles') === '1';
   const excludeOffsetVehicles =
     url.searchParams.get('excludeOffsetVehicles') === '1';
+  // #3845 — `excludeTakeoverOffers=1` (takeover_loan_id = 0).
+  const excludeTakeoverOffers =
+    url.searchParams.get('excludeTakeoverOffers') === '1';
   return offers.filter(
     (o) =>
       (!excludeExpired || !o.expiresAt || o.expiresAt > chainNowSec) &&
       (!excludeSaleVehicles || o.isSaleVehicle !== true) &&
-      (!excludeOffsetVehicles || o.isOffsetVehicle !== true),
+      (!excludeOffsetVehicles || o.isOffsetVehicle !== true) &&
+      (!excludeTakeoverOffers || !o.takeoverLoanId),
   );
 }
 

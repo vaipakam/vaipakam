@@ -37,7 +37,7 @@
  *       GET  /loans/by-lender/:address   GET /loans/by-borrower/:address
  *       GET  /loans/rate-candles  GET  /loans/by-participant
  *       GET  /activity            GET  /claimables/:address
- *       GET  /rewards/claimed
+ *       GET  /rewards/claimed      GET  /terms/:address
  *       GET  /claim-candidates/:address   GET /config/:chainId
  *
  * T-078 — both entry points call `resolveEnv()` first. `RPC_*` are
@@ -75,11 +75,29 @@ import {
 } from '@vaipakam/lib/d1Maintenance';
 import { handleApiIndex } from './apiIndex';
 import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
+import { handleStatement, handleStatementPreflight } from './statement/route';
+import { handleLenderShare } from './statement/lenderShareRoute';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
 import { handleAssetIssuerPowers } from './issuerPowers';
 import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
+import {
+  RATE_CURVE_D1_PER_CHAIN,
+  handleRateCurve,
+  handleRateCurveHistory,
+  handleRateCurvePreflight,
+  refreshRateCurve,
+} from './rateCurveRoutes';
+import {
+  LENDER_WAIT_D1_PER_CHAIN,
+  handleLenderWait,
+  handleLenderWaitPreflight,
+  refreshLenderWait,
+} from './lenderWaitRoutes';
+import { handleLendBook, handleLendBookPreflight } from './lendBookRoute';
+import { handleAssetDepth } from './assetDepthRoute';
+import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
   resolveEnv,
@@ -105,6 +123,7 @@ import {
 } from './subrequestBudget';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
+  cancelledRetentionDays,
   pruneOldCancelledOffers,
   pruneOldWebhookDeliveries,
 } from './cancelledOfferRetention';
@@ -147,6 +166,8 @@ import {
   handleOffersPreflight,
 } from './offerRoutes';
 import { handleLoopClosure, handleRewardsClaimed } from './rewardRoutes';
+import { handleTermsWallet } from './termsRoutes';
+import { handleLoansDueOn } from './dueOnDate';
 import { BACKING_SNAPSHOT_COST, captureBackingSnapshot, handleRecyclingSeries } from './recycleRoutes';
 import {
   handleSignedOfferPost,
@@ -377,6 +398,68 @@ const worker = {
           console.error(`[indexer] backing snapshot failed for ${target.id}:`, redactedError(err));
         });
       });
+    }
+
+    // #3751 — the public rate curve's daily rows, once an hour (the first
+    // executed tick of each hour; a manual invocation with no scheduled time
+    // runs it, like every gate here fails open). D1 only, four statements a
+    // chain, queued behind ingest and asked of the live budget first, so a
+    // heavy scan pushes it to the next hour instead of crowding the tick.
+    {
+      const t = controller.scheduledTime;
+      const tickMinutes = doIngestEnabled(env) ? DO_PATH_CADENCE_MINUTES : 1;
+      const minuteOfHour = Number.isFinite(t) ? Math.floor((t as number) / 60_000) % 60 : 0;
+      const curveChains = getChainConfigs(resolved).map((c) => c.id);
+      if (minuteOfHour < tickMinutes && curveChains.length > 0) {
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: RATE_CURVE_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] rate curve skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshRateCurve(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[indexer] rate curve pass failed:', redactedError(err));
+          });
+        });
+        // #4145 — the lender waiting-time figure, the same hour and the same
+        // budget rule, after the curve.
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: LENDER_WAIT_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] lender wait skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshLenderWait(
+            resolved.DB,
+            curveChains,
+            Math.floor(Date.now() / 1000),
+            cancelledRetentionDays(resolved),
+          ).catch((err) => {
+            // eslint-disable-next-line no-console
+            console.error('[indexer] lender wait pass failed:', redactedError(err));
+          });
+        });
+        // #4145 part 2a — one reading a day of the market ledger per lending
+        // asset, for the first network still lacking today's; its external
+        // reads are asked of the live budget before they are sent.
+        afterIngestPass(() => {
+          const cost = { external: 0, d1Queries: AUTO_LEND_SHARE_D1_PER_CHAIN * curveChains.length };
+          if (!affords(budget, cost)) {
+            // eslint-disable-next-line no-console
+            console.warn('[indexer] auto-lend share skipped this hour: ingest left too little of the allowance.');
+            return;
+          }
+          return refreshAutoLendShare(resolved, curveChains, Math.floor(Date.now() / 1000), (c) => affords(budget, c)).catch(
+            (err) => {
+              // eslint-disable-next-line no-console
+              console.error('[indexer] auto-lend share pass failed:', redactedError(err));
+            },
+          );
+        });
+      }
     }
 
     runPass(
@@ -681,6 +764,17 @@ const worker = {
       return new Response('Not found', { status: 404 });
     }
 
+    // ─── /terms/:address ────────────────────────────────────────
+    // #3734 — one wallet's Terms acceptances and standing on one network.
+    {
+      const terms = url.pathname.match(/^\/terms\/(0x[0-9a-fA-F]{40})$/);
+      if (terms) {
+        if (req.method === 'OPTIONS') return handleOffersPreflight();
+        if (req.method === 'GET') return handleTermsWallet(req, resolved, terms[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
     // ─── /offers/* ──────────────────────────────────────────────
     if (url.pathname.startsWith('/offers')) {
       if (req.method === 'OPTIONS') return handleOffersPreflight();
@@ -741,6 +835,10 @@ const worker = {
         if (url.pathname === '/loans/stats') {
           return handleLoansStats(req, resolved);
         }
+        if (url.pathname === '/loans/due-on') {
+          // #3822 — open loans of a pair due on one UTC date.
+          return handleLoansDueOn(req, resolved);
+        }
         if (url.pathname === '/loans/timeseries') {
           return handleLoansTimeseries(req, resolved);
         }
@@ -791,6 +889,47 @@ const worker = {
       return new Response('Not found', { status: 404 });
     }
 
+    // ─── /rates/curve* ──────────────────────────────────────────
+    // #3751 — the public rate curve and its daily history (rateCurveRoutes.ts).
+    if (url.pathname === '/rates/curve' || url.pathname === '/rates/curve/history') {
+      if (req.method === 'OPTIONS') return handleRateCurvePreflight();
+      if (req.method === 'GET') {
+        return url.pathname === '/rates/curve'
+          ? handleRateCurve(req, resolved)
+          : handleRateCurveHistory(req, resolved);
+      }
+      return new Response('Not found', { status: 404 });
+    }
+
+    // ─── /lenders/wait ──────────────────────────────────────────
+    // #4145 — how long lender offers took to fill, per pair (lenderWaitRoutes.ts).
+    // #4145 part 2a — the share of Auto-lend money lent, per lending asset.
+    if (url.pathname === '/lenders/auto-lend-share') {
+      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+      if (req.method === 'GET') return handleAutoLendShare(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4147 — what one pair's Auto-lend slots, on-book lender offers and
+    // signed lender offers could lend now, per term range (lendBookRoute.ts).
+    if (url.pathname === '/market/lend-book') {
+      if (req.method === 'OPTIONS') return handleLendBookPreflight();
+      if (req.method === 'GET') return handleLendBook(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    // #4147 — the open lender offers in one asset on one network, on-book and
+    // signed apart (assetDepthRoute.ts); the app reads the Auto-lend and
+    // already-lent figures from the chain's market ledger beside it.
+    if (url.pathname === '/market/asset-depth') {
+      if (req.method === 'OPTIONS') return handleLendBookPreflight();
+      if (req.method === 'GET') return handleAssetDepth(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    if (url.pathname === '/lenders/wait') {
+      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+      if (req.method === 'GET') return handleLenderWait(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+
     // ─── /repayment-record/{address} ────────────────────────────
     // #3778 — a count of what an address did as a borrower or renter here,
     // from the platform's own events, with its limits stated.
@@ -799,6 +938,30 @@ const worker = {
       if (m) {
         if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
         if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    // ─── /statements/{address}/lender-share ─────────────────────
+    // #4145 part 2b — the wallet's own share of money lent over the period,
+    // shown beside its statement.
+    {
+      const m = url.pathname.match(/^\/statements\/([^/]+)\/lender-share$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleStatementPreflight();
+        if (req.method === 'GET') return handleLenderShare(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    // ─── /statements/{address} ──────────────────────────────────
+    // #4103 — one wallet's activity statement (CSV or JSON). An app read for
+    // the connected wallet, not part of the public feed catalogue.
+    {
+      const m = url.pathname.match(/^\/statements\/([^/]+)$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleStatementPreflight();
+        if (req.method === 'GET') return handleStatement(req, resolved, m[1]);
         return new Response('Not found', { status: 404 });
       }
     }

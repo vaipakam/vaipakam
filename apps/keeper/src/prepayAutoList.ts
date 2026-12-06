@@ -215,7 +215,7 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
       describe: (s) => `loan ${s}`,
       spends: 'the gas',
     },
-    { context: deps.context, sendDeadline: deps.sendDeadline },
+    { chainId, context: deps.context, sendDeadline: deps.sendDeadline },
   );
   const report: AutoListReport = {
     chainId,

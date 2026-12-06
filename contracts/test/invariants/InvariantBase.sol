@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
+import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
@@ -54,6 +57,9 @@ import {TestOfferFloor} from "../helpers/TestOfferFloor.sol";
 import {ForcedSaleFacet} from "../../src/facets/ForcedSaleFacet.sol";
 import {RepayPeriodicFacet} from "../../src/facets/RepayPeriodicFacet.sol";
 import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
+import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "../../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
@@ -70,6 +76,7 @@ import {RefinanceFacet} from "../../src/facets/RefinanceFacet.sol";
 import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {AutoLifecycleFacet} from "../../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
+import {StandingInstructionPlanFacet} from "../../src/facets/StandingInstructionPlanFacet.sol";
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {MockRentableNFT721} from "../mocks/MockRentableNFT721.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
@@ -217,7 +224,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](50);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](54);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -472,6 +479,38 @@ contract InvariantBase is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getStandingInstructionFacetSelectors()
         });
+        // Borrowing A — the walks' sizing and the renewal fence, which the
+        // extension and the walks self-call. Its own slot: it once shared 49
+        // with SaleAdmissionFacet, which dropped the sale reads from this
+        // Diamond and refused every direct sale.
+        cuts[50] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionPlanFacetSelectors()
+        });
+        // #3649 — the fee settings' reads: the settlement ledger checks the
+        // initiation fee, the treasury floor and the matcher rate against
+        // the values in force, never against hard-coded constants.
+        cuts[51] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FeeLevelsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFeeLevelsFacetSelectors()
+        });
+        cuts[52] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfigFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfigFacetSelectors()
+        });
+        // Borrowing A — the borrowing reads (`borrowingOf`), which the
+        // authority handler uses to record a borrower-side cap write for
+        // every loan that counts in the borrowing.
+        cuts[53] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBorrowingFacetSelectors()
+        });
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
+        cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         IDiamondCut(address(diamond)).diamondCut(
             LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts)))), address(0), ""
         ); // #3734

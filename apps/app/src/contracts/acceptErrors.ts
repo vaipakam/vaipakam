@@ -95,6 +95,11 @@ export const ACCEPT_ERROR_NAMES = [
   'RateRangeEmpty',
   // #3864 — the network is closing: no new position may open on it.
   'NetworkClosing',
+  // #3805 — whoever holds the offer's position token now is flagged.
+  'SanctionedOfferHolder',
+  // #3844 — an offer posted for one named loan's obligation handover; only
+  // that handover consumes it.
+  'TakeoverOffer',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -168,6 +173,8 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   RateReferenceUnusual: 'rateReferenceUnusual',
   RateRangeEmpty: 'rateRangeEmpty',
   NetworkClosing: 'networkClosing',
+  SanctionedOfferHolder: 'flaggedHolder',
+  TakeoverOffer: 'takeoverOffer',
 };
 
 /**

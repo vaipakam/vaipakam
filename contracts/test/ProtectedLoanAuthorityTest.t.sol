@@ -14,6 +14,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
+import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -121,18 +122,18 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         uint256 loanId = _openLoan(false);
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
-        _s().setAutoExtendBorrowerCaps(loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
         vm.prank(lender);
         _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundLoanReserve(loanId, 0, 10 ether);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
         vm.stopPrank();
 
         address nominee = makeAddr("borrowerController");
         _retire(borrower, nominee);
-        (uint64 opensAt, ) = _f().getAutoExtendWindow(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(opensAt);
 
         // The retired wallet's consent no longer counts.
@@ -142,13 +143,13 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
         _f().extendLoanInPlace(loanId, 500, 30);
         vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
-        _s().setAutoExtendBorrowerCaps(loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
 
         // The controller consents and extends; the charge comes from the
         // account's reserve.
         vm.prank(nominee);
-        _s().setAutoExtendBorrowerCaps(loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
         assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "controller consent counts");
         uint256 startBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).startTime;
         vm.prank(nominee);

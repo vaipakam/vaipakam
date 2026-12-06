@@ -210,12 +210,12 @@ incentive for community keeper bots to run our matcher.
 
 Most lending protocols don't do this:
 
-- **Aave / Compound**: socialised bad debt + external liquidator
+- **Pooled lenders A and B**: socialised bad debt + external liquidator
   bonus. No internal matching across pairs. The aggregator
   market is the matching engine.
-- **MakerDAO**: collateral auctions (Dutch). No cross-vault
+- **A stablecoin issuer**: collateral auctions (Dutch). No cross-vault
   matching either.
-- **dYdX / GMX (perp DEXs)**: socialised liquidator pool, no
+- **Perpetuals venues A and B**: socialised liquidator pool, no
   per-pair matching.
 
 What comes closest:

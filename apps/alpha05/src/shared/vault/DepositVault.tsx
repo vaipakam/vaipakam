@@ -9,6 +9,8 @@ import type { SupportedChain } from "../../chain/chains";
 import { useCopy } from "../copy/useCopy";
 import { refusalFromError, StatedRefusal } from "../eligibility/refusal";
 import { WhyLink } from "../help/WhyLink";
+import { FirstDepositProtectionOffer } from "../protection/ProtectionOffer";
+import { offerProtectionAtDeposit } from "../protection/protectPrompt";
 import {
   MAX_1155_QUANTITY,
   parseQuantity,
@@ -48,7 +50,6 @@ import { useTrackedTx } from "../tx/useTrackedTx";
 import { ActionFlow, reviewIdentity, type Recheck } from "../ui/ActionFlow";
 import { FormField } from "../ui/FormField";
 import { Notice } from "../ui/Notice";
-import { readTerms, type TermsState } from "../terms/terms";
 import { formatSpan, shortAddress } from "../ui/format";
 import {
   PERMIT_DEADLINE_SECONDS,
@@ -104,9 +105,6 @@ interface DepositProps {
   chain: SupportedChain;
   own: OwnStateClient;
   onClose: () => void;
-  /** Called when the last check before signing finds an unaccepted Terms
-   *  version, so the page reads the Terms again and opens its gate. */
-  onTermsDue?: () => void;
   /** The store key this flow keeps its state under, so a second page that
    *  hosts the deposit (Rewards, for VPFI) never shares a draft with the
    *  Vault page's. */
@@ -476,7 +474,6 @@ function DepositFlow({
   draft,
   onChange,
   onClose,
-  onTermsDue,
   flowKey = DEPOSIT_KEY,
 }: DepositProps & { draft: DepositDraft; onChange: () => void }) {
   const copy = useCopy();
@@ -1038,29 +1035,12 @@ function DepositFlow({
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: "unreadable", reason: text("flow.reading") };
     let next: DepositReview;
-    let nowTerms: TermsState;
+    // PLT-071: a deposit is never asked for the Terms (#4242), so the last
+    // check reads the deposit alone.
     try {
-      // ACC-15: the Terms are read again right before signing, so a wallet
-      // switched to while the form was open, or a version published since,
-      // is never signed for without acceptance.
-      [next, nowTerms] = await Promise.all([
-        readDepositReview(own, diamond, review.draft, review.identity),
-        own.read((c) => readTerms(c, diamond, account)).then((x) => x.value),
-      ]);
+      next = await readDepositReview(own, diamond, review.draft, review.identity);
     } catch (e) {
       return { kind: "unreadable", reason: refusalFromError(e).reason };
-    }
-    if (nowTerms.kind === "needed") {
-      onTermsDue?.();
-      return {
-        kind: "refused",
-        refusal: {
-          code: "TermsNotAccepted",
-          reason: text("vaultDeposit.termsNewer"),
-          reopensAt: null,
-          remedy: null,
-        },
-      };
     }
     const what = depositChanged(review, next, copy, route);
     if (current()) setReview(next);
@@ -1099,6 +1079,22 @@ function DepositFlow({
                 {b}
               </Notice>
             ))}
+            {/* #4064: the deposit that creates the vault carries the
+                protection offer, with what protection would mean for it. */}
+            {review.protection !== null &&
+              offerProtectionAtDeposit({
+                isFirstDeposit: review.vault === null,
+                protectionOn: review.protection.enabled,
+              }) && (
+                <FirstDepositProtectionOffer
+                  chain={chain}
+                  amount={
+                    review.draft.standard !== "erc20"
+                      ? null
+                      : exactTokenAmount(review.draft.amount, review.draft.asset, meta, format)
+                  }
+                />
+              )}
             {signOffered(review) ? (
               <fieldset
                 className="choice-group"

@@ -122,7 +122,7 @@ asks, without the indexer subscribing to every vault address.
 | **Treasury** | `to == s.treasury` | `to ==` the treasury address the registry holds (§3.6), **and** the amount is drawn either from the lien for `ref` and its fee budget, or from free balance under the owner's signed **fee authorization** for `ref` (§3.7). Without one of those, the vault pays the treasury nothing |
 | **Swap adapter / order taker** | A registered adapter for this action, against a lien | `to` is on the registry. The amount is at most the lien for `ref` |
 | **Marketplace conduit** | A recorded listing for `ref`, through a registered conduit | Grant only (§3.5), per amount or token id, and only to a registry conduit |
-| **Listing escrow** (ERC-1155) | A recorded listing for `ref` | `to` is an escrow this vault created for `ref` (known code hash), at most the lien for `ref`. The escrow alone holds the operator approval (§3.5) |
+| **Listing-locker** (ERC-1155) | A recorded listing for `ref` | `to` is a listing-locker this vault created for `ref` (known code hash), at most the lien for `ref`. The listing-locker alone holds the operator approval (§3.5) |
 | **Incentive** (liquidator, matcher, keeper) | The actor of THIS action, at the configured rate | The amount is drawn from the lien for `ref` and from that lien's **incentive budget**, a running total the vault sets when it records the lien (the cap fraction of the lien) and debits before each payment. Repeated payments against one `ref` cannot exceed the budget in sum. The recipient cannot be checked by the vault, so the budget is the bound |
 | **Seller claim** | A recorded seller of THIS loan | `to` is a seller this vault recorded on the lien for `ref` when the position was assigned (§3.7), and the amount is at most that seller's recorded claim, which each payment debits |
 | **Backstop** | The configured backstop | The registry's backstop, drawn from the lien for `ref` and its backstop budget (§3.7) |
@@ -194,23 +194,23 @@ holds, including ones backing other liens, and the token contract honours
 it without asking the vault. So the vault never grants one:
 - ERC-20 and ERC-721 grants are per amount or per token id;
 - an ERC-1155 listing first moves exactly the listed id and amount out of
-  the vault, against its lien, into a **listing escrow**: a minimal
+  the vault, against its lien, into a **listing-locker**: a minimal
   contract for that one listing, created by the vault with a known code
-  hash. The escrow holds nothing else. On cancel or expiry it returns what
+  hash. The listing-locker holds nothing else. On cancel or expiry it returns what
   is left to the vault, which re-opens the lien for it.
 
-  The escrow is the listing's **offerer**, because the marketplace pulls
+  The listing-locker is the listing's **offerer**, because the marketplace pulls
   from the offerer and not from whoever granted the approval. So the
-  escrow grants the conduit approval, answers the order's ERC-1271 check
+  listing-locker grants the conduit approval, answers the order's ERC-1271 check
   from the vault's record of the listing, and routes the sale proceeds to
   the vault. The prepay-order builder (`LibPrepayOrder`) and the
-  executor's canonical-order and offerer checks accept the escrow of the
+  executor's canonical-order and offerer checks accept the listing-locker of the
   listing's vault as offerer, for ERC-1155 listings only. ERC-20 and
   ERC-721 listings keep the vault as offerer.
 
 The standing approvals granted at listing time today (the ERC-1155
 `setApprovalForAll` for a collection, and the ERC-721 conduit approval)
-become, respectively, the escrow and a per-token approval made in the
+become, respectively, the listing-locker and a per-token approval made in the
 hooks.
 
 ### 3.6 The registry (adapters, conduits, treasury, backstop)
@@ -352,6 +352,10 @@ beyond the bounds its owner signed. The same statement has to carry what those b
    than the debt after a part repayment made late in the term, by at most one term's interest on what is still owed,
    and that slack is part of the difference between the debt and the ceiling that §3.7.8 states.
 
+   Amended 2026-12-02 (owner decision): floating-rate loans are not adopted for now, so every loan's highest
+   possible rate is its fixed rate, read from the loan that opens, and the build reads no floating-rate library.
+   The rule below is unchanged for a fixed loan.
+
    **The highest rate is one signed field for every kind of loan:** a fixed loan's rate, or a floating
    loan's highest possible rate (its cap level plus the margin, or with no cap its series' own ceiling plus the
    margin, [FloatingRateLoansDesign.md](FloatingRateLoansDesign.md) section 6). **The signed field is an upper
@@ -479,7 +483,7 @@ This table restates layer 2 of §3.3 for Stage B3. Where the two differ, this on
 | Principal to a borrower | §3.7.3. |
 | A lien released into free balance | A collateral lien, in full: only when the lien's own figure for the principal still owed is nil, which only the principal part of repayments brings down (§3.7.2). In part: only as far as what stays still covers the principal owed at the lien's own loan-to-value limit, by the vault's own price read. An asset with no price returns only in full. An offer lien, a mandate or a reserve: the owner's own call, for what is not drawn. |
 | A payment to the other side (repayment, interest, the proceeds of a forced sale, collateral on a default) | Against the lien for that `ref`, and no more than the lien. It is paid for the other side's position (§3.7.5): into a genuine vault, which holds it for that position, or held for that position in this vault (§3.7.2). Either way it can reach only that position's holder. What leaves a collateral lien to the lender side without its owner's own authorization never passes the ceiling: sale proceeds are counted as measured, and priced collateral handed over in kind is valued by the vault's own price read. Collateral with no price is handed over only whole, and only at or after the lien's own date. |
-| What is left of a lien, to this side's holder | To the vault of whoever holds this side's position token now, under the release rule above. An open offer's escrow goes the same way to the holder of the offer's token (#3744). |
+| What is left of a lien, to this side's holder | To the vault of whoever holds this side's position token now, under the release rule above. An open offer's set-aside goes the same way to the holder of the offer's token (#3744). |
 | A swap or a forced sale | Only through `swapOut` (B1): the vault makes the swap, takes no more than the lien from itself, and measures what arrived at this vault or at the vault that receives it for the other side. B3 adds the vault's own outer floor: the price guard's value of what was sold, less the widest slippage the settings allow, fixed in the vault code. The Diamond's tighter floor (#3359) stays layer 1. |
 | An internal-match leg | Judged as a forced sale whose proceeds are what this loan's own lender side is paid: the same outer floor, measured against the proof of that payment in the same transaction. |
 | An order the vault signs | The vault registers an order's hash (B1) only under the commitment for it, and only for an order whose price leg pays this vault itself, at or above the committed lowest price and never below the principal the lien records, with fee legs inside the lien's budgets. This is the payment-leg check Stage B1 left open. What a buyer pays is held for that `ref` and leaves by the rows above, to the lender side's holder first. |
@@ -491,7 +495,7 @@ This table restates layer 2 of §3.3 for Stage B3. Where the two differ, this on
 | Lending for one transaction (#3748) | The mandate's consent, the part not lent, and the balance check at the end of the call. |
 | A fee in the platform token paid into the Diamond's recycle custody: the full tariff, a perk bought, the notification fee | The one class of payment a vault still makes to the Diamond, which holds the recycled amount by design (ruled 2026-11-20). The vault checks three things itself: the asset is the platform token, the destination is the Diamond address fixed in the vault code, and the amount is inside an authorization its owner gave (the owner's own call for a perk, a fee authorization for the tariff and the notification fee). The notification fee's most-per-loan-side consent is that fee authorization, held by the vault and nowhere else. No other asset and no other purpose reaches the Diamond. |
 | A side's custody moved to its new holder's vault | Only to the vault of whoever holds this side's position token now, and it stays under a lien there. |
-| A grant to a marketplace conduit, a listing escrow, recovery | As built in stages A to B2. |
+| A grant to a marketplace conduit, a listing-locker, recovery | As built in stages A to B2. |
 
 After this table no class is "checked by the Diamond only". The Stage A residual branch in `_destinationAllowed` is
 removed. The Diamond-transient class retires with it, apart from the full tariff: where a payment passes through the
@@ -769,7 +773,7 @@ considered are stated with it. The build notes for Stage B3 record the details t
   become a lien in the borrower's vault bound on that record. The daily deduction is a repayment receipt to the
   lender side. The close-out releases what is left.
 - **The receive hooks** accept the owner's own send, with or without a commitment; a genuine vault (a custody move, a
-  consolidation); the vault's own listing escrow and the rental return; and a swap adapter's output, measured as
+  consolidation); the vault's own listing-locker and the rental return; and a swap adapter's output, measured as
   today. Anything else is refused, and the build notes list each delivery today's routes make that is refused.
 - **The backstop's buyout** is not a purchase of §3.7.5. It replaces no position token and the loan ends with it.
   When a loan is in fallback, the collateral rests in the borrower's vault under the lien, split by a row written when
@@ -978,7 +982,7 @@ opens by itself.
 - ERC-1155, with two token ids under separate liens: a listing of one id
   exposes nothing of the other, with layer 1 bypassed. The vault never
   holds an operator approval.
-- A complete escrow-backed ERC-1155 marketplace fill, with the escrow as
+- A complete listing-locker-backed ERC-1155 marketplace fill, with the listing-locker as
   offerer, and a cancel that returns the rest and re-opens the lien.
 - ERC-721 cleanup after a fill (token gone, nothing called) and after an
   unused grant (approval cleared).
@@ -1138,7 +1142,7 @@ coordinator's approval of each.
    fund-moving diff; both stages before the fresh deploy). Stage A, this
    build: the Diamond's one policy, the vault's two entries with every check
    that needs no owner signature, the just-in-time grants, the ERC-1155
-   listing escrow, own-wallet-only withdrawals, payouts to vaults and the
+   listing-locker, own-wallet-only withdrawals, payouts to vaults and the
    decided defaults. Stage B (#3379): the owner-signed lien record, the
    class budgets, the payee-receipt release (Q5), the seller-claim check, and
    the app and keeper signing changes. The intent struct already carries
@@ -1206,7 +1210,7 @@ coordinator's approval of each.
     The last two are the next to split (#3385).
 12. **What the adversarial self-review changed** (before Codex round 1).
     - **The free-balance check reads the tracked holding for NFTs.** An
-      ERC-1155 lot moved into this vault's own listing escrow is still this
+      ERC-1155 lot moved into this vault's own listing-locker is still this
       vault's and still under its lien. Capping the check at the vault's raw
       balance counted that lot twice and refused another loan's release of
       the same token id while the listing was open. The raw-balance cap now
@@ -1230,7 +1234,7 @@ coordinator's approval of each.
       of service only, with no funds at risk.
 13. **What Codex rounds 1 and 2 changed** (root fixes, one seam each).
     - **One spender rule in the vault.** Every spender right the vault
-      grants or causes, whether a just-in-time grant or a listing escrow's
+      grants or causes, whether a just-in-time grant or a listing-locker's
       conduit approval, passes `_requireRegistrySpender`.
     - **One free-balance rule.** `LibEncumbrance.vaultFree` is read by the
       policy and by the depository (its free holding, withdrawable amount
@@ -1291,20 +1295,20 @@ checks what actually happens instead.
    Diamond to be unpaused; it is still the vault admin's alone. Its upgrade
    keeps the proxy's address, so the constant stays true.
 3. **Spender rights name a constant.** A conduit grant and a listing
-   escrow's approval must name the listing conduit. An order-taker grant must
+   listing-locker's approval must name the listing conduit. An order-taker grant must
    name the 1inch order protocol. Nothing else can be approved.
 4. **Order signatures answer only to their protocol, for orders the vault
    hashed itself.** The Diamond no longer hands the vault an order hash. It
    hands it the order terms:
    - For a Seaport listing, the vault checks that the offerer is itself or
-     one of its own listing escrows and that the conduit key is the
+     one of its own listing-lockers and that the conduit key is the
      constant's key, then asks Seaport for the hash of those terms.
    - For a swap-to-repay limit order, the vault checks that it is the maker
      and asks the 1inch order protocol for the hash.
    
    The vault records which protocol each hash belongs to. Its ERC-1271
-   answer is valid only when that protocol is the caller (for an escrow,
-   the escrow asks on Seaport's behalf, and the escrow itself answers only
+   answer is valid only when that protocol is the caller (for a listing-locker,
+   the listing-locker asks on Seaport's behalf, and the listing-locker itself answers only
    Seaport). It no longer asks a validator contract the Diamond named.
    Every teardown still revokes the hash.
 5. **What B1 does not yet check on an order.** It does not check the order's
@@ -1437,7 +1441,7 @@ records here the choices it made where §3.7 left room.
 2. This build, in two PRs (decided default, 2026-11-08, for reviewability;
    both before the fresh deploy): Stage A (the vault's two entries, the
    policy, all call sites moved, the old entries deleted, the grants and the
-   escrow), then Stage B (#3379: the owner-signed liens, the class budgets,
+   listing-locker), then Stage B (#3379: the owner-signed liens, the class budgets,
    the receipt release and the seller-claim check). Stage B is built in
    parts: B1 (outcome checks), B2 (protected mode held by the vault), then
    B3 (§3.7 as refreshed on 2026-11-19: the vault's records; the commitments

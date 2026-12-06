@@ -4,6 +4,7 @@
  * before anyone else's are looked at.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { multicallFromReads } from './helpers/multicallFromReads';
 import { fairPairs, pairSpaceFrom } from '../src/fairPairs';
 import {
   MAX_PREVIEW_CALLS_PER_TICK,
@@ -218,7 +219,7 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
     const intentRow = {
       owner, lendingAsset: LEND, collateralAsset: COLL, slot: 0, maxExposure: 10n ** 24n, minRateBps: 0n,
       maxInitLtvBps: 8000, maxDurationDays: 365, minFillAmount: 1n, requiresKeeperAuth: false, lendUntil: 0n, acceptsProRata: false,
-      livePrincipal: 0n, availableCapital: 10n ** 24n,
+      livePrincipal: 0n, couldFill: 10n ** 24n,
     };
     const book = [...Array.from({ length: 50 }, (_, i) => offer(1000 + i, SPAMMER, 1)), offer(2, HONEST, 1)];
     const client = {
@@ -226,17 +227,20 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
         switch (req.functionName) {
           case 'keepersPaused':
             return false;
-          case 'getActiveLenderIntents': {
+          case 'getFundedBalances': {
             const [offset, limit] = req.args as readonly [bigint, bigint];
-            return [[intentRow].slice(Number(offset), Number(offset + limit)), 1n];
+            const rows = [{ owner, lendingAsset: LEND, balance: 10n ** 24n, activeSlots: 1n }];
+            return [rows.slice(Number(offset), Number(offset + limit)), 1n];
           }
+          case 'getOwnerAssetSlots':
+            return [intentRow];
           case 'previewIntent': {
             const id = req.args[6] as bigint;
             // A borrower-specific refusal (BelowMinFill) for every spam offer.
             const e = id >= 1000n ? 9 : 0;
             return {
               ok: e === 0, intentError: e, matchError: 0, riskBlock: 0,
-              matchAmount: 100n, matchRateBps: 500n, reqCollateral: 1n, availableCapital: 10n ** 24n,
+              matchAmount: 100n, matchRateBps: 500n, reqCollateral: 1n, lendingBalance: 10n ** 24n,
             };
           }
           default:
@@ -245,6 +249,7 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
       }),
       waitForTransactionReceipt: vi.fn(async () => ({ status: 'success', logs: [] })),
     };
+    Object.assign(client, { multicall: multicallFromReads(client.readContract) });
     const wallet = {
       account: { address: addr(0xaa), type: 'local' },
       chain: undefined,

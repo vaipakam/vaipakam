@@ -1,7 +1,7 @@
 # Alpha05 Connected App Functional Specification
 
 This document defines the intended experience of the new app in `apps/alpha05`,
-consolidating the November 5–22, 2026 release decisions. It supplements the
+consolidating the November 5–December 3, 2026 release decisions. It supplements the
 [platform](ProjectDetailsREADME.md), [tokenomics](TokenomicsTechSpec.md),
 [vault](VaultOperations.md), and [keeper](KeeperOperations.md) specifications.
 The [existing app](Alpha02ConnectedApp.md) remains the production entry at
@@ -36,7 +36,7 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   becomes an unknown refusal. Old answers cannot populate a new identity.
 - Offers, pair books, offer details, and the Rate Desk are read only after a
   wallet connects on a supported network and completes the required Terms
-  step, or enters the explicitly limited close-out-only experience. A disconnected or wrong-network
+  decision, including choosing to use the app without accepting. A disconnected or wrong-network
   visitor does not trigger a fallback offer-book read. The governance queue
   remains public and readable without a wallet.
 
@@ -107,8 +107,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   to send now. A re-read, rather than the visual clock, decides eligibility.
 - Full repayment remains available during a protocol pause and while an
   unaccepted sale listing or refinance request stands. Anyone except the
-  lender may fund an ordinary full repayment. Fallback remains curable until
-  its final claim. Accepted sales and other holds follow the platform rules.
+  lender side may fund an ordinary full repayment, with outside-payer sanctions
+  checks. Fallback remains curable until its final resolution, including a
+  dated in-kind finish. Accepted sales and other holds follow the platform rules.
 - Repayment reviews quote now and a short later horizon capped by grace, state
   the exact approval ceiling and actual settlement, and restore unused approval.
   A partial leaves positive principal and meets the live minimum. Where the
@@ -116,7 +117,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   derived bound rather than claiming an exact amount; already-settled interest,
   unchanged period dues, and remaining reserves are disclosed.
 - Adding collateral requires the current borrower, a liquid live asset, and
-  no asset or swap-order hold; a protocol pause alone does not block it.
+  no conflicting swap-order hold; an asset pause is not a contract prohibition
+  on debt-reducing top-ups. A still-blocking app control is a surface gap, and
+  its message must not invent the actor that paused the token. A protocol pause alone does not block it.
   Projected health is unknown if it cannot be established. Taking back surplus
   uses the protocol's exact maximum and dry run, names the resulting debt and
   protected route, and has no misleading Max shortcut while the ceiling moves.
@@ -155,7 +158,7 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 - Posting uses exact asset precision, live term bounds, a rate no higher than
   100% with two decimal places, and disclosed collateral. Every supported
   lifecycle field is retained in Basic mode with guidance rather than hidden
-  loss consequences. Offer expiry, the five-minute creator cancellation
+  loss consequences. Offer expiry, the five-minute offer cancellation
   cooldown, and the fee being determined at fill are explicit.
 - A one-size offer is all or none. Partial and immediate-or-cancel modes need
   an amount range with a minimum fill; immediate-or-cancel also needs expiry.
@@ -171,12 +174,16 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   rankings. Distrusted pricing blocks the action; an illiquid pair states
   zero protocol value, in-kind default, and absent health protection. A token
   safety screen that has not run is never represented as passed.
-- Rank tiers use contract addresses on this network, never token names:
-  priced top-20 blue chips, then top 100, 200, 300, and 500. Unranked assets
-  carry an own-risk warning; name copies show the ranked address and a copy
-  warning. Source disagreement is unverified, test assets are labelled, and
-  dates and failed refreshes accompany the retained lists. Search by name,
-  symbol, or address retains full addresses and gives ranked results priority.
+- Token trust uses the protocol's measured liquidity tier and confidence cap,
+  taking the lower for admission. It names the largest configured sale size
+  absorbed within slippage, unread evidence, and whether confidence has actually
+  been confirmed. Tier zero is a depth result, not by itself proof of no price,
+  illiquidity, or a particular default outcome.
+- Outside market-size rank is optional, source-named, and at most two days old.
+  Without a fresh list it is absent, not an unranked warning. Copy and list
+  disagreement warnings use only fresh evidence and exact network addresses;
+  token names cannot establish identity. The browser does not fetch a ranking
+  directly from an outside source.
 - The interest schedule uses live admission rules at the lender's smallest
   fill, states grace and settler posture, and keeps a chosen schedule while
   its checks are unread. It blocks rather than silently removing that choice.
@@ -225,7 +232,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   choices are ready a few seconds after landing. Changing a slot's terms
   sends its instant consents again in the same transaction, or states them
   cleared when the new terms cannot carry them. Free vault balance is never
-  lent by any of this.
+  lent by a terms-only change; the funding portion names the permitted
+  vault-funded part and wallet-funded remainder.
 - Auto-lend has no end date unless the lender states one: "Lend for a set
   period" is a choice, off at the start. Re-lending a repayment is
   pre-selected only where the platform's keeper reports that step running on
@@ -286,8 +294,10 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   before fill. The review shows the configured wait and remaining chain time,
   offers no signing step while blocked, and refreshes each block. An unread
   duration retains the refusal rather than inventing a countdown.
-- Your offers combines creator escrow with current token ownership, since
-  cancelled escrow returns to its creator. Unknown historical terms are not
+- Your offers follows current offer-token ownership while separately naming
+  the creator's funding vault. Cancelled or reduced backing reaches the current
+  holder's free vault balance, or remains reserved for that token if delivery
+  is refused; it is not paid to the creator merely for funding the offer. Unknown historical terms are not
   reconstructed from a zeroed record. The general offer book is newest first;
   the ladders have their own stated rate ordering. Each detail re-reads chain
   standing before any action, and outcomes remain after a row disappears.
@@ -389,10 +399,11 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 - Contracts also permit a named taker, a fresh per-fill co-signer approval
   expiring within fifteen minutes, and up to 32 independently lived offers
   under one readable set signature. The apps currently sign single orders
-  without taker or co-signer restrictions. Restricted depth has no Fill action
+  through the ordinary shared-book route; the separate private-link ticket
+  supports one named taker. Co-signer support is not implied by that route. Restricted depth has no Fill action
   when this interface cannot satisfy the restriction. Set placements accompany
   all supported fills and previews; malformed placements are unfillable.
-  A set-signing screen, co-sign service, taker choice, and cancel-all control
+  A set-signing screen, co-sign service, and cancel-all control
   remain follow-ups. Contracts and book support alone do not offer those UI
   controls, and signed fills need compatible freshly deployed contracts.
 
@@ -458,7 +469,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   adding collateral available. It does not claim to monitor daily-close uptime.
 - VPFI shows wallet balance, counted vault balance, free and held funds, and
   direct transfers awaiting adoption. No configured VPFI means no deposit or
-  withdrawal. Deposits require Terms; withdrawals do not and retain pause escape.
+  withdrawal. Neither deposit nor withdrawal requires current Terms, and
+  withdrawal retains its pause-escape and protection rules.
   Counted VPFI is not collateral. Only home-network balances determine tiers;
   moving VPFI elsewhere does not change the home tier.
 - Exact token approval is the default VPFI deposit route. A one-use, thirty-minute
@@ -516,7 +528,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   my vault as the alternative, including Claims, loan details, and Claim
   everything. The review explains that the claim credits the vault and each
   asset withdrawal is a separate reviewed transaction and wallet confirmation.
-  Single-confirmation batching is not yet available.
+  This app flow does not yet offer single-confirmation batching, although
+  the protocol can withdraw a supported batch's exact net credits.
 - After confirmation, withdrawals use only the exact assets and credits in
   that claim's events, including an asset received by a claim-time match.
   A changed review quote is never used as the credited amount. Protected
@@ -535,8 +548,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 
 - The vault is opened when a supported deposit, offer, or reward claim needs it. Asset reads
   distinguish actual, tracked, held, and free balances, use the lesser of
-  actual and tracked where backing is short, and expose underfunding. Creator
-  offer escrow remains the creator's even if its token moved. Dust hiding
+  actual and tracked where backing is short, and expose underfunding. An
+  offer's backing stays in the funding vault while committed, but its returns
+  belong to the current offer-token holder. Dust hiding
   states its coverage and never makes a partial inventory complete.
 - Deposits and withdrawals follow [Vault Operations](VaultOperations.md),
   including exact arrival checks, adoption of untracked balances, protected
@@ -715,8 +729,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   a pause is disclosed separately from permanent revocation.
 - Settings show Terms acceptance as current version and fingerprint, not
   accepted, or unread. The connection journey below collects acceptance
-  before wallet data; close-out-only access remains available. Repayment,
-  claims, and withdrawals are never held for Terms. Browser records can be
+  before wallet data, with the explicit option to use the app without accepting.
+  Deposits, all safety settings, repayments, claims, and withdrawals remain
+  available without current acceptance. Browser records can be
   counted and downloaded without exporting wallet sessions. Erasing disconnects
   first and removes shared preferences, local records, and saved app code,
   states failures, and leaves chain, provider, and wallet-held data unaffected.
@@ -730,17 +745,21 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 
 ## Connection consent and fresh wallet evidence
 
-- Before Connect, the app presents the pinned Terms version and complete
-  fingerprint, privacy notice, and six approved risk statements. Connection
-  follows the acknowledgement. Once connected, the account accepts on each
-  network by its own transaction before wallet data loads. No signature or
-  remembered browser checkbox stands in for chain acceptance.
-- If that transaction cannot be sent, the app states the low-gas need or other
-  hold and offers close-out-only access or disconnect. Close-out access keeps
-  repayment, claim, withdrawal, and cancellation available without inventing
-  consent to new exposure. The app names other-network offers or intents that
-  may be affected by Terms; it does not claim to have checked all loan
-  extensions and instructions when those checks are not built.
+- Before Connect, the app presents the pinned Terms version, complete
+  fingerprint, privacy notice, and six approved risks. After connection, the
+  review holds the page until the wallet accepts by its own transaction or
+  chooses to use the app without accepting. A remembered checkbox is not
+  chain acceptance; an acceptance on one network does not cover another.
+- The without-accepting choice leaves vault creation, deposits including VPFI,
+  all account safety settings in either direction, repayment, closing, claims,
+  and Withdraw available. A new Terms notice is not a gate on those actions.
+  New positions, takeovers, renewal terms, and standing commitments remain
+  gated. An unread safety call still refuses; unsupported account replacement
+  screens are not promised by the Terms-free rule.
+- The current network's token-not-installed state explains why no holding
+  discount exists without claiming every fee is full. Unknown or failed token
+  reads establish neither presence nor absence. Other networks' commitments
+  and any unbuilt exposure checks retain their explicit coverage limits.
 - Before every write or signature, the app checks the live wallet account and
   network again. A changed binding figure clears consent and explicitly says
   no wallet prompt was opened. Wallet-provider checks have a fifteen-second
@@ -753,7 +772,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   or seven days; price-sensitive approvals remain thirty minutes. Signature
   and transaction share the selected deadline, but this does not merge the
   separate approval rounds. Asset-adoption declarations retain their supported
-  thirty-minute or twenty-four-hour choice and single-key support limit.
+  thirty-minute or twenty-four-hour choice. The protocol accepts standard
+  contract-wallet declarations too; a wallet flow that cannot complete one
+  states its actual limitation rather than a universal single-key requirement.
 
 ## Auto-lend management and market comparison
 
@@ -762,12 +783,12 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   exactly, use the live minimum and maximum, and receive exact approvals with
   restoration after failure. Terms and funding are atomic. Eligibility still
   waits the protocol's terms age; setup never guarantees a borrower match.
-- Add funds requires an active, unexpired intent and unpaused assets and
-  protocol. Withdrawing unlent capital remains available during an asset pause
-  but not global pause; stopping remains available during global pause.
-  Stop and withdraw is atomic where allowed. A stopped slot with no reserved
-  capital leaves the manageable list even if it still has outstanding loans;
-  a completed action's result stays visible after the row disappears.
+- Add funds targets the owner's shared lending balance for that asset,
+  without requiring an active slot. Stopping changes terms' fill status,
+  while taking back unlent money frees vault balance and changes no setting.
+  A separate Withdraw reaches a wallet under protection. Every asset with
+  set-aside money remains visible even if no listed setting names it.
+  [Lending Balances](LendingBalances.md) supplies the bounds and live guards.
 - Editing or restarting preserves unchanged exposure, minimum fill, and
   restricted-keeper choices, allows zero added funding, restarts terms age,
   and renews the relevant priority choice. Existing loans do not change.
@@ -779,18 +800,21 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   releases it before claim. Dropped slots' loans may be absent from the
   on-chain slot list; the app discloses that coverage gap rather than claiming
   a complete loan inventory. Stopped or ended capital waiting is separate.
-- Declared limits, funded Available, and principal Lent keep their distinct
-  [platform meanings](ProjectDetailsREADME.md). Fullness divides slot
-  principal by that principal plus Available, never by Declared. Date-bound
-  aggregates state their UTC-day basis and seasoning does not itself remove
-  declared or reserved capital. A fill's fresh preview remains authoritative.
+- Set aside, Available, and Lent are the asset-wide ledger's distinct figures;
+  the same balance is never added under every pair. Declared is not a capital
+  total. Read times, UTC-day windows, and the difference between ledger figures
+  and a binding borrow preview remain visible. Pair and asset depth, lending
+  shares, and time-to-fill follow [Lending Balances](LendingBalances.md).
 - Indexed history can show a slot's capital usage and comparable-rate samples,
   naming sample size, time, and coverage. Missing slot events make this
   unavailable, never a speculative average or a recommendation.
 - Instant-borrow comparison lets the borrower choose the best rate or fewer
   lenders within their own stated rate difference. Both alternatives show
   principal, number of loans, and estimated weighted rate. No option is
-  recommended and an allocation preview does not prove loan admission.
+  recommended and an allocation preview does not prove loan admission. The
+  estimate replays the chosen source order against each lender's remaining
+  shared balance, respecting minimum and whole-offer fills and the network
+  limit on loans actually opened. The alternative order has its own replay.
 
 ## Account, embedded use, and personal context
 
@@ -871,6 +895,145 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   naming only the network. Protected accounts retain the delayed chat-change
   procedure, with the known phrase on its notices as well.
 
+## Borrowings, dated fallback, and own funds
+
+- A borrowing is the owner's same-pair loans managed together, with one payment
+  reserve, collateral reserve, and set of borrower settings. Each underlying
+  loan keeps its lender, collateral, health, deadlines, and tokens. A grouped
+  line is not a promise of pooled collateral or a joint close-out.
+- Where a loan page edits borrowing settings, review names every affected loan
+  before consent and distinguishes the whole reserve from this loan's drawable
+  extension funding. Unread membership prevents a guessed all-loan consent.
+  [Borrowing Operations](BorrowingOperations.md) states the service and contract
+  boundaries; a new app screen is not evidence of parity with the current app.
+- A fallback loan page reads its entry, recorded wait, current dated end, and
+  finishability from the protocol. It says pause and outage time can move the
+  date. Before it, the lender is warned that an in-kind finish loses a later
+  swap retry and pays collateral rather than promised principal.
+- Once finishable, anyone may review a finish: no reward, network gas only,
+  recorded split without new pricing or a sale, Defaulted status, and separate
+  claims for the holders. Simulation must pass, and receipt evidence gives the
+  actual split, parked amounts, and outcome. The date is another way a waiting
+  borrower claim can become available, not a guaranteed keeper execution time.
+- Cancelling an offer, reducing it, taking back capital or reserves, and
+  collecting entitlement credit free vault balance. They are not wallet
+  payments or queued payouts. The review distinguishes who funded the asset
+  from the current holder entitled to receive it, and names a held refund.
+- The first vault-creating deposit offers optional protection with Set up now
+  and Remind me later, explaining Protected balance, Ready starting at none,
+  the delay, and a recovery address's own proof. One later reminder per wallet
+  and network needs a known value of at least 1,000 numeraire units; an unknown
+  or incomplete value does not qualify unless its lower bound already does.
+
+## Independent inbox records
+
+- Chain-backed inbox entries state the terms of loans, offers, and lending
+  settings even when another interface submitted them. Protection-loosening
+  and role changes name what changed and offer a Not you? route to Settings.
+  Missing event fields, unread token units, and unknown warning bits are named,
+  never invented from a different record.
+- Vault-role entries authenticate the emitting vault and disclose bounded
+  ingestion or missing coverage. A failed inbox write cannot be assumed
+  replayable from a complete archive. Actual keeper alerts have independent,
+  disarmed service switches; an inbox entry does not prove a message arrived.
+- Once for this device's wallet, a protection entry or a loan or offer valued
+  at least 100 numeraire units prompts linking an alert channel when this
+  device knows none. Unknown or NFT value does not hide the prompt. Device
+  state is not service confirmation of whether a link exists, and the prompt
+  blocks nothing.
+
+## Passkey accounts
+
+- A person without a wallet may choose a passkey controlling a published,
+  reviewed open-source smart account. The platform keeps no key or custody and
+  provides no recovery. Setup is available from key safety or Connect after
+  the Terms journey. It offers passkey alone, passkey with protected mode,
+  or passkey with a second signer requiring both. Nothing is preselected;
+  protection may be recommended for a new account. The passkey prompt's inability
+  to show the signed transaction is disclosed before creation and in Settings.
+- Setup gives the account address and maximum creation cost, waits for its
+  network coin, and deploys with the first operation before message signing.
+  Before use on each network, the app verifies the account's pinned published
+  components, signing key, owner set, threshold, and allowed execution shape
+  from the chain. A synced key finds the account from chain evidence on a new
+  device, without trusting a saved local record.
+- Every operation is decoded and reviewed with maximum fee and expiry before
+  the passkey prompt. Only the pinned call-only batch component is permitted;
+  ordinary operations cannot change signing components, modules, guards,
+  fallback configuration, owners, or threshold. Signatures last minutes.
+- No relay is configured in the recorded builds, and the proxy relay route is
+  a follow-up. The signed operation is therefore presented for an ordinary
+  wallet to submit. The account pays its fees; operation status follows the
+  network's own account-operation evidence regardless of sender and expires
+  with its signed window. A relay setting is not proof of an active service.
+- An account created without a second signer may add exactly one ordinary
+  wallet owner from Settings, separately on each network. Choice is explicit:
+  either key alone can act, or both must approve. The new owner first signs
+  proof naming the account, network, threshold, and expiry.
+- Contract addresses, the account, its passkey signer, another account controlled
+  by the same passkey, its recovery address, or unread evidence are refused.
+  Only this dedicated flow may change the owners: one plain self-directed
+  call, no value, no batch. Full chain readback confirms the new owner and
+  threshold before reconnecting and saving local state. A lost confirmation
+  is discovered from chain state instead of adding the owner again.
+- Each network shows done, not done, or account not set up. Only the verified
+  original shape plus that single owner at the chosen threshold is supported;
+  an unexpected configuration is refused. Settings offers adding an owner or
+  withdrawing to an ordinary wallet as the stated exit choices.
+- A recovery address cannot already be an account owner. Checks read current
+  chain owners, or the planned owners before deployment, and cover the recovery
+  wallet's answer link too. A later ownership change or unread owners refuses
+  the address. An account not set up on this network receives that plain
+  explanation and setup instructions, not an opaque internal-check name.
+
+## Private loans by link
+
+- The Desk ticket can sign an order for one named wallet without publishing it
+  in the shared book. Private describes the invitation, not confidential
+  on-chain loan terms or ownership. It holds no platform promise about either
+  party. One signature produces a link, copy action, and scannable code; order and signature
+  stay in the link fragment, without a server holding the link in transit.
+- The encoding must reproduce exactly the canonical signed terms. A changed
+  link cannot validate as the maker's original order. Before presenting a maker
+  as offering a loan, the page verifies that signature: locally for an ordinary
+  wallet or against this network for a contract account. A mismatch is not an
+  offer from that wallet and has no review; an unavailable check is unknown.
+- Before any wallet action, the page names network, maker, sole taker, terms,
+  expiry, signed fee bounds, and default consequences. Price-based collateral
+  sale needs the loan's priced, sufficiently liquid admission; otherwise the
+  lender's in-kind outcome is stated. Another wallet gets no review, and the
+  protocol's preview also refuses that taker. The named taker uses the ordinary
+  signed-order checks rather than a private bypass.
+- Your private orders is local to that browser and names chain standing,
+  the link, cancellation on chain, and forgetting locally. Forgetting or losing
+  a browser record cancels nothing; the order binds until cancelled or expired.
+  Concurrent tabs merge saved records instead of losing each other's orders.
+  Settings lists, downloads, and erases this local data. The ticket's longest
+  expiry choice is thirty days; losing the link also loses this UI's cancel
+  access from another device that lacks the order.
+- A repaid loan can prefill Lend again or Borrow again with the other party
+  and exact supported terms, without signing until reviewed. This is unavailable
+  after the loan settles, for non-token collateral, or where pro-rata interest,
+  partial repayment, or periodic interest cannot be reproduced by this ticket.
+
+## Off-chain signature outcomes and service references
+
+- Plain-key signatures are checked locally; deployed and not-yet-deployed
+  contract-account signatures use a read-only check on the right network.
+  Nothing deploys or writes during a check. Valid, invalid, and could not check
+  are distinct; a timed-out or wrong-network provider cannot establish a bad
+  signature. Alert linking and diagnostics erasure support that wider check.
+- The stored signed book must contain a signature the on-chain fill accepts.
+  An already-deployed account's supported wrapper is unwrapped and checked.
+  An undeployed wrapped account is told to finish setup then sign again, with
+  nothing listed. An unavailable check stays unknown and offers retry.
+- Failed writes to alerts, Telegram linking, watches, goals, settings, or the
+  signed book show the returned request reference, or the sent reference if
+  no response arrived. Success, wallet refusal, and chain reads show no such
+  service reference. The reference stays in memory; failed-read reference
+  coverage remains separate. [Public Data and Diagnostics](PublicDataAndDiagnostics.md#request-references-and-service-failures)
+  specifies retention and privacy limits.
+
 ## Sources
 
 The dated reference set is [November 5](../ReleaseNotes/ReleaseNotes-2026-11-05.md),
@@ -893,3 +1056,7 @@ adds Auto-lend management, receipt-aware approval reads, Terms, vault-only
 rewards, account context, and multisig alert authorization. Later intent
 already present in this document, including default journeys and the
 price-move pause, remains in force.
+
+The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+adds these decisions while retaining the earlier corpus. Current network
+configuration and app coverage remain separate from the intended rule.

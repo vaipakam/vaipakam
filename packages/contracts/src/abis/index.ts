@@ -44,6 +44,7 @@ import SwapToRepayIntentFacetABI from './SwapToRepayIntentFacet.json';
 import IntentDispatchFacetABI from './IntentDispatchFacet.json';
 import AutoLifecycleFacetABI from './AutoLifecycleFacet.json';
 import AutoLifecycleSettingsFacetABI from './AutoLifecycleSettingsFacet.json';
+import AutoExtendChargeFacetABI from './AutoExtendChargeFacet.json';
 import EncumbranceMutateFacetABI from './EncumbranceMutateFacet.json';
 import IntentConfigFacetABI from './IntentConfigFacet.json';
 import DefaultedFacetABI from './DefaultedFacet.json';
@@ -100,12 +101,24 @@ import StandingInstructionFacetABI from './StandingInstructionFacet.json';
 import IntegratorFacetABI from './IntegratorFacet.json';
 import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
+import LenderCashOutFacetABI from './LenderCashOutFacet.json';
+import PositionWorthFacetABI from './PositionWorthFacet.json';
+import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
+import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
+import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
 import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
 // #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
 import BackstopAbsorbFacetABI from './BackstopAbsorbFacet.json';
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
+import ExitInstructionFacetABI from './ExitInstructionFacet.json';
+import LendingBalanceFacetABI from './LendingBalanceFacet.json';
+import BorrowingFacetABI from './BorrowingFacet.json';
+import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json';
+import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
+import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
+import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -246,6 +259,7 @@ import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
+import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
@@ -278,6 +292,7 @@ export {
   IntentDispatchFacetABI,
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
+  AutoExtendChargeFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
@@ -321,10 +336,22 @@ export {
   IntegratorFacetABI,
   StandingOfferCheckFacetABI,
   ReferralFacetABI,
+  LenderCashOutFacetABI,
+  PositionWorthFacetABI,
+  FallbackMatchLegFacetABI,
+  LenderAdvanceFacetABI,
+  LenderSideFacetABI,
   RateLinkFacetABI,
   SaleAdmissionFacetABI,
   BackstopAbsorbFacetABI,
   IntentPreviewFacetABI,
+  ExitInstructionFacetABI,
+  LendingBalanceFacetABI,
+  BorrowingFacetABI,
+  StandingInstructionPlanFacetABI,
+  ExitInstructionSettingsFacetABI,
+  EarlyWithdrawalSettleFacetABI,
+  RewardStagingViewFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,
@@ -415,6 +442,7 @@ export {
   ProtocolRegistryABI,
   PriceGuardABI,
   RateReferenceABI,
+  RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
   VaultRecoveryABI,

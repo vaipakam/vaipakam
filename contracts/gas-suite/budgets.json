@@ -64,11 +64,7 @@
     },
     "instant_borrow_4": {
       "gas": 23649000,
-      "reason": "instant borrow taking 4 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
-    },
-    "instant_borrow_8": {
-      "gas": 45714000,
-      "reason": "instant borrow taking 8 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
+      "reason": "instant borrow taking 4 Auto-lend slots, each its own loan, on a 32M-gas network (the only kind that admits four fills); measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
     },
     "instruction_reserve_fund": {
       "gas": 210000,
@@ -89,6 +85,14 @@
     "instruction_set": {
       "gas": 177000,
       "reason": "standing instructions set on an open loan; measured at the first build, plus 10%"
+    },
+    "internal_match_three_loans": {
+      "gas": 2890000,
+      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; raised 2026-12-02 to 2,626,945 measured plus 10%: waves 3 and 4 had already put the match at 2,619,937, and the fallback leg's own facet (EIP-170 split) adds one self-call per fallback leg"
+    },
+    "internal_match_two_loans": {
+      "gas": 1794000,
+      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; raised 2026-12-02 to 1,630,713 measured plus 10%: waves 3 and 4 had already put the match at 1,626,183, and the fallback leg's own facet (EIP-170 split) adds one self-call per fallback leg"
     },
     "loan_accept_erc20": {
       "gas": 3405000,

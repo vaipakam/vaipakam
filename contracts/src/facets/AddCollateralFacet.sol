@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
@@ -98,8 +99,9 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *      amount is zero, or collateral is illiquid.
      *      Open during a global pause (#668 / #935, owner decision D2): a
      *      borrower can always lower their risk, so this route carries no
-     *      `whenNotPaused`. Per-asset pause rules, the reentrancy guard and
-     *      the sanctions rule still apply.
+     *      `whenNotPaused`; for the same reason the per-asset pause does not
+     *      stop it either (#3887). The reentrancy guard and the sanctions rule
+     *      still apply.
      * @param loanId The ID of the active loan to top up.
      * @param amount The additional collateral amount (in the collateral asset's native decimals).
      */
@@ -141,11 +143,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             revert LibOfferShape.RentalCollateralNotAllowed();
         }
 
-        // Per-asset pause: topping up new collateral into a paused asset
-        // is a creation path (it increases diamond-held exposure).
-        // Blocking here still lets the borrower exit via repay / default
-        // paths which do NOT call requireAssetNotPaused.
-        LibFacet.requireAssetNotPaused(loan.collateralAsset);
+        // #3887 — NOT refused under the per-asset pause: a top-up adds
+        // backing to an open loan, which the pause leaves open beside every
+        // close-out (it refuses only steps that let backing leave or open
+        // debt, {LibFacet.requireLoanAssetsNotPaused}). Like the global
+        // pause (D2, above), it never stops a borrower from curing.
 
         // Only liquid collateral can be topped up (illiquid assets have $0 platform value)
         // Check the collateral asset's liquidity directly via oracle
@@ -329,7 +331,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         LibFallbackCustody.requireVaultHeld(loanId);
 
         delete s.fallbackSnapshot[loanId];
-        delete s.lenderClaims[loanId];
+        LibLenderSide.clearFinal(s, loanId);
         delete s.borrowerClaims[loanId];
         // #630 — drop any Role-B cash-exit opt-in: this fallback episode is over,
         // so a later, distinct fallback must be re-authorized by the then-owner.

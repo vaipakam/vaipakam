@@ -1,5 +1,7 @@
 # Backstop Liquidity Vault — v0 (treasury-seed) design (#399 / #401 phase v2.5)
 
+> **Retired (owner decision 2026-12-01, #4137).** The backstop, both roles, is removed in the refactor and is not switched on anywhere before it. This document is kept as the record of the design. See `AuditReadinessDesign.md` section 4.3 for the reason and for what covers each case.
+
 **Scope:** treasury-seeded **v0 only** — no external LPs, no slashing / first-loss
 accounting (that is v1/v3, deliberately deferred; it is the largest audit
 surface). ERC20-on-ERC20. Two roles in one cohesive design, shipped as **two

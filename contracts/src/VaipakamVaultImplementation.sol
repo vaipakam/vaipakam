@@ -27,6 +27,7 @@ import {ISwapAdapter} from "./interfaces/ISwapAdapter.sol";
 import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
+import {VaultLedger} from "./vault/VaultLedger.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -114,6 +115,10 @@ contract VaipakamVaultImplementation is
     address public immutable PRICE_GUARD;
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
+    /// @notice #3379 B3 — the balance-record code this vault delegatecalls
+    ///         (`VaultLedger`). Created with the vault code itself, so the
+    ///         two can never be paired wrongly and no deploy can omit it.
+    address public immutable LEDGER;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -156,6 +161,31 @@ contract VaipakamVaultImplementation is
     ///         raising it is a code change measured against the close path's
     ///         gas, never a setting.
     uint256 public constant MAX_CONCURRENT_RENTALS_1155 = 64;
+
+    /// @notice The most gas each call this vault makes to a rented item's
+    ///         collection may use (the ERC-4907 probe and `setUser`).
+    /// @dev    A collection is outside code the item's lender chose. Capped,
+    ///         a call that burns its gas leaves the rest of the caller's
+    ///         step enough to finish. 150k covers a `setUser` that writes
+    ///         its slot and emits its event with room for a hook.
+    uint256 public constant COLLECTION_CALL_GAS = 150_000;
+
+    /// @notice A rental ended in this vault's record, but the collection
+    ///         refused, or ran out of gas on, the copy of that clearing on
+    ///         its own user role. The collection's copy ends by itself at the
+    ///         expiry set when the rental began; this vault's record (and the
+    ///         Diamond's event) is the authority either way.
+    event RenterForwardFailed(address indexed nftContract, uint256 indexed tokenId);
+
+    /// @dev A rental could not begin because the collection refused, or ran
+    ///      out of gas on, the user role this vault set on it. An opening
+    ///      fails closed.
+    error RenterForwardRefused(address nftContract, uint256 tokenId);
+
+    /// @dev Too little gas was left to give the collection its full
+    ///      {COLLECTION_CALL_GAS}. Refused so that a caller cannot starve the
+    ///      call and make a clearing's copy fail on purpose.
+    error CollectionCallGasShort();
 
     /// @dev RETIRED by #3431 (Stage B1): no longer written or read; the
     ///      slot is kept so the layout stays append-only. Order hashes now
@@ -253,6 +283,7 @@ contract VaipakamVaultImplementation is
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
+        LEDGER = address(new VaultLedger());
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -662,6 +693,7 @@ contract VaipakamVaultImplementation is
         if (_swapping) revert SwapOutcomeRefused();
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
+        _requireOwnFree(o);
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(o.asset).safeTransfer(o.to, o.amount);
         } else if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {
@@ -825,7 +857,8 @@ contract VaipakamVaultImplementation is
         }
         if (
             c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
-                || c == VaultOutflowTypes.OutflowClass.Consolidation
+                || c == VaultOutflowTypes.OutflowClass.Consolidation || c == VaultOutflowTypes.OutflowClass.OfferHolder
+                || c == VaultOutflowTypes.OutflowClass.AdvanceToHolder
         ) {
             return _isHolderVault(o.to, o.positionToken);
         }
@@ -847,6 +880,7 @@ contract VaipakamVaultImplementation is
             c == VaultOutflowTypes.OutflowClass.ClaimCustody || c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower
                 || c == VaultOutflowTypes.OutflowClass.MatchedCounterparty
                 || c == VaultOutflowTypes.OutflowClass.IntegratorShare
+                || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment
         ) {
             return _isGenuineVault(o.to);
         }
@@ -921,9 +955,47 @@ contract VaipakamVaultImplementation is
      *         from the key, or the key's signature), and it writes only this
      *         vault's protected record and, on a replacement, its owner.
      */
-    function protect(bytes calldata data) external returns (bytes memory result) {
+    function protect(bytes calldata data) external returns (bytes memory) {
         address code = PROTECTION;
         if (code == address(0)) revert ProtectionUnset();
+        return _delegate(code, data);
+    }
+
+    /**
+     * @notice #3379 B3 — run one write to this vault's balance record: this
+     *         vault delegatecalls its fixed `VaultLedger` code with `data`.
+     *         The ledger code authorizes every write itself.
+     */
+    function ledger(bytes calldata data) external returns (bytes memory) {
+        return _delegate(LEDGER, data);
+    }
+
+    /// @dev #3379 B3 — an outflow to the owner (its wallet, an allowlisted
+    ///      address or its recovery address) takes only what this vault's own
+    ///      balance record shows as free. The rule is `VaultLedger.requireOwnerFree`,
+    ///      run here by delegatecall. The Diamond's own check is the tighter
+    ///      one (it also keeps queued payouts back); this one holds when the
+    ///      Diamond's does not.
+    function _requireOwnFree(VaultOutflowTypes.Outflow calldata o) private {
+        VaultOutflowTypes.OutflowClass c = o.class_;
+        if (
+            c != VaultOutflowTypes.OutflowClass.Owner && c != VaultOutflowTypes.OutflowClass.OwnerAllowlisted
+                && c != VaultOutflowTypes.OutflowClass.Recovery
+        ) return;
+        (bool ok, bytes memory ret) = LEDGER.delegatecall(
+            abi.encodeCall(
+                VaultLedger.requireOwnerFree,
+                (o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId, o.amount)
+            )
+        );
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
+    }
+
+    function _delegate(address code, bytes calldata data) private returns (bytes memory result) {
         bool ok;
         (ok, result) = code.delegatecall(data);
         if (!ok) {
@@ -1231,7 +1303,11 @@ contract VaipakamVaultImplementation is
      * @notice Sets the temporary user (renter) of a rented ERC-721.
      * @dev Single-slot: replaces the token's one row, or clears it when
      *      `user` is zero. Forwards to IERC4907.setUser when the NFT
-     *      supports it. ERC-1155 rentals use {setRental1155} instead, whose
+     *      supports it, each collection call capped at
+     *      {COLLECTION_CALL_GAS}: a refused forward reverts an opening
+     *      ({RenterForwardRefused}) and only logs a clearing
+     *      ({RenterForwardFailed}), so a collection can never hold a close-out.
+     *      ERC-1155 rentals use {setRental1155} instead, whose
      *      rows are per rental (#902): this function wipes every row for the
      *      token, which is correct only for a token that can be rented once
      *      at a time.
@@ -1254,17 +1330,36 @@ contract VaipakamVaultImplementation is
                 RentalEntry({user: user, expires: expires, quantity: 1, rentalId: 0})
             );
         }
-        bool forwards;
-        try IERC165(nftContract).supportsInterface(type(IERC4907).interfaceId)
-            returns (bool ok)
-        {
-            forwards = ok;
-        } catch {
-            forwards = false;
-        }
-        if (forwards) {
-            IERC4907(nftContract).setUser(tokenId, user, expires);
-        }
+        if (!_supports4907(nftContract)) return;
+        _requireCollectionGas();
+        (bool ok, ) = nftContract.call{gas: COLLECTION_CALL_GAS}(
+            abi.encodeCall(IERC4907.setUser, (tokenId, user, expires))
+        );
+        if (ok) return;
+        // An opening fails closed. A clearing never does: the record above
+        // has already ended the rental, so a collection that refuses the
+        // copy (or burns its gas) cannot hold a repayment, an early close, a
+        // handover or a default. Its copy lapses at the expiry set at the
+        // start.
+        if (user != address(0)) revert RenterForwardRefused(nftContract, tokenId);
+        emit RenterForwardFailed(nftContract, tokenId);
+    }
+
+    /// @dev Whether `nftContract` says it carries the ERC-4907 user role.
+    ///      A capped static call: a revert, a short or malformed answer, or a
+    ///      call that runs out of its gas all read as "no".
+    function _supports4907(address nftContract) private view returns (bool) {
+        _requireCollectionGas();
+        (bool ok, bytes memory ret) = nftContract.staticcall{gas: COLLECTION_CALL_GAS}(
+            abi.encodeCall(IERC165.supportsInterface, (type(IERC4907).interfaceId))
+        );
+        return ok && ret.length >= 32 && abi.decode(ret, (uint256)) == 1;
+    }
+
+    /// @dev Refuse unless a collection call can get its whole cap (the
+    ///      63/64 rule, plus the call's own overhead).
+    function _requireCollectionGas() private view {
+        if (gasleft() < (COLLECTION_CALL_GAS * 64) / 63 + 10_000) revert CollectionCallGasShort();
     }
 
     /**

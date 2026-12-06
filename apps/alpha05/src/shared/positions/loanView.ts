@@ -334,7 +334,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     live ? answerOrNull(read<bigint>(RISK, 'calculateLTV', [loanId])) : null,
     answerOrNull(read<CollateralLien>(METRICS, 'getLoanCollateralLien', [loanId])),
     answerOrNull(read<boolean>(METRICS, 'isSaleVehicleLoan', [loanId])),
-    live ? answerOrNull(read<readonly [boolean, bigint, bigint]>(CONFIG, 'getInternalMatchConfigBundle')) : null,
+    live ? answerOrNull(read<readonly [boolean, bigint, bigint, boolean]>(CONFIG, 'getInternalMatchConfigBundle')) : null,
     live ? answerOrNull(readCall<number>(() => positionRouteCallFor(diamond, loan.borrowerTokenId)).then(Number)) : null,
     live ? answerOrNull(read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId])) : null,
     liveErc20 ? answerOrNull(read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset])) : null,

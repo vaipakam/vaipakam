@@ -239,25 +239,30 @@ contract ClaimViewFacet {
     ///         what the lender side was paid for it, as the protocol recorded
     ///         them step by step. Reported only while the loan STANDS
     ///         `InternalMatched`.
-    /// @dev    A match can clear a loan in several steps; each step adds the
-    ///         debt it discharged on the {getOwedAtDefault} basis (principal
-    ///         moved, the accrued interest on it now never charged, and the
-    ///         late fee on it). `principal + interest + lateFee` is GROSS debt.
-    ///         `lenderProceeds` is the moved principal less the matcher
-    ///         incentive; interest and late fee are never charged on this path.
+    /// @dev    A match can clear a loan in several steps; each step pays the
+    ///         lender interest first, then the late fee, then principal, and
+    ///         adds what it charged (#3819). `principal + interest + lateFee`
+    ///         is the debt the steps cleared. `lenderProceeds` is what the
+    ///         lender side received for it (the treasury's ordinary share of
+    ///         interest and late fee aside); `matcherFee` was paid on top, out
+    ///         of the other loan's collateral. `principalUnpaid` is the
+    ///         principal a close that left the loan with no collateral wrote
+    ///         off; zero on a full match.
     ///         `incomplete` with no figures: the loan was matched while in the
     ///         fallback, or the lender had already been paid in part when the
-    ///         first recorded step ran (a step before this record existed, or a
-    ///         preclose / offset), so no whole figure exists. Neither set
-    ///         (`recordedAt == 0`, `incomplete == false`): no record — the loan
-    ///         is not standing `InternalMatched`, it was closed in one step
-    ///         before this record existed, or it is an NFT rental.
-    /// @return principal      Principal internal matching cleared.
-    /// @return interest       Accrued interest on it, never charged.
-    /// @return lateFee        Late fee on it, never charged.
-    /// @return lenderProceeds What the matches paid the lender side.
-    /// @return recordedAt     Timestamp of the closing step; 0 when not reported.
-    /// @return incomplete     True when a record exists but is not whole.
+    ///         first recorded step ran (a preclose or offset), so no whole
+    ///         figure exists. Neither set (`recordedAt == 0`,
+    ///         `incomplete == false`): no record — the loan is not standing
+    ///         `InternalMatched`, or it is an NFT rental.
+    /// @return principal       Principal the matches cleared.
+    /// @return interest        Interest the matches charged.
+    /// @return lateFee         Late fee the matches charged.
+    /// @return lenderProceeds  What the matches paid the lender side.
+    /// @return recordedAt      Timestamp of the closing step; 0 when not reported.
+    /// @return incomplete      True when a record exists but is not whole.
+    /// @return matcherFee      The matchers' fees, paid on top.
+    /// @return principalUnpaid Principal left unpaid by a close with no
+    ///                         collateral left; zero on a full match.
     function getOwedAtInternalMatch(uint256 loanId)
         external
         view
@@ -267,18 +272,22 @@ contract ClaimViewFacet {
             uint256 lateFee,
             uint256 lenderProceeds,
             uint64 recordedAt,
-            bool incomplete
+            bool incomplete,
+            uint256 matcherFee,
+            uint256 principalUnpaid
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // The record is never cleared; it is meaningful only while the loan
         // still stands internally matched (see {LibOwedAtInternalMatch}).
         if (s.loans[loanId].status != LibVaipakam.LoanStatus.InternalMatched) {
-            return (0, 0, 0, 0, 0, false);
+            return (0, 0, 0, 0, 0, false, 0, 0);
         }
         LibVaipakam.OwedAtInternalMatch storage o = s.owedAtInternalMatch[loanId];
-        if (o.incomplete) return (0, 0, 0, 0, 0, true);
-        if (o.recordedAt == 0) return (0, 0, 0, 0, 0, false);
-        return (o.principal, o.interest, o.lateFee, o.lenderProceeds, o.recordedAt, false);
+        if (o.incomplete) return (0, 0, 0, 0, 0, true, 0, 0);
+        if (o.recordedAt == 0) return (0, 0, 0, 0, 0, false, 0, 0);
+        return (
+            o.principal, o.interest, o.lateFee, o.lenderProceeds, o.recordedAt, false, o.matcherFee, o.principalUnpaid
+        );
     }
 }

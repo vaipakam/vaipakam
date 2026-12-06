@@ -26,7 +26,7 @@ describe('expectedCapsCall mirrors capsArgs', () => {
   it('bounds the borrower from above and leaves the floor open', () => {
     expect(expectedCapsCall({ side: 'borrower', loanId: 1, rateBps: 1200, latestEnd: 99 })).toEqual({
       functionName: 'setAutoExtendBorrowerCaps',
-      args: { loanId: 1n, enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n },
+      args: { borrowingId: 0n, loanId: 1n, enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n },
     });
   });
   it('bounds the lender from below and leaves the ceiling at the protocol maximum', () => {
@@ -62,6 +62,7 @@ describe('the ordered plan', () => {
       diamond: DIAMOND,
       asset: WETH,
       loanId: 1,
+      borrowingId: () => 7n,
       amount: AMOUNT,
       chainId: 84532,
       borrowerCaps: { rateBps: 1200, latestEnd: 99 },
@@ -71,6 +72,7 @@ describe('the ordered plan', () => {
   const reserveSteps = () => steps().filter((s) => !s.id.endsWith('-caps'));
   const caps = (who, fn, rate, end) =>
     tx(who, DIAMOND, fn, {
+      ...(fn.includes('Borrower') ? { borrowingId: 0n } : {}),
       loanId: 1n,
       enabled: true,
       minRateBps: fn.includes('Borrower') ? 0 : rate,
@@ -86,11 +88,11 @@ describe('the ordered plan', () => {
     expect(plan.offer('lender', 'tx', caps(L, 'setAutoExtendLenderCaps', 800, 88n)).ok).toBe(true);
     plan.arm('borrower');
     expect(plan.offer('borrower', 'tx', tx(B, WETH, 'approve', { spender: DIAMOND, amount: AMOUNT })).ok).toBe(true);
-    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundLoanReserve', { loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
-    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'withdrawLoanReserve', { account: B, loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 0n, loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 7n, kind: 0, amount: AMOUNT })).ok).toBe(true);
     // The second deposit with no approval (an allowance already covering it).
-    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundLoanReserve', { loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
-    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'withdrawLoanReserve', { account: B, loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 0n, loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(true);
+    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 7n, kind: 0, amount: AMOUNT })).ok).toBe(true);
     expect(plan.complete()).toBe(true);
     expect(plan.steps().filter((s) => s.status === 'skipped').map((s) => s.id)).toEqual(['b-approve-reset', 'b-approve-reset-2', 'b-approve-set-2']);
   });
@@ -110,21 +112,38 @@ describe('the ordered plan', () => {
     expect(over.offer('borrower', 'tx', tx(B, WETH, 'approve', { spender: DIAMOND, amount: AMOUNT + 1n })).ok).toBe(false);
     const other = createWritePlan(reserveSteps());
     other.arm('borrower');
-    expect(other.offer('borrower', 'tx', tx(B, DIAMOND, 'fundLoanReserve', { loanId: 1n, kind: 0, amount: AMOUNT * 2n })).ok).toBe(false);
+    expect(other.offer('borrower', 'tx', tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 0n, loanId: 1n, kind: 0, amount: AMOUNT * 2n })).ok).toBe(false);
   });
 
   it('refuses a withdrawal for another account or of a different amount', () => {
     const w = steps().find((s) => s.id === 'b-withdraw');
-    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawLoanReserve', { account: L, loanId: 1n, kind: 0, amount: AMOUNT }))).not.toEqual([]);
-    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawLoanReserve', { account: B, loanId: 1n, kind: 0, amount: 1n }))).not.toEqual([]);
-    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawLoanReserve', { account: B, loanId: 1n, kind: 0, amount: AMOUNT }))).toEqual([]);
+    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: L, borrowingId: 7n, kind: 0, amount: AMOUNT }))).not.toEqual([]);
+    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 7n, kind: 0, amount: 1n }))).not.toEqual([]);
+    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 7n, kind: 0, amount: AMOUNT }))).toEqual([]);
+    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 8n, kind: 0, amount: AMOUNT }))).not.toEqual([]);
+  });
+
+  it('refuses every withdrawal while the borrowing is not yet known', () => {
+    const w = autoExtendPlanSteps({
+      borrower: B,
+      lender: L,
+      diamond: DIAMOND,
+      asset: WETH,
+      loanId: 1,
+      borrowingId: () => null,
+      amount: AMOUNT,
+      chainId: 84532,
+      borrowerCaps: { rateBps: 1200, latestEnd: 99 },
+      lenderCaps: { rateBps: 800, latestEnd: 88 },
+    }).find((s) => s.id === 'b-withdraw');
+    expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 0n, kind: 0, amount: AMOUNT }))).not.toEqual([]);
   });
 
   it('refuses a reset that is not followed by its set', () => {
     const plan = createWritePlan(reserveSteps());
     plan.arm('borrower');
     expect(plan.offer('borrower', 'tx', tx(B, WETH, 'approve', { spender: DIAMOND, amount: 0n })).ok).toBe(true);
-    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundLoanReserve', { loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(false);
+    expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 0n, loanId: 1n, kind: 0, amount: AMOUNT })).ok).toBe(false);
   });
 });
 
@@ -178,15 +197,17 @@ describe('reserveFigureMismatches', () => {
 });
 
 describe('fundedRowFor', () => {
-  const row = { kind: 'LoanReserveFunded', loanId: 1, txHash: '0xAB', actor: B.toLowerCase() };
-  it('finds the deposit by kind, loan, transaction and depositor', () => {
-    expect(fundedRowFor([row], { loanId: 1, txHash: '0xab', holder: B })).toBe(row);
+  const row = { kind: 'BorrowingReserveFunded', loanId: null, args: { borrowingId: '7' }, txHash: '0xAB', actor: B.toLowerCase() };
+  it('finds the deposit by kind, borrowing, transaction and depositor', () => {
+    expect(fundedRowFor([row], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(row);
+    const asText = { ...row, args: JSON.stringify({ borrowingId: '7' }) };
+    expect(fundedRowFor([asText], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(asText);
   });
-  it('ignores another loan, transaction, depositor or kind', () => {
-    expect(fundedRowFor([{ ...row, loanId: 2 }], { loanId: 1, txHash: '0xab', holder: B })).toBe(null);
-    expect(fundedRowFor([{ ...row, txHash: '0xcd' }], { loanId: 1, txHash: '0xab', holder: B })).toBe(null);
-    expect(fundedRowFor([{ ...row, actor: L }], { loanId: 1, txHash: '0xab', holder: B })).toBe(null);
-    expect(fundedRowFor([{ ...row, kind: 'LoanReserveWithdrawn' }], { loanId: 1, txHash: '0xab', holder: B })).toBe(null);
-    expect(fundedRowFor(null, { loanId: 1, txHash: '0xab', holder: B })).toBe(null);
+  it('ignores another borrowing, transaction, depositor or kind', () => {
+    expect(fundedRowFor([{ ...row, args: { borrowingId: '8' } }], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(null);
+    expect(fundedRowFor([{ ...row, txHash: '0xcd' }], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(null);
+    expect(fundedRowFor([{ ...row, actor: L }], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(null);
+    expect(fundedRowFor([{ ...row, kind: 'BorrowingReserveWithdrawn' }], { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(null);
+    expect(fundedRowFor(null, { borrowingId: 7n, txHash: '0xab', holder: B })).toBe(null);
   });
 });

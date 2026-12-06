@@ -8,13 +8,21 @@
  * flow opened. A moved flow can never complete; it stays on chain until it is
  * cancelled.
  *
- * The chain has no view yet that says whether a flow's position moved since
- * it opened (#3323), so the app reads the indexer's verdict, which it derives
- * from the position-NFT transfers it scans. THREE answers, and an unknown is
- * never rounded to either: `'yes'` (moved: the flow can never complete),
- * `'no'` (no move since it opened), `'unknown'` (the indexer did not answer,
- * is an older build, or cannot tell). A surface states `'unknown'` where it
- * matters rather than presenting the flow as certainly live.
+ * #4245 — the CHAIN answers first. For a flow that is a position route (the
+ * lender's sale listing, the borrower's offset, collateral listing and swap
+ * order) the Diamond serves its own rule, `isPositionRouteDead`, the one its
+ * permissionless teardowns apply (#3323 / #3336), so a surface that has
+ * established the route is open asks it ({@link chainRouteVerdict}). The
+ * indexer's verdict, derived from the position-NFT transfers it scans, is the
+ * fallback when that read fails (a node hiccup, or a Diamond that does not
+ * serve the read yet). The indexer's verdict is the only source for the
+ * lists, which do not read the chain per row; a single-position screen never
+ * states it as fact (#4245 design ruling): when the chain read fails there,
+ * the answer is `'unknown'`. THREE answers, and an unknown is never rounded to
+ * either: `'yes'` (moved: the flow can never complete), `'no'` (no move since
+ * it opened), `'unknown'` (neither source could tell). A surface states
+ * `'unknown'` where it matters rather than presenting the flow as certainly
+ * live.
  */
 import {
   fetchLoanFlows,
@@ -69,4 +77,50 @@ export function boundOfferMoved(
     return { moved: 'yes', offerId: null };
   }
   return { moved: 'unknown', offerId: null };
+}
+
+/**
+ * #4245 — the chain's verdict on a route the caller has ESTABLISHED is open
+ * on the token (the read answers `true` for a token with no route, so it
+ * says nothing on its own about whether a route exists). A single-position
+ * screen states a route's fate only from this read: when it fails the answer
+ * is `'unknown'`, never the indexer's verdict stated as fact (design ruling).
+ * Never throws.
+ */
+export async function chainRouteVerdict(read: () => Promise<boolean>): Promise<FlowMoved> {
+  try {
+    return (await read()) ? 'yes' : 'no';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** The fields of an indexed offer row {@link listRowMoved} reads. */
+export interface ListRowFlowFields {
+  positionFlow?: { movedSinceOpened: boolean | null } | null;
+  isSaleVehicle?: boolean;
+  isOffsetVehicle?: boolean;
+  refinanceTargetLoanId?: number | null;
+}
+
+/**
+ * #4245 — a list row's verdict: the indexer's, with `'unknown'` for a row it
+ * cannot place. `null` only for a row KNOWN to be bound to no position.
+ *
+ * - `positionFlow: null` — bound to no position: `null`.
+ * - `positionFlow` present — its three-valued verdict (`null` inside reads
+ *   unknown).
+ * - `positionFlow` absent (an older worker, which defines the absence as
+ *   UNKNOWN) — the row is placed from the older markers: `null` only when
+ *   they show it is no refinance request (`refinanceTargetLoanId === 0`) and
+ *   neither a sale nor an offset vehicle; otherwise `'unknown'`, so an
+ *   omitted field never reads as certainly takeable.
+ */
+export function listRowMoved(row: ListRowFlowFields): FlowMoved | null {
+  const flow = row.positionFlow;
+  if (flow === null) return null;
+  if (flow !== undefined) return flowMovedOf(flow.movedSinceOpened);
+  const knownUnbound =
+    row.refinanceTargetLoanId === 0 && row.isSaleVehicle !== true && row.isOffsetVehicle !== true;
+  return knownUnbound ? null : 'unknown';
 }

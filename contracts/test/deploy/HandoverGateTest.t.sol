@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {LibTestVaultEndpoints} from "../helpers/LibTestVaultEndpoints.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 import {VaultBeacon} from "../../src/VaultBeacon.sol";
 import {ProtocolRegistry} from "../../src/governance/ProtocolRegistry.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
@@ -19,6 +20,8 @@ import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
 import {DiamondCutFacet} from "../../src/facets/DiamondCutFacet.sol";
 import {OwnershipFacet} from "../../src/facets/OwnershipFacet.sol";
 import {AccessControlFacet} from "../../src/facets/AccessControlFacet.sol";
+import {DiamondLoupeFacet} from "../../src/facets/DiamondLoupeFacet.sol";
+import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
 import {VPFIToken} from "../../src/token/VPFIToken.sol";
@@ -37,6 +40,8 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
 import {ZeroExAggregatorAdapter} from "../../src/adapters/ZeroExAggregatorAdapter.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
+import {CollateralListingExecutor} from "../../src/seaport/CollateralListingExecutor.sol";
+import {SanctionsList} from "../../src/compliance/SanctionsList.sol";
 
 /// @dev Exposes the real handover body with an in-memory config, so the test
 ///      runs exactly what `--phase handover` runs without touching the
@@ -80,6 +85,8 @@ contract HandoverGateTest is Test {
     address internal watcherBot = makeAddr("watcherBot");
     address internal billerBot = makeAddr("billerBot");
     address internal stranger = makeAddr("stranger");
+    address internal sanctionsAdder = makeAddr("sanctionsAdder");
+    address internal delistingTimelock = makeAddr("delistingTimelock");
 
     VaipakamDiamond internal diamond;
     VaipakamTimelock internal timelock;
@@ -101,6 +108,10 @@ contract HandoverGateTest is Test {
     /// @dev #3272 — the protocol registry, deployed as DeployDiamond leaves it.
     ProtocolRegistry internal protocolRegistry;
     PriceGuard internal priceGuard;
+    /// @dev Deploy step 4 — the collateral listing executor, required on
+    ///      every chain, and (when a scenario asks) the sanctions list.
+    CollateralListingExecutor internal listingExecutor;
+    SanctionsList internal sanctionsList;
 
     HandoverGate internal gate;
 
@@ -116,6 +127,15 @@ contract HandoverGateTest is Test {
         bool skipCctAccept; // the Timelock never accepts the CCT administrator
         bool noWatcher; // WATCHER_ADDRESS = 0: role deliberately left unheld
         bool adapterOnDeployer; // the swap adapter was deployed owned by the deployer key (#2743)
+        bool noListingExecutor; // deploy step 4: the artifact records no listing executor
+        bool executorElsewhere; // deploy step 4: the Diamond trusts a different executor
+        bool withSanctionsList; // deploy step 4: the chain records a sanctions list
+        bool adminKeepsAdder; // deploy step 4: the admin is still a sanctions adder (handover skipped the list)
+        bool noAutomatedAdder; // security review: the automated adder never received the role
+        bool delisterNotRemover; // security review: the delisting timelock never received the remover role
+        bool executorOtherSeaport; // security review: the executor serves a Seaport the vault code does not
+        bool strayConduit; // security review: the executor's owner approved a second conduit
+        bool strayConduitRevoked; // ... and revoked it afterwards
     }
 
     function setUp() public {
@@ -158,6 +178,168 @@ contract HandoverGateTest is Test {
         (string[] memory failures, string[] memory notChecked) = _evaluate(_build(_none()));
         _assertNoFailures(failures);
         assertEq(notChecked.length, 0, "nothing should be left notChecked");
+    }
+
+    // ─── Deploy step 4: the listing executor and the sanctions list ───────
+
+    /// @notice A chain without a collateral listing executor fails the gate,
+    ///         on a testnet too.
+    function test_MissingListingExecutor_Fails() public {
+        Twist memory t;
+        t.noListingExecutor = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "collateralListingExecutor is missing from addresses.json");
+    }
+
+    /// @notice The Diamond must trust the executor the artifact records.
+    function test_DiamondTrustsAnotherExecutor_Fails() public {
+        Twist memory t;
+        t.executorElsewhere = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "collateralListingExecutor: the Diamond trusts");
+    }
+
+    /// @notice The executor's ownership is handed to the Timelock like every
+    ///         other target (two-step, accepted).
+    function test_ListingExecutorOwnedByTheTimelock() public {
+        _build(_none());
+        assertEq(listingExecutor.owner(), address(timelock));
+        assertEq(listingExecutor.pendingOwner(), address(0));
+    }
+
+    /// @notice With a sanctions list, the handover makes the governance Safe
+    ///         its remover, takes the admin's roles away, and the Timelock
+    ///         owns it: the gate passes.
+    function test_SanctionsList_HandedOver_Passes() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertNoFailures(failures);
+        assertTrue(sanctionsList.isRemover(governanceSafe));
+        assertFalse(sanctionsList.isAdder(admin));
+        assertFalse(sanctionsList.isRemover(admin));
+        assertEq(sanctionsList.owner(), address(timelock));
+    }
+
+    /// @notice A list whose roles the handover never rotated fails.
+    function test_SanctionsList_AdminKeepsRoles_Fails() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        t.adminKeepsAdder = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "sanctionsList: the governance Safe is not its remover");
+        _assertContains(failures, "sanctionsList: ADMIN_ADDRESS still holds the adder role");
+        _assertContains(failures, "sanctionsList: ADMIN_ADDRESS still holds the remover role");
+    }
+
+    /// @notice Security review: an automated adder named but without the
+    ///         role would freeze new listings; the gate refuses it.
+    function test_SanctionsList_AdderWithoutRole_Fails() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        t.noAutomatedAdder = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "does not hold the adder role");
+    }
+
+    /// @notice Security review: a delisting timelock without the remover
+    ///         role could never execute a delisting; the gate refuses it.
+    function test_SanctionsList_DelisterWithoutRemover_Fails() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        t.delisterNotRemover = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "does not hold the remover role");
+    }
+
+    /// @notice No automated adder named: a production failure, reported as
+    ///         not checked on a testnet.
+    function test_SanctionsList_AdderUnset_FailsOnProduction() public {
+        Twist memory t;
+        t.withSanctionsList = true;
+        HandoverGate.Inputs memory inp = _build(t);
+        inp.sanctionsAdder = address(0);
+        (string[] memory failures, string[] memory notChecked) = _evaluate(inp);
+        _assertNoFailures(failures);
+        _assertContains(notChecked, "SANCTIONS_ADDER_ADDRESS is not set");
+        inp.production = true;
+        (failures,) = _evaluate(inp);
+        _assertContains(failures, "SANCTIONS_ADDER_ADDRESS is not set");
+    }
+
+    /// @notice Security review: the executor must serve the vault code's
+    ///         Seaport.
+    function test_ListingExecutor_OtherSeaport_Fails() public {
+        Twist memory t;
+        t.executorOtherSeaport = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "collateralListingExecutor: serves Seaport");
+    }
+
+    /// @notice Security review: a second conduit approved and never revoked
+    ///         fails; once revoked, the gate passes again.
+    function test_ListingExecutor_StrayConduit_FailsUntilRevoked() public {
+        Twist memory t;
+        t.strayConduit = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "and never revoked it");
+        t.strayConduitRevoked = true;
+        (failures,) = _evaluate(_build(t));
+        _assertNoFailures(failures);
+    }
+
+    /// @notice Security review: the conduit the vault code names must be
+    ///         allowed (the narrow stop shows up as a failure).
+    function test_ListingExecutor_VaultConduitRevoked_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        vm.prank(address(timelock));
+        listingExecutor.removeApprovedConduit(makeAddr("conduit"));
+        (string[] memory failures,) = _evaluate(inp);
+        _assertContains(failures, "does not allow the vault code's conduit");
+    }
+
+    /// @notice A production chain must record a sanctions list.
+    function test_SanctionsList_MissingOnProduction_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        inp.production = true;
+        (string[] memory failures,) = _evaluate(inp);
+        _assertContains(failures, "sanctionsList is missing from addresses.json");
+    }
+
+    /// @notice The timelock's 48-hour route reaches only the Diamond it was
+    ///         deployed for, and only calls that Diamond routes (#3828).
+    function test_RestartList_FitsOnlyItsDiamondAndItsRoutes() public {
+        _build(_none());
+        assertEq(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "");
+        // Another Diamond: the restart target no longer matches.
+        vm.startPrank(deployer);
+        VaipakamDiamond other = _deployMinDiamond();
+        vm.stopPrank();
+        assertTrue(_has(HandoverPlan.restartListProblem(address(timelock), address(other)), "is not the Diamond"));
+        // The Diamond stops routing a restart call.
+        bytes4[] memory gone = new bytes4[](1);
+        gone[0] = bytes4(keccak256("unpauseAsset(address)"));
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: address(0), action: IDiamondCut.FacetCutAction.Remove, functionSelectors: gone
+        });
+        address owner_ = IERC173(address(diamond)).owner();
+        vm.prank(owner_);
+        IDiamondCut(address(diamond)).diamondCut(cut, address(0), "");
+        assertTrue(
+            _has(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "does not route restart selector")
+        );
+        // A restart selector routed to other code than the pause facet.
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(AdminFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: gone
+        });
+        vm.prank(owner_);
+        IDiamondCut(address(diamond)).diamondCut(cut, address(0), "");
+        assertTrue(
+            _has(HandoverPlan.restartListProblem(address(timelock), address(diamond)), "is not routed to the pause facet")
+        );
     }
 
     /// @notice The case `hasRole` on known addresses cannot see: a third key
@@ -204,6 +386,20 @@ contract HandoverGateTest is Test {
         t.extraProposer = true;
         (string[] memory failures,) = _evaluate(_build(t));
         _assertMentions(failures, "PROPOSER_ROLE is held by", stranger);
+    }
+
+    /// @notice #3880 — the Pauser Safe is the independent canceller and may
+    ///         hold no proposer role: a canceller that also proposes could
+    ///         cancel the single-call removal of itself.
+    function test_PauserSafeThatIsTheProposer_Fails() public {
+        HandoverGate.Inputs memory inp = _build(_none());
+        inp.pauserSafe = inp.governanceSafe;
+        (string[] memory failures,) = _evaluate(inp);
+        bool named;
+        for (uint256 i; i < failures.length; ++i) {
+            if (_has(failures[i], "PAUSER_ADDRESS is the governance Safe")) named = true;
+        }
+        assertTrue(named, "the collapsed canceller is not named");
     }
 
     function test_UnacceptedOwnership_Fails() public {
@@ -410,13 +606,25 @@ contract HandoverGateTest is Test {
     function test_PlanListsRequiredSlotsOnAnEmptyArtifact() public {
         vm.chainId(421614); // a mirror
         HandoverPlan.Target[] memory m = HandoverPlan.read("{}");
-        assertEq(m.length, 12, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard");
+        assertEq(m.length, 14, "mirror: 4 shared + mirror token, reward receiver, return sender + feed registry + vault beacon + position NFT + protocol registry + price guard + rate reference + listing executor");
         for (uint256 i; i < m.length; ++i) {
             assertTrue(m[i].required && m[i].addr == address(0), "every listed slot is a required gap");
         }
         vm.chainId(84532); // canonical
         HandoverPlan.Target[] memory c = HandoverPlan.read("{}");
-        assertEq(c.length, 12, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, token");
+        assertEq(c.length, 14, "canonical: 4 shared + buyback receiver, return receiver, feed registry, vault beacon, position NFT, protocol registry, price guard, rate reference, listing executor, token");
+    }
+
+    /// @notice #3824 — a chain that declares the platform token and the rate
+    ///         reference not installed needs none of their slots: only the
+    ///         six governed contracts every chain carries are required
+    ///         (deploy step 4 added the collateral listing executor).
+    function test_PlanOmitsDeclaredNotInstalledSlots() public {
+        string memory declared = '{"notInstalled":["platform-token-and-transport","rate-reference"]}';
+        vm.chainId(421614); // a mirror
+        assertEq(HandoverPlan.read(declared).length, 6, "mirror: feed registry, vault beacon, position NFT, protocol registry, price guard, listing executor");
+        vm.chainId(84532); // canonical
+        assertEq(HandoverPlan.read(declared).length, 6, "canonical: the same six");
     }
 
     /// @notice #2880 — the handover rotates the feed registry's veto from the
@@ -518,7 +726,7 @@ contract HandoverGateTest is Test {
         (string[] memory failures,) = gate.evaluate(inp, _logs());
         _assertContains(failures, "VPFI CCT administrator NOT CHECKED");
         // Production also demands the 48h delay this test's Timelock lacks.
-        _assertContains(failures, "Timelock delay");
+        _assertContains(failures, "Timelock restart delay");
     }
 
     /// @notice The registry routes VPFI through a pool other than the
@@ -573,7 +781,7 @@ contract HandoverGateTest is Test {
         address[] memory executors = new address[](1); // open executor
         address[] memory cancellers = new address[](1);
         cancellers[0] = pauserSafe;
-        timelock = new VaipakamTimelock(DELAY, proposers, executors, cancellers);
+        timelock = new VaipakamTimelock(DELAY, DELAY, address(diamond), proposers, executors, cancellers, cancellers);
 
         messenger = CrossChainGuardianHarness(
             address(
@@ -609,9 +817,45 @@ contract HandoverGateTest is Test {
                 new PriceGuardState.Change[](0)
             )
         );
-        vaultBeacon = new VaultBeacon(
-            admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none()))
-        );
+        VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultEndpoints.none();
+        e.seaport = makeAddr("seaport");
+        e.conduit = makeAddr("conduit");
+        vaultBeacon = new VaultBeacon(admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), e)));
+        vm.mockCall(address(diamond), abi.encodeWithSignature("getVaultBeacon()"), abi.encode(address(vaultBeacon)));
+        if (!t.noListingExecutor) {
+            listingExecutor = CollateralListingExecutor(
+                address(
+                    new ERC1967Proxy(
+                        ArtifactDeploy.deploy(type(CollateralListingExecutor).name),
+                        abi.encodeCall(
+                            CollateralListingExecutor.initialize,
+                            (
+                                t.executorOtherSeaport ? makeAddr("otherSeaport") : makeAddr("seaport"),
+                                address(diamond),
+                                admin,
+                                makeAddr("conduit")
+                            )
+                        )
+                    )
+                )
+            );
+            // The minimal Diamond carries no PrepayListingFacet; answer its
+            // getter as the deploy leaves it.
+            vm.mockCall(
+                address(diamond),
+                abi.encodeWithSignature("getCollateralListingExecutor()"),
+                abi.encode(t.executorElsewhere ? stranger : address(listingExecutor))
+            );
+        }
+        if (t.withSanctionsList) {
+            sanctionsList = new SanctionsList(admin, address(0));
+            vm.startPrank(admin);
+            sanctionsList.setAdder(admin, true);
+            sanctionsList.setRemover(admin, true);
+            if (!t.noAutomatedAdder) sanctionsList.setAdder(sanctionsAdder, true);
+            if (!t.delisterNotRemover) sanctionsList.setRemover(delistingTimelock, true);
+            vm.stopPrank();
+        }
         cctRegistry = new TokenAdminRegistryStub();
         cctRegistry.seed(address(vpfiToken), admin);
         cctRegistry.setPool(address(vpfiToken), address(tokenPool));
@@ -639,6 +883,7 @@ contract HandoverGateTest is Test {
         c.targets = _targets();
         c.vpfiToken = address(vpfiToken);
         c.cctRegistry = address(cctRegistry);
+        if (t.withSanctionsList && !t.adminKeepsAdder) c.sanctionsList = address(sanctionsList);
         new HandoverProbe().exec(c);
 
         // The Safe-scheduled acceptances.
@@ -650,6 +895,16 @@ contract HandoverGateTest is Test {
         _accept(address(vaultBeacon), abi.encodeWithSignature("acceptOwnership()"));
         _accept(address(protocolRegistry), abi.encodeWithSignature("acceptOwnership()"));
         _accept(address(priceGuard), abi.encodeWithSignature("acceptOwnership()"));
+        if (!t.noListingExecutor) _accept(address(listingExecutor), abi.encodeWithSignature("acceptOwnership()"));
+        if (t.strayConduit) {
+            vm.prank(address(timelock));
+            listingExecutor.addApprovedConduit(stranger);
+            if (t.strayConduitRevoked) {
+                vm.prank(address(timelock));
+                listingExecutor.removeApprovedConduit(stranger);
+            }
+        }
+        if (t.withSanctionsList) _accept(address(sanctionsList), abi.encodeWithSignature("acceptOwnership()"));
         if (!t.adapterOnDeployer) _accept(address(swapAdapter), abi.encodeWithSignature("acceptOwnership()"));
         if (!t.skipCctAccept) {
             _accept(address(cctRegistry), abi.encodeWithSignature("acceptAdminRole(address)", address(vpfiToken)));
@@ -668,10 +923,27 @@ contract HandoverGateTest is Test {
         inp.rateGovernor = address(rateGovernor);
         inp.cctRegistry = address(cctRegistry);
         inp.production = false;
+        inp.listingExecutor = t.noListingExecutor ? address(0) : address(listingExecutor);
+        inp.sanctionsList = t.withSanctionsList ? address(sanctionsList) : address(0);
+        inp.sanctionsAdder = t.withSanctionsList ? sanctionsAdder : address(0);
+        inp.sanctionsDelistingTimelock = t.withSanctionsList ? delistingTimelock : address(0);
     }
 
     function _targets() internal view returns (HandoverPlan.Target[] memory t) {
-        t = new HandoverPlan.Target[](9);
+        uint256 n = 9 + (address(listingExecutor) != address(0) ? 1 : 0) + (address(sanctionsList) != address(0) ? 1 : 0);
+        t = new HandoverPlan.Target[](n);
+        uint256 k = 9;
+        if (address(listingExecutor) != address(0)) {
+            t[k++] = HandoverPlan.Target(
+                "collateralListingExecutor", address(listingExecutor), HandoverPlan.OwnableKind.OpenZeppelin, true, false
+            );
+        }
+        if (address(sanctionsList) != address(0)) {
+            // As `HandoverPlan.targets` finds it in the artifact.
+            t[k++] = HandoverPlan.Target(
+                ".sanctionsList", address(sanctionsList), HandoverPlan.OwnableKind.OpenZeppelin, false, false
+            );
+        }
         t[0] = HandoverPlan.Target("ccipMessenger", address(messenger), HandoverPlan.OwnableKind.OpenZeppelin, true, true);
         t[1] = HandoverPlan.Target("vpfiTokenPool", address(tokenPool), HandoverPlan.OwnableKind.Chainlink, true, false);
         t[2] = HandoverPlan.Target(
@@ -725,7 +997,7 @@ contract HandoverGateTest is Test {
         DiamondCutFacet cutFacet = DiamondCutFacet(ArtifactDeploy.deploy(type(DiamondCutFacet).name));
         d = new VaipakamDiamond(deployer, address(cutFacet));
         HelperTest h = new HelperTest();
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](4);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OwnershipFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -735,6 +1007,24 @@ contract HandoverGateTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(AccessControlFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: h.getAccessControlFacetSelectors()
+        });
+        // The loupe, and the restart calls the timelock's 48-hour route may
+        // reach: the handover refuses a timelock whose restart list names a
+        // call the Diamond does not route (#3828).
+        cuts[2] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(DiamondLoupeFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: h.getDiamondLoupeFacetSelectors()
+        });
+        bytes4[] memory restart = new bytes4[](4);
+        restart[0] = AdminFacet.unpause.selector;
+        restart[1] = AdminFacet.unpauseAsset.selector;
+        restart[2] = AdminFacet.unpauseIfPauseEpoch.selector;
+        restart[3] = AdminFacet.pause.selector;
+        cuts[3] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(AdminFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: restart
         });
         IDiamondCut(address(d)).diamondCut(cuts, address(0), "");
     }

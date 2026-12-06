@@ -37,7 +37,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-016 | N | New. Raised by threat PRC-T02; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | ff4057df58c6d1d0 |
 | PRC-018 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 13:30 UTC. | 6e28c57f0d5ee446 |
 | PRC-020 | K | LS: a loan keeps the price settings it was opened under. UD section 5: "A read that has no loan .. reads the old guard at its newest version", and a loan opened since a replacement is read at its own. | faa6899afa9b312a |
-| PRC-021 | K | PG "How the Diamond reads it": "A missing or mismatched guard is a deploy defect, never 'no price': reading it as unavailable would hand a lender the whole collateral on a price nobody looked up". UD section 2: "Every ordinary price read refuses a guard in another unit, and that stays so". UD, the guard's floor: the guard refuses a read at a version below its floor. | e8d685f809ef95e1 |
+| PRC-021 | K | PG "How the Diamond reads it": "A missing or mismatched guard is a deploy defect, never 'no price': reading it as unavailable would hand a lender the whole collateral on a price nobody looked up". UD section 2: "Every ordinary price read refuses a guard in another unit, and that stays so". UD, the guard's floor: the guard refuses a read at a version below its floor. | d78d087c960c7571 |
 | PRC-022 | C | UD section 2, "Reading a guard that is not the platform's". Changed with the owner's approval of 2026-11-22, 13:30 UTC. | de535ca559732bea |
 | PRC-030 | N | New. Raised by threat PRC-T15; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | f82c2c8574ba3067 |
 | PRC-031 | N | New. Raised by threat PRC-T15. Approved by the owner on 2026-11-22, 13:30 UTC. | 8ce63dc53fdefe56 |
@@ -49,14 +49,18 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-104 | K | PR "Peg-Aware Stable Staleness": the peg is one of the feeds' unit or a registered reference. PR, the register of feeds: an entry carries the feed's own update window. | e720826d4c7b5189 |
 | PRC-110 | K | PR, the cross-check: unset, too old, unsure or not positive it is skipped, and a difference beyond its bound is a distrusted price. | c5fab3cc65e5995e |
 | PRC-111 | N | New. Raised by threat PRC-T06. Approved by the owner on 2026-11-22, 13:30 UTC. | 9f43367ecbf8c161 |
-| PRC-112 | N | New. Raised by threat PRC-T06. Approved by the owner on 2026-11-22, 13:30 UTC. | aa79780c85456f22 |
+| PRC-112 | N | New. Raised by threat PRC-T06. Approved by the owner on 2026-11-22, 13:30 UTC. Changed by the owner decision of 2026-12-03 (01:18 UTC): a close-out alone may go ahead after the silence wait of PRC-113. Text approved by the owner on 2026-12-06, 00:08 UTC. | 990a9d99bc69e16e |
+| PRC-113 | N | New. Owner decision 2026-12-03 (01:18 UTC): a close-out, and no other step, may go ahead on the primary answer after an announced wait with no reading from the cross-check. Approved by the owner on 2026-12-06, 00:08 UTC. Corrected 2026-12-06, 00:12 UTC, with the owner's approval: only a reading that counts ends an announcement. | 15d6a78392dcd28a |
+| PRC-114 | N | New. Owner decision 2026-12-03 (01:18 UTC): the wait covers silence only; a reading that differs is never lifted by time. Approved by the owner on 2026-12-06, 00:08 UTC; the two events on 2026-12-06, 00:10 UTC. Corrected 2026-12-06, 00:12 UTC, with the owner's approval: a mute does not end it (PRC-122). | 78590f83af5ed82d |
+| PRC-115 | N | New. Owner decision 2026-12-06 (00:10 UTC): time the sequencer is down does not count toward the silence wait. Approved by the owner on 2026-12-06, 00:10 UTC. | dc6ca597552f81ae |
 | PRC-120 | K | OP "Quorum rule", step 1, and "When a source reads as unavailable" | 4e604d9d4a70cd7f |
 | PRC-121 | K | OP "Quorum rule", step 2. PR "Secondary Oracle Quorum" | b5c7dd281973f3cc |
 | PRC-122 | K | LS "What is not versioned": "A mute only refuses more: the source's agreement stops counting and its disagreement still refuses. A removal also drops the source's refusals, so it loosens the quorum". | bb6e5afaf416483d |
 | PRC-123 | K | PR, the dispute buffer: only a report made at least the buffer before the read, age still measured from the read, and no reading on a network younger than the buffer. | de9be153812b64e6 |
 | PRC-124 | N | New. Raised by threat PRC-T06; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | a1f6ee58493f3bdb |
 | PRC-132 | N | New. Raised by threat PRC-T05; the conflict read. Approved by the owner on 2026-11-22, 13:30 UTC. | e75b12a3d3a85eec |
-| PRC-135 | K | OP, the sequencer check: no price while the sequencer is down or inside the recovery window. PLT-090 owns the outage and the window. The last sentence: PR, "carries on without one that fails". | 0e33fc4f29386d2c |
+| PRC-135 | C | OP, the sequencer check: no price while the sequencer is down or inside the recovery window. PLT-090 owns the outage and the window. Changed on the security review's read: a state that cannot be read is treated as down. Approved by the owner on 2026-11-29, 15:34 UTC. | e05d9874ca647bf3 |
+| PRC-136 | N | New. Raised by the security review's read of 2026-11-29: the start and the end of an episode are recorded from the guard's own read. Approved by the owner on 2026-11-29, 15:34 UTC. | 66a17f7dc4e9df5a |
 | PRC-140 | K | PR, "Secondary Oracle Identity Comes With the Feed Registration", and OP: the token's own symbol is never read, the wrapped coin is the coin, and a register that cannot answer is no identity. | 163e92ad512ddbd6 |
 | PRC-150 | K | RC section 2: the price is the underlying's price times the rate, and the underlying keeps every check. RC section 3: the two kinds of rate source, an underlying priced by a feed and never by another rate. RC safeguard 4: the lower of the rate price and the market price. RC section 5: a binding is versioned. | 56bdd7bcb44ce79d |
 | PRC-151 | K | RC safeguard 1: the rate may not jump up, the bound counted as at most one day, anyone may record. Safeguard 2: a drop is taken at once. RC section 5: the accepted rate is measured state shared by every version with the binding. | d60df3f95550e51b |
@@ -64,30 +68,30 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-153 | C | RC safeguard 3: a stale rate or a failed reader call "gives no price, handled like any missing feed". Changed by the line of section 1: the token has a route, so it is a distrusted price, of the silent kind. Changed with the owner's approval of 2026-11-22, 13:30 UTC. | 89a896fc3ccd96dd |
 | PRC-154 | K | RC section 5: a mute is a stop that reaches every loan at once and leaves the price distrusted, not missing. Unmuting waits the delay. | f69c5460e57f7c10 |
 | PRC-155 | K | RC section 3, "How a binding starts" | f548b72dd9ae6c81 |
-| PRC-156 | K | RC section 2, "Collateral only". PR: an offer, a loan and a lender intent that would lend one are refused. | b9bd955f66659252 |
+| PRC-156 | K | RC section 2, "Collateral only". PR: an offer, a loan and a lender intent that would lend one are refused. | 269c4db78be8bccb |
 | PRC-157 | N | New. Raised by threats PRC-T18, PRC-T19. Approved by the owner on 2026-11-22, 13:30 UTC. | 2fc2c7734bb5aa50 |
 | PRC-200 | K | PG "Trust model": not upgradeable, a new guard is a new deploy; "First settings": the constructor takes the full config, checked once. UD section 2: one step for every replacement of the guard. | d9bb112dfd7bb279 |
-| PRC-201 | K | PG "Trust model": every entry is proposed by the owner and executed by anyone once the delay has passed, the owner or the guardian may cancel, one change is pending per entry and each waits the delay set when it was proposed; "Not configurable by the Diamond" | a73dbaaf15544753 |
+| PRC-201 | K | PG "Trust model": every entry is proposed by the owner and executed by anyone once the delay has passed, the owner or the guardian may cancel, one change is pending per entry and each waits the delay set when it was proposed; "Not configurable by the Diamond". Changed: it names the guard's guardian, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 7c87918b0b272549 |
 | PRC-202 | N | New. Raised by threat PRC-T17; the conflict read. Approved by the owner on 2026-11-22, 14:31 UTC. | 50ad53c8c06cca29 |
 | PRC-210 | K | PG "One fast lever": the guardian may disable a secondary source at once, stop-only, re-enabling waits the delay, and a stop cancels a re-enable waiting or due. LS section 4, "What is not versioned": a stop applies to every version at once and a restore only restores a source the version already named. RC section 5: the mute of a rate source. | d17cb9638d45fe54 |
 | PRC-211 | N | New. Raised by threats PRC-T02, PRC-T17, PRC-T19. Approved by the owner on 2026-11-22, 14:31 UTC. | 5c7f214976156f51 |
-| PRC-213 | K | LS section 2, rule 4, "Dead-source removal", and section 4, "What is not versioned": a removal drops the source's refusals, waits 48 hours and not the guard's delay, can be cancelled, reaches every open loan, and is announced as a retirement is. | 0eb1c57524485cd5 |
+| PRC-213 | K | LS section 2, rule 4, "Dead-source removal", and section 4, "What is not versioned": a removal drops the source's refusals, waits 48 hours and not the guard's delay, can be cancelled, reaches every open loan, and is announced as a retirement is. Changed: it names the guard's guardian, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 213b49f533c94117 |
 | PRC-214 | N | New. Raised by the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | b41a06e020dcdb95 |
 | PRC-215 | N | New. Raised by threats PRC-T17, PRC-T19, PRC-T31. Approved by the owner on 2026-11-22, 14:31 UTC. | 340f57088d4c8340 |
 | PRC-216 | N | New. Raised by threat PRC-T31. Approved by the owner on 2026-11-22, 14:31 UTC. | 72dbc7679715f9bd |
 | PRC-217 | N | New. Raised by threats PRC-T31, PRC-T20, PRC-T02. Approved by the owner on 2026-11-22, 14:31 UTC. | 5adf356020fb75f8 |
 | PRC-220 | C | FR section 4, "Roles" and "Every change waits a delay the Safe can veto": the delay, the guardian's veto, no instant removal, the proposer's scope, every proposal published, the entries listable. Changed: a proposal may carry several entries, which take effect together or not at all. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 80cee8fbbb86840a |
-| PRC-223 | C | FR section 4, "Roles": the proposer executes a proposal whose delay has passed. Changed: anyone carries out a change that is due. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 2b469b03b9271ffd |
+| PRC-223 | C | FR section 4, "Roles": the proposer executes a proposal whose delay has passed. Changed: anyone carries out a change that is due. Changed with the owner's approval of 2026-11-22, 14:31 UTC. Changed again: it names the register's guardian, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 4407b83917c6bbea |
 | PRC-221 | C | FR section 4, "Checks on every add or replace", and PR, the register of feeds: an entry carries the feed's update window, the move it publishes on and its category. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 72e4111ab17b0014 |
 | PRC-222 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | 88e166f221db8f96 |
-| PRC-224 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | 5dc67de69b99fae5 |
+| PRC-224 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | ca918e3b54e2526e |
 | PRC-225 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | ee2e59ee01889fd9 |
 | PRC-230 | C | LS section 4: a price version is the pair of the guard's count and the register's count, every setting is readable as of a version, and a read at the newest version is the ordinary read. Changed: one proposal makes one version however many entries it carries, and a register's first entries are its first count. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 3633bdfaa9c58b3d |
 | PRC-231 | N | New. Raised by threat PRC-T16. Approved by the owner on 2026-11-22, 14:31 UTC. | e6db54d40598e68b |
 | PRC-232 | K | LS section 4, "What is not versioned": the stop state of a source, the sequencer check and the constants in code. | 4e40b37ae0b4c454 |
 | PRC-233 | K | LS section 4, "Retired price versions are refused by the guard itself": the floor, the register it was set against, a version on a later register, and versions never compared across guards. | e5270f52800df94e |
 | PRC-234 | N | New. Raised by threats PRC-T07, PRC-T08, PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | ecbbe8f45d1cfb90 |
-| PRC-235 | C | UD section 5, "A standing bound on versions", and LS section 4: a change that would make one more version waits for a retirement, a version counts as retired from the execute, and an alert fires one below the most. Changed: the last place is taken only by the owner. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 3fe5521f40eb439d |
+| PRC-235 | C | UD section 5, "A standing bound on versions", and LS section 4: a change that would make one more version waits for a retirement, a version counts as retired from the execute, and an alert fires one below the most. Changed: the last place is taken only by the owner. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | e45ada99262242cb |
 | PRC-236 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 14:31 UTC. | 9c3c1506ea46e695 |
 | PRC-237 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 14:31 UTC. | 55088c4a8bf35e70 |
 | PRC-250 | K | LS section 2, rules 1 to 3, and section 3: one set recorded when a loan opens, its three parts, the price part never split, every read made for a loan uses its own set. | b48a04813e2e0b1a |
@@ -96,8 +100,8 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-253 | C | UD section 5: the version a loan is read at on a guard is the record's own where the record names that guard, else the version the guard was applied at, each followed through that guard's own retirements. Changed: once a floor has taken effect a loan's version is the higher of its own and the floor, so nothing is written for a retired price version. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 50c01f5245a15100 |
 | PRC-254 | C | LS section 4, "The vault's own check": a vault keeps no copy of a loan's settings, accepts only the guard its code names and a version the guard still answers, so its bound holds against the most lenient live version. Changed: a version with no source for an asset the lien holds as priced gives the vault a refusal. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 74eb668cef6a1f58 |
 | PRC-255 | N | New. Raised by threat PRC-T20. Approved by the owner on 2026-11-22, 14:31 UTC. | 15b1623de6c062bf |
-| PRC-260 | K | LS section 7: governance may retire one part, the wait of at least 7 days, the cancel, anyone executes, a retirement of a price version retires every older one. A whole guard is replaced, not retired (UD section 2) | 70bb65f33637a1b6 |
-| PRC-261 | C | LS section 7: the current value cannot be retired, the new value is made current first, the retirement names its replacement, and it lapses if the current value changes during the notice. Changed: the named replacement is not retired and is newer than every value retired. It need not be current, and the retirement no longer lapses when a newer value is made. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 060a29234fe16bfb |
+| PRC-260 | C | LS section 7: governance may retire one part, the wait of at least 7 days, the cancel, anyone executes, a retirement of a price version retires every older one. A whole guard is replaced, not retired (UD section 2). Changed: governance or the pauser cancels a retirement, where it said the guardian. A retirement is governance's proposal, and those are cancelled as VLT-222 and PRC-312 state. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 48cbbcd96b11ffb3 |
+| PRC-261 | C | LS section 7: the current value cannot be retired, the new value is made current first, the retirement names its replacement, and it lapses if the current value changes during the notice. Changed: the named replacement is not retired and is newer than every value retired. It need not be current, and the retirement no longer lapses when a newer value is made. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 196901de2cf1ab14 |
 | PRC-262 | K | LS section 7: the proposal is the announcement, published with every difference, both parties told with the date and the loan's reading at the named value, and a chained retirement told as well. | 79827363a2cdde3b |
 | PRC-263 | N | New. Raised by threats PRC-T16, PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | cd971e67377babb1 |
 | PRC-264 | C | LS section 7: the loan moves to the replacement its retirement named and not to whatever is current, chained retirements are followed, one sync step that anyone may take and every step takes first, and a read of a loan not yet synced answers as if it had been. Changed: the move is for a route part or a marketplace part. A retired price version needs no move. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 3a391cbe57f17456 |
@@ -106,36 +110,36 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-271 | K | UD section 5, "A settling time, and a floor that comes by the clock", and LS section 4: the raise names its retirement and the exact floor, lapses with it, is executed by the platform alone, and takes effect a stated wait after the execute with no second call. | 50315bdb3c21504f |
 | PRC-272 | K | UD section 5, the same paragraph and "Why two times": both readings for the settling time on the loan clock, the floor's wait never shorter than it, and no second key after a retirement. | 031615f98e6c1d58 |
 | PRC-273 | N | New. Raised by threat PRC-T07. Approved by the owner on 2026-11-22, 14:31 UTC. | d11ca0f383b305e8 |
-| PRC-274 | K | UD section 5, "One at a time": not inside the settling time of a replacement, not before the floor of an earlier retirement has taken effect, and a setting changed after the execute changes neither the floor nor the moved loans. Open in a pause: LS section 4, the cure for a version whose source has died. | 2809bdba2d667a5f |
+| PRC-274 | K | UD section 5, "One at a time": not inside the settling time of a replacement, not before the floor of an earlier retirement has taken effect, and a setting changed after the execute changes neither the floor nor the moved loans. Open in a pause: LS section 4, the cure for a version whose source has died. | a1fbeeb7b9babdb6 |
 | PRC-280 | K | LS section 7, "Consent": both holders approve the exact set, an approval names the set, and no one-sided step moves a loan's price part. | 689dd70a2dc11f45 |
-| PRC-281 | C | LS section 7: refused where the set is no longer current or the loan is past its default or held after a failed sale. UD section 5 and the note of section 1: a move or an extension that would land a loan on a version with no source for an asset its own version priced is refused. Changed: the ground is an asset the loan holds as priced, and an asset the loan holds as unpriced stays on its route on any set. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 4f43985371405b98 |
+| PRC-281 | C | LS section 7: refused where the set is no longer current or the loan is past its default or held after a failed sale. UD section 5 and the note of section 1: a move or an extension that would land a loan on a version with no source for an asset its own version priced is refused. Changed: the ground is an asset the loan holds as priced, and an asset the loan holds as unpriced stays on its route on any set. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 0464a16070a88985 |
 | PRC-282 | C | UD section 5: from a proposal on, both holders of a loan whose caps allow an extension get a notice that names the loan, the earliest date an extension can run, and that it ends the loan's second key. Changed: the same notice is owed where an extension will be refused for a dropped source, and the skip is published. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 8bf67f2d5e99c227 |
 | PRC-300 | K | UD section 2: every replacement goes through one step, a replacement that keeps the unit has a rate of exactly one, and if any check fails the whole transaction fails. | bd908822e0e74f2a |
-| PRC-301 | K | UD section 2, "The registry's part": only the platform's main address executes a pending price guard, and the registry reads nothing from a proposed guard and knows nothing about units. VLT-220. | bc039d613c69bbdb |
+| PRC-301 | K | UD section 2, "The registry's part": only the platform's main address executes a pending price guard, and the registry reads nothing from a proposed guard and knows nothing about units. VLT-220. Changed: its test names the pauser, where it named the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | e49e3fc64eb88241 |
 | PRC-302 | K | UD section 2, "Three addresses are fixed once" | 9a7a933f24b996b9 |
 | PRC-303 | N | New. Raised by threats PRC-T08, PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | dddddce4760a52d7 |
 | PRC-310 | C | UD section 3, step 1, and G1: one replacement may be pending at a time. Changed: the proposal lists every figure fixed in the proposed guard's code that differs from the guard in force. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | d66a618515dbf80f |
-| PRC-311 | C | UD G1: a guard that has been the platform's before is refused at the proposal and at the apply. UD section 5: the step refuses a proposed guard whose floor names another executor. VLT-245. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 7a5061d0716eb7ce |
-| PRC-312 | K | UD section 3, step 2. G1: the wait is at least the price guard's own. | ad2e347e869f5097 |
-| PRC-313 | K | UD section 2, "The Diamond's part" | 5c83879377d720a0 |
+| PRC-311 | C | UD G1: a guard that has been the platform's before is refused at the proposal and at the apply. UD section 5: the step refuses a proposed guard whose floor names another executor. VLT-245. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | da1e5fb02e614a4c |
+| PRC-312 | K | UD section 3, step 2. G1: the wait is at least the price guard's own. Changed: it names the pauser, where it said the guardian. The vault code's half of a replacement is cancelled by governance or the pauser (VLT-222). Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 5a7b962fe9494cd0 |
+| PRC-313 | K | UD section 2, "The Diamond's part" | e9647f44cb30d52e |
 | PRC-314 | K | UD section 3, step 3. | 040b1636612218a7 |
 | PRC-315 | C | UD section 4, "The assets in use": the six kinds. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 3ee445a3af545331 |
-| PRC-316 | C | UD G15, and "The assets in use": the joining is the one seam where the proposed guard is read. Changed: a first use as unpriced is never refused by a replacement. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | a979e2921399b62b |
+| PRC-316 | C | UD G15, and "The assets in use": the joining is the one seam where the proposed guard is read. Changed: a first use as unpriced is never refused by a replacement. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | d1c12208ac51ef0b |
 | PRC-317 | N | New. Raised by threat PRC-T09. Approved by the owner on 2026-11-22, 14:31 UTC. | a4c0a307d7fc1772 |
 | PRC-320 | K | UD section 4, "Two guards' prices are never compared unconverted, nor with a rate fixed earlier" and "A read that ran out of gas is no answer". | e779774c9b60c1f8 |
 | PRC-321 | C | UD section 3, step 4. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 124248b9b11e9564 |
 | PRC-322 | K | UD G3. | f8f5287700b24c6e |
-| PRC-323 | K | UD G4 and G5. | 9cab19270576e643 |
+| PRC-323 | K | UD G4 and G5. | 48d39177607f04ec |
 | PRC-324 | K | UD section 4, "When the old guard is wrong, not dead" | 02b6a60d48d37a6d |
 | PRC-325 | K | UD G6. | cf6debcc9b8fef7e |
 | PRC-326 | K | UD section 3, step 5, and section 5: the step records the price version it applied the new guard at. | e61887ed3570c650 |
 | PRC-327 | N | New. Raised by threats PRC-T07, PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | 11bd119e36c96f24 |
 | PRC-328 | K | UD section 4, "What a replacement can still move", and step 3 for the preview of each threshold. | 1d6664225a262a11 |
 | PRC-329 | K | UD G12, and "In a pause" | 706a235a61cb938d |
-| PRC-330 | K | UD G14, and section 5, "One change retires the guard": the step chooses nothing, and a vault change cancelled alone leaves the step refused. | e1cc6027268a3b3c |
+| PRC-330 | K | UD G14, and section 5, "One change retires the guard": the step chooses nothing, and a vault change cancelled alone leaves the step refused. | 923c454ff1a40547 |
 | PRC-331 | K | UD section 5: every replacement ends every pin, the version differs in the guard's address alone, and the second key is never the vault's. | 9afe00d405432d6c |
 | PRC-340 | C | UD G13, and section 5 for the version each guard is read at. Changed: both readings are needed on every asset not exempt, the step waits where the old guard cannot vouch, and the caller brings every reading. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 0009ccd954acd400 |
-| PRC-341 | C | UD G13: a step that prices an amount, and its five cases. Changed: the step also waits where the old guard cannot vouch for an asset of the pair that is not exempt. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 78d58b3d026e2f1e |
+| PRC-341 | C | UD G13: a step that prices an amount, and its five cases. Changed: the step also waits where the old guard cannot vouch for an asset of the pair that is not exempt. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 75651547605f9780 |
 | PRC-342 | N | New. Raised by threat PRC-T07. Approved by the owner on 2026-11-22, 14:31 UTC. | 0b4e37d90ce30fe6 |
 | PRC-343 | N | New. Raised by threat PRC-T07. Approved by the owner on 2026-11-22, 14:31 UTC. | a5d7c7465e0acfd2 |
 | PRC-344 | K | UD section 5, the table: hourly checkpoints, and an offer's recorded guard prices. | 0b471c9dbe04d048 |
@@ -146,10 +150,10 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-354 | N | New. Raised by threats PRC-T11, PRC-T14. Approved by the owner on 2026-11-22, 14:31 UTC. | 6275bc9ccc1f568c |
 | PRC-355 | K | UD section 4, "A key outlives a later replacement", and section 5 for the version each key reads. | a00200797a746ca7 |
 | PRC-356 | C | UD section 4, "An end when the old guard is silent". Changed with the owner's approval of 2026-11-22, 14:31 UTC. | a9f2156e745750fd |
-| PRC-357 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | 7d311e0f4f11f303 |
+| PRC-357 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 14:31 UTC. | f799ce713415c1aa |
 | PRC-360 | K | UD section 4, "A change without the old guard" | b4b3f540c9436cf3 |
 | PRC-361 | N | New. Raised by threat PRC-T12. Approved by the owner on 2026-11-22, 14:31 UTC. | 21520182d29c5ff7 |
-| PRC-362 | K | UD section 4, "Correcting an unchecked rate". | 7c5f5097af9bcef5 |
+| PRC-362 | C | UD section 4, "Correcting an unchecked rate". Changed: governance or the pauser may cancel a correction until it is carried out. The model of the unit had the step, and the statement did not. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 1001f8c076c33fd2 |
 | PRC-400 | K | UD section 1: one unit record, its four parts, the scale that starts at one, and the rate as the number of new units for one old unit. | 3aa7478be83a0fe4 |
 | PRC-401 | C | UD section 1, "one rule": the five kinds and the one way each is read. Changed: the kind follows from where a figure comes from. A figure measured and added up over time is kept as weights are, and the record of fees is one. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 5cebb8faa885fd8b |
 | PRC-402 | C | UD section 1: a setter takes its figure in the unit in force and converts before the range check, and a change converts every figure by changing one stored number. Changed: a change of a figure that waits is converted when it is proposed, and the proposal publishes both figures. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 40055ffafad29cd8 |
@@ -158,7 +162,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-405 | N | New. Raised by threat PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | ba126874f3904cb8 |
 | PRC-406 | N | New. Raised by threat PRC-T13. Approved by the owner on 2026-11-22, 14:31 UTC. | 767b2855f688fbb0 |
 | PRC-410 | K | UD section 2: a change of unit is a replacement whose proposal names a unit and a rate, and the step writes the unit record at the apply. Section 3, step 2, for the wait. | eb5feca9015e8b69 |
-| PRC-411 | K | UD G7, and "Correcting an unchecked rate": the rate as corrected stays inside the range one change may have. | 2478ac8ecc833fdf |
+| PRC-411 | K | UD G7, and "Correcting an unchecked rate": the rate as corrected stays inside the range one change may have. | aefd20eaba27c0f1 |
 | PRC-412 | K | UD G8. | a0344305b57847a2 |
 | PRC-413 | C | UD section 5, the table: thresholds, rates per unit, the fee record, the daily prices, the hourly checkpoints and the reward weights. Changed: the record of fees is kept as weights are. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 6ffba27309cb6e4b |
 | PRC-414 | K | UD section 1, "The sizes of the liquidity test", and "Two things the next guard needs" | 9c10abde2ea252a6 |
@@ -190,31 +194,38 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-518 | N | New. Raised by threat PRC-T30. Approved by the owner on 2026-11-22, 15:05 UTC. | 30102a1c2a04eebd |
 | PRC-519 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | cdafb7479c2000aa |
 | PRC-520 | K | PR, risk model, and MR decision 5: no tier or one of three, each size passed in turn, and a larger size never makes up for a smaller one. | e0b8619b429638f2 |
-| PRC-521 | C | MR decision 9 and section 9.ii: a confidence tier kept by the keeper, raised a step at a time after a window, lowered at once, never above the measured tier. Changed with the owner's approval of 2026-11-22, 15:05 UTC. | 00ca3bf71e54e37e |
-| PRC-522 | C | PR, risk model: the effective tier is the lower of the two. Changed with PRC-521: with the keeper down every asset reads with no tier, where the decision of 2026-05-13 left each at the first tier. Changed with the owner's approval of 2026-11-22, 15:05 UTC. | 67b175bf9715f565 |
-| PRC-523 | N | New. Raised by threat PRC-T23. Approved by the owner on 2026-11-22, 15:05 UTC. | e24af5ab7b9fe472 |
-| PRC-524 | N | New. Raised by threats PRC-T22, PRC-T28, PRC-T29. Approved by the owner on 2026-11-22, 15:05 UTC. | 50ad91911b8d7b28 |
+| PRC-521 | C | MR decision 9 and section 9.ii, replaced by the design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`: the confidence tier is earned on the chain from readings, a step at a time, and no keeper raises or lowers it. Approved by the owner on 2026-11-29, 14:02 UTC. | 04402d2c67f7162d |
+| PRC-522 | C | PR, risk model. Changed with PRC-521: the effective tier is the lowest of the measured tier, the confidence tier and any hold. Approved by the owner on 2026-11-29, 14:02 UTC. | 7127f9dd3e5cba95 |
+| PRC-523 | N | New. Raised by threat PRC-T23. Approved by the owner on 2026-11-22, 15:05 UTC. | 9a18ede0bd3fb72d |
+| PRC-524 | C | Raised by threats PRC-T22, PRC-T28, PRC-T29, PRC-T43. Changed with PRC-521: credit is earned only by ended hours with a clearing verdict. Approved by the owner on 2026-11-29, 14:02 UTC. | 56d9a967632a5456 |
 | PRC-525 | K | PR, "Discount Fixed at Loan Start", and CC section 3: a loan records its tier at opening, and nothing later changes an open loan. | 22f9b2cf510913ec |
-| PRC-526 | N | New. Raised by threats PRC-T28, PRC-T29; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 553eb338e0b11b39 |
-| PRC-527 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. | a5667a6cc22eda00 |
-| PRC-528 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | c2c30163c800d8b0 |
-| PRC-529 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 85b781ba7ec17a8f |
+| PRC-526 | N | New. Raised by threats PRC-T28, PRC-T29; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 0c1251f63f9b9301 |
+| PRC-527 | C | Raised by the conflict read; the security reviews of 2026-11-22 and 2026-11-29. Changed: a lapse follows silence of readings, and a restoring needs as many clearing hours as a loss. Approved by the owner on 2026-11-29, 14:02 UTC. | 9bc2d76aea1cb2ac |
+| PRC-528 | C | Raised by the conflict read. Changed with PRC-521: the keeper's pass records readings and has no power a stranger lacks. Approved by the owner on 2026-11-29, 14:02 UTC. | c6401359940fcb43 |
+| PRC-529 | C | Raised by the conflict read. Changed with PRC-521: readings are recorded under a pause and before a launch, and silence raises an alert. Approved by the owner on 2026-11-29, 14:02 UTC. | 257d3a6adab287f9 |
 | PRC-530 | K | PR, "Illiquid Assets" and "Handling of Illiquid Assets on Default": worth nothing, no health factor, the whole collateral to the lender on default. | e663bafda3ad673d |
 | PRC-531 | K | PR, "On-Chain Precedence" and "Acceptance Term Binding": the reading on the chain decides, and the consent names the asset. | b072ef265e2e3518 |
-| PRC-532 | C | PR, "On-Chain Verification". Changed by N1 of the re-read of price sections 3 to 5: a record agreed ahead carries each asset's standing, and a fill under the other standing is refused. Changed with the owner's approval of 2026-11-22, 15:05 UTC. | 46c6aa93e1dbe379 |
+| PRC-532 | C | PR, "On-Chain Verification". Changed by N1 of the re-read of price sections 3 to 5: a record agreed ahead carries each asset's standing, and a fill under the other standing is refused. Changed with the owner's approval of 2026-11-22, 15:05 UTC. | f31b58a573df9bb2 |
 | PRC-533 | C | PR, "Explicit Storage": each asset's liquidity is recorded with the loan. Changed: it holds for the loan's life, and an asset with a price that fell short of the depth test is held as unpriced. PRC-016 names only an asset with no source, so it needs the words. Changed with the owner's approval of 2026-11-22, 15:05 UTC. | e5a37f8deb399387 |
 | PRC-534 | N | New. Raised by threats PRC-T25, PRC-T20. Approved by the owner on 2026-11-22, 15:05 UTC. | 5d445a3243ed3398 |
 | PRC-535 | N | New. Raised by threat PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | 8821edf48ebbf4b9 |
-| PRC-540 | N | New. Raised by threats PRC-T27, PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | 1fdb630c52b0f61e |
+| PRC-540 | N | New. Raised by threats PRC-T27, PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | a876d0bc0d997ebb |
 | PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. | 9ff50eb3d3490037 |
-| PRC-542 | N | New. Raised by threats PRC-T22, PRC-T23, PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | a530257fc638bd78 |
-| PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 16213d4a91750f30 |
+| PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
+| PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
+| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | 867b4f2e4d548472 |
+| PRC-545 | N | New. The same design, rules 2 and 3: an hour's verdict is its lowest reading, and only ended hours count. Approved by the owner on 2026-11-29, 14:02 UTC. | f11a052224ea6c8f |
+| PRC-546 | N | New. Raised by threat PRC-T44; the security review's read of 2026-11-29. Approved by the owner on 2026-11-29, 14:02 UTC. | 2105d2938d0684ce |
+| PRC-547 | N | New. The same design, rule 7, and the owner's decision of 2026-11-29, 12:34 UTC: the keeper only holds. Approved by the owner on 2026-11-29, 14:02 UTC. | dbfcf897f7a09cd6 |
+| PRC-548 | N | New. The owner's decisions of 2026-11-29, 11:46 and 12:52 UTC: an outside source has its own switch and only holds back. Approved by the owner on 2026-11-29, 14:02 UTC. | 8f76a60c3f31ffad |
+| PRC-549 | N | New. The same design, rule 5, and PRC-513: a pool with no average record gives no reading. Approved by the owner on 2026-11-29, 14:02 UTC. | 4686d47f3e22f90f |
 | PRC-550 | K | PR, risk model, the last point: every figure is bounded and changed under a delay, and the quick levers only take away. | 078e5698fd92ab7e |
 | PRC-551 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 3dc6cb92c4091bb7 |
 | PRC-600 | K | PR, the valuing rule: one rule for every value, the debt side rounds up, the collateral side and a value set against a threshold round down. PRC-011 for a distrusted price. | d954fbcc665fc350 |
 | PRC-601 | K | PR, risk model and "LTV Breach": the two ratios, the health read against the line the loan recorded. PRC-253 and PRC-340 for the version and the settling time. | 2ff653812d4705c3 |
 | PRC-602 | K | PR, the valuing rule: a bound a preview derives is one the binding check accepts. | b98a18542228fdcc |
 | PRC-603 | N | New. Raised by threat PRC-T33; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 3c8d93f99b502d35 |
+| PRC-609 | N | New. The owner's decision of 2026-11-29, 11:46 UTC: every default is safe with no peer reading and no outside source. Approved by the owner on 2026-11-29, 14:02 UTC. | 029982db4c76ac30 |
 | PRC-610 | K | PR, risk model, "Per-Tier Liquidation Thresholds", "Per-Tier Discount Bounds" and the forced-sale floor: what a tier gives, set for all tiers in one step with the order kept. PRC-522 for the effective tier. | 0efcda3d3564d2ab |
 | PRC-611 | C | PR, risk model: the switch, the health floor and the lower floor while the caps are on. Changed by the owner's approval of liquidity point 2 on 2026-11-22: collateral with no tier is no longer refused while the caps are on (PRC-615). Changed again by the owner's approval of point 4 (M1, option b) on 2026-11-22: with the caps off the tier's cap still holds and the higher health floor is added, where PR says no tier cap applies. | 784619a83314e797 |
 | PRC-612 | C | PR, risk model: a default and a ceiling for each tier, a usable peer reading in place of the default, cut to the ceiling at the read, the notice for an ageing reading. Changed by the owner's approval of point 4 (M1, option b): a reading that stops being usable leaves the lower of it and the default, where PR returns to the default. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | dc9a1c59d58033a5 |
@@ -231,12 +242,12 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-623 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 4499dc7268e8b3b9 |
 | PRC-624 | N | New. Raised by threats PRC-T34, PRC-T25; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | a45e3fc286c93ea8 |
 | PRC-630 | K | CC section 2 and PR, "Collateral Concentration": the amount pledged under live liens, held collateral counted, the ratio against the size of the tier. Changed only by liquidity point 2: the floor size for collateral with no tier. | 1541c5c19578fad0 |
-| PRC-631 | C | CC section 3, rules 1 and 2: the warning, the record and no eligibility for the reserve. Changed: the level a loan records is measured against the size the exposure limit uses (PRC-540), so a keeper's silence marks no loan for its life. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 5a07fcd57c1ae446 |
+| PRC-631 | C | CC section 3, rules 1 and 2: the warning, the record and no eligibility for the reserve. Changed: the level a loan records is measured against the size the exposure limit uses (PRC-540), so a keeper's silence marks no loan for its life. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 3ac02e370abda8dc |
 | PRC-632 | C | CC section 3, rule 3 and "How rule 3 applies in each regime". Changed by liquidity point 2: collateral with no tier is lowered by the step as the shallowest tier is, where CC left it at a cap of nothing. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | d0435d76e1e1ddf0 |
 | PRC-633 | K | CC sections 3 and 4: new loans only, nothing refused, an extension in place not judged, the thresholds read live. | 880191431ce84bae |
 | PRC-634 | N | New. Raised by threat PRC-T35; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | ce25d7794e57adcd |
 | PRC-635 | N | New. Raised by threat PRC-T35. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 3a96b5ec43a1de42 |
-| PRC-636 | N | New. Raised by the security review. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | e46f9a3fde32b2a0 |
+| PRC-636 | N | New. Raised by the security review. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 3a31d901570b7520 |
 | PRC-637 | N | New. Raised by the security review. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 244790fe3d1e4589 |
 | PRC-638 | N | New. Raised by threat PRC-T42. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 9e7ec94807d80177 |
 | PRC-640 | K | LS section 9 and PR: one series for each asset, the first caller writes, each slot names its version. | fd3c401d27ab27e3 |
@@ -245,9 +256,9 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-643 | N | New. Raised by threat PRC-T36; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. Changed: it names the same two checkpoints as PRC-641. Entered for the owner's confirmation with this folder. | 3945b201d29ad135 |
 | PRC-650 | C | PR, "a forced sale's slippage floor is tighter where the sale is safe to tighten": the tight floor of each tier, the calm test and the coverage. Changed with PRC-522: the tier is the effective tier, where PR reads the depth alone. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 1f5cb5d87f227b86 |
 | PRC-651 | K | PR, the same rule: a missing input only returns a sale to the full floor, for every kind of forced sale. | 8891f42f2935a72d |
-| PRC-660 | C | PR, risk model, the bounded settings. Changed: no setting of this section gives a named asset a figure of its own (worded so since the references of PRC-613 are named), which drops the per-asset ceiling on the cap, the per-asset cap on the liquidation bonus and the per-asset thresholds of concentration. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 01f143eb4240433d |
+| PRC-660 | C | PR, risk model, the bounded settings. Changed: no setting of this section gives a named asset a figure of its own (worded so since the references of PRC-613 are named), which drops the per-asset ceiling on the cap, the per-asset cap on the liquidation bonus and the per-asset thresholds of concentration. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 36a09cbb21b1c16b |
 
-220 statements. Kept: 90. Changed: 55. New: 75.
+220 statements. Kept: 88. Changed: 57. New: 75.
 
 ## Approvals
 
@@ -257,12 +268,30 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 - Section 6 was approved by the owner on 2026-11-22 at 15:05 UTC.
 - Section 7 was approved by the owner on 2026-11-22 at 16:24 UTC, on the condition that the
   security review passed it, which it did at 16:26 UTC.
+- The glossary's parties, qualifiers and conditions were approved by the owner on 2026-11-29 at
+  09:31 UTC, with the changes they brought to statements. In this domain PRC-201, PRC-213,
+  PRC-223, PRC-260, PRC-301 and PRC-312 name which guardian is meant, or the pauser, and PRC-362
+  gains the cancel of a correction. The models of sections 3 to 5 name the same parties as their
+  statements. Every refusal gained its "Refused for:" line, which is form only: it names what the
+  statement's own words already cover.
 
 ## Changed after an approval
 
 These changes were made after the approval above, and are entered with this folder for the
 owner's confirmation. Each was read for conflict before it was entered.
 
+- Section 2, on 2026-11-29: PRC-135 was changed and PRC-136 added, with the owner's approval of
+  15:34 UTC. A state of the sequencer that cannot be read is treated as down, where the approved
+  text read on without it.
+- Section 6, on 2026-11-29: the confidence tier is decided on the chain from readings, by the
+  design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`. PRC-521, PRC-522, PRC-524,
+  PRC-527, PRC-528, PRC-529 and PRC-542 were changed, and PRC-544 to PRC-549 and PRC-609 added,
+  with the owner's approval of 14:02 UTC. The model of a step of a confidence tier follows them.
+  PRC-523, PRC-526, PRC-540, PRC-543, PRC-631 and PRC-660 changed in form only: "a renewal",
+  "the keeper's silence" and "a lower confidence tier" became "a reading", "silence" and "a hold
+  or lowering", and their meaning is as approved. A lapse is restored while the silence is no
+  longer than the time at depth of the first steps, after which every step is lost: the
+  approved text said "the time at depth", and with two such times the shorter is the safe one.
 - Section 7: PRC-612, PRC-613, PRC-615, PRC-617, PRC-618 and PRC-632 were tightened, and
   PRC-619, PRC-635, PRC-636, PRC-637 and PRC-638 added, on the security review's reads of
   16:34 to 18:17 UTC on 2026-11-22. Each only tightens a rule of the approved section.
@@ -336,15 +365,18 @@ when that domain is entered.
 | KOP owed: a keeper pass on an unknown change number | PRC-451 |
 | KOP owed: the alert for a short pledged amount | PRC-635 |
 | KOP owed: the alert for an ageing peer reading | PRC-612 |
-| KOP owed: the alert for confidence tiers not renewed | PRC-529 |
+| KOP owed: the alert for a silent outside source | PRC-548 |
+| KOP owed: the alert for assets with no reading | PRC-529 |
 | KOP owed: the alert on a guard's unretired price versions | PRC-235 |
 | KOP owed: the keeper pass that carries out a retirement | PRC-260 |
 | KOP owed: the keeper pass that carries out due changes of the guard and its register | PRC-201 |
 | KOP owed: the keeper pass that checks and applies a replacement | PRC-321 |
 | KOP owed: the keeper pass that ends a silent key | PRC-353 |
-| KOP owed: the keeper pass that keeps the confidence tier | PRC-521 |
+| KOP owed: the keeper pass that holds an asset on its own evidence | PRC-547 |
 | KOP owed: the keeper pass that keeps the cross-check's reading fresh | PRC-110 |
 | KOP owed: the keeper pass that moves loans off a retired part | PRC-264 |
+| KOP owed: the keeper pass that records readings | PRC-528 |
+| KOP owed: the keeper pass that records sequencer episodes | PRC-136 |
 | KOP owed: the keeper pass that records the accepted rates | PRC-151 |
 | KOP owed: the keeper pass that writes the price checkpoints | PRC-640 |
 | LON owed: what a loan owes at a moment | PRC-601 |

@@ -12,6 +12,7 @@ import {
   MetricsFacetABI,
   ReadyBalanceFacetABI,
   OfferCancelFacetABI,
+  OfferBookFacetABI,
   OfferPreviewFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
@@ -22,13 +23,16 @@ import {
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
+import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
+import { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName } from './acceptErrors';
 
 type Hex = `0x${string}`;
 
 export const METRICS = MetricsFacetABI as Abi;
 export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
+export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
@@ -47,71 +51,9 @@ export type OfferState = (typeof OFFER_STATES)[number];
 export const LIQUIDITY = ['liquid', 'illiquid'] as const;
 export type Liquidity = (typeof LIQUIDITY)[number];
 
-/** `OfferAcceptFacet.AcceptError`, by enum position: the protocol's first
- *  refusal of an acceptance, as `previewAccept` reports it. */
-export const ACCEPT_ERRORS = [
-  'None',
-  'OfferAlreadyAccepted',
-  'SanctionedAcceptor',
-  'SanctionedCreator',
-  'AssetPaused',
-  'CountriesNotCompatible',
-  'RiskAndTermsConsentRequired',
-  'KYCRequired',
-  'OfferExpired',
-  'OfferPartiallyFilled',
-  'SaleLoanNotActive',
-  'SaleSelfBuy',
-  'OfferIsCancelled',
-  'SaleLoanPastMaturity',
-  'SalePositionBelowSolvencyFloor',
-  'SaleAdmissionBlocked',
-  'SaleListingTermsStale',
-  'ProtocolPaused',
-  // #3204 — retired with the mandatory vault version; never produced.
-  'RetiredVaultUpgradeRequired',
-  'SelfTrade',
-  'RefinanceRequestUntakeable',
-  'CadenceNotAdmitted',
-  // #3358 — the offer creator's price-move guard refuses the fill now.
-  'PriceGuardRefused',
-  // #3443 — the offer's terms were set less than the minimum age ago;
-  // clears by itself within seconds.
-  'TermsTooFresh',
-  // #3552 — reported only by `previewSignedOfferAccept`, the preview of a
-  // signed offer that is not yet stored; `previewAccept` never returns them.
-  'SignedOfferMalformed',
-  'SignedOfferDeadlinePassed',
-  'SignedOfferNonceUsed',
-  'SignedOfferConsumed',
-  'SignedOfferBadSignature',
-  'SignedOfferUnsupportedShape',
-  'SignedOfferMakerShort',
-  'SignedOfferBelowMinimumValue',
-  // #3327 — the maker protections' refusals, appended in the enum.
-  'SignedOfferBelowCancelFloor',
-  'SignedOfferFeeAboveCap',
-  'SignedOfferTakerNotAllowed',
-  'SignedOfferCoSignatureInvalid',
-  // #3328 — a collection offer, which fills only through the collection-offer
-  // route (one loan per token); `previewAccept` reports it for a direct take.
-  'CollectionParent',
-  // #3734 — the taker or the offer's maker is not current on this
-  // network's Terms of Service; the preview does not say which.
-  'TermsNotAccepted',
-  // #3635 A — a rate-linked offer whose link cannot be used now, or whose
-  // linked bound crossed its typed opposite bound.
-  'RateReferenceUnavailable',
-  'RateReferenceUnusual',
-  'RateRangeEmpty',
-  // #3864 — the network is closing: no new position may open on it.
-  'NetworkClosing',
-] as const;
-export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
-
-export function acceptErrorName(code: number): AcceptErrorName {
-  return ACCEPT_ERRORS[code] ?? 'Unrecognised';
-}
+// The acceptance refusal codes live in their own module, free of any ABI
+// import, so a test that runs outside the bundler can read them too.
+export { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName };
 
 /** The signed-order codes (#3552): reported only by
  *  `previewSignedOfferAccept`, the preview of a signed order's fill. */
@@ -206,6 +148,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     refinanceTargetLoanId: raw.refinanceTargetLoanId as bigint,
     parallelSaleOrderHash: raw.parallelSaleOrderHash as Hex,
     periodicInterestCadence: Number(raw.periodicInterestCadence),
+    fillMode: Number(raw.fillMode),
     lifecycleFlex: Number(raw.lifecycleFlex ?? 0),
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     accepted: Boolean(raw.accepted),
@@ -300,6 +243,17 @@ export async function readLinkedLoanId(client: PublicClient, diamond: Hex, offer
     args: [offerId],
     ...at(b),
   })) as bigint;
+}
+
+/** #3336 / #4245 — whether the route `offerId` is bound to is dead, so the
+ *  offer can never complete and anyone may cancel it
+ *  (`OfferCancelFacet.isOfferRouteDead`): a loan-sale or offset offer whose
+ *  position moved or whose route closed, a refinance request that moved or
+ *  was replaced, or an offset or refinance request whose loan closed. False
+ *  for every other offer; null when the contract gave no answer (a Diamond
+ *  without the read). A failed source throws. */
+export async function readOfferRouteDead(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<boolean | null> {
+  return answerOrNull(client.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'isOfferRouteDead', args: [offerId], ...at(b) }) as Promise<boolean>);
 }
 
 /** The risk-access gate's answer for this acceptor (0 = open or the gate is
@@ -457,4 +411,22 @@ export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendi
     args: [lendingAsset, collateralAsset, 0n, BigInt(limit)],
   })) as readonly [readonly Raw[], bigint];
   return { ids: rankings.map((r) => r.id as bigint), total };
+}
+
+/**
+ * #3744 — whether `account` may change open offer `offerId` (its terms, its
+ * set-aside amount, its guard), asked of the protocol's one rule
+ * (`requireOfferHolder`): the holder of the offer's position token, while it
+ * and the creator still manage themselves. `null` when the read did not
+ * answer; `false` when the rule refused. Never decided from `offer.creator`:
+ * the right follows the token.
+ */
+export async function mayChangeOffer(c: PublicClient, diamond: Hex, offerId: bigint, account: Hex, blockNumber: bigint): Promise<boolean | null> {
+  try {
+    await c.readContract({ address: diamond, abi: OFFER_BOOK, functionName: 'requireOfferHolder', args: [offerId, account], blockNumber });
+    return true;
+  } catch (e) {
+    if (isContractAnswer(e)) return false;
+    return null;
+  }
 }

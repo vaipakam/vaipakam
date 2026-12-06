@@ -10,8 +10,8 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibPausable} from "../libraries/LibPausable.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 
 /// @dev The vault withdraw routes, reached by self-call so a release pays
@@ -51,7 +51,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
     event PayoutCosigned(address indexed account, uint256 indexed id, address indexed signer);
 
     function _requireLiveOrEscape() private view {
-        if (LibPausable.paused() && !_escapeOpen()) revert LibPausable.EnforcedPause();
+        LibProtectedAccount.requireLiveOrEscape();
     }
 
     function _escapeOpen() private view returns (bool) {
@@ -84,6 +84,9 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      * @notice The payout gate every vault withdraw route consults for an
      *         account with protected mode on (`LibProtectedAccount.gate`).
      * @dev    Self-call only. True when the payout must not be paid now.
+     *         `allowlisted`: the payout is the owner's, to an address on the
+     *         account's allowlist (the OwnerAllowlisted class), which the gate
+     *         holds like a payout to the owner's own wallet.
      */
     function applyPayoutGate(
         address user,
@@ -91,10 +94,11 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        bool allowlisted
     ) external returns (bool held) {
         if (msg.sender != address(this)) revert OnlySelf();
-        return LibProtectedAccount.gate(user, kind, asset, tokenId, amount, recipient);
+        return LibProtectedAccount.gate(user, kind, asset, tokenId, amount, recipient, allowlisted);
     }
 
     // ─── Release, co-sign, cancel ────────────────────────────────────────
@@ -178,8 +182,8 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      * @dev    For accounts without protected mode. A protected account's
      *         queued payouts keep releasing during the same window
      *         ({releasePayout}); its new payouts still queue through
-     *         `VaultDepositoryFacet.withdrawFromVault`, which is not
-     *         pause-gated for that reason. Bounded like the depository
+     *         `VaultDepositoryFacet.withdrawFromVault`, which opens under the
+     *         same escape rule for every owner (VLT-091). Bounded like the depository
      *         withdraw: by the depository ledger (what the user deposited,
      *         adopted or was paid into the vault) and by the tracked ledger
      *         minus liens and earmarks; nothing a loan, offer or claim holds
@@ -292,7 +296,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
 
     /// @notice What `account`'s queued payouts hold back of `asset` / `tokenId`.
     function getPayoutEarmark(address account, address asset, uint256 tokenId) external view returns (uint256) {
-        return LibVaipakam.storageSlot().pendingPayoutEarmark[account][asset][tokenId];
+        return LibVaultLedger.held(account, asset, tokenId);
     }
 
     /**

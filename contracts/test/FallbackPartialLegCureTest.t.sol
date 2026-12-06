@@ -2,6 +2,9 @@
 pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {LibInterestPayment} from "../src/libraries/LibInterestPayment.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
 import {CustodyInvariantBase} from "./invariants/CustodyInvariantBase.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -58,9 +61,11 @@ import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
  *         the reverting venue, so `FallbackCustodyFacet.enterFallback` itself
  *         writes the custody; the partial leg is the real
  *         `triggerInternalMatchLiquidation` against a reverse-pair counter-loan
- *         (WETH principal `m`, USDC collateral `2m`) sized so the leg is
- *         partial for the fallback loan and full for the counter-loan. `m` is
- *         chosen from the live snapshot as the first consumption at which
+ *         (WETH principal `p`, USDC collateral `2p`) sized so the leg is
+ *         partial for the fallback loan and full for the counter-loan. Under
+ *         #3819 the leg consumes `m = p` plus the matcher's fee on top from
+ *         the fallback loan's row; `p` is chosen from the live snapshot so
+ *         that `m` is the first consumption at which
  *         flooring the three slices independently would strand units, and the
  *         fixture asserts that stranded remainder is non-zero before the leg
  *         runs: at a ratio where independent flooring happens to be exact, no
@@ -92,22 +97,26 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     uint256 internal constant PL_RATE_BPS = 1_000;
     uint256 internal constant PL_PRINCIPAL = 1_000e18;
     uint256 internal constant PL_COLLATERAL = 2_000e18;
-    /// @dev Where the search for the first lossy consumption starts. The
-    ///      counter-loan's whole collateral (`2m`, about 600) pays down the
-    ///      fallback loan's 1000 of principal, so that loan keeps about 400
-    ///      (a PARTIAL leg) while the counter-loan's `m` of principal clears
-    ///      (a full leg).
+    /// @dev Where the search for the counter-loan's debt `p` starts. The leg
+    ///      clears `p` (about 300) of the fallback loan's lender due of about
+    ///      1030 (frozen interest first, then principal, the fallback bonus
+    ///      last), so that loan keeps most of its principal (a PARTIAL
+    ///      leg) while the counter-loan's `p` of principal clears (a full leg,
+    ///      #3819: the same value on both sides).
     uint256 internal constant PL_FIRST_LEG_FROM = 300e18;
-    /// @dev Cell (c)'s second leg: `2m` of about 200 stays below the roughly
-    ///      400 of principal the first leg left, so it is partial too.
+    /// @dev Cell (c)'s second leg: `p` of about 100 stays below the roughly
+    ///      700 of principal the first leg left, so it is partial too.
     uint256 internal constant PL_SECOND_LEG_FROM = 100e18;
     uint256 internal constant PL_TOP_UP = 50e18;
+    /// @dev #3819 — the default per-leg matcher fee, on top of the debt a leg
+    ///      clears, out of the paying loan's collateral.
+    uint256 internal constant PL_MATCH_FEE_BPS = LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG;
 
     /// @notice One fallback loan after its first partial leg.
     struct PlLeg {
         uint256 a; // the FallbackPending loan, partially rescued
         uint256 b; // the counter-loan the leg matched in full
-        uint256 m; // collateral the leg consumed from a's custody row
+        uint256 m; // collateral the leg consumed from a's custody row (debt + fee)
         uint256 n; // a's custody row after the leg
         uint256 stranded; // units independent flooring would have left in no slice
         uint256 diamondWeth0; // the Diamond's WETH before the leg
@@ -373,6 +382,422 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     }
 
     // =====================================================================
+    //  (d) interest a partial leg paid is not charged again by a cure
+    // =====================================================================
+
+    /// @dev Days before the fallback entry, in the fallback before the leg,
+    ///      and between the leg and the cure. All inside the 30-day term, so
+    ///      the cure owes no late fee and every figure below is interest.
+    uint256 internal constant PL_D_BEFORE_ENTRY = 20 days;
+    uint256 internal constant PL_D_IN_FALLBACK = 3 days;
+    uint256 internal constant PL_D_TO_CURE = 1 days;
+
+    /// @notice One fallback loan after a partial leg that paid interest.
+    struct PlInterestLeg {
+        uint256 a;
+        uint256 start; // the loan's accrual start (its start time)
+        uint256 frozen; // the snapshot's frozen interest before the leg
+        uint256 paid; // the interest the leg paid
+        uint256 matchedAt; // the leg's timestamp
+        uint256 principalAfter; // the loan's principal after the leg
+        uint256 treasuryPaid; // the treasury's share of `paid`, taken at the leg
+    }
+
+    /// @notice (d1) A leg that clears only part of the interest due, then a
+    ///         curing repayment: the repayment charges the loan's interest less
+    ///         what the leg paid, so the lender side is paid each unit once.
+    /// @dev    WHY: the cure prices interest from the loan's own clock, so the
+    ///         leg must book its interest there (design ruling 2026-12-01: a
+    ///         leg pays what a cure of that part would pay). Kills: a leg that
+    ///         pays its interest outside the interest booking (the cure
+    ///         charges `paid` again).
+    function test_K5d1_interestOnlyLegThenRepayCure_chargesTheRestOnce() public {
+        PlInterestLeg memory f = _plInterestLeg(2e18);
+        assertLt(f.paid, f.frozen, "fixture-live: the leg paid part of the frozen interest");
+        assertEq(f.principalAfter, PL_PRINCIPAL, "fixture-live: and no principal");
+
+        vm.warp(block.timestamp + PL_D_TO_CURE);
+        uint256 interest = _plProRata(PL_PRINCIPAL, block.timestamp - f.start) - f.paid;
+        _plAssertRepayCharges(f.a, PL_PRINCIPAL + interest, 0);
+    }
+
+    /// @notice (d2) A leg that clears all the interest due (the frozen figure
+    ///         and the waiting period since entry) and part of the principal,
+    ///         then a curing repayment: the repayment charges only the interest
+    ///         the principal left has earned since the leg.
+    /// @dev    Kills: a leg paying the frozen interest only (the waiting
+    ///         period is then owed and the leg is short of it); the leg not
+    ///         booking its interest (the cure charges it again); a principal
+    ///         cut without closing the segment (the cure prices the whole
+    ///         segment on the lower principal).
+    function test_K5d2_principalLegThenRepayCure_chargesTheRestOnce() public {
+        PlInterestLeg memory f = _plInterestLeg(PL_FIRST_LEG_FROM);
+        assertGt(f.paid, f.frozen, "fixture-live: the leg paid all the interest due, past the frozen figure");
+        assertLt(f.principalAfter, PL_PRINCIPAL, "fixture-live: and part of the principal");
+
+        vm.warp(block.timestamp + PL_D_TO_CURE);
+        _plAssertRepayCharges(f.a, f.principalAfter + _plExpectedAfterPrincipalLeg(f), 0);
+    }
+
+    /// @notice (d3) The same leg, then a cure by top-up and a later
+    ///         repayment of the now Active loan: the repayment charges the same
+    ///         interest as the curing repayment would, so neither cure route
+    ///         charges the leg's interest twice.
+    /// @dev    Kills: as (d2), through `AddCollateralFacet`'s cure, which
+    ///         leaves the settled interest and the accrual clock as the leg
+    ///         left them.
+    function test_K5d3_principalLegThenTopUpCureThenRepay_chargesTheRestOnce() public {
+        PlInterestLeg memory f = _plInterestLeg(PL_FIRST_LEG_FROM);
+        _plSetRisk(f.a, PL_HF_HEALTHY, PL_LTV_HEALTHY);
+        _plTopUp(f.a, PL_TOP_UP);
+        assertEq(
+            uint8(_plStatus(f.a)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the top-up cured the loan"
+        );
+
+        vm.warp(block.timestamp + PL_D_TO_CURE);
+        _plAssertRepayCharges(f.a, f.principalAfter + _plExpectedAfterPrincipalLeg(f), 0);
+    }
+
+    /// @notice (d4) The same top-up cure after an interest-only leg.
+    function test_K5d4_interestOnlyLegThenTopUpCureThenRepay_chargesTheRestOnce() public {
+        PlInterestLeg memory f = _plInterestLeg(2e18);
+        _plSetRisk(f.a, PL_HF_HEALTHY, PL_LTV_HEALTHY);
+        _plTopUp(f.a, PL_TOP_UP);
+        assertEq(
+            uint8(_plStatus(f.a)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the top-up cured the loan"
+        );
+
+        vm.warp(block.timestamp + PL_D_TO_CURE);
+        uint256 interest = _plProRata(PL_PRINCIPAL, block.timestamp - f.start) - f.paid;
+        _plAssertRepayCharges(f.a, PL_PRINCIPAL + interest, 0);
+    }
+
+    // =====================================================================
+    //  (e) a leg ends a fallback the way a cure ends it (ruling 2026-12-01)
+    // =====================================================================
+
+    /// @dev The counter-loan's debt for a FULL leg on the fallback loan: more
+    ///      than the fallback loan owes, so its leg clears all of it, while
+    ///      the counter-loan's own leg stays partial.
+    uint256 internal constant PL_FULL_LEG_P = 1_100e18;
+
+    /// @notice (e1) A leg that clears the interest and the principal ends the
+    ///         fallback as a cure would: the snapshot retired, the custody row
+    ///         returned to the pledge, the lender paid principal and the
+    ///         clock's interest less the treasury's share, no fallback bonus,
+    ///         and the rest of the collateral the borrower position's claim.
+    /// @dev    Kills: a leg that pays the bonus (the lender total exceeds
+    ///         principal plus interest); a leg sized on the snapshot due (the
+    ///         leg is not full at the cure's figure); a full leg that keeps
+    ///         the snapshot or the custody row.
+    function test_K5e1_fullLegOnFallback_endsAsACureWithNoBonus() public {
+        (uint256 a,,) = _plFallbackLoan();
+        vm.warp(block.timestamp + PL_D_IN_FALLBACK);
+        uint256 diamond0 = _plBal(weth, address(diamond));
+        uint256 b = _plOpen(plLender2, plBorrower2, plBorrower2Pk, weth, PL_FULL_LEG_P, usdc, 2 * PL_FULL_LEG_P);
+        _plSetRisk(b, PL_HF_LIQUIDATABLE, PL_LTV_LIQUIDATABLE);
+        uint256 interest = RepayFacet(address(diamond)).calculateRepaymentAmount(a) - PL_PRINCIPAL;
+        assertGt(interest, 0, "fixture-live: the loan owes interest");
+        assertLt(
+            PL_PRINCIPAL + interest, _plDue(a), "fixture-live: the cure's figure is below the snapshot due (the bonus)"
+        );
+        uint256 held0 = TestMutatorFacet(address(diamond)).getHeldForLenderRaw(a);
+        address owner_ = _plLoan(a).borrower;
+
+        vm.recordLogs();
+        vm.prank(plMatcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
+        (uint256 paid, uint256 lenderPaid, uint256 treasuryPaid) = _plBooked(a);
+
+        assertEq(
+            uint8(_plStatus(a)), uint8(LibVaipakam.LoanStatus.InternalMatched), "the leg cleared the fallback loan"
+        );
+        assertEq(
+            uint8(_plStatus(b)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: and part of the counter-loan"
+        );
+        assertEq(paid, interest, "the leg paid the cure's interest");
+        assertEq(_plLoan(a).principal, 0, "and all the principal");
+        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        assertFalse(active, "the snapshot is retired");
+        (uint256 row, uint256 legacy) = _plCustody(a);
+        assertEq(row, 0, "the custody row returned to the pledge");
+        assertEq(legacy, 0, "nothing reads as Diamond-held");
+
+        (address claimAsset, uint256 claimPrincipal,) = ClaimViewFacet(address(diamond)).getClaimableAmount(a, true);
+        assertEq(claimAsset, usdc, "the lender claim is in the lending asset");
+        uint256 lenderTotal = claimPrincipal + TestMutatorFacet(address(diamond)).getHeldForLenderRaw(a) - held0;
+        assertEq(
+            lenderTotal,
+            PL_PRINCIPAL + interest - treasuryPaid,
+            "the lender is paid principal and interest less the treasury's share, and no bonus"
+        );
+        assertEq(lenderPaid, interest - treasuryPaid, "the lender's share of the interest");
+
+        uint256 left = _plLoan(a).collateralAmount;
+        assertGt(left, 0, "fixture-live: collateral is left after the leg");
+        (address keptAsset, uint256 kept,) = ClaimViewFacet(address(diamond)).getClaimableAmount(a, false);
+        assertEq(keptAsset, weth, "the borrower claim is the collateral");
+        assertEq(kept, left, "the borrower claim is the rest of the collateral");
+        assertEq(_plBal(weth, _plVault(owner_)), left, "and it rests in the borrower's vault");
+        assertEq(_plLien(a), left, "pledged exactly");
+        assertEq(_plBal(weth, address(diamond)), diamond0, "the Diamond holds none of it");
+    }
+
+    /// @notice (e2) The treasury's take on a loan's interest is the same
+    ///         whether a part leg ran before the cure or not: the leg takes
+    ///         its share of the interest it pays, and the cure the share of the
+    ///         rest.
+    /// @dev    Interest-only leg, so the principal (and the clock's total
+    ///         interest at the cure) is the same on both routes; each share
+    ///         rounds down once, so the two routes may differ by one unit.
+    ///         Kills: a leg that pays the lender the treasury's share (the
+    ///         treasury is short on the leg route).
+    function test_K5e2_partLegThenCure_treasuryTakesTheSameAsACureAlone() public {
+        uint256 s0 = vm.snapshotState();
+        PlInterestLeg memory f = _plInterestLeg(2e18);
+        assertEq(f.principalAfter, PL_PRINCIPAL, "fixture-live: an interest-only leg");
+        uint256 cureAt = block.timestamp + PL_D_TO_CURE;
+        vm.warp(cureAt);
+        uint256 t0 = _plBal(usdc, treasuryEOA);
+        _plAssertRepayCharges(f.a, PL_PRINCIPAL + _plProRata(PL_PRINCIPAL, cureAt - f.start) - f.paid, 0);
+        uint256 withLeg = f.treasuryPaid + (_plBal(usdc, treasuryEOA) - t0);
+
+        vm.revertToState(s0);
+        // Mocked calls survive the revert, and the loan reopens under the same
+        // id: give it the healthy readings it opens with again.
+        _plSetRisk(f.a, PL_HF_HEALTHY, PL_LTV_HEALTHY);
+        (uint256 a, uint256 start,) = _plFallbackLoan();
+        assertEq(a, f.a, "fixture-live: the loan reopened under the same id");
+        assertEq(start, f.start, "fixture-live: the same loan on both routes");
+        vm.warp(cureAt);
+        t0 = _plBal(usdc, treasuryEOA);
+        _plAssertRepayCharges(a, PL_PRINCIPAL + _plProRata(PL_PRINCIPAL, cureAt - start), 0);
+        uint256 cureAlone = _plBal(usdc, treasuryEOA) - t0;
+
+        assertGt(cureAlone, 0, "fixture-live: the cure pays the treasury a share");
+        assertApproxEqAbs(withLeg, cureAlone, 1, "the treasury takes the same with or without the leg");
+    }
+
+    /// @notice (e3) A part leg, then the close-out in kind: the treasury keeps
+    ///         both fees, the cut of the interest it took at the leg and its
+    ///         fallback due scaled to what is left, paid from the collateral.
+    /// @dev    Design correction 2026-12-01: the two are different fees with
+    ///         different payers (the cut is out of the lender's interest, the
+    ///         fallback due is the borrower's), so they are never netted. The
+    ///         part-leg assertions ({_plAssertPartLegSnapshot}) pin the slice
+    ///         and the due to the scaled figures; this cell follows them to
+    ///         the in-kind claim. Kills: netting the cut against the treasury
+    ///         due (the slice the treasury receives falls and the borrower's
+    ///         rises by it).
+    function test_K5e3_partLegThenInKindClose_treasuryKeepsTheCutAndTheScaledDue() public {
+        PlInterestLeg memory f = _plInterestLeg(PL_FIRST_LEG_FROM);
+        assertLt(f.principalAfter, PL_PRINCIPAL, "fixture-live: a leg that cleared principal");
+        assertGt(f.treasuryPaid, 0, "fixture-live: the treasury took a cut at the leg");
+        (uint256 l, uint256 t, uint256 b) = _plSlices(f.a);
+        assertGt(t, 0, "fixture-live: a treasury slice is left");
+
+        uint256 treasuryWeth0 = _plBal(weth, treasuryEOA);
+        uint256 lenderWeth0 = _plBal(weth, _plVault(plLender));
+        vm.prank(plLender);
+        ClaimFacet(address(diamond)).claimAsLender(f.a);
+
+        assertEq(_plBal(weth, treasuryEOA) - treasuryWeth0, t, "the treasury receives its whole scaled slice in kind");
+        assertEq(_plBal(weth, _plVault(plLender)) - lenderWeth0, l, "the lender's vault receives its slice");
+        (, uint256 kept,) = ClaimViewFacet(address(diamond)).getClaimableAmount(f.a, false);
+        assertEq(kept, b, "the borrower keeps the rest, which gained nothing from the cut");
+    }
+
+    // =====================================================================
+    //  (f) a loan with the full-term interest flag: a leg charges the clock
+    // =====================================================================
+
+    /// @notice (f1) A FULL leg on a full-term fallback loan charges the
+    ///         interest on the loan's clock, not the full-term minimum a
+    ///         borrower's own repayment would pay.
+    /// @dev    Reading 2 of the ruling: the minimum prices the borrower's own
+    ///         early repayment; a match is not the borrower's choice. Kills: a
+    ///         leg sized on the repayment quote (the full-term figure).
+    function test_K5f1_fullTermFlag_fullLegChargesClockInterest() public {
+        plFullTerm = true;
+        (uint256 a, uint256 start,) = _plFallbackLoan();
+        assertTrue(_plLoan(a).useFullTermInterest, "fixture-live: the loan carries the full-term flag");
+        vm.warp(block.timestamp + PL_D_IN_FALLBACK);
+        plFullTerm = false;
+        uint256 b = _plOpen(plLender2, plBorrower2, plBorrower2Pk, weth, PL_FULL_LEG_P, usdc, 2 * PL_FULL_LEG_P);
+        _plSetRisk(b, PL_HF_LIQUIDATABLE, PL_LTV_LIQUIDATABLE);
+        // Read after opening the counter-loan, which may move the clock.
+        uint256 clock = _plProRata(PL_PRINCIPAL, block.timestamp - start);
+        assertGt(
+            RepayFacet(address(diamond)).calculateRepaymentAmount(a) - PL_PRINCIPAL,
+            clock,
+            "fixture-live: a repayment now would charge the full-term minimum, above the clock"
+        );
+
+        vm.recordLogs();
+        vm.prank(plMatcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
+        (uint256 paid,,) = _plBooked(a);
+
+        assertEq(
+            uint8(_plStatus(a)), uint8(LibVaipakam.LoanStatus.InternalMatched), "fixture-live: the leg was full"
+        );
+        assertEq(paid, clock, "the full leg charged the clock's interest, not the full-term minimum");
+    }
+
+    /// @notice (f2) A PART leg on a full-term fallback loan charges the
+    ///         clock's interest too, and a cure afterwards charges the
+    ///         full-term minimum on the principal left only.
+    /// @dev    The leg restarts the accrual on the principal left, so the
+    ///         minimum the cure applies runs from the leg to the term's end on
+    ///         that principal. Kills: a leg charging the full-term figure; a
+    ///         cure charging the minimum on the principal before the leg.
+    function test_K5f2_fullTermFlag_partLegChargesClock_cureMinimumOnPrincipalLeft() public {
+        plFullTerm = true;
+        PlInterestLeg memory f = _plInterestLeg(PL_FIRST_LEG_FROM);
+        assertTrue(_plLoan(f.a).useFullTermInterest, "fixture-live: the loan carries the full-term flag");
+        assertLt(f.principalAfter, PL_PRINCIPAL, "fixture-live: the leg cleared principal");
+        // {_plInterestLeg} already pins the leg's interest to the clock's.
+        assertEq(f.paid, _plProRata(PL_PRINCIPAL, f.matchedAt - f.start), "the part leg charged the clock's interest");
+
+        vm.warp(block.timestamp + PL_D_TO_CURE);
+        uint256 termEnd = f.start + PL_LOAN_DAYS * 1 days;
+        assertLt(block.timestamp, termEnd, "fixture-live: the cure comes inside the term, so the minimum binds");
+        _plAssertRepayCharges(
+            f.a, f.principalAfter + _plProRata(f.principalAfter, termEnd - f.matchedAt), 2
+        );
+    }
+
+    // =====================================================================
+    //  (g) a part leg never leaves a loan with no principal
+    // =====================================================================
+
+    /// @notice (g1) Whatever the counter-loan's size and however late the
+    ///         match (inside or past the term, so with and without a late
+    ///         fee), a leg that does not clear a loan leaves it principal.
+    /// @dev    The split rounds a part leg's principal down from `rest x BPS /
+    ///         (BPS + lateFeeBps)`; this pins the rule that a FallbackPending
+    ///         (or Active) loan with zero principal cannot exist after a leg.
+    /// forge-config: default.fuzz.runs = 256
+    function testFuzz_K5g1_partLegAlwaysLeavesPrincipal(uint256 p, uint256 late) public {
+        p = bound(p, 1e15, 1_200e18);
+        late = bound(late, 0, 20 days);
+        (uint256 a,,) = _plFallbackLoan();
+        vm.warp(block.timestamp + late);
+        uint256 b = _plOpen(plLender2, plBorrower2, plBorrower2Pk, weth, p, usdc, 2 * p);
+        _plSetRisk(b, PL_HF_LIQUIDATABLE, PL_LTV_LIQUIDATABLE);
+        vm.prank(plMatcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
+        uint256[2] memory ids = [a, b];
+        for (uint256 i; i < 2; ++i) {
+            LibVaipakam.Loan memory l = _plLoan(ids[i]);
+            if (l.status == LibVaipakam.LoanStatus.FallbackPending || l.status == LibVaipakam.LoanStatus.Active) {
+                assertGt(l.principal, 0, "a loan the leg did not clear keeps principal");
+            }
+        }
+    }
+
+    /// @dev Interest on the old principal up to the leg, less what the leg
+    ///      paid, plus interest on the principal left since the leg.
+    function _plExpectedAfterPrincipalLeg(PlInterestLeg memory f) internal view returns (uint256) {
+        return _plProRata(PL_PRINCIPAL, f.matchedAt - f.start) - f.paid
+            + _plProRata(f.principalAfter, block.timestamp - f.matchedAt);
+    }
+
+    /// @dev The loan at `PL_PRINCIPAL`, entered into FallbackPending after
+    ///      {PL_D_BEFORE_ENTRY} so it has frozen interest, then one partial leg
+    ///      {PL_D_IN_FALLBACK} later at the first lossy debt from `from`.
+    ///      Reads the leg's own interest booking: it states the interest the
+    ///      leg paid and the treasury's share of it.
+    function _plInterestLeg(uint256 from) internal returns (PlInterestLeg memory f) {
+        (f.a, f.start, f.frozen) = _plFallbackLoan();
+        vm.warp(block.timestamp + PL_D_IN_FALLBACK);
+
+        _plLossyPartialLeg(f.a, plLender2, plBorrower2, plBorrower2Pk, from);
+        // Read after the leg: opening the counter-loan may move the clock.
+        f.matchedAt = block.timestamp;
+        (f.paid, f.treasuryPaid) = (plLastPaid, plLastTreasuryPaid);
+        f.principalAfter = _plLoan(f.a).principal;
+        if (f.principalAfter < PL_PRINCIPAL) {
+            assertEq(
+                f.paid,
+                _plProRata(PL_PRINCIPAL, f.matchedAt - f.start),
+                "interest first: all the clock's interest before any principal"
+            );
+            assertGt(f.paid, f.frozen, "which covers the waiting period too, not only the frozen figure");
+        }
+    }
+
+    /// @dev The loan at `PL_PRINCIPAL`, entered into FallbackPending by the
+    ///      real producer after {PL_D_BEFORE_ENTRY}. Fixture-live: the
+    ///      snapshot's frozen interest is the clock's interest at entry.
+    function _plFallbackLoan() internal returns (uint256 a, uint256 start, uint256 frozen) {
+        a = _plOpen(plLender, plBorrower, plBorrowerPk, usdc, PL_PRINCIPAL, weth, PL_COLLATERAL);
+        start = _plLoan(a).startTime;
+        vm.warp(block.timestamp + PL_D_BEFORE_ENTRY);
+        _plLiquidateToFallback(a);
+        frozen = _plDue(a) - PL_PRINCIPAL - (PL_PRINCIPAL * _plBonusBps(a)) / 10_000;
+        assertEq(
+            frozen,
+            _plProRata(PL_PRINCIPAL, block.timestamp - start),
+            "fixture-live: the frozen interest is the clock's interest at entry"
+        );
+    }
+
+    /// @dev The fallback bonus in bps the loan snapshotted (3% default).
+    function _plBonusBps(uint256 a) internal view returns (uint256) {
+        uint256 bps = _plLoan(a).fallbackLenderBonusBpsAtInit;
+        return bps == 0 ? 300 : bps;
+    }
+
+    /// @dev The one interest booking a leg made on loan `a`, from the logs
+    ///      recorded since `vm.recordLogs()`: the interest it paid, the
+    ///      lender's share and the treasury's share. Asserts the booking is
+    ///      the internal-match source, arrived in full, settled once on the
+    ///      loan's clock, and that the treasury took its share at the leg.
+    function _plBooked(uint256 a) internal returns (uint256 gross, uint256 lenderPaid, uint256 treasuryPaid) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = LibInterestPayment.InterestPaymentBooked.selector;
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != topic || uint256(logs[i].topics[1]) != a) continue;
+            assertEq(
+                uint256(logs[i].topics[2]), LibInterestPayment.SOURCE_INTERNAL_MATCH, "booked as a match payment"
+            );
+            uint256 recovered;
+            uint256 settled;
+            (, gross, recovered, lenderPaid, treasuryPaid, settled) =
+                abi.decode(logs[i].data, (address, uint256, uint256, uint256, uint256, uint256));
+            assertEq(recovered, gross, "the leg's interest arrived in full");
+            assertEq(settled, gross, "and is settled on the loan's clock once");
+            assertEq(lenderPaid + treasuryPaid, gross, "split between the lender and the treasury");
+            assertGt(treasuryPaid, 0, "the treasury took its share at the leg (#4127)");
+            ++seen;
+        }
+        assertEq(seen, 1, "the leg booked its interest once, through the one interest booking");
+    }
+
+    /// @dev The repayment's quote and the stored borrower's actual payment
+    ///      both equal `expected`, within `tolerance` above it (never below:
+    ///      the lender is never short).
+    function _plAssertRepayCharges(uint256 loanId, uint256 expected, uint256 tolerance) internal {
+        uint256 quote = RepayFacet(address(diamond)).calculateRepaymentAmount(loanId);
+        assertGe(quote, expected, "the cure charges no less than the interest still owed");
+        assertLe(quote, expected + tolerance, "and does not charge the leg's interest again");
+        _plFund(plBorrower, usdc, quote);
+        uint256 before = _plBal(usdc, plBorrower);
+        vm.prank(plBorrower);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(
+            uint8(_plStatus(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "fixture-live: the repayment closed the loan"
+        );
+        assertEq(before - _plBal(usdc, plBorrower), quote, "the borrower paid exactly the quote");
+    }
+
+    function _plProRata(uint256 principal, uint256 secs) internal pure returns (uint256) {
+        return (principal * PL_RATE_BPS * secs) / (365 days * 10_000);
+    }
+
+    // =====================================================================
     //  Fixtures
     // =====================================================================
 
@@ -391,12 +816,14 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     }
 
     /// @dev One partial leg on the FallbackPending loan `a`, at the first
-    ///      consumption `m >= from` at which flooring the CURRENT snapshot's
-    ///      three slices independently would strand units
-    ///      ({_plPickLossyConsumption}). The counter-loan lends `m` WETH against
-    ///      `2m` USDC, so leg Y takes exactly `m` of a's row and leg X pays down
-    ///      `2m` of a's principal. Fixture-live: the leg is partial for `a` and
-    ///      full for the counter-loan, and the row dropped by exactly `m`.
+    ///      counter-loan debt `p >= from` whose consumption `m` (`p` plus the
+    ///      matcher's fee on top, #3819) would strand units if the CURRENT
+    ///      snapshot's three slices were floored independently
+    ///      ({_plPickLossyConsumption}). The counter-loan lends `p` WETH against
+    ///      `2p` USDC, so leg Y takes exactly `m` of a's row and leg X clears
+    ///      `p` of a's lender due, its interest-and-bonus part first and then
+    ///      principal. Fixture-live: the leg is partial for `a` and full for
+    ///      the counter-loan, and the row dropped by exactly `m`.
     function _plLossyPartialLeg(
         uint256 a,
         address lender_,
@@ -404,12 +831,15 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
         uint256 borrowerPk_,
         uint256 from
     ) internal returns (uint256 b, uint256 m, uint256 n, uint256 stranded) {
-        (m, n, stranded) = _plPickLossyConsumption(a, from);
-        b = _plOpen(lender_, borrower_, borrowerPk_, weth, m, usdc, 2 * m);
+        uint256 p;
+        (p, m, n, stranded) = _plPickLossyConsumption(a, from);
+        b = _plOpen(lender_, borrower_, borrowerPk_, weth, p, usdc, 2 * p);
         _plSetRisk(b, PL_HF_LIQUIDATABLE, PL_LTV_LIQUIDATABLE);
-        uint256 principal0 = _plLoan(a).principal;
+        PlBefore memory w = _plBefore(a, p, n);
+        vm.recordLogs();
         vm.prank(plMatcher);
         RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(a, b, 0);
+        (plLastPaid,, plLastTreasuryPaid) = _plBooked(a);
 
         assertEq(
             uint8(_plStatus(a)),
@@ -422,16 +852,90 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
             "fixture-live: and full for the counter-loan"
         );
         assertEq(_plRow(a), n, "fixture-live: the leg consumed exactly m of the custody row");
-        assertEq(
-            _plLoan(a).principal,
-            principal0 - 2 * m,
-            "fixture-live: the counter-loan's whole collateral paid down the principal"
-        );
+        _plAssertPartLegSnapshot(a, w);
     }
 
-    /// @dev Reads the live snapshot of `a` and picks the first consumption
-    ///      `m >= from` at which the three independently floored slices would
-    ///      total less than the surviving row `n`. Fixture-live: the snapshot
+    /// @notice A fallback loan's figures just before a part leg.
+    struct PlBefore {
+        uint256 p; // the debt the leg clears on the fallback loan
+        uint256 n; // the custody row the leg leaves
+        uint256 principal0;
+        uint256 due0;
+        uint256 interestNow; // what a cure would charge now, less the principal
+        uint256 treasuryDue0;
+        uint256 treasurySlice0;
+        uint256 row0;
+    }
+
+    function _plBefore(uint256 a, uint256 p, uint256 n) internal view returns (PlBefore memory w) {
+        w.p = p;
+        w.n = n;
+        w.principal0 = _plLoan(a).principal;
+        w.due0 = _plDue(a);
+        // The interest the leg pays first (no late fee inside the term): what a
+        // cure would charge, read from the loan's clock where the full-term
+        // minimum would make the repayment quote larger (a leg never charges
+        // the minimum; one leg in, the clock still starts at the loan's start).
+        w.interestNow = _plLoan(a).useFullTermInterest
+            ? _plProRata(w.principal0, block.timestamp - _plLoan(a).startTime)
+            : RepayFacet(address(diamond)).calculateRepaymentAmount(a) - w.principal0;
+        (, w.treasurySlice0,,, w.treasuryDue0,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        w.row0 = _plRow(a);
+    }
+
+    /// @dev After a part leg (design ruling 2026-12-01): the leg paid the
+    ///      cure's interest, then principal, and no fallback bonus; the loan
+    ///      keeps principal; the snapshot's due is the principal left, the
+    ///      frozen interest the leg did not pay and the bonus rescaled; and the
+    ///      treasury's due and slice scale with what is left only (#4127).
+    function _plAssertPartLegSnapshot(uint256 a, PlBefore memory w) internal view {
+        uint256 principal1 = w.principal0 - (w.p > w.interestNow ? w.p - w.interestNow : 0);
+        assertEq(_plLoan(a).principal, principal1, "fixture-live: the cure's interest first, then principal");
+        assertGt(principal1, 0, "a part leg never leaves a fallback loan with no principal");
+        // The bonus is sized on the principal at entry (`LibFallback.lenderBonus`,
+        // the snapshotted bps, 3% default); a rescale rounds up, so a second
+        // leg's reading of it is within a unit.
+        uint256 bonus0 = Math.ceilDiv((PL_PRINCIPAL * _plBonusBps(a)) / 10_000 * w.principal0, PL_PRINCIPAL);
+        uint256 frozen1 = w.due0 - w.principal0 - bonus0;
+        uint256 paidInterest = w.p < w.interestNow ? w.p : w.interestNow;
+        frozen1 = frozen1 > paidInterest ? frozen1 - paidInterest : 0;
+        uint256 due1 = _plDue(a);
+        assertApproxEqAbs(
+            due1,
+            principal1 + frozen1 + Math.ceilDiv(bonus0 * principal1, w.principal0),
+            2,
+            "the due left: principal left, unpaid frozen interest, bonus rescaled"
+        );
+        // The treasury's at-fallback due and slice scale with the snapshot (by
+        // the smaller of the row and the due fractions) and nothing else: the
+        // cut the treasury took of the leg's interest is the lender's, never
+        // netted against the borrower's due (#4127, design correction
+        // 2026-12-01). So the borrower's slice gains nothing from the cut.
+        (uint256 l1, uint256 t1, uint256 b1) = _plSlices(a);
+        (,,,, uint256 treasuryDue1,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        assertEq(
+            treasuryDue1,
+            Math.min((w.treasuryDue0 * w.n) / w.row0, (w.treasuryDue0 * due1) / w.due0),
+            "the treasury's due scales with what is left, never netted by its interest cut"
+        );
+        uint256 tExp = Math.min((w.treasurySlice0 * w.n) / w.row0, (w.treasurySlice0 * due1) / w.due0);
+        if (tExp > w.n - l1) tExp = w.n - l1;
+        assertEq(t1, tExp, "the treasury's slice scales with what is left, never netted by its interest cut");
+        assertEq(b1, w.n - l1 - t1, "the borrower's slice is the rest, unchanged by the cut");
+    }
+
+    /// @dev The interest the last {_plLossyPartialLeg} booked and the
+    ///      treasury's share of it.
+    uint256 internal plLastPaid;
+    uint256 internal plLastTreasuryPaid;
+
+    /// @dev Opens every {_plOpen} loan with the full-term interest flag.
+    bool internal plFullTerm;
+
+    /// @dev Reads the live snapshot of `a` and picks the first counter-loan
+    ///      debt `p >= from` whose consumption `m` (`p` plus the fee on top)
+    ///      leaves a surviving row `n` that the three independently floored
+    ///      slices would total less than. Fixture-live: the snapshot
     ///      totals the row before the leg (the entry made it so, or K5 kept it
     ///      so), and the stranded remainder is 1 or 2 units -- non-zero, so the
     ///      cell can tell K5 from independent flooring, and at most one unit
@@ -439,12 +943,13 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     function _plPickLossyConsumption(uint256 a, uint256 from)
         internal
         view
-        returns (uint256 m, uint256 n, uint256 stranded)
+        returns (uint256 p, uint256 m, uint256 n, uint256 stranded)
     {
         (uint256 lc, uint256 tc, uint256 bc) = _plSlices(a);
         uint256 o = lc + tc + bc;
         assertEq(o, _plRow(a), "fixture-live: the snapshot totals the custody row before the leg");
-        m = _plLossyConsumption(lc, tc, bc, from);
+        p = _plLossyLeg(lc, tc, bc, from);
+        m = p + (p * PL_MATCH_FEE_BPS) / 10_000;
         n = o - m;
         stranded = n - ((lc * n) / o + (tc * n) / o + (bc * n) / o);
         assertGt(stranded, 0, "fixture-live: independent flooring would strand units at this ratio");
@@ -532,7 +1037,7 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
             expiresAt: 0,
             fillMode: LibVaipakam.FillMode.Partial,
             refinanceTargetLoanId: 0,
-            useFullTermInterest: false,
+            useFullTermInterest: plFullTerm,
             linkKind: 0,
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false
@@ -552,14 +1057,15 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
         AddCollateralFacet(address(diamond)).addCollateral(loanId, amount);
     }
 
-    /// @dev The first consumption >= `start` at which flooring the three slices
-    ///      independently loses at least one unit of the surviving row.
-    function _plLossyConsumption(uint256 l, uint256 t, uint256 b, uint256 start) internal pure returns (uint256) {
+    /// @dev The first counter-loan debt >= `start` whose consumption (the debt
+    ///      plus the matcher's fee on top, #3819) leaves a surviving row that
+    ///      flooring the three slices independently would lose units of.
+    function _plLossyLeg(uint256 l, uint256 t, uint256 b, uint256 start) internal pure returns (uint256) {
         uint256 o = l + t + b;
         for (uint256 k; k < 512; ++k) {
-            uint256 m = start + k;
-            uint256 n = o - m;
-            if ((l * n) / o + (t * n) / o + (b * n) / o < n) return m;
+            uint256 p = start + k;
+            uint256 n = o - (p + (p * PL_MATCH_FEE_BPS) / 10_000);
+            if ((l * n) / o + (t * n) / o + (b * n) / o < n) return p;
         }
         revert("FallbackPartialLegCureTest: no lossy ratio in range");
     }
@@ -661,6 +1167,10 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
 
     function _plSlices(uint256 loanId) internal view returns (uint256 l, uint256 t, uint256 b) {
         (l, t, b,,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+    }
+
+    function _plDue(uint256 loanId) internal view returns (uint256 due) {
+        (,,, due,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
     }
 
     function _plSnapshotTotal(uint256 loanId) internal view returns (uint256) {

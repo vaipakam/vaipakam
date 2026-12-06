@@ -10,6 +10,7 @@
  */
 import { encodeFunctionData, type Abi } from 'viem';
 import { MulticallFacetABI } from '@vaipakam/contracts/abis';
+import type { MulticallCall } from '../abi/contractStructs';
 
 const MULTICALL = MulticallFacetABI as Abi;
 
@@ -35,6 +36,6 @@ export interface BatchStep {
 
 /** The batch as one contract call, ready for a dry run or a write. */
 export function batchCall(steps: readonly BatchStep[]) {
-  const calls = steps.map((s) => ({ callData: encodeFunctionData({ abi: s.abi, functionName: s.functionName, args: s.args }), allowFailure: false }));
+  const calls = steps.map((s): MulticallCall => ({ callData: encodeFunctionData({ abi: s.abi, functionName: s.functionName, args: s.args }), allowFailure: false }));
   return { abi: batchAbi(...steps.map((s) => s.abi)), functionName: 'multicall', args: [calls] as const };
 }

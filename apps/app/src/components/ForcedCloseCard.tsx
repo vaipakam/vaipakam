@@ -848,22 +848,13 @@ export function ForcedCloseCard({
   const outcomeNote = view.outcomeNote ?? copy.forcedClose.outcomeNote;
   const claimNote = view.claimNote ?? copy.forcedClose.claimNote;
 
-  /** Which of the three matcher-incentive statements is true for THIS
-   *  wallet. Read rather than assumed: `_executeTwoWayMatch` zeroes the
-   *  incentive for a sanctioned matcher, and `triggerDefault` is a
-   *  Tier-2 path that stays open to one, so the flagged case is a
-   *  supported posture rather than an edge.
-   *
-   *  `ready === false` gets its own sentence instead of defaulting to
-   *  either answer. Defaulting to "yours" would promise a transfer that
-   *  may not happen; defaulting to "not paid" would tell an unflagged
-   *  lender they are flagged. Neither is true yet, so the card says
-   *  that. */
-  const matcherIncentiveNote = !sanctions.ready
-    ? copy.forcedClose.matcherIncentiveUnknown
-    : sanctions.flagged
-      ? copy.forcedClose.matcherIncentiveNotPaid
-      : copy.forcedClose.matcherIncentiveYours;
+  /** The matcher fee as it stands for THIS reader (#4131). The match pays
+   *  its submitter a fee, but never a party to the match, and this card is
+   *  shown only to the holder of the loan's lender position, who is always
+   *  one. So the statement does not depend on the sanctions read: the
+   *  reader is not paid the fee whether flagged or not, and saying "yours"
+   *  would promise a transfer the contract does not make. */
+  const matcherIncentiveNote = copy.forcedClose.matcherFeeParty;
 
   /** The matcher incentive again, for a row where a match is only a
    *  possibility (`matchRace`): the claim note there says nothing moves to
@@ -881,11 +872,7 @@ export function ForcedCloseCard({
     matchOff ||
     (readiness === 'ready-needs-route' && routeAvailability !== 'available')
       ? null
-      : !sanctions.ready
-        ? copy.forcedClose.matchRaceIncentiveUnknown
-        : sanctions.flagged
-          ? copy.forcedClose.matchRaceIncentiveNotPaid
-          : copy.forcedClose.matchRaceIncentiveYours;
+      : copy.forcedClose.matchRaceFeeParty;
 
   /** The same three cases for the caller incentive a successful sale
    *  pays (#2463). `triggerDefault` pays it to `msg.sender` out of the

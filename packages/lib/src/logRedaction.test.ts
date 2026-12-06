@@ -39,6 +39,10 @@ describe('the rule', () => {
     ['.message', `try { a() } catch (err) { send(err.cause.message) }`],
     ['String()', `try { a() } catch (err) { send(String(err.cause.cause)) }`],
     ['logged raw', `try { a() } catch (err) { const c = err.cause; console.error(c) }`],
+    // #3920 — a helper in the same file that makes text of what it is handed.
+    ['.message', `function d(e: unknown) { return e instanceof Error ? e.name + ': ' + e.message : 'x' } try { a() } catch (err) { db.bind(d(err)) }`],
+    ['template literal', 'const d = (x: number, e: unknown) => `${x} ${e}`; p.catch((err) => write(d(1, err)))'],
+    ['String()', `function inner(e: unknown) { return String(e) } function outer(e: unknown) { return inner(e) } try { a() } catch (err) { outer(err) }`],
   ])('refuses %s', (form, src) => {
     expect(forms(src)).toContain(form);
   });
@@ -58,6 +62,8 @@ describe('the rule', () => {
     ['a cause', `try { a() } catch (err) { throw new Error('read failed', { cause: err }) }`],
     ['a hand-off', `try { a() } catch (err) { record(err) }`],
     ['an unrelated value', `try { a() } catch (err) { console.error('failed', other) }`],
+    ['a same-file helper that formats', `function d(e: unknown) { return redactedError(e) } try { a() } catch (err) { db.bind(d(err)) }`],
+    ['a same-file helper given another argument', `function d(x: number, e: unknown) { return String(x) } try { a() } catch (err) { d(1, err) }`],
   ])('allows %s', (_label, src) => {
     expect(forms(src)).toEqual([]);
   });

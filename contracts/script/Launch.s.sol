@@ -7,6 +7,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {LaunchRows} from "./lib/LaunchRows.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {LibLaunchReadiness, ILaunchReadableDiamond, ILaunchPriceGuard} from "../src/governance/LibLaunchReadiness.sol";
 import {ILaunchGate} from "../src/interfaces/ILaunchGate.sol";
@@ -17,9 +18,17 @@ interface IRoleTable {
     function hasRole(bytes32 role, address account) external view returns (bool);
 }
 
-/// @dev The reads this script needs of the OpenZeppelin `TimelockController`.
+/// @dev The reads this script needs of the `VaipakamTimelock` (an
+///      OpenZeppelin `TimelockController` with two waits, #3828).
 interface ILaunchTimelock {
-    function getMinDelay() external view returns (uint256);
+    /// @dev The wait THIS operation needs: the launch batch is not on the
+    ///      restart list, so it is the standard delay, never `getMinDelay`.
+    function requiredDelay(
+        bytes32 id,
+        address[] calldata targets,
+        uint256[] calldata values,
+        bytes[] calldata payloads
+    ) external view returns (uint256);
     function hashOperationBatch(
         address[] calldata targets,
         uint256[] calldata values,
@@ -560,6 +569,23 @@ contract Launch is Script {
         return ILaunchTimelock(timelock).hashOperationBatch(targets, values, payloads, bytes32(0), launchSalt(diamond));
     }
 
+    /// @notice The delay the launch proposal must be scheduled with: what
+    ///         the Timelock itself says this operation needs (#3828). The
+    ///         launch is not a restart, so this is the standard delay; a
+    ///         proposal scheduled at the restart delay would be refused.
+    function launchScheduleDelay(
+        address diamond,
+        LibLaunchReadiness.Declared memory declared,
+        ILaunchGate.Handover memory handover,
+        uint64 epoch,
+        address timelock
+    ) public view returns (uint256) {
+        (address[] memory targets, uint256[] memory values, bytes[] memory payloads) =
+            launchBatch(diamond, declared, handover, epoch);
+        bytes32 id = launchOperationId(diamond, declared, handover, epoch, timelock);
+        return ILaunchTimelock(timelock).requiredDelay(id, targets, values, payloads);
+    }
+
     /// @notice The salt every launch proposal for `diamond` on this chain
     ///         uses, so a re-run finds the operation it printed before.
     function launchSalt(address diamond) public view returns (bytes32) {
@@ -664,11 +690,11 @@ contract Launch is Script {
     ///             other;
     ///           - the feed registry: the artifact's `feedRegistry` (#2880),
     ///             the only registry the Diamond may price through;
-    ///           - the reward role (#2920): none when the artifact records
-    ///             no reward messenger (a `--skip-vpfi` deployment runs no
-    ///             rewards), otherwise Canonical on the reward base chain and
-    ///             Mirror elsewhere, by the chain-id rule
-    ///             `ConfigureRewardReporter` configures from.
+    ///           - the reward role (#2920, #3824): none when the chain
+    ///             declares the platform token not installed, otherwise
+    ///             Canonical on the reward base chain and Mirror elsewhere,
+    ///             by the chain-id rule `ConfigureRewardReporter` configures
+    ///             from ({_rewardRoleIntent}).
     function declaredFromEnv(address diamond) public view returns (LibLaunchReadiness.Declared memory d) {
         d.tokenAdminRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         d.vpfiPool = Deployments.readVpfiTokenPoolOptional();
@@ -694,11 +720,32 @@ contract Launch is Script {
         } catch {}
         d.mirrorToken = !Deployments.isCanonicalVpfiChainId(block.chainid);
         d.feedRegistry = Deployments.readFeedRegistryOptional();
-        d.rewardRole = Deployments.tryReadRewardMessenger() == address(0)
-            ? LibLaunchReadiness.RewardRoleIntent.None
-            : Deployments.isCanonicalRewardChainId(block.chainid)
-                ? LibLaunchReadiness.RewardRoleIntent.Canonical
-                : LibLaunchReadiness.RewardRoleIntent.Mirror;
+        d.rewardRole = _rewardRoleIntent();
+    }
+
+    /// @dev #3824 — the reward role follows the chain's "not installed"
+    ///      declaration (`notInstalled` in addresses.json, written by
+    ///      RecordLaunchList from the launch list), never a missing key
+    ///      alone:
+    ///        - declared not installed and no reward messenger: none;
+    ///        - a reward messenger recorded and not declared: Canonical on
+    ///          the reward base chain, Mirror elsewhere;
+    ///        - anything else (no messenger and no declaration, or a
+    ///          messenger beside a declaration that says there is none) is
+    ///          undeclared, which the readiness check refuses.
+    function _rewardRoleIntent() internal view returns (LibLaunchReadiness.RewardRoleIntent) {
+        string memory artifact = Deployments.path();
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        bool declaredNot = vm.exists(artifact)
+            && LaunchRows.declares(vm.readFile(artifact), LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT);
+        bool hasMessenger = Deployments.tryReadRewardMessenger() != address(0);
+        if (declaredNot) {
+            return hasMessenger ? LibLaunchReadiness.RewardRoleIntent.Undeclared : LibLaunchReadiness.RewardRoleIntent.None;
+        }
+        if (!hasMessenger) return LibLaunchReadiness.RewardRoleIntent.Undeclared;
+        return Deployments.isCanonicalRewardChainId(block.chainid)
+            ? LibLaunchReadiness.RewardRoleIntent.Canonical
+            : LibLaunchReadiness.RewardRoleIntent.Mirror;
     }
 
     /// @dev How a launch record names its gate: nothing for a plain unpause,
@@ -761,8 +808,8 @@ contract Launch is Script {
         (address[] memory targets, uint256[] memory values, bytes[] memory payloads) =
             launchBatch(diamond, declared, d.handover, d.epoch);
         bytes32 salt = launchSalt(diamond);
-        uint256 delay = tl.getMinDelay();
         bytes32 id = launchOperationId(diamond, declared, d.handover, d.epoch, timelock);
+        uint256 delay = launchScheduleDelay(diamond, declared, d.handover, d.epoch, timelock);
 
         string memory state = tl.isOperationDone(id)
             ? "DONE"

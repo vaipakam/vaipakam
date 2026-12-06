@@ -85,6 +85,7 @@ import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
 import { assertEpochsHold } from './epochFence';
 import { signGuarded } from './signingGuard';
+import { noteSend } from './decisionRecord';
 import {
   armedNonceReservations,
   armedRouteEvents,
@@ -408,6 +409,50 @@ export async function broadcastSigned(
   notAfterMs: number,
   now: () => number = Date.now,
 ): Promise<Hex> {
+  // #3920 — every broadcast is recorded with the pass and subject that caused
+  // it: accepted, or possibly relayed with no answer. A send that never left
+  // (a deferral, an unreadable route, a node's outright refusal) is not one.
+  try {
+    const hash = await broadcastSignedOnce(wallet, chainId, serialized, notAfterMs, now);
+    noteBroadcast(chainId, serialized, hash, true);
+    return hash;
+  } catch (err) {
+    if (mayHaveLeft(err)) noteBroadcast(chainId, serialized, keccak256(serialized), false);
+    throw err;
+  }
+}
+
+/** Whether a broadcast that threw may still have reached the network. */
+function mayHaveLeft(err: unknown): boolean {
+  return (
+    err !== null &&
+    typeof err === 'object' &&
+    !(err instanceof SendPastDeadline) &&
+    !(err instanceof SubmissionRouteUnread) &&
+    !isDefinitiveRejection(err)
+  );
+}
+
+/** Record one broadcast in the decision record (#3920): the called
+ *  function's selector is read from the signed bytes, never guessed. */
+function noteBroadcast(chainId: number, serialized: Hex, hash: Hex, answered: boolean): void {
+  let selector = '';
+  try {
+    const data = parseTransaction(serialized).data;
+    if (typeof data === 'string' && data.length >= 10) selector = data.slice(0, 10).toLowerCase();
+  } catch {
+    // An unparsable transaction still gets its row, with no selector.
+  }
+  noteSend(chainId, hash, selector, answered);
+}
+
+async function broadcastSignedOnce(
+  wallet: WalletClient,
+  chainId: number,
+  serialized: Hex,
+  notAfterMs: number,
+  now: () => number,
+): Promise<Hex> {
   const route = armedSubmissionRoute(chainId);
   if ('unread' in route) throw new SubmissionRouteUnread(`send refused: ${route.unread}`);
   const isPrivate = route.kind === 'private';
@@ -704,7 +749,14 @@ export function queuedWallet(
           await prepareTransactionRequest(base, { ...(args as object), account } as never),
         );
         const serialized = await signGuarded(chainId, account, request as object);
-        return sendRawTransaction(base, { serializedTransaction: serialized });
+        try {
+          const hash = await sendRawTransaction(base, { serializedTransaction: serialized });
+          noteBroadcast(chainId, serialized, hash, true);
+          return hash;
+        } catch (err) {
+          if (mayHaveLeft(err)) noteBroadcast(chainId, serialized, keccak256(serialized), false);
+          throw err;
+        }
       }
       // viem's own sendTransaction, split at the signature so the slot
       // knows whether a failure could have reached the network.

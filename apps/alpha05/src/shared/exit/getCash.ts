@@ -24,9 +24,10 @@ import {
   DIAMOND_ABI_VIEM,
   EarlyWithdrawalDirectFacetABI,
   EarlyWithdrawalFacetABI,
-  InstantMarketFacetABI,
   InstantTakeoverFacetABI,
+  LenderCashOutFacetABI,
   LoanFacetABI,
+  MarketLedgerFacetABI,
   SaleAdmissionFacetABI,
   SaleExitVerdictFacetABI,
 } from '@vaipakam/contracts/abis';
@@ -43,9 +44,11 @@ type Hex = `0x${string}`;
 
 export const SALE_VERDICT = SaleExitVerdictFacetABI as Abi;
 export const TAKEOVER = InstantTakeoverFacetABI as Abi;
+/** The slot routes' previews live on the cash-out door's facet. */
+const TAKEOVER_PREVIEW = LenderCashOutFacetABI as Abi;
 export const DIRECT_SALE = EarlyWithdrawalDirectFacetABI as Abi;
 export const LISTING = EarlyWithdrawalFacetABI as Abi;
-const INSTANT = InstantMarketFacetABI as Abi;
+const LEDGER = MarketLedgerFacetABI as Abi;
 const PREVIEW = SaleAdmissionFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 
@@ -124,7 +127,7 @@ export function handoverCandidates(intents: readonly IntentSummary[], loan: Cash
         !same(i.owner, me) &&
         (loan.borrower === null || !same(i.owner, loan.borrower)) &&
         i.minRateBps <= loan.rateBps &&
-        i.availableCapital >= loan.principal,
+        i.couldFill >= loan.principal,
     );
 }
 
@@ -155,8 +158,10 @@ export function listingCall(loanId: bigint, rateBps: bigint, consent: boolean, l
 /** Whether the loan is in the handover's reach at all. */
 export async function readHandoverReach(c: PublicClient, diamond: Hex, loan: CashLoan): Promise<HandoverReach> {
   if (!(await takeoverRouted(c, diamond))) return 'unrouted';
-  const group = (await c.readContract({ address: diamond, abi: INSTANT, functionName: 'getInstantGroup', args: [loan.loanId] })) as bigint;
-  if (group === 0n) return 'not-instant';
+  // The takeover's own test: the loan's lent record says it was lent
+  // through the instant market.
+  const lent = (await c.readContract({ address: diamond, abi: LEDGER, functionName: 'getLoanLentRecord', args: [loan.loanId] })) as { instant: boolean };
+  if (!lent.instant) return 'not-instant';
   return loan.fullTermInterest ? 'full-term' : 'yes';
 }
 
@@ -164,7 +169,7 @@ export async function readHandoverReach(c: PublicClient, diamond: Hex, loan: Cas
 export async function previewTakeover(c: PublicClient, diamond: Hex, loanId: bigint, caller: Hex, incoming: Hex, slot: number) {
   const [accepted, refusal, principalPaid] = (await c.readContract({
     address: diamond,
-    abi: TAKEOVER,
+    abi: TAKEOVER_PREVIEW,
     functionName: 'previewTakeover',
     args: [loanId, caller, incoming, slot],
   })) as readonly [boolean, Hex, bigint];

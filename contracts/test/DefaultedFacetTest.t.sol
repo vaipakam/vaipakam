@@ -39,6 +39,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {IERC4907} from "../src/interfaces/IERC4907.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {MisbehavingRentableNFT721} from "./mocks/MisbehavingRentableNFT721.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {IZeroExProxy} from "../src/interfaces/IZeroExProxy.sol";
@@ -124,6 +125,8 @@ contract DefaultedFacetTest is Test {
     address lender; // User1
     address borrower; // User2
     uint256 borrowerPk;
+    /// @dev Lets one test open a loan whose offer allows partial repayment.
+    bool internal _allowPartialRepay;
     address mockERC20; // Liquid asset
     address mockCollateralERC20; // Distinct liquid asset for collateral (SelfCollateralizedOffer invariant)
     address mockIlliquidERC20; // Illiquid asset
@@ -758,7 +761,7 @@ contract DefaultedFacetTest is Test {
                 collateralAssetType: LibVaipakam.AssetType.ERC20,
                 collateralTokenId: 0,
                 collateralQuantity: 0,
-                allowsPartialRepay: false,
+                allowsPartialRepay: _allowPartialRepay,
                 allowsPrepayListing: false,
                 allowsParallelSale: false,
                 amountMax: amount,
@@ -2166,14 +2169,15 @@ contract DefaultedFacetTest is Test {
         );
         vm.warp(block.timestamp + 33 days + 3);
 
-        // The principal's price reads zero: the strict read refuses it, the
+        // The principal has no price source: the strict read refuses it, the
         // status read reports it unavailable, and the liquidity probe (which
-        // needs a price) classifies it Illiquid, as the live probe does.
+        // needs a price) classifies it Illiquid, as the live probe does. (A
+        // zero or stale price is distrusted instead, and refuses: #4003.)
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockERC20),
-            abi.encodeWithSelector(OracleFacet.ZeroPrice.selector, mockERC20)
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
         );
         vm.mockCall(
             address(diamond),
@@ -2231,7 +2235,7 @@ contract DefaultedFacetTest is Test {
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.StalePriceData.selector)
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
         );
         vm.mockCall(
             address(diamond),
@@ -3525,5 +3529,235 @@ contract DefaultedFacetTest is Test {
         );
         (, , , uint64 at,) = ClaimViewFacet(address(diamond)).getOwedAtDefault(loanId);
         assertEq(at, 0, "no record for a rental");
+    }
+
+    // ─── A lender token passed to an address with no vault, flagged later ───
+    //
+    // Vault creation is refused for a flagged address. A lender token may be
+    // given to an address that has never had a vault, and that address may be
+    // flagged afterwards. Every close-out someone else starts (the borrower's
+    // full or part repayment, a default, a liquidation) must still complete,
+    // holding the lender side's money in the STORED lender's vault for the
+    // holder's later claim. None may need the holder's vault to exist, and
+    // none may create it.
+
+    /// @dev Opens a liquid loan, moves its lender token to a fresh address
+    ///      with no vault, then flags that address.
+    function _lenderTokenToVaultlessThenFlag(bool partialRepay)
+        internal
+        returns (uint256 loanId, address holder, MockSanctionsList m)
+    {
+        _allowPartialRepay = partialRepay;
+        loanId = createAndAcceptOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 2000 ether, 30, 0, 0
+        );
+        _allowPartialRepay = false;
+        LibVaipakam.Loan memory l0 = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        holder = makeAddr("vaultlessLenderHolder");
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "fixture: no vault");
+        LibTestPositionNFT.waitOutCooldown(address(diamond), l0.lenderTokenId);
+        vm.prank(l0.lender);
+        LibTestPositionNFT.core(address(diamond)).transferFrom(l0.lender, holder, l0.lenderTokenId);
+        m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(holder, true);
+    }
+
+    function _assertHeldForVaultlessHolder(uint256 loanId, address holder) internal view {
+        assertEq(
+            VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder),
+            address(0),
+            "no step created the flagged holder's vault"
+        );
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(l.lender, lender, "the stored lender is unchanged (consolidation skipped the flagged holder)");
+        assertEq(
+            LibTestPositionNFT.core(address(diamond)).ownerOf(l.lenderTokenId),
+            holder,
+            "the flagged holder still holds the lender token"
+        );
+    }
+
+    /// @dev The holder, once cleared, claims: its vault is created then and
+    ///      receives the held money.
+    function _clearAndClaim(uint256 loanId, address holder, MockSanctionsList m) internal {
+        vm.clearMockedCalls();
+        m.setFlagged(holder, false);
+        vm.prank(holder);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        address v = VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder);
+        assertTrue(v != address(0), "the claim opened the cleared holder's vault");
+        assertGt(IERC20(mockERC20).balanceOf(v), 0, "and paid the held money into it");
+    }
+
+    function test_vaultlessFlaggedLenderHolder_fullRepayCompletes_heldForClaim() public {
+        (uint256 loanId, address holder, MockSanctionsList m) = _lenderTokenToVaultlessThenFlag(false);
+        vm.warp(block.timestamp + 10 days);
+        deal(mockERC20, borrower, 100_000 ether);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Repaid),
+            "the repayment completed"
+        );
+        (, uint256 owed, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertGe(owed, 1000 ether, "principal and interest owed to the lender position");
+        address storedVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        assertGe(IERC20(mockERC20).balanceOf(storedVault), owed, "held in the stored lender's vault");
+        _assertHeldForVaultlessHolder(loanId, holder);
+        _clearAndClaim(loanId, holder, m);
+    }
+
+    function test_vaultlessFlaggedLenderHolder_partRepayCompletes_heldForClaim() public {
+        (uint256 loanId, address holder, ) = _lenderTokenToVaultlessThenFlag(true);
+        vm.warp(block.timestamp + 10 days);
+        address storedVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        uint256 before = IERC20(mockERC20).balanceOf(storedVault);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(loanId, 400 ether);
+
+        (, , , , , , uint256 held, ) = ClaimViewFacet(address(diamond)).getClaimable(loanId, true);
+        assertGe(held, 400 ether, "the part repayment is held for the lender position");
+        assertEq(IERC20(mockERC20).balanceOf(storedVault) - before, held, "in the stored lender's vault");
+        _assertHeldForVaultlessHolder(loanId, holder);
+
+        // The flagged holder cannot take it while flagged.
+        vm.prank(holder);
+        vm.expectRevert();
+        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
+    }
+
+    function test_vaultlessFlaggedLenderHolder_defaultCompletes_heldForClaim() public {
+        (uint256 loanId, address holder, MockSanctionsList m) = _lenderTokenToVaultlessThenFlag(false);
+        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encode(5e7, 8)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),
+            abi.encode(uint256(0.5e18))
+        );
+        deal(mockERC20, address(diamond), 3000 ether);
+        deal(mockCollateralERC20, address(diamond), 3000 ether);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        vm.prank(makeAddr("someKeeper"));
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the default completed"
+        );
+        (, uint256 owed, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertGt(owed, 0, "the lender position's proceeds are recorded");
+        address storedVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        assertGe(IERC20(mockERC20).balanceOf(storedVault), owed, "held in the stored lender's vault");
+        _assertHeldForVaultlessHolder(loanId, holder);
+        _clearAndClaim(loanId, holder, m);
+    }
+
+    function test_vaultlessFlaggedLenderHolder_liquidationCompletes_heldForClaim() public {
+        (uint256 loanId, address holder, MockSanctionsList m) = _lenderTokenToVaultlessThenFlag(false);
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encode(5e7, 8)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),
+            abi.encode(uint256(0.5e18))
+        );
+        ForcedSaleFacet.ForcedSalePlan memory plan =
+            forcedSalePlan(address(diamond), loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        vm.prank(makeAddr("someLiquidator"));
+        RiskFacet(address(diamond)).triggerLiquidation(loanId, plan.sell, defaultAdapterCalls());
+
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the liquidation completed"
+        );
+        (, uint256 owed, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertGt(owed, 0, "the lender position's proceeds are recorded");
+        address storedVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        assertGe(IERC20(mockERC20).balanceOf(storedVault), owed, "held in the stored lender's vault");
+        _assertHeldForVaultlessHolder(loanId, holder);
+        _clearAndClaim(loanId, holder, m);
+    }
+
+    // ── A rented item's collection cannot hold a close-out ─────────────
+    //    The vault's own record ends the rental; the copy on the
+    //    collection's user role is capped and best-effort on a clearing,
+    //    and fails closed on an opening.
+
+    function _misbehaveFromNow(uint8 mode) internal {
+        vm.etch(mockNft721, type(MisbehavingRentableNFT721).runtimeCode);
+        MisbehavingRentableNFT721(mockNft721).setMode(mode);
+    }
+
+    function _defaultRental(uint8 mode) internal returns (uint256 loanId) {
+        loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+        _misbehaveFromNow(mode);
+        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        if (mode == 1 || mode == 2) {
+            address lv = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+            vm.expectEmit(true, true, false, false, lv);
+            emit VaipakamVaultImplementation.RenterForwardFailed(mockNft721, 1);
+        }
+        vm.prank(lender);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the default settles"
+        );
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        assertEq(VaipakamVaultImplementation(vault).userOf(mockNft721, 1), address(0), "the vault's record is cleared");
+    }
+
+    function test_rentalDefault_collectionRevertsOnClear_stillSettles() public {
+        _defaultRental(1);
+    }
+
+    function test_rentalDefault_collectionBurnsGasOnClear_stillSettles() public {
+        _defaultRental(2);
+    }
+
+    function test_rentalDefault_probeBurnsGas_stillSettles() public {
+        _defaultRental(3);
+    }
+
+    function test_rentalOpen_collectionRefusesTheUserRole_failsClosed() public {
+        _misbehaveFromNow(1);
+        vm.expectRevert();
+        this.openRentalExternal();
+        assertEq(MisbehavingRentableNFT721(mockNft721).userOf(1), address(0), "no renter recorded");
+    }
+
+    /// @dev External hop so `expectRevert` sees the whole accept.
+    function openRentalExternal() external returns (uint256) {
+        return createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+    }
+
+    function test_rentalForward_starvedCallIsRefusedByName() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
+        );
+        loanId;
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        vm.prank(address(diamond));
+        vm.expectRevert(VaipakamVaultImplementation.CollectionCallGasShort.selector);
+        VaipakamVaultImplementation(vault).setUser{gas: 120_000}(mockNft721, 1, address(0), 0);
     }
 }

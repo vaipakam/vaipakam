@@ -13,6 +13,7 @@
  * collapses to `amount`). The taker's signed terms key the order by its
  * hash, as the fill does (`verifyAndBindAccept(offerId, orderHash, …)`).
  */
+import type { FillAuthStruct, OfferSetStruct } from '../abi/contractStructs';
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
@@ -33,12 +34,12 @@ const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
  *  (`SignedOfferCoSignatureInvalid`), as it refuses one reserved for another
  *  taker (`SignedOfferTakerNotAllowed`); the review states that refusal
  *  rather than sending a fill that would fail on the chain. */
-export const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' as Hex } as const;
+export const NO_FILL_AUTH: FillAuthStruct = { validUntil: 0n, coSignature: '0x' };
 
 /** #3327 part 2 — the set argument every fill and preview of `o` sends:
  *  its placement in the set its maker signed, or the empty placement the
  *  contract reads as "signed alone". */
-export function setArg(o: BookSignedOrder): { others: readonly Hex[]; index: bigint } {
+export function setArg(o: BookSignedOrder): OfferSetStruct {
   return o.set === null ? { others: [], index: 0n } : { others: o.set.others, index: BigInt(o.set.index) };
 }
 
@@ -82,6 +83,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     refinanceTargetLoanId: BigInt(o.refinanceTargetLoanId),
     parallelSaleOrderHash: ZERO_HASH,
     periodicInterestCadence: Number(o.periodicInterestCadence),
+    fillMode: Number(o.fillMode),
     lifecycleFlex: Number(o.lifecycleFlex),
     expiresAt: BigInt(o.expiresAt),
     accepted: false,

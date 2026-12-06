@@ -116,7 +116,9 @@ interface IVaipakamErrors {
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these
     ///         silently; the explicit caller gets this revert.
     error ConsolidationNotAllowed();
-    error NotOfferCreator();
+    /// @notice #3744 — the caller does not hold the offer's position token
+    ///         (or a retired account is involved); see `LibAuth.requireOfferHolder`.
+    error NotOfferHolder();
     error InvalidAddress();
     error InvalidAmount();
     /// @notice A governance-tunable parameter setter rejected the
@@ -1820,6 +1822,13 @@ interface IVaipakamErrors {
     ///         unacceptable — cancel it (and post a new one if still wanted).
     error RefinanceRequestNotRecorded(uint256 loanId, uint256 offerId);
 
+    /// @notice #3744 — refinance request `offerId`'s own position token has
+    ///         moved since the request was posted (away, or away and back),
+    ///         so the request no longer stands and can never be taken. Its
+    ///         creator cancels it to release a fresh pledge; the loan's
+    ///         holder may post a new request in its place.
+    error RefinanceRequestTokenMoved(uint256 loanId, uint256 offerId);
+
     /// @notice #2407 — `loanId` has a live offset (`offsetOfferId`, the
     ///         borrower's early-close offset offer), so a refinance request for
     ///         it is refused: completing the offset closes the loan and would
@@ -1872,4 +1881,28 @@ interface IVaipakamErrors {
     ///         recorded origin), so every such message is refused there.
     ///         Raised only by `LibVaipakam.requireRewardBaseSource`.
     error WrongSourceChain(uint256 got, uint32 expected);
+    /// @notice #3752 — a loan carrying both the collateral top-up and the
+    ///         exit instruction for one holder needs the exit's level below
+    ///         the top-up's trigger by the governed margin, so the top-up
+    ///         acts first.
+    error ExitLevelNotBelowTopUp(uint64 exitLevelHf, uint64 topUpTriggerHf);
+    /// @notice #3844 — `offerId` was posted to take over a loan's obligation
+    ///         (`OfferCreateFacet.createTakeoverOffer`). Only that loan's
+    ///         obligation handover consumes it; it cannot be accepted or
+    ///         matched into a new loan.
+    error TakeoverOfferNotFillable(uint256 offerId);
+    /// @notice #3844 — an obligation handover of `loanId` named `offerId`,
+    ///         which was not posted to take over that loan (an ordinary
+    ///         borrow request, or one posted for another loan). The incoming
+    ///         borrower agrees to a handover only by posting an offer that
+    ///         names the loan.
+    error TakeoverOfferNotForLoan(uint256 loanId, uint256 offerId);
+    /// @notice #3744 — an obligation handover named a takeover offer whose
+    ///         position token has moved: `holder` holds it, and `creator`
+    ///         posted the offer and holds the collateral behind it. The
+    ///         handover would take the borrower side for the creator while
+    ///         consuming the holder's token, so it is refused and moves
+    ///         nothing; the holder keeps the token and may still cancel the
+    ///         offer and collect what it holds.
+    error HandoverOfferTokenMoved(uint256 offerId, address holder, address creator);
 }

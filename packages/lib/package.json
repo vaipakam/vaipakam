@@ -14,6 +14,10 @@
       "types": "./src/accountSignature.ts",
       "default": "./src/accountSignature.ts"
     },
+    "./hashSignature": {
+      "types": "./src/hashSignature.ts",
+      "default": "./src/hashSignature.ts"
+    },
     "./address": {
       "types": "./src/address.ts",
       "default": "./src/address.ts"
@@ -142,6 +146,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./termsAlertNotifications": {
+      "types": "./src/termsAlertNotifications.d.mts",
+      "default": "./src/termsAlertNotifications.mjs"
+    },
     "./contractRevert": {
       "types": "./src/contractRevert.ts",
       "default": "./src/contractRevert.ts"
@@ -250,6 +258,30 @@
       "types": "./src/rateLimit.ts",
       "default": "./src/rateLimit.ts"
     },
+    "./rateCurveAnswer": {
+      "types": "./src/rateCurveAnswer.ts",
+      "default": "./src/rateCurveAnswer.ts"
+    },
+    "./lenderWaitAnswer": {
+      "types": "./src/lenderWaitAnswer.ts",
+      "default": "./src/lenderWaitAnswer.ts"
+    },
+    "./autoLendShareAnswer": {
+      "types": "./src/autoLendShareAnswer.ts",
+      "default": "./src/autoLendShareAnswer.ts"
+    },
+    "./lendBookAnswer": {
+      "types": "./src/lendBookAnswer.ts",
+      "default": "./src/lendBookAnswer.ts"
+    },
+    "./assetDepthAnswer": {
+      "types": "./src/assetDepthAnswer.ts",
+      "default": "./src/assetDepthAnswer.ts"
+    },
+    "./lenderOwnShareAnswer": {
+      "types": "./src/lenderOwnShareAnswer.ts",
+      "default": "./src/lenderOwnShareAnswer.ts"
+    },
     "./requestBody": {
       "types": "./src/requestBody.ts",
       "default": "./src/requestBody.ts"
@@ -293,6 +325,14 @@
     "./serviceErrors": {
       "types": "./src/serviceErrors.ts",
       "default": "./src/serviceErrors.ts"
+    },
+    "./floatingCapPreselect": {
+      "types": "./src/floatingCapPreselect.ts",
+      "default": "./src/floatingCapPreselect.ts"
+    },
+    "./protectionPrompt": {
+      "types": "./src/protectionPrompt.ts",
+      "default": "./src/protectionPrompt.ts"
     }
   },
   "scripts": {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
@@ -65,6 +66,7 @@ contract PerAssetPauseTest is Test {
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
 
         cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();
@@ -230,6 +232,7 @@ contract PerAssetPauseTest is Test {
 
     // ─── Creation-path gating: OfferCreateFacet.createOffer ────────────────────
 
+    /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenLendingAssetPaused() public {
         AdminFacet(address(diamond)).pauseAsset(assetA);
         LibVaipakam.CreateOfferParams memory p;
@@ -241,6 +244,7 @@ contract PerAssetPauseTest is Test {
         OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
     }
 
+    /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenCollateralAssetPaused() public {
         AdminFacet(address(diamond)).pauseAsset(assetB);
         LibVaipakam.CreateOfferParams memory p;

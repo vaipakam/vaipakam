@@ -738,7 +738,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         // (HANDOVER_DURATION_DAYS), collateralAmount >= l1.collateralAmount.
         vm.startBroadcast(benKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 benOfferId = OfferCreateFacet(diamond).createOffer(_borrowerOfferTakeoverFor(ben), type(uint64).max);
+        uint256 benOfferId = OfferCreateFacet(diamond).createTakeoverOffer(loanL1, _borrowerOfferTakeoverFor(ben), type(uint64).max);
         vm.stopBroadcast();
         console.log("Ben's takeover offer:", benOfferId);
         _keep(LOAN, loanL1);
@@ -883,7 +883,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         internal
     {
         // charlie accepts. The auto-link inside `_acceptOffer` fires
-        // `PrecloseOffsetFacet.completeOffset(l1)` which closes l1 and
+        // `PrecloseOffsetFacet.completeOffsetInternal(l1)` which closes l1 and
         // releases alice's collateral.
         LibAcceptTerms.AcceptTerms memory _t8 = LibAcceptTestSigner.buildTerms(diamond, vm.addr(charlieKey), offsetOfferId, true, loanL1);
         bytes memory _sig8 = LibAcceptTestSigner.sign(diamond, _t8, charlieKey);
@@ -897,7 +897,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         LibVaipakam.Loan memory l1Settled = LoanFacet(diamond).getLoanDetails(loanL1);
         require(
             l1Settled.status != LibVaipakam.LoanStatus.Active,
-            "PF-212: L1 should be settled by completeOffset auto-fire"
+            "PF-212: L1 should be settled by the accept's offset completion"
         );
         console.log("L1 status post-offset:", uint8(l1Settled.status));
 

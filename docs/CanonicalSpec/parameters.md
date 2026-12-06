@@ -24,7 +24,7 @@ The ids are permanent.
 | PRM-031 | The secondary tolerance | 500 | basis points | 100 to 2,000 | The guard's owner | The guard's delay | PRC-120 |
 | PRM-032 | The freshness limit of a secondary source's reading | 1 | hour | 60 seconds to 29 hours | The guard's owner | The guard's delay | PRC-120 |
 | PRM-033 | The dispute buffer | 20 | minutes | Fixed | Nobody. Shortening it would reopen the gap it closes | None | PRC-123 |
-| PRM-034 | The recovery window after a sequencer outage | 1 | hour | Fixed (proposed) | Nobody. A new figure needs a new guard (proposed) | The wait of a replacement | PRC-135 |
+| PRM-034 | The recovery window after a sequencer outage | 1 | hour | Fixed (proposed) | Nobody. A new figure needs a new guard (proposed) | The wait of a replacement | PRC-135, PRC-136 |
 | PRM-035 | The largest rise of an exchange rate in a day | Set with the rate binding | basis points a day | To be stated with the binding's range | The guard's owner, binding by binding | The guard's delay | PRC-151 |
 | PRM-036 | The largest single fall of an exchange rate | Set with the rate binding | basis points | To be stated with the binding's range | The guard's owner, binding by binding | The guard's delay | PRC-152 |
 | PRM-037 | The observation time before a fall is confirmed | 6 | hours | A bounded setting of the guard, range to confirm | The guard's owner | The guard's delay | PRC-152 |
@@ -54,8 +54,8 @@ The ids are permanent.
 | PRM-061 | The fee cap of a pool that counts | 0.3 | percent | To be stated | Governance | The delay of the setting | PRC-511 |
 | PRM-062 | The averaging window of a pool's depth and price | 30 | minutes | To be stated | Governance | The delay of the setting | PRC-513, PRC-519 |
 | PRM-063 | The consistency band of a pool's price | 3 | percent | To be stated | Governance | The delay of the setting | PRC-515 |
-| PRM-064 | The time at depth before a confidence tier rises a step | 24 (proposed) | hours | To be stated | Governance | The delay of the setting | PRC-521, PRC-524, PRC-527 |
-| PRM-065 | The confidence age: how long a confidence tier stands without renewal | 2 (proposed) | hours | To be stated. Longer than one interval of the keeper's pass | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529 |
+| PRM-064 | The time at depth of the first two steps of a confidence tier | 24 | hours | At least 24 | Governance | The delay of the setting | PRC-521, PRC-524, PRC-527 |
+| PRM-065 | The confidence age: how long a confidence tier, or a hold, stands with no reading | 2 (proposed) | hours | To be stated. Longer than one hour | Governance | The delay of the setting | PRC-524, PRC-527, PRC-529, PRC-547 |
 | PRM-066 | The exposure limit: the most pledged in one asset, as a multiple of its measured depth | 20 (proposed) | times | Above the high threshold of concentration | Governance | The delay of the setting | PRC-540 |
 | PRM-067 | The stop time: how long the guardian's stop of one asset's price holds | 24 (proposed) | hours | To be stated. Short enough that a stop is no freeze | Nobody. Fixed in code (proposed) | None | PRC-214, PRC-216 |
 | PRM-068 | The most assets whose price is stopped at one time | 3 (proposed) | assets | To be stated | Nobody. Fixed in code (proposed) | None | PRC-214 |
@@ -85,6 +85,26 @@ The ids are permanent.
 | PRM-092 | The most periods a scheduled payment may have | 60 | periods | Fixed | Nobody | None | VLT-540 |
 | PRM-093 | The most scheduled payments a protected account may hold that have not ended | 5 | scheduled payments | Fixed | Nobody | None | VLT-540, VLT-545 |
 | PRM-094 | The shortest period of a scheduled payment | 1 | days | Fixed | Nobody | None | VLT-540 |
+| PRM-095 | The multiple of the account's delay that a first recovery address waits | 2 | times | Fixed | Nobody | None | VLT-600 |
+| PRM-096 | The wait of a change of a recovery address | 30 | days | Fixed | Nobody | None | VLT-600 |
+| PRM-097 | The least and the most wait of a recovery claim | 30 to 365 | days | Fixed bounds | The account's owner, within the bounds | The account's delay, to switch the claim on or shorten its wait | VLT-640 |
+| PRM-098 | The time a recovery claim may be run once its wait has passed, before it lapses | 30 | days | Fixed | Nobody | None | VLT-641, VLT-644 |
+| PRM-099 | The time before the recovery address may ask again after a claim is cancelled or ended | 30 | days | Fixed | Nobody | None | VLT-641, VLT-643 |
+| PRM-100 | The wait after the recovery window of a sequencer outage before a claim may be run | 24 | hours | Fixed | Nobody | None | VLT-644 |
+| PRM-101 | The time at depth of the top step of a confidence tier | 7 | days | At least 7 | Governance | The delay of the setting | PRC-521 |
+| PRM-102 | The proving time of the top step | 30 | days | To be stated. Never below the time at depth of the top step | Governance | The delay of the setting | PRC-542 |
+| PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
+| PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546 |
+| PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
+| PRM-106 | The longest one episode of unreadable sequencer state counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
+| PRM-107 | The withdrawal threshold: what a vault may withdraw to a wallet within the limit's window before a withdrawal waits | 1,000 | units of account | 100 to 50,000 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
+| PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
+| PRM-109 | The limit's window | 24 | hours | Fixed | Nobody | None | VLT-054, VLT-059 |
+| PRM-110 | A vault's room for one asset, refilling evenly over the limit's window | 250,000 | units of account | Above the withdrawal threshold. A full refill takes no less than 1 hour | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
+| PRM-111 | The NFT count: the NFTs a vault may withdraw within the limit's window | 20 | NFTs | 5 to 500 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-057, VLT-059 |
+| PRM-112 | The platform's room for one asset, refilling evenly over the limit's window | 2,000,000. At a mainnet's launch 500,000, raised as balances grow | units of account | Never below 2 times a vault's room (PRM-110) | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
+| PRM-113 | The trusted withdrawal addresses a vault may hold | 5 | addresses | 1 to 10 | Governance | A lowering applies when made and removes no address already trusted. A raising waits 3 days more | VLT-095, VLT-098 |
+| PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113, PRC-115 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

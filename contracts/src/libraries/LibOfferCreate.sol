@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
@@ -85,13 +86,8 @@ library LibOfferCreate {
         // has no wallet to claim it: its payouts would be stranded. Whether
         // positions may ever be pledged inside the platform is an open owner
         // decision, so the safe state is a refusal.
-        {
-            address positionCore = LibPositionNFT._storage().core;
-            if (
-                positionCore != address(0) &&
-                (params.collateralAsset == positionCore || params.lendingAsset == positionCore)
-            ) revert IVaipakamErrors.PositionTokenNotAccepted();
-        }
+        LibPositionNFT.requireNotPositionToken(params.collateralAsset);
+        LibPositionNFT.requireNotPositionToken(params.lendingAsset);
 
         // Per-asset pause (governance-controlled reserve pause).
         LibFacet.requireAssetNotPaused(params.lendingAsset);
@@ -466,7 +462,10 @@ library LibOfferCreate {
         (bool success, ) = address(VaipakamNFTFacet(address(this))).call(
             abi.encodeWithSelector(
                 VaipakamNFTFacet.mintNFT.selector,
-                creator,
+                // #3744 — a collection slice's token goes to the holder of
+                // the parent offer's token (bound by the drawer); every
+                // other offer's token to its creator.
+                LibOfferRefund.takeSliceTokenTo(creator),
                 offer.positionTokenId,
                 offerId,
                 0,

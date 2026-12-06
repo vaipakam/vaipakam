@@ -1,0 +1,94 @@
+name: Launch check
+
+# THE DAILY LAUNCH CHECK (#3824). Every active chain is compared with the
+# launch list (contracts/script/launch/launch-list.json) and, where the
+# handover is recorded (deployments/<slug>/handover.json), with the governance
+# topology the handover gate proved. It runs the gate's own comparisons
+# (contracts/script/LaunchCheck.s.sol, through script/lib/LaunchListCheck.sol
+# and HandoverGate.evaluate), never a second copy. Read-only: no key, nothing
+# broadcast.
+#
+# The chain set is contracts/deployments/.active-chains intersected with the
+# folders that record a Diamond (.github/scripts/launch-check-chains.mjs). The
+# secret never decides it: a listed chain with no RPC URL reports "check not
+# running, state unknown", and a secret key outside the set is ignored and
+# named in the summary.
+#
+# One issue per chain, kept by alert-issue.yml through launch-check-chain.yml.
+# The issue names rows and states only (the design ruling), never what was
+# read: the run log of a public repository is public too, so the script
+# prints detail only when LAUNCH_CHECK_DETAIL is set, which this workflow
+# never does.
+#
+# Owner step: the secret LAUNCH_CHECK_RPC_URLS in the main-only environment,
+# one JSON object mapping each chain folder name to an RPC URL.
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # daily
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/scripts/launch-check-chains.mjs'
+      - '.github/scripts/launch-check-verdict.mjs'
+      - '.github/workflows/launch-check.yml'
+      - '.github/workflows/launch-check-chain.yml'
+
+permissions:
+  contents: read # each chain's alert job adds issues: write for itself
+
+concurrency:
+  group: launch-check-${{ github.event_name == 'pull_request' && 'selftest' || 'probe' }}
+  cancel-in-progress: false
+
+jobs:
+  selftest:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: node .github/scripts/launch-check-chains.mjs --selftest
+      - run: node .github/scripts/launch-check-verdict.mjs --selftest
+
+  chains:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: main-only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      slugs: ${{ steps.plan.outputs.slugs }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          RPC_URLS: ${{ secrets.LAUNCH_CHECK_RPC_URLS }}
+        run: node .github/scripts/launch-check-chains.mjs contracts/deployments
+
+  check:
+    needs: chains
+    if: needs.chains.outputs.slugs != '[]' && needs.chains.outputs.slugs != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        slug: ${{ fromJSON(needs.chains.outputs.slugs) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/launch-check-chain.yml
+    with:
+      slug: ${{ matrix.slug }}
+    secrets:
+      LAUNCH_CHECK_RPC_URLS: ${{ secrets.LAUNCH_CHECK_RPC_URLS }}
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}

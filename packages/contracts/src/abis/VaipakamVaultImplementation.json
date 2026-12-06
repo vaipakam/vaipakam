@@ -87,6 +87,19 @@
   },
   {
     "type": "function",
+    "name": "COLLECTION_CALL_GAS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "CONDUIT",
     "inputs": [],
     "outputs": [
@@ -107,6 +120,19 @@
         "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "LEDGER",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -602,6 +628,25 @@
   },
   {
     "type": "function",
+    "name": "ledger",
+    "inputs": [
+      {
+        "name": "data",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "listingEscrowAddress",
     "inputs": [
       {
@@ -860,7 +905,7 @@
     ],
     "outputs": [
       {
-        "name": "result",
+        "name": "",
         "type": "bytes",
         "internalType": "bytes"
       }
@@ -1981,6 +2026,25 @@
   },
   {
     "type": "event",
+    "name": "RenterForwardFailed",
+    "inputs": [
+      {
+        "name": "nftContract",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "VaultGrantClosed",
     "inputs": [
       {
@@ -2166,6 +2230,11 @@
   },
   {
     "type": "error",
+    "name": "CollectionCallGasShort",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "DiamondCallFailed",
     "inputs": []
   },
@@ -2278,6 +2347,22 @@
     "type": "error",
     "name": "QuantityOverflow",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RenterForwardRefused",
+    "inputs": [
+      {
+        "name": "nftContract",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

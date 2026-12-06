@@ -11,6 +11,7 @@ import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {RewardReporterFacet} from "../src/facets/RewardReporterFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
+import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -125,7 +126,7 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
     }
 
     function _domainState() internal view returns (uint8 phase, uint64 prepared, uint64 lastDay) {
-        (, phase, , lastDay, prepared, , , , , , , , ) = _domain().getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
+        (, phase, , lastDay, prepared, , , , , , , , ) = RewardStagingViewFacet(address(diamond)).getStagingDomain(alice, LibVaipakam.RewardSide.Lender);
     }
 
     /// @dev Since A2-ii a side whose pending window exceeds one chunk is settled as
@@ -136,7 +137,7 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
     ///      paying. A one-chunk side still pays in the claim itself. Drives whichever
     ///      applies and returns everything alice was paid.
     function _claimDriven() internal returns (uint256 paid) {
-        uint256 before = vpfi.balanceOf(alice);
+        uint256 before = _vaultFree(alice, address(vpfi));
         for (uint256 i; i < 8; ++i) {
             (uint8 phase, uint64 prepared, uint64 lastDay) = _domainState();
             if (phase == uint8(LibVaipakam.DomainPhase.Staging) && prepared >= lastDay) break;
@@ -152,21 +153,21 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
             n = 0;
             while (!_domain().resolveDomainPage(_dk())) { if (++n > 128) fail(); }
         }
-        paid = vpfi.balanceOf(alice) - before;
+        paid = _vaultFree(alice, address(vpfi)) - before;
     }
 
     /// @dev Nothing left: a further claim pays NOTHING — it either refuses (the
     ///      next pending day is the unfinalized one past the window, or no entry
     ///      remains) or returns zero; either way alice's balance does not move.
     function _assertNothingLeft() internal {
-        uint256 before = vpfi.balanceOf(alice);
+        uint256 before = _vaultFree(alice, address(vpfi));
         vm.prank(alice);
         (bool ok, bytes memory ret) = address(diamond).call(abi.encodeWithSelector(RewardClaimFacet.claimInteractionRewards.selector));
         if (ok) {
             (uint256 paid, , ) = abi.decode(ret, (uint256, uint256, uint256));
             assertEq(paid, 0, "a further claim pays nothing");
         }
-        assertEq(vpfi.balanceOf(alice), before, "nothing paid twice");
+        assertEq(_vaultFree(alice, address(vpfi)), before, "nothing paid twice");
     }
 
     // ── The D1 ceiling binds THROUGH the claim ───────────────────────────────
@@ -373,9 +374,9 @@ contract ShareOfPoolClaimWalkTest is SetupTest {
         uint256 headroom = 0.5e18;
         _mut().setInteractionPoolPaidOut(cap - headroom);
 
-        uint256 balBefore = vpfi.balanceOf(alice);
+        uint256 balBefore = _vaultFree(alice, address(vpfi));
         uint256 paid = _claim();
-        uint256 delivered = vpfi.balanceOf(alice) - balBefore;
+        uint256 delivered = _vaultFree(alice, address(vpfi)) - balBefore;
 
         assertEq(paid, delivered, "reported payout equals tokens actually moved");
         assertLe(delivered, headroom, "never transfers more than the pool held");

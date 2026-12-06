@@ -169,6 +169,7 @@ import { useReviewConsent } from '../hooks/useReviewConsent';
 import { idleAware } from '../lib/idle';
 import { readPositionOwnerOn } from '../contracts/positionNft';
 import { FailedReadNote } from './ServiceReference';
+import { LenderWaitFacts } from './LenderWaitFacts';
 
 type Side = 'lender' | 'borrower';
 type FlowStep = 'details' | 'choose' | 'terms' | 'review' | 'done';
@@ -2747,6 +2748,14 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             <p className="field-hint" style={{ color: 'var(--danger)', marginTop: -8 }}>
               {copy.offerFlow.selfCollateralError}
             </p>
+          ) : null}
+          {/* #4145 — past facts on how lender offers on this pair fared. */}
+          {mode === 'post' && side === 'lender' && form.assetType === 'erc20' ? (
+            <LenderWaitFacts
+              chainId={readChain.chainId}
+              lendingAsset={form.lendingAsset}
+              collateralAsset={form.collateralAsset}
+            />
           ) : null}
           <div className="field">
             <label htmlFor="collateral-amount">{copy.offerFlow.collateralAmountLabel}</label>

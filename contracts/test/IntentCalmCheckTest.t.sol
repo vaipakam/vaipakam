@@ -12,9 +12,11 @@ import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferPriceGuard} from "../src/libraries/LibOfferPriceGuard.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -60,7 +62,7 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).fundLenderIntent(mockERC20, mockCollateralERC20, 0, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -161,6 +163,23 @@ contract IntentCalmCheckTest is SetupTest {
         uint256 cp = _request(_collAt(0.5e8));
         mockOraclePrice(mockCollateralERC20, 0.5e8, 8);
         _expectNotCalm();
+        _fill(cp);
+    }
+
+    // ── #3844: a takeover offer is never an intent's counterparty ──────
+
+    /// A borrower offer that names the loan it takes over is consumed only by
+    /// that loan's handover. On an otherwise clear pair the preview names the
+    /// refusal and the fill reverts, so a matcher never spends gas on it.
+    function test_takeoverOffer_previewRefuses_andFillReverts() public {
+        LibTestCalmPair.checkpoint(address(diamond), mockCollateralERC20, mockERC20);
+        uint256 cp = _request(_collAt(1e8));
+        assertTrue(_preview(cp).ok, "clear before the tag");
+        TestMutatorFacet(address(diamond)).setTakeoverOfferLoanRaw(cp, 7);
+        LibOfferMatch.IntentPreviewResult memory r = _preview(cp);
+        assertFalse(r.ok, "the preview refuses a takeover offer");
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.TakeoverOffer));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.TakeoverOfferNotFillable.selector, cp));
         _fill(cp);
     }
 
@@ -360,8 +379,6 @@ contract IntentCalmCheckTest is SetupTest {
     }
 
     function _capital() internal view returns (uint256 c) {
-        c = LenderIntentViewFacet(address(diamond)).getLenderIntentCapital(
-            lender, mockERC20, mockCollateralERC20, 0
-        );
+        c = LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 }

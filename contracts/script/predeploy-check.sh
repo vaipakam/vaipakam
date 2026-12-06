@@ -93,6 +93,20 @@
 # `deploy-chain.sh`, `deploy-testnet.sh` and `deploy-mainnet.sh`, so a
 # deploy physically cannot proceed past a failing sanity check.
 #
+# Once per tree (#3896). The check reads a property of the tree, not of a
+# chain, so a passing run records its verdict against the tree digest
+# (`predeploy-verdict.mjs`, under the ignored deployments/.forge-test/), and
+# the deploy scripts and the rehearsal driver reuse it through
+# `lib/predeploy-once.sh` for the default check when it covers the present
+# tree and context (forge version, FOUNDRY_* settings). The full check always
+# runs: its live-fork suites read chains and deployment records outside the
+# tree. A full pass is recorded and covers a later default step.
+# Not recorded: a shard of the regression (one shard is no verdict), a run
+# with a storage-layout baseline (STORAGE_LAYOUT_BASE names a file outside
+# the tree digest, so its comparison is always run, never reused), a run that
+# honours acknowledged storage breaks (a weaker check), and a run during which
+# the tree changed.
+#
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -122,6 +136,12 @@ if (( ${#REGRESSION_ARGS[@]} )) && [ "$MODE_FULL" -ne 1 ]; then
 fi
 
 FAIL=0
+
+# The tree as the check starts, for the once-per-tree verdict (#3896).
+PREDEPLOY_START=""
+if (( ${#REGRESSION_ARGS[@]} == 0 )) && [ -z "${STORAGE_LAYOUT_BASE:-}" ] && [ "${STORAGE_LAYOUT_HONOUR_ACKS:-}" != "1" ]; then
+  PREDEPLOY_START=$(node "$SCRIPT_DIR/predeploy-verdict.mjs" start 2>/dev/null) || PREDEPLOY_START=""
+fi
 
 # ── 1. Build ──────────────────────────────────────────────────────────
 # `--skip test` is load-bearing, not an optimisation (#636). A deploy
@@ -255,6 +275,42 @@ else
   FAIL=1
 fi
 
+# ── 1d5. Lender-side store writer guard ───────────────────────────────
+# What a loan's lender side receives rests in two stores (heldForLender,
+# lenderClaims), written only inside LibLenderSide, which books an open
+# advance's part of every arrival and settles it before every take (#3760).
+# Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d5/4] lender-side store writer guard (#3760)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-lender-side-writer.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ lender-side store writer guard failed — add to and take from" >&2
+  echo "    heldForLender / lenderClaims only through LibLenderSide (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d6. Loan accrual writer guard ────────────────────────────────────
+# Whether an interest period is short is read from the loan's settled
+# interest against its accrual, so the accrual restarts only through
+# LibInterestLedger.restartAccrual and the settled interest is written only
+# there and by LibInterestPayment.book (#3779). Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d6/4] loan accrual writer guard (#3779)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-loan-accrual-writer.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ loan accrual writer guard failed — restart the accrual through" >&2
+  echo "    LibInterestLedger.restartAccrual (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d3. Raw payout guard ─────────────────────────────────────────────
 # The Diamond pays users only through the outflow policy or LibDelivery, the
 # two places protected mode's delay is applied (#3710 §3.8, #3568). Any other
@@ -270,6 +326,24 @@ elif node "$SCRIPT_DIR/check-raw-payouts.mjs"; then
 else
   echo "  ✗ raw payout guard failed — pay through LibVaultOutflow or LibDelivery," >&2
   echo "    or list the site with its reason (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d3b. Wallet payout guard ─────────────────────────────────────────
+# The payout rule (owner decision 2026-11-19): a party is paid into its
+# vault; only the one Withdraw and the protected payout queue reach a
+# party's wallet. Every other direct push is listed with its reason. Same
+# AST artifacts as 1d.
+echo
+echo "[predeploy 1d3b/4] wallet payout guard (payout rule)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-wallet-payouts.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ wallet payout guard failed — pay a party into its vault, or list a" >&2
+  echo "    non-party or vault push with its reason (see above)" >&2
   FAIL=1
 fi
 
@@ -1144,3 +1218,10 @@ if (( ${#REGRESSION_ARGS[@]} )); then
   exit 0
 fi
 echo "✓ pre-deploy sanity check passed — safe to proceed with the deploy."
+if [ -n "$PREDEPLOY_START" ]; then
+  start_digest=$(printf '%s' "$PREDEPLOY_START" | sed -n 's/.*"treeDigest":"\([0-9a-f]\{64\}\)".*/\1/p')
+  start_context=$(printf '%s' "$PREDEPLOY_START" | sed -n 's/.*"contextDigest":"\([0-9a-f]\{64\}\)".*/\1/p')
+  if [ "$MODE_FULL" -eq 1 ]; then verdict_mode=full; else verdict_mode=default; fi
+  node "$SCRIPT_DIR/predeploy-verdict.mjs" record --mode "$verdict_mode" --start "$start_digest" --start-context "$start_context" \
+    || echo "  · the pre-deploy verdict could not be recorded; the next step runs the check again"
+fi

@@ -20,7 +20,12 @@ open questions are in §11. This design builds on #3204
 3. The caps live in **each vault's own storage**, enforced by the vault (the
    independent second line); the Diamond's check is the first line.
 4. A **protocol-wide brake** per asset per window, over outflows from vaults
-   and the Diamond, calls the existing auto-pause when exceeded.
+   and the Diamond. **Changed by the owner on 2026-12-02 (#4189):** an outflow
+   past the line **waits first**. It is held in the queue and released as the
+   room returns, and the brake itself calls no pause. A pause follows only if
+   the pressure persists, as one of the pause watcher's signals (#4190). The
+   decision of 2026-11-06 had the brake call the auto-pause at once; that let
+   one large withdrawal stop everyone.
 
 ## 2. What exists today
 
@@ -64,7 +69,7 @@ What decides is the #3205 **destination class**, never the route.
 | Class | Delay meter + vault cap | Brake | Why |
 | --- | --- | --- | --- |
 | Owner: the owner's wallet or an allowlisted address | yes | yes | The wallet outflow the decision means: withdrawals, payout releases, escape withdrawals, surplus collateral to a wallet, a released lien leaving later |
-| Counterparty, position holder, seller claim, Diamond transient, listing escrow, backstop | no | no | Protocol destinations inside the system, each bound to a lien. Under #3268 the lender is paid vault to vault |
+| Counterparty, position holder, seller claim, Diamond transient, listing-locker, backstop | no | no | Protocol destinations inside the system, each bound to a lien. Under #3268 the lender is paid vault to vault |
 | Swap adapter, order taker, conduit | no | no (**Default**, Q4) | The value returns in the same transaction, under the 6% floor. Counting it would let a wave of liquidations trip the pause |
 | Treasury, incentive | no | counted, never held | These leave the system but must stay unblockable (#3178) |
 | Clawback to the recovery address (#3246) | **exempt** | **exempt** | It is the defence against a thief, so it never waits, is never held and never trips a pause. It still emits `VaultOutflow` |
@@ -98,10 +103,30 @@ deliberately minimal and not upgradeable, so neither is the Default (Q1).
 **Caps and the brake are token buckets, as in the CCIP pools.** Each keeps
 `tokens`, `lastUpdated`, `capacity` and `rate`; it refills by `rate × elapsed`
 up to `capacity`; a movement passes only if its amount is at most `tokens`, and
-is debited. Units are the asset's base units, so no bucket needs a price or an
-oracle. The vault and the Diamond each keep, independently, one bucket per vault
-per ERC-20 and one NFT count bucket per vault (one unit per token id). The brake
-keeps one bucket per asset protocol-wide, in the Diamond only.
+is debited. The vault and the Diamond each keep, independently, one bucket per
+vault per ERC-20 and one NFT count bucket per vault (one unit per token id). The
+brake keeps one bucket per asset protocol-wide, in the Diamond only.
+
+**An ERC-20 bucket is kept in the unit of account (design ruling 2026-12-02;
+see section 9).** `tokens`, `capacity` and `rate` are values, not token
+amounts. A movement is valued once, with the price guard's Ok price at that
+moment, rounded up; that one value is checked against the delay meter and
+against each bucket, and is what each bucket is debited. For a queued row at
+release the bucket debit is the value at release, while the meter entry stays
+the larger of the recorded value and the value at release, as stated below; a
+part released takes the same share of the recorded value as of the row's
+amount, rounded up, and the row keeps the rest of both. For a release in
+parts, the room left in the tightest bucket is converted back to a token amount
+at the same price, rounded down, and the row keeps the rest. A price not
+answered Ok makes the movement wait, as the meter already requires; the escape
+withdrawal, which may run without a price, empties the buckets it touches as it
+saturates the meter. A treasury or incentive movement, which is counted but
+never held (section 3), is never made to wait for a price either: without an
+Ok price it completes and empties the platform bucket for that asset, so the
+line stays conservative and the payment stays unblockable. An ERC-20 with no price has no value bucket. Where
+governance sets the optional unit entry for an asset, that is one more bucket
+in the asset's base units, which needs no price and binds beside the value
+buckets. The NFT bucket counts ids and needs no price.
 
 **The delay meter is a strict rolling 24 hours, not a bucket.** A $1000 bucket
 can pass up to twice that within some 24-hour span, against the owner's wording.
@@ -171,6 +196,15 @@ the pending reservation each exist **per currency tag**:
   The new-tag meter keeps every entry it gathered during the hold, so a
   release made just before the hold ended still counts.
 
+**The value buckets start empty under the new tag.** A bucket's room is a
+value, so it cannot be carried across a rotation either. At rotation every
+value bucket, the vault's, the Diamond's per-vault ones and the platform line's,
+is reset to zero room under the new tag and refills at its rate from that
+moment: the conservative choice, which can only hold more, never pass more.
+Capacities and rates are settings, so the rotation's own delayed change states
+them in the new currency. The optional unit entries and the NFT count are not
+values and are untouched.
+
 Both lines apply the same rule, each against its own tags, so a withdrawal
 made just before the rotation cannot be paired with an undercounted one just
 after it.
@@ -196,21 +230,23 @@ wallet only at the cap's rate, and above the threshold only after the delay. A
 **vault-code flaw** reached through the Diamond is still bounded by the
 Diamond's buckets.
 
-**The brake trips without reverting**, since a revert would roll back its own
-pause. When an outflow would take a brake bucket below zero,
-`LibOutflowLimiter` calls a new non-reverting `LibPausable.tryAutoPause` (the
-configured duration, reason "outflow brake"), and then:
-- an owner outflow is **held, not refused**: it becomes a queued vault row with
-  the full delay, as protected mode holds payouts today;
+**The brake holds, it does not pause (owner decision 2026-12-02, #4189).**
+When an outflow would take a brake bucket below zero, `LibOutflowLimiter`
+calls no pause and does not revert:
+- an owner outflow is **held, not refused**: it becomes a queued vault row,
+  as protected mode holds payouts today, and can be released once the bucket
+  has refilled enough to cover it, under the release rules of section 8.
+  No wallet can release it early: an override would be a key that waves value
+  past the line;
 - a Diamond push to a wallet is credited to the recipient's vault (the existing
   `creditIfProtected` path), and a treasury push is accrued at the Diamond;
-- treasury and incentive classes complete; the pause binds from the next
-  transaction.
+- treasury and incentive classes complete.
 
-During the cooldown, `tryAutoPause` reports no pause and the brake still holds.
-A drained bucket keeps holding owner outflows after the 30-minute window until
-it refills. This meets the card's "pauses in the same transaction and is
-refused" without a revert undoing the pause.
+A drained bucket keeps holding owner outflows until it refills. The brake emits
+an event each time it holds an outflow. Sustained holding on one asset is a
+signal the pause watcher reads (#4190), and the bounded auto-pause is the
+watcher's step, not the brake's. Repayments, settlements, claims into a vault
+and liquidation proceeds are never held, at any volume.
 
 ## 8. The large-withdrawal delay: queue, cancel by lock, release
 
@@ -253,16 +289,25 @@ a disabled limit is refused.
 | Parameter | Default | Bounds |
 | --- | --- | --- |
 | Delay threshold (numeraire, rolling 24 h) | $1,000 (owner) | $100 – $50,000 |
-| Delay length | 24 h (Q5) | 12 h – 72 h |
+| Delay length | 24 h (owner, 2026-12-02) | 12 h – 72 h |
 | Meter window | trailing 24 h, kept as 25 hourly sums (at least 24 h, at most 25 h) | constant (decided) |
-| Per-vault cap per ERC-20 | ≈ $250k in units, refills in 24 h (Q5) | above the threshold; full refill no faster than 1 h |
-| Per-vault NFT count | 20 ids, refills in 24 h (Q5) | 5 – 500 |
-| Brake per asset | ≈ $2M in units, refills in 24 h (Q5) | at least 10× the per-vault cap |
+| Per-vault cap per ERC-20 | $250k, refills in 24 h (owner, 2026-12-02) | above the threshold; full refill no faster than 1 h |
+| Per-vault NFT count | 20 ids, refills in 24 h (owner, 2026-12-02) | 5 – 500 |
+| Brake per asset | $2M, refills in 24 h; $500k at mainnet launch, raised as balances grow (owner, 2026-12-02) | at least 2× the per-vault cap |
 
-**Units.** A cap's unit figure is converted from its numeraire value once, at
-listing, and stated in the listing proposal. It never follows the price
-afterwards. Every listed liquid asset must have entries. An unlisted ERC-20 has
-no unit cap, but the delay still applies if it has a feed (Q7).
+**The brake's floor.** The earlier bound of ten times the per-vault cap cannot
+hold with the approved figures ($250k per vault against a $500k launch line).
+The floor is two times: one vault can never use the whole of an asset's line,
+and both approved lines sit above it.
+
+**Units (design ruling 2026-12-02, replacing the unit figure fixed at
+listing).** The platform lists no assets, so no cap is tied to a listing.
+Every cap and the brake are stated in the unit of account and measured with
+the price guard's value at the withdrawal, the same value the delay's meter
+uses. Any ERC-20 the guard prices is therefore covered with no entry. A unit
+entry for one asset is an optional tightening. A price not answered Ok delays
+the withdrawal. An ERC-20 with no price, and an NFT, count 0 toward the
+threshold and the caps; the NFT count binds NFTs.
 
 ## 10. Transparency: events and views
 
@@ -270,8 +315,8 @@ no unit cap, but the delay still applies if it has a feed (Q7).
 `OutflowQueued(id, asset, tokenId, amount, to, reason, releaseAt)`,
 `OutflowReleased(id, delivered)`, `OutflowCancelled(id, by)`, `VaultLocked`,
 `VaultUnlockScheduled(at)`, `CapBucketDebited(asset, amount, remaining)`.
-**Diamond events:** `OutflowBrakeTripped(asset, amount, level, pauseSet,
-pausedUntil)`, `OutflowHeldByBrake(owner, asset, amount, rowId)`, and the #3205
+**Diamond events:** `OutflowHeldByBrake(owner, asset, amount, rowId)` (the brake sets no pause,
+so there is no tripped event with pause fields), and the #3205
 `VaultOutflow`. **Config events:** `LimitChangeProposed(param, asset, value,
 executableAt)`, `LimitChangeExecuted`, `LimitChangeCancelled(by)`.
 
@@ -310,10 +355,12 @@ and every §12 residual.
 
 - **Wide, small drains.** Up to $1,000 per vault per 24 hours leaves undelayed;
   many keys stolen at once are caught only by the per-asset brake.
-- **Brake griefing.** A large honest withdrawal can trip a 30-minute pause. The
-  cooldown limits it to one window per 24 hours, the delay shows the withdrawal
-  a day ahead, and every pause shifts loan deadlines (#668).
-- **The tripping transaction.** Treasury and incentive outflows complete past
+- **Brake griefing.** Since 2026-12-02 the brake pauses nothing, so a large
+  honest withdrawal can no longer stop the platform. It can use up an asset's
+  room, which makes later withdrawals of that asset wait until the room
+  refills. A pause comes only from the watcher's reading of sustained holding
+  (#4190).
+- **The holding transaction.** Treasury and incentive outflows complete past
   the brake, bounded by their liens and budgets (#3205).
 - **A vault flaw reachable without the Diamond** is not bounded by the
   Diamond's buckets (#3204's audit scope).
@@ -348,7 +395,9 @@ and every §12 residual.
   that outflow pays; a $1,000 row still pending from before the rotation keeps
   the delay on past 25 hours until it is released or cancelled; a row released
   24 hours after the rotation still counts in the new meter after the hold
-  ends, so a threshold-sized outflow an hour later queues.
+  ends, so a threshold-sized outflow an hour later queues; every value bucket
+  reads zero room at the rotation and refills at its rate under the new tag,
+  while a unit entry and the NFT count keep their room.
 - **Second line,** with a test facet calling `transferOut` directly: an
   unqueued over-threshold owner outflow reverts; an outflow beyond the vault
   bucket reverts; a facet writing arbitrary Diamond storage cannot change the
@@ -359,10 +408,12 @@ and every §12 residual.
   MIN and MAX, and zero refused; a loosening applies only after
   `MIN_CONFIG_DELAY` and the Pauser Safe can cancel it; a tightening is
   immediate.
-- **Brake:** crossing it pauses in the same successful transaction and holds
-  the owner outflow as a row; a Diamond push to a wallet is credited to the
-  recipient's vault; a liquidation and a repay complete while it trips; during
-  the cooldown it holds without pausing; adapter legs do not count; a clawback
+- **Brake:** crossing it holds the owner outflow as a row in the same
+  successful transaction and sets **no** pause, whether or not an auto-pause
+  cooldown is running; the held row releases once the bucket has refilled; a
+  Diamond push to a wallet is credited to the recipient's vault; a liquidation
+  and a repay complete while it holds; adapter legs do not count; the watcher's
+  pause on sustained holding is tested with the watcher (#4190), not here; a clawback
   is never counted, held or delayed.
 - **Queue:** an early release reverts; a release while paused reverts except
   under escape; a release short of bucket room reverts and the row survives;

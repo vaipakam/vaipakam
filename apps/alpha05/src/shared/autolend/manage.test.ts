@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Abi, type Log } from 'viem';
-import { INTENT, type IntentRecord } from './autoLend';
+import { BALANCE, INTENT, type IntentRecord } from './autoLend';
 import { hasEnded, manageBlocks, manageCall, manageLogs, manageOffers, type ManageDraft, type ManageFacts } from './manage';
 import { manageKey, manageReceipt, type ManageReview } from './manageReview';
 
@@ -38,10 +38,15 @@ const facts = (over: Partial<ManageFacts> = {}): ManageFacts => ({
   collateralPaused: false,
   balance: 1000n,
   allowance: 0n,
+  vaultSpendable: 0n,
   protection: null,
   ...over,
 });
-const draft = (kind: ManageDraft['kind'], amount: bigint): ManageDraft => ({ kind, lending: USDC, collateral: WETH, slot: 0, amount });
+const PAIR = { collateral: WETH, slot: 0 };
+const draft = (kind: ManageDraft['kind'], amount: bigint): ManageDraft => ({ kind, lending: USDC, pair: PAIR, amount });
+/** #4096 — a take-back from a balance no setting lends. */
+const loose = (amount: bigint): ManageDraft => ({ kind: 'takeBack', lending: USDC, pair: null, amount });
+const looseFacts = (over: Partial<ManageFacts> = {}) => facts({ intent: null, lent: null, collateralPaused: null, ...over });
 const kinds = (d: ManageDraft, f: ManageFacts) => manageBlocks(d, f).map((b) => b.kind);
 
 describe('manageBlocks', () => {
@@ -51,6 +56,13 @@ describe('manageBlocks', () => {
     expect(kinds(draft('add', 100n), facts({ intent: intent({ lendUntil: NOW + DAY - 1n }) }))).toEqual(['ended']);
     expect(kinds(draft('add', 2000n), facts())).toEqual(['balance']);
     expect(kinds(draft('add', 0n), facts())).toEqual(['zero']);
+  });
+
+  it('needs in the wallet only what the vault does not pay (#3811)', () => {
+    // The vault's spendable money is taken first, so 2000 with 1500 there
+    // needs only 500 of the wallet's 1000.
+    expect(kinds(draft('add', 2000n), facts({ vaultSpendable: 1500n }))).toEqual([]);
+    expect(kinds(draft('add', 2000n), facts({ vaultSpendable: 500n }))).toEqual(['balance']);
   });
 
   it('a paused asset stops adding but not taking back; a paused protocol stops both', () => {
@@ -78,9 +90,9 @@ describe('manageBlocks', () => {
 describe('manageCall', () => {
   it('adds and takes back with one call each', () => {
     const add = manageCall(draft('add', 100n), ME);
-    expect(decodeFunctionData({ abi: INTENT, data: encode(add) })).toMatchObject({ functionName: 'fundLenderIntent', args: [USDC, WETH, 0, 100n] });
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(add) })).toMatchObject({ functionName: 'addLendingBalance', args: [USDC, 100n] });
     const back = manageCall(draft('takeBack', 50n), ME);
-    expect(decodeFunctionData({ abi: INTENT, data: encode(back) })).toMatchObject({ functionName: 'withdrawLenderIntentCapital', args: [ME, USDC, WETH, 0, 50n] });
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n] });
   });
 
   it('stops alone, or stops and takes back in one batch', () => {
@@ -88,7 +100,7 @@ describe('manageCall', () => {
     const both = manageCall(draft('stop', 400n), ME);
     expect(both.functionName).toBe('multicall');
     const calls = (both.args as unknown as [readonly { callData: Hex; allowFailure: boolean }[]])[0];
-    expect(calls.map((c) => decodeFunctionData({ abi: INTENT, data: c.callData }).functionName)).toEqual(['cancelLenderIntent', 'withdrawLenderIntentCapital']);
+    expect(calls.map((c) => decodeFunctionData({ abi: [...INTENT, ...BALANCE], data: c.callData }).functionName)).toEqual(['cancelLenderIntent', 'withdrawLendingBalance']);
     expect(calls.every((c) => c.allowFailure === false)).toBe(true);
   });
 });
@@ -98,24 +110,67 @@ function encode(call: ReturnType<typeof manageCall>): Hex {
 }
 
 describe('manageLogs', () => {
-  const log = (eventName: string, owner: Hex, data: readonly [bigint, bigint] | null, slot = 0): Log =>
+  const cancelled = (owner: Hex, slot = 0): Log =>
     ({
       address: DIAMOND,
-      topics: encodeEventTopics({ abi: INTENT, eventName, args: { owner, lendingAsset: USDC, collateralAsset: WETH } } as never),
-      data: data === null ? encodeAbiParameters([{ type: 'uint8' }], [slot]) : encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }], [slot, ...data]),
+      topics: encodeEventTopics({ abi: INTENT, eventName: 'LenderIntentCancelled', args: { owner, lendingAsset: USDC, collateralAsset: WETH } } as never),
+      data: encodeAbiParameters([{ type: 'uint8' }], [slot]),
+    }) as unknown as Log;
+  // #3811 — the balance events: LendingBalanceAdded(owner, lendingAsset;
+  // amount, fromWallet, newBalance) and LendingBalanceWithdrawn(owner,
+  // lendingAsset, by; amount, newBalance).
+  const added = (owner: Hex, asset: Hex, amount: bigint): Log =>
+    ({
+      address: DIAMOND,
+      topics: encodeEventTopics({ abi: BALANCE, eventName: 'LendingBalanceAdded', args: { owner, lendingAsset: asset } } as never),
+      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [amount, amount, amount]),
+    }) as unknown as Log;
+  const withdrawn = (owner: Hex, amount: bigint): Log =>
+    ({
+      address: DIAMOND,
+      topics: encodeEventTopics({ abi: BALANCE, eventName: 'LendingBalanceWithdrawn', args: { owner, lendingAsset: USDC, by: owner } } as never),
+      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [amount, 0n]),
     }) as unknown as Log;
 
-  it('reads what this wallet funded, took back and stopped on this pair and slot, and nothing else', () => {
+  it('reads what this wallet added and took back in the asset and whether it stopped this pair and slot, and nothing else', () => {
     const other = '0x5555555555555555555555555555555555555555' as Hex;
     const logs = [
-      log('LenderIntentFunded', ME, [100n, 500n]),
-      log('LenderIntentCapitalWithdrawn', ME, [40n, 460n]),
-      log('LenderIntentCancelled', ME, null),
-      log('LenderIntentFunded', other, [999n, 999n]),
-      log('LenderIntentFunded', ME, [888n, 888n], 1),
+      added(ME, USDC, 100n),
+      withdrawn(ME, 40n),
+      cancelled(ME),
+      added(other, USDC, 999n),
+      added(ME, WETH, 888n),
+      cancelled(ME, 1),
     ];
-    expect(manageLogs(logs, DIAMOND, ME, USDC, WETH, 0)).toEqual({ funded: 100n, withdrawn: 40n, stopped: true });
-    expect(manageLogs([], DIAMOND, ME, USDC, WETH, 0)).toEqual({ funded: null, withdrawn: null, stopped: false });
+    expect(manageLogs(logs, DIAMOND, ME, USDC, PAIR)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: true });
+    expect(manageLogs([], DIAMOND, ME, USDC, PAIR)).toEqual({ funded: null, fromWallet: null, withdrawn: null, stopped: false });
+    // With no setting named, no stop is read from the logs.
+    expect(manageLogs(logs, DIAMOND, ME, USDC, null)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: false });
+  });
+});
+
+describe('a take-back with no setting (#4096)', () => {
+  it('takes back from the asset balance with the one withdraw call', () => {
+    const back = manageCall(loose(50n), ME);
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n] });
+  });
+
+  it('is blocked only by the amount and the protocol pause, never by a missing setting', () => {
+    expect(kinds(loose(400n), looseFacts())).toEqual([]);
+    expect(kinds(loose(0n), looseFacts())).toEqual(['zero']);
+    expect(kinds(loose(401n), looseFacts())).toEqual(['aboveUnlent']);
+    expect(kinds(loose(10n), looseFacts({ protocolPaused: true }))).toEqual(['protocolPaused']);
+    expect(kinds(loose(10n), looseFacts({ lendingPaused: true }))).toEqual([]);
+  });
+
+  it('names the balance, not a pair, and says it changes no setting', () => {
+    const copy = { text: (k: string) => k, format: (k: string) => k } as never;
+    const review: ManageReview = { draft: loose(100n), identity: 'x', readAt: 0, facts: looseFacts(), blocks: [], approvalSteps: 0, route: 'wallet', verdict: { kind: 'ok' } };
+    const r = manageReceipt(review, null, copy);
+    expect(r.rows[0]?.value).toEqual({ kind: 'text', text: 'autoLend.mWhatBalance' });
+    expect(r.consequences).toContain('autoLend.mLoseBalanceOnly');
+    expect(r.consequences).not.toContain('autoLend.mLoseLent');
+    expect(manageKey(review)).toBe(manageKey({ ...review }));
   });
 });
 
@@ -148,10 +203,11 @@ describe('manageReceipt', () => {
   });
   const to = (route: ManageReview['route']) => manageReceipt(review(route), null, copy).rows.find((r) => r.label === 'autoLend.mRowTo')?.value;
 
-  it('states the destination a take-back binds, and leaves an unread mode unknown', () => {
+  it('states where a take-back is paid, and leaves an unread route unknown', () => {
+    expect(to('credit')).toEqual({ kind: 'text', text: 'payout.toCredit' });
     expect(to('wallet')).toEqual({ kind: 'text', text: 'autoLend.mToWallet' });
     expect(to('unknown')).toEqual({ kind: 'unknown', why: 'receipt.unknown' });
-    expect(to('held')).toEqual({ kind: 'text', text: 'payout.toHeld' });
+    expect(to(null)).toEqual({ kind: 'unknown', why: 'receipt.unknown' });
   });
 });
 

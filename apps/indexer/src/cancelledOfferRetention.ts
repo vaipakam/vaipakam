@@ -25,25 +25,38 @@
  */
 
 import type { Env } from './env';
+import { DAY, WAIT_WINDOWS } from './lenderWait';
 
 const DEFAULT_RETENTION_DAYS = 30;
 const MIN_RETENTION_DAYS = 1;
 
-export async function pruneOldCancelledOffers(env: Env): Promise<void> {
+/** The configured retention in days, as the prune reads it. */
+export function cancelledRetentionDays(env: Pick<Env, 'CANCELLED_OFFER_RETENTION_DAYS'>): number {
   const rawDays = env.CANCELLED_OFFER_RETENTION_DAYS ?? String(DEFAULT_RETENTION_DAYS);
   const parsed = Number(rawDays);
-  const days = isFinite(parsed)
-    ? Math.max(MIN_RETENTION_DAYS, Math.floor(parsed))
-    : DEFAULT_RETENTION_DAYS;
-  const cutoff = Math.floor(Date.now() / 1000) - days * 86400;
+  return isFinite(parsed) ? Math.max(MIN_RETENTION_DAYS, Math.floor(parsed)) : DEFAULT_RETENTION_DAYS;
+}
+
+/**
+ * #4145 — a cancelled offer POSTED within the lender waiting-time figure's
+ * longest window (plus a day) is kept whatever the retention: the figure
+ * counts it as posted and cancelled, and dropping it would make the figure
+ * read faster than what happened. Older ones go as before.
+ */
+export const KEEP_POSTED_WITHIN_DAYS = Math.max(...WAIT_WINDOWS) + 1;
+
+export async function pruneOldCancelledOffers(env: Env, now = Math.floor(Date.now() / 1000)): Promise<void> {
+  const cutoff = now - cancelledRetentionDays(env) * DAY;
+  const postedCutoff = now - KEEP_POSTED_WITHIN_DAYS * DAY;
   await env.DB
     .prepare(
       `DELETE FROM offers
        WHERE status = 'cancelled'
          AND cancelled_at IS NOT NULL
-         AND cancelled_at < ?`,
+         AND cancelled_at < ?
+         AND created_at < ?`,
     )
-    .bind(cutoff)
+    .bind(cutoff, postedCutoff)
     .run();
 }
 

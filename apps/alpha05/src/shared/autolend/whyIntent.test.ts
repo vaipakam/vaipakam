@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StoredOffer } from '../offers/acceptTerms';
-import { fillFor, intentGapOf, intentRefusalText, riskBlockText, whyIntentOf, type IntentVerdict, type SlotRequest, type WhyIntentRead } from './whyIntent';
+import { fillFor, INTENT_ERRORS, intentGapOf, intentRefusalText, riskBlockText, whyIntentOf, type IntentVerdict, type SlotRequest, type WhyIntentRead } from './whyIntent';
 
 const copy = { text: (k: string) => k, format: (k: string, v: Record<string, string>) => `${k}#${v.code ?? ''}` } as never;
-const slot = { minRateBps: 500n, maxDurationDays: 30, availableCapital: 1000n, maxExposure: 5000n, livePrincipal: 0n };
+const slot = { minRateBps: 500n, maxDurationDays: 30, couldFill: 1000n, maxExposure: 5000n, livePrincipal: 0n };
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
   ({ id: 7n, amount: 400n, amountMax: 0n, amountFilled: 0n, interestRateBps: 300n, interestRateBpsMax: 450n, durationDays: 60n, ...p }) as StoredOffer;
@@ -15,10 +16,10 @@ describe('fillFor', () => {
   it('asks the open remainder, capped by the money waiting and the room left', () => {
     expect(fillFor(offer({ amount: 400n, amountMax: 900n, amountFilled: 100n }), slot)).toBe(800n);
     expect(fillFor(offer({ amount: 4000n }), slot)).toBe(1000n);
-    expect(fillFor(offer({ amount: 4000n }), { ...slot, availableCapital: 9000n, livePrincipal: 4500n })).toBe(500n);
+    expect(fillFor(offer({ amount: 4000n }), { ...slot, couldFill: 9000n, livePrincipal: 4500n })).toBe(500n);
   });
   it('asks the remainder where the slot has no room, so the protocol names the shortfall', () => {
-    expect(fillFor(offer({ amount: 400n }), { ...slot, availableCapital: 0n })).toBe(400n);
+    expect(fillFor(offer({ amount: 400n }), { ...slot, couldFill: 0n })).toBe(400n);
   });
 });
 
@@ -64,5 +65,27 @@ describe('refusal words', () => {
   it('names the risk-access blocks', () => {
     expect([1, 2, 3, 4].map((c) => riskBlockText(c, copy))).toEqual(['whyIntent.riskTier', 'whyIntent.riskConsent', 'whyIntent.riskAck', 'whyIntent.riskConsent']);
     expect(riskBlockText(9, copy)).toBe('whyIntent.riskOther#9');
+  });
+
+  it('names every IntentError the contract declares, in order', () => {
+    const sol = readFileSync(new URL('../../../../../contracts/src/libraries/LibOfferMatch.sol', import.meta.url), 'utf8');
+    const open = sol.indexOf('enum IntentError {');
+    const body = sol.slice(open + 'enum IntentError {'.length, sol.indexOf('}', open));
+    const names = body
+      .split('\n')
+      .map((l) => l.replace(/\/\/.*$/, '').trim())
+      .join('')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    expect([...INTENT_ERRORS]).toEqual(names);
+  });
+
+  it('words a refusal by its name', () => {
+    const at = (name: (typeof INTENT_ERRORS)[number]) => intentRefusalText(INTENT_ERRORS.indexOf(name), copy);
+    expect(at('CapitalInsufficient')).toBe('whyIntent.intentCapital');
+    expect(at('PairNotCalm')).toBe('whyIntent.intentNotCalm');
+    expect(at('TakeoverOffer')).toBe('whyIntent.intentTakeover');
+    expect(at('RetiredVpfiLending')).toBe(`whyIntent.intentOther#${INTENT_ERRORS.indexOf('RetiredVpfiLending')}`);
   });
 });

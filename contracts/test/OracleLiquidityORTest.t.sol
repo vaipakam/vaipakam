@@ -460,8 +460,17 @@ contract OracleLiquidityORTest is Test {
 
     function testActiveNetwork_quoteMissing_staysIlliquid() public {
         _mockPool(mockUniFactory, mockAsset, 3000, LIQUIDITY_PASSING);
-        _priceFails(mockWeth, OracleFacet.StalePriceData.selector);
+        _priceFails(mockWeth, OracleFacet.NoPriceFeed.selector);
         assertEq(uint256(_activeNetwork()), uint256(LibVaipakam.LiquidityStatus.Illiquid));
+    }
+
+    /// @notice #4003: a stale quote price is distrusted, not missing, so a
+    ///         route that would clear the floor but for it refuses.
+    function testActiveNetwork_quoteStale_refuses() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, LIQUIDITY_PASSING);
+        _priceFails(mockWeth, OracleFacet.StalePriceData.selector);
+        vm.expectRevert(OracleFacet.StalePriceData.selector);
+        _activeNetwork();
     }
 
     /// @notice An EMPTY pool against a distrusted quote does not refuse
@@ -507,7 +516,7 @@ contract OracleLiquidityORTest is Test {
     /// @notice A missing WETH price is Illiquid, the rule every unpriced
     ///         asset follows.
     function testActiveNetwork_wethPriceMissing_isIlliquid() public {
-        _priceFails(mockWeth, OracleFacet.StalePriceData.selector);
+        _priceFails(mockWeth, OracleFacet.NoPriceFeed.selector);
         assertEq(
             uint256(OracleFacet(address(diamond)).checkLiquidityOnActiveNetwork(mockWeth)),
             uint256(LibVaipakam.LiquidityStatus.Illiquid)

@@ -24,7 +24,6 @@ import { RPC_PROXY_CHAINS, RPC_PROXY_MAX_LOG_RANGE_BLOCKS } from '@vaipakam/lib/
 import BOOK_CATCH_UP_RULES from '../data/bookCatchUpRules.json';
 import {
   COINBASE_SOURCES,
-  COINGECKO_API_BASE,
   ENS_FALLBACK_RPC_URL,
   GOPLUS_ORIGIN,
   RPC_CHAIN_IDS,
@@ -159,7 +158,6 @@ describe('the connect-src list', () => {
       'wss://base-sepolia.example.org',
       ...ensMainnetRpcEndpoints(PROD_ENV).map((e) => connectSource(e.url)),
       GOPLUS_ORIGIN,
-      connectSource(COINGECKO_API_BASE),
       ...WALLETCONNECT_SOURCES.map((s) => s.source),
       ...COINBASE_SOURCES.map((s) => s.source),
     ];
