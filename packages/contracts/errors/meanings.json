@@ -1021,6 +1021,10 @@
       "actor": "user",
       "message": "No loan in this borrowing had this instruction due, so nothing ran. Nothing was changed."
     },
+    "PositionToAggregatorAdapter": {
+      "actor": "user",
+      "message": "Position tokens cannot be sent to an aggregator adapter: an adapter holds only the lender positions its own Auto-lend slot opens. Nothing was moved. Send the token to a wallet instead."
+    },
     "ProposerCannotApproveUrgent": {
       "actor": "operator",
       "message": "One account cannot both propose governance changes and approve urgent ones, so no single party can shorten a wait. Nothing was changed."

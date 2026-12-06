@@ -6,6 +6,7 @@ import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibAdvance} from "./LibAdvance.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title  LibPositionMoveVerdict
@@ -37,7 +38,7 @@ library LibPositionMoveVerdict {
     ///         ABI-encoded custom errors, in the gate's order (empty: it may
     ///         move).
     function refusals(uint256 tokenId, address from, address to) internal view returns (bytes[] memory out) {
-        out = new bytes[](7);
+        out = new bytes[](8);
         uint256 n;
         (, uint64 valueOutBlock, uint64 readyAt) = LibPositionNFT.stateOf(tokenId);
         if (valueOutBlock != 0 && (block.number <= valueOutBlock || block.timestamp < readyAt)) {
@@ -56,6 +57,14 @@ library LibPositionMoveVerdict {
             // A position held by a user vault has no wallet that can claim it.
             if (s.vaultUserOf[to] != address(0)) {
                 out[n++] = abi.encodeWithSelector(VaipakamNFTFacet.PositionToVault.selector, to);
+            }
+            // An aggregator adapter holds only the lender positions its own
+            // slot opens (minted to it, never moved to it): its share price
+            // counts everything its vault holds in the lending asset, so a
+            // position moved in from outside would put value owed under that
+            // position into the price.
+            if (s.isAggregatorAdapter[to]) {
+                out[n++] = abi.encodeWithSelector(IVaipakamErrors.PositionToAggregatorAdapter.selector, to);
             }
         }
         // #3526 / #3246 part 2 — a retired wallet moves only to its manager;

@@ -224,6 +224,7 @@
 {"type":"error","name":"PerkVpfiTokenNotSet","inputs":[]},
 {"type":"error","name":"Permit2TokenMismatch","inputs":[{"name":"expected","type":"address","internalType":"address"},{"name":"signed","type":"address","internalType":"address"}]},
 {"type":"error","name":"PositionNFTNotSet","inputs":[]},
+{"type":"error","name":"PositionToAggregatorAdapter","inputs":[{"name":"adapter","type":"address","internalType":"address"}]},
 {"type":"error","name":"PositionTokenNotAccepted","inputs":[]},
 {"type":"error","name":"PriceGuardNumeraireMismatch","inputs":[{"name":"guard","type":"address","internalType":"address"},{"name":"recorded","type":"bytes32","internalType":"bytes32"},{"name":"guardNumeraire","type":"bytes32","internalType":"bytes32"}]},
 {"type":"error","name":"PriceReadOutOfGas","inputs":[]},
