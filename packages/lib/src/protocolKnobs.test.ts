@@ -112,8 +112,6 @@ describe('readProtocolKnobGetters', () => {
               return { status: 'success', result: 15n * 10n ** 17n };
             case 'getPreNotifyDays':
               return { status: 'success', result: 3 };
-            case 'getAutoLendEnabled':
-              return { status: 'success', result: false };
             case 'getTreasury':
               return { status: 'success', result: '0x00000000000000000000000000000000000000aa' };
             default:
@@ -138,13 +136,12 @@ describe('readProtocolKnobGetters', () => {
     expect(r.values).toEqual({
       minHealthFactor: '1500000000000000000',
       preNotifyDays: '3',
-      autoLendEnabled: false,
       treasury: '0x00000000000000000000000000000000000000aa',
     });
     // No artifact: no labelled getter can be bound, so all are unreported;
     // and no guard was named, so none of its settings were asked.
     expect(r.unreported).toHaveLength(
-      PROTOCOL_KNOB_GETTERS.length - 4 + LABELLED_KNOB_KEYS.length + PRICE_GUARD_KNOB_GETTERS.length,
+      PROTOCOL_KNOB_GETTERS.length - 3 + LABELLED_KNOB_KEYS.length + PRICE_GUARD_KNOB_GETTERS.length,
     );
     expect(r.unreported).not.toContain('minHealthFactor');
     expect(r.unreported).toContain('rewardGraceSeconds');

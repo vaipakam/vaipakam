@@ -26,7 +26,6 @@ export interface SwitchSpec {
 export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'partialFill', cls: '1a', setting: 'partialFillEnabled' },
   { id: 'lenderIntent', cls: '1a', setting: 'lenderIntentEnabled' },
-  { id: 'autoLend', cls: '1a', setting: 'autoLendEnabled' },
   { id: 'periodicInterest', cls: '1a', setting: 'periodicInterestEnabled' },
   { id: 'fullTariff', cls: '1a' },
   { id: 'serviceCapacity', cls: '1a' },

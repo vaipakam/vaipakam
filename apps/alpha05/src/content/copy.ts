@@ -3111,10 +3111,6 @@ export const copy = {
     repairedWhen: B('When and how it ended was not seen; the check read it at {{time}}.'),
     repairedNoTime: B('When and how it ended was not seen.'),
     stated: {
-      AutoLendConsentChanged: {
-        yes: B('Auto-lend consent was given.'),
-        no: B('Auto-lend consent was withdrawn.'),
-      },
       AutoOptInOnNewLoanChanged: {
         yes: B('The automation default for new loans was switched on.'),
         no: B('The automation default for new loans was switched off.'),
@@ -3230,7 +3226,6 @@ export const copy = {
       AutoExtendBorrowerCapsChangeQueued: B('A raise of a borrowing’s automatic extension limits was queued behind the account’s delay.'),
       AutoExtendBorrowerCapsChanged: B('The borrower’s automatic extension limits changed.'),
       AutoExtendLenderCapsChanged: B('The lender’s automatic extension limits changed.'),
-      AutoLendConsentChanged: B('Auto-lend consent changed.'),
       AutoListOptOutCleared: B('The opt-out from automatic sale listing was cleared.'),
       AutoOptInOnNewLoanChanged: B('The automation default for new loans changed.'),
       AutoRefinanceCapsChanged: B('Automatic refinance limits changed.'),
@@ -3317,6 +3312,7 @@ export const copy = {
       LenderIntentSet: B('An auto-lend standing order was set.'),
       LendingBalanceAdded: B('Money was added to an Auto-lend balance.'),
       LendingBalanceSet: B('An Auto-lend balance and the room its settings could still lend were recorded.'),
+      LendingBalanceWaitingSince: B('How long an Auto-lend balance has waited to lend was recorded.'),
       LendingBalanceWithdrawn: B('Money was taken back from an Auto-lend balance.'),
       LendingSlotLimitsSet: B('The limits on Auto-lend settings per lending asset changed.'),
       LenderPaymentHeld: B('A payment on an open loan was held for the lender position.'),
@@ -3454,6 +3450,7 @@ export const copy = {
       SignerRemoveCancelled: B('Removing a signer was cancelled.'),
       SignerRemoveRequested: B('Removing a signer was requested.'),
       SignerRemoved: B('A signer was removed.'),
+      SlotFillWaitingSince: B('An Auto-lend setting lent, and how long its money had waited was recorded.'),
       SlotLedgerSet: B('An Auto-lend setting’s figures were recorded after a loan opened or changed.'),
       StagingClaimantForfeited: B('A staged reward delivery was forfeited.'),
       StagingDelivered: B('A staged reward delivery was completed.'),
@@ -7789,7 +7786,6 @@ export const copy = {
     switch: {
       partialFill: { name: B('Partial-fill matching'), effect: B('Off: the order matcher is closed and an accepted offer fills once. Open loans are unaffected.') },
       lenderIntent: { name: B('Auto-lend (lender intents)'), effect: B('Off: no Auto-lend is filled. Open loans are unaffected.') },
-      autoLend: { name: B('Auto-post offers on deposit (unused)'), effect: B('Nothing acts on this switch; it is to be removed. Auto-lend has its own switch.') },
       periodicInterest: { name: B('Periodic interest'), effect: B('Off: new loans cannot carry a periodic interest schedule.') },
       fullTariff: { name: B('Full fee tariff'), effect: B('Changes how a new loan’s fees are charged. Open loans are unaffected.') },
       serviceCapacity: { name: B('Solver capacity limit'), effect: B('Limits which fills the matcher serves. Open loans are unaffected.') },
@@ -7877,7 +7873,6 @@ export const copy = {
       numeraireSymbol: B('Numeraire'),
       minPrincipalForFinerCadence: B('Smallest principal for a finer payment schedule'),
       preNotifyDays: B('Payment reminder lead time'),
-      autoLendEnabled: B('Auto-post offers on deposit (unused)'),
       autoRefinanceEnabled: B('Automatic refinance'),
       autoExtendEnabled: B('Automatic extension'),
       keepersPaused: B('Keeper pause'),
