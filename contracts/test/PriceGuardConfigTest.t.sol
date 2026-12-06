@@ -175,6 +175,7 @@ contract PriceGuardConfigTest is Test {
 
     // ─── Propose, wait, execute ──────────────────────────────────────────
 
+    /// @custom:spec PRC-201 extra
     function test_AChangeWaitsTheDelayThenAnyoneMayExecuteIt() public {
         PriceGuard g = _guard(DELAY);
         address next = _sentinel("nextRegistry");
@@ -240,6 +241,7 @@ contract PriceGuardConfigTest is Test {
 
     // ─── Cancel ──────────────────────────────────────────────────────────
 
+    /// @custom:spec PRC-201 extra
     function test_TheOwnerOrTheGuardianMayCancel() public {
         PriceGuard g = _guard(DELAY);
         bytes32 v = bytes32(uint256(600));
@@ -313,6 +315,7 @@ contract PriceGuardConfigTest is Test {
         assertEq(g.delay(), DELAY);
     }
 
+    /// @custom:spec PRC-201 extra
     function test_AChangeKeepsTheDelaySetWhenItWasProposed() public {
         PriceGuard g = _guard(DELAY);
         vm.startPrank(owner);
@@ -396,6 +399,7 @@ contract PriceGuardConfigTest is Test {
 
     /// @dev The issue's own case: a source that contradicts the primary keeps
     ///      the price refused after it is muted. Muting never accepts a price.
+    /// @custom:spec PRC-122 extra
     function test_AMutedSecondaryStillRefusesAContradictedPrice() public {
         PriceGuard g = _guard(DELAY);
         _arrangeDirectPrice(10e8);
@@ -412,6 +416,7 @@ contract PriceGuardConfigTest is Test {
 
     /// @dev Muting is the lever against a source that APPROVES a bad price:
     ///      once the agreeing source is muted, the other source's refusal wins.
+    /// @custom:spec PRC-122 extra
     function test_MutingAnAgreeingSourceLetsTheOthersRefuse() public {
         PriceGuard g = _guard(DELAY);
         _arrangePrimary(10e8);
@@ -431,6 +436,7 @@ contract PriceGuardConfigTest is Test {
     /// @dev A muted source alone that agrees: the price reads as if no source
     ///      answered, which accepts the primary as before. Never stricter
     ///      than "no data", never looser than counted.
+    /// @custom:spec PRC-122 extra
     function test_AMutedAgreementReadsAsNoData() public {
         PriceGuard g = _guard(DELAY);
         _arrangeDirectPrice(10e8);
@@ -445,6 +451,7 @@ contract PriceGuardConfigTest is Test {
     /// @dev Removing a source's refusals is the step that loosens, so it waits
     ///      {SECONDARY_REMOVAL_DELAY}; until then the contradicted price stays
     ///      refused.
+    /// @custom:spec PRC-122 extra
     function test_RemovingASecondaryWaitsFortyEightHours() public {
         PriceGuard g = _guard(DELAY);
         _arrangeDirectPrice(10e8);

@@ -109,6 +109,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
     /// @dev The creator still holds the token: the escrow becomes free in its
     ///      own vault; nothing moves and the wallet is untouched.
+    /// @custom:spec PLT-001 functional
     function test_cancel_byCreator_releasesIntoItsOwnFreeBalance() public {
         uint256 offerId = _createLenderOffer(0);
         _pastCooldown();
@@ -146,6 +147,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
     /// @dev #3744 — anyone may clear an expired offer, and the escrow goes to
     ///      the holder's vault, never to the cleaner.
+    /// @custom:spec PLT-001 functional
     function test_expiredCleanup_afterTransfer_paysTheHolder() public {
         uint64 deadline = uint64(block.timestamp + 2 hours);
         uint256 offerId = _createLenderOffer(deadline);
@@ -229,6 +231,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
     /// @dev #3744 — the holder edits the offer; a size-down's released part
     ///      goes to its vault, and the creator may no longer edit.
+    /// @custom:spec PLT-001 functional
     function test_sizeDown_afterTransfer_paysTheHolder() public {
         uint256 offerId = _createLenderOffer(0);
         LibTestPositionNFT.move(address(diamond), _token(offerId), newHolder);

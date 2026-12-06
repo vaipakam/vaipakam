@@ -56,6 +56,17 @@
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
 
+# #4207 — the read-only link page. Never cached, so a withdrawn link's page
+# is never served from a stale copy, and it sends no referrer (its address
+# carries the link's secret after `#`, which a browser never sends anyway).
+/view
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
+/view.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
 # #3921 — the commit this build names, read by the indexer into the build
 # history. Never cached, so the read sees the deploy that is serving.
 /build.json

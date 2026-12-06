@@ -1609,6 +1609,7 @@ DELETE FROM loan_participants; \
 DELETE FROM loan_lifecycle_state; \
 DELETE FROM loan_lifecycle_violation; \
 DELETE FROM rental_rights; \
+DELETE FROM user_vaults; \
 DELETE FROM notifications; \
 DELETE FROM swap_to_repay_intents; \
 DELETE FROM position_side_moves; \
@@ -1639,6 +1640,7 @@ DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
 DELETE FROM safety_relayer_status; \
+DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
 DELETE FROM alert_channel_changes; \
@@ -1699,6 +1701,11 @@ from zero, so on the day of a restore the relayer may spend up to one more
 day's limit. The per-send cap and the kept balance still hold. The operator's
 `safety_relayer_limits` is not cleared; it is set by hand per network and
 Diamond (KeeperMachine.md, "The fee relayer") and no Worker writes it.
+
+`view_links` (#4207) holds the owners' read-only access links. It is
+deliberately not archived, so a restore never brings back a link its owner
+withdrew. Clearing it has one stated cost: every link stops opening, and an
+owner who wants one again makes a new link and shares it.
 
 `protected_lock_requests` (#3088) holds the Telegram `LOCK` requests the
 agent recorded for the keeper. The keeper acts on a request within an hour

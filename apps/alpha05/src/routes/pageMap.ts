@@ -57,6 +57,7 @@ export const PAGES: readonly PageEntry[] = [
   { path: '/wallet-keys', name: 'Your wallet and its keys', tier: 'public', rows: 'self-custody wallet notice (#3671)', order: 23, built: true, nav: false, currentApp: null },
   { path: '/rates', name: 'Observed rates', tier: 'public', rows: 'observed loan rates by term (#3751)', order: 24, built: true, nav: false, currentApp: null },
   { path: '/kit', name: 'Continue from another app', tier: 'basic', rows: 'embedded lending kit hand-off (#3773)', order: 25, built: true, nav: false, currentApp: null },
+  { path: '/checkup', name: 'Security checkup', tier: 'basic', rows: 'protection level and security checkup (#3345)', order: 27, built: true, nav: false, currentApp: null },
   { path: '/private', name: 'Private offer', tier: 'basic', rows: 'private loan by link (#4204)', order: 26, built: true, nav: false, currentApp: null },
 ];
 

@@ -167,6 +167,10 @@ export const CLASSIFICATION = {
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  user_vaults: {
+    class: 'replay-derived',
+    reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',
+  },
   rental_rights: {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
@@ -294,6 +298,10 @@ export const CLASSIFICATION = {
   protected_lock_readiness: { class: 'replay-derived', reason: 'the keeper\'s Telegram LOCK heartbeat (#3088), rewritten every run; a restored row could promise a lock no keeper will make, and clearing it costs at most a minute of the agent sending owners to the app' },
   alert_channel_changes: { class: 'replay-derived', reason: 'pending removals of a Telegram alert chat under protected mode (#3246); clearing one only cancels a pending change and so keeps the chat linked now, the safe direction, and the owner asks again' },
   protected_lock_requests: { class: 'replay-derived', reason: 'Telegram LOCK requests (#3088), each acted on within an hour and dropped after a day; an archived copy is always expired, and the keeper keeps its progress on the row, so a cleared table loses nothing it would act on' },
+  view_links: {
+    class: 'replay-derived',
+    reason: 'read-only access links (#4207), deliberately not archived: a restored copy could bring back a link its owner withdrew; cleared on restore, owners make new links',
+  },
   signed_request_use: { class: 'replay-derived', reason: 'one-time-use marks for signed alert requests, each kept ~11 minutes; an archived copy is always expired' },
   safety_step_queue: {
     class: 'replay-derived',

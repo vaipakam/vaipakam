@@ -206,8 +206,56 @@ for (const name of Object.keys(DELIBERATELY_NOT_HANDLED)) {
   }
 }
 
+// ── 3b. The vault-emitted events ───────────────────────────────────────
+// A protected account's vault emits its protection and recovery events
+// (`VaultProtection` / `VaultRecovery`); the Diamond never does, so the
+// address-filtered scan cannot see them and one went dark on main for exactly
+// that reason (keeper #3797 / #4028). The indexer reads them in
+// `vaultEventScan.ts`, by topic, against the vault protection ABI, and keeps a
+// log only when its emitter is the vault the factory recorded for the
+// account its FIRST indexed topic names. So, for every vault event:
+//   - it is in the ABI the scan decodes (the recovery ABI's events are a
+//     subset of the protection ABI's);
+//   - its first input is an indexed `address account`, which the emitter
+//     check reads;
+// and the scan is still wired: the module decodes against
+// `VaultProtectionABI` and `chainIndexer.ts` calls it.
+const ABIS_DIR = join(REPO_ROOT, 'packages', 'contracts', 'src', 'abis');
+const abiEvents = (file) => {
+  const raw = JSON.parse(readFileSync(join(ABIS_DIR, file), 'utf8'));
+  return (Array.isArray(raw) ? raw : raw.abi).filter((i) => i.type === 'event');
+};
+const vaultProblems = [];
+const protectionEvents = abiEvents('VaultProtection.json');
+const protectionSigs = new Set(
+  protectionEvents.map((e) => `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`),
+);
+for (const e of abiEvents('VaultRecovery.json')) {
+  const sig = `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`;
+  if (!protectionSigs.has(sig)) vaultProblems.push(`${sig} is in the recovery ABI but not the protection ABI the scan decodes`);
+}
+for (const e of protectionEvents) {
+  const first = e.inputs[0];
+  if (!first || first.name !== 'account' || first.type !== 'address' || first.indexed !== true) {
+    vaultProblems.push(`${e.name}: first input is not an indexed \`address account\`, which the emitter check reads`);
+  }
+}
+const vaultScanSrc = readFileSync(join(REPO_ROOT, 'apps', 'indexer', 'src', 'vaultEventScan.ts'), 'utf8');
+if (!/\(VaultProtectionABI as Abi\)\.filter\(/.test(vaultScanSrc)) {
+  vaultProblems.push('vaultEventScan.ts no longer derives its events from VaultProtectionABI');
+}
+if (!/await scanVaultEventLogs\(/.test(indexerSrc)) {
+  vaultProblems.push('chainIndexer.ts no longer calls scanVaultEventLogs');
+}
+
 // ── 4. Report ──────────────────────────────────────────────────────────
 let failed = false;
+if (vaultProblems.length) {
+  failed = true;
+  console.error('✗ vault-emitted events the indexer would not read or could not check:\n');
+  for (const p of vaultProblems) console.error(`    ${p}`);
+  console.error('');
+}
 if (missing.length) {
   failed = true;
   console.error('✗ state-change/{loan,offer}-mutation events with no chainIndexer.ts handler:\n');
@@ -228,7 +276,8 @@ if (!failed) {
   console.log(
     `✓ event-coverage OK — ${stateChangeEvents.size} enforced state-change events ` +
       `(${[...stateChangeEvents].filter(([n]) => handled.has(n)).length} handled, ` +
-      `${[...stateChangeEvents].filter(([n]) => n in DELIBERATELY_NOT_HANDLED).length} allowlisted).`,
+      `${[...stateChangeEvents].filter(([n]) => n in DELIBERATELY_NOT_HANDLED).length} allowlisted); ` +
+      `${protectionEvents.length} vault-emitted events read and emitter-checked.`,
   );
 }
 process.exit(failed ? 1 : 0);

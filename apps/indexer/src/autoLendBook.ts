@@ -31,6 +31,7 @@
 import type { Env } from './env';
 import { LAST_EVENT_UPSERT_SET } from './lastEvent';
 import type { Cost } from './subrequestBudget';
+import type { SeedMark } from './seedMarks';
 
 /** The decoded log fields this module reads. */
 export interface BookLog {
@@ -300,12 +301,23 @@ const KIND_LIST = BOOK_EVENTS.map((k) => `'${k}'`).join(', ');
  * mark is written by the call that reaches `through`, in the same batch as
  * its rows. A new deployment epoch clears the mark with the chain's rows.
  */
-export async function seedAutoLendBook(db: Env['DB'], chainId: number, through: number, now: number): Promise<BookSeedStep> {
-  const state = await db
-    .prepare('SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)')
-    .bind(chainId, BOOK_SEED_CURSOR_KIND, BOOK_SEED_PROGRESS_KIND)
-    .all<{ kind: string; last_block: number }>();
-  const marks = state.results ?? [];
+export async function seedAutoLendBook(
+  db: Env['DB'],
+  chainId: number,
+  through: number,
+  now: number,
+  knownMarks?: readonly SeedMark[],
+): Promise<BookSeedStep> {
+  // #3945 — the pass reads every seed's marks in one query and hands them in
+  // (`readSeedMarks`); a caller without them pays this read itself.
+  const marks =
+    knownMarks ??
+    ((
+      await db
+        .prepare('SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)')
+        .bind(chainId, BOOK_SEED_CURSOR_KIND, BOOK_SEED_PROGRESS_KIND)
+        .all<SeedMark>()
+    ).results ?? []);
   if (marks.some((m) => m.kind === BOOK_SEED_CURSOR_KIND)) return { state: 'seeded' };
   const progressRow = marks.find((m) => m.kind === BOOK_SEED_PROGRESS_KIND);
   const after = progressRow?.last_block ?? -1;

@@ -3,7 +3,7 @@ import { createPublicClient, toFunctionSelector, type Abi } from 'viem';
 import { useAccount } from 'wagmi';
 import { DiamondLoupeFacetABI } from '@vaipakam/contracts/abis';
 import { DEFAULT_CHAIN, getSupportedChain } from '../../chain/chains';
-import { httpTransports } from '../../chain/wagmi';
+import { httpTransports } from '../../chain/readTransport';
 import type { ChainCapabilities } from './types';
 
 /** The one `facets()` read the loupe offers, typed from the exported ABI. */

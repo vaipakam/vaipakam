@@ -130,6 +130,10 @@
       "types": "./src/alertsMessage.ts",
       "default": "./src/alertsMessage.ts"
     },
+    "./viewLinkMessage": {
+      "types": "./src/viewLinkMessage.ts",
+      "default": "./src/viewLinkMessage.ts"
+    },
     "./watchedLoans": {
       "types": "./src/watchedLoans.ts",
       "default": "./src/watchedLoans.ts"

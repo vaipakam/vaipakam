@@ -267,6 +267,7 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     /// #3629 — a payment held while the holder was flagged is claimable mid-loan
     ///         only once the holder reads clean; it then reaches the holder's
     ///         vault and the reservation and marker are gone.
+    /// @custom:spec PLT-062 functional
     function test_claimHeldForLender_frozenHolder_paidOnceClear() public {
         MockSanctionsList m = _installOracle();
         _scaffoldActiveLoan();
