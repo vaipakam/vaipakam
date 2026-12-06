@@ -7,11 +7,14 @@ import {
   balanceText,
   checkTicket,
   DEFAULT_TICKET,
+  parseTaker,
   sentFillMode,
+  signsOrder,
   stakeField,
   TICKET_EXPIRIES,
   ticketDraft,
   ticketMode,
+  type TakerError,
   type TicketBlocker,
   type TicketExpiry,
   type TicketInput,
@@ -44,6 +47,17 @@ const EXPIRY_LABEL: Readonly<Record<TicketExpiry, CopyKey>> = {
   '7d': 'request.expiry7d',
   '30d': 'request.expiry30d',
   never: 'request.expiryNeverOption',
+};
+const MODE_LABEL: Readonly<Record<TicketMode, Record<PostSide, CopyKey>>> = {
+  post: { lender: 'ticket.modePostLend', borrower: 'ticket.modePostBorrow' },
+  sign: { lender: 'ticket.modeSignLend', borrower: 'ticket.modeSignBorrow' },
+  private: { lender: 'ticket.modePrivate', borrower: 'ticket.modePrivate' },
+};
+const TAKER_TEXT: Readonly<Record<TakerError, CopyKey>> = {
+  empty: 'ticket.takerEmpty',
+  invalid: 'ticket.takerInvalid',
+  zero: 'ticket.takerZero',
+  self: 'ticket.takerSelf',
 };
 const PARSE_TEXT: Readonly<Record<Exclude<ParseError, 'decimals'>, CopyKey>> = {
   empty: 'ticket.errEmpty',
@@ -94,7 +108,9 @@ export function OrderTicket({
   const input = stored ?? DEFAULT_TICKET;
   const set = (patch: Partial<TicketInput>) => setStored({ ...input, ...patch });
   const mode = ticketMode(input);
-  const signing = mode === 'sign';
+  const signing = signsOrder(mode);
+  /** #4204 — signed for one named wallet and shared by link. */
+  const privately = mode === 'private';
 
   const walletChain = getSupportedChain(own?.chainId);
   const sameNetwork = walletChain !== null && own !== null && own.chainId === worldChainId;
@@ -128,6 +144,7 @@ export function OrderTicket({
     config,
     decimals,
     terms: terms.state === 'failed' ? { failed: terms.error ?? 'no answer' } : terms.state === 'ready' ? 'ready' : 'loading',
+    viewer: own?.account ?? null,
   });
 
   const lendingSymbol = assetName(market.lending, meta);
@@ -164,7 +181,7 @@ export function OrderTicket({
       // signs the fees the review shows and a nonce the floor has not burned.
       const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account)) : null;
       if (!current()) return;
-      const signed = signTerms !== null ? signDraftFrom(next, own.chainId, own.account, signTerms.value) : null;
+      const signed = signTerms !== null ? signDraftFrom(next, own.chainId, own.account, signTerms.value, { taker: check.taker }) : null;
       // OFF-35: an offer is new exposure, so Terms not yet accepted are
       // accepted before its review opens.
       if (terms.data?.kind === 'needed') {
@@ -221,7 +238,11 @@ export function OrderTicket({
             own
               .read((c) => readSignTerms(c, diamond, own.account))
               .then((t) => {
-                if (mounted.current) setSignDraft(signDraftFrom(waiting, own.chainId, own.account, t.value));
+                // The taker is read from the ticket as it stands: the form
+                // is not shown while the Terms are asked.
+                const named = privately ? parseTaker(input.taker, own.account) : null;
+                if (named !== null && !named.ok) return;
+                if (mounted.current) setSignDraft(signDraftFrom(waiting, own.chainId, own.account, t.value, { taker: named?.taker ?? null }));
               })
               .catch((err) => {
                 if (mounted.current) setOpening(refusalFromError(err).reason);
@@ -389,15 +410,29 @@ export function OrderTicket({
           )}
           <fieldset className="choice-group" data-testid="desk-ticket-mode">
             <legend>{text('ticket.modeLabel')}</legend>
-            {(['post', 'sign'] as const satisfies readonly TicketMode[]).map((m) => (
+            {(['post', 'sign', 'private'] as const satisfies readonly TicketMode[]).map((m) => (
               <label key={m} className="choice">
                 <input type="radio" name="desk-ticket-mode" value={m} checked={mode === m} onChange={() => set({ mode: m })} />
-                <span>
-                  {text(m === 'sign' ? (lender ? 'ticket.modeSignLend' : 'ticket.modeSignBorrow') : lender ? 'ticket.modePostLend' : 'ticket.modePostBorrow')}
-                </span>
+                <span>{text(MODE_LABEL[m][lender ? 'lender' : 'borrower'])}</span>
               </label>
             ))}
           </fieldset>
+          {privately && (
+            <FormField label={text(lender ? 'ticket.takerLend' : 'ticket.takerBorrow')} hint={text('ticket.takerHint')} error={null}>
+              {({ id, describedBy }) => (
+                <input
+                  id={id}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby={describedBy}
+                  aria-invalid={!check.ok && check.blocker.code === 'taker'}
+                  value={input.taker ?? ''}
+                  onChange={(e) => set({ taker: e.target.value })}
+                  data-testid="desk-ticket-taker"
+                />
+              )}
+            </FormField>
+          )}
           <p className="tier-b" data-testid="desk-ticket-fixed">
             {format('ticket.fixed', { days: String(market.durationDays) })}
           </p>
@@ -429,7 +464,7 @@ export function OrderTicket({
           <div className="thumb-action">
             <div className="thumb-buttons">
               <button type="submit" className="btn btn-primary" disabled={!check.ok} data-testid="desk-ticket-review">
-                {text(signing ? 'ticket.reviewSign' : lender ? 'ticket.reviewLend' : 'ticket.reviewBorrow')}
+                {text(privately ? 'ticket.reviewPrivate' : signing ? 'ticket.reviewSign' : lender ? 'ticket.reviewLend' : 'ticket.reviewBorrow')}
               </button>
             </div>
             {blockerText !== null && (
@@ -509,6 +544,8 @@ function blockerSentence(
       return text('ticket.fillIocOpen');
     case 'sign-never':
       return text('ticket.signNever');
+    case 'taker':
+      return text(TAKER_TEXT[b.error]);
     case 'terms-unread':
       return format('ticket.blockTerms', { reason: b.reason });
   }

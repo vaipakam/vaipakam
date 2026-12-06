@@ -14,6 +14,10 @@
       "types": "./src/accountSignature.ts",
       "default": "./src/accountSignature.ts"
     },
+    "./hashSignature": {
+      "types": "./src/hashSignature.ts",
+      "default": "./src/hashSignature.ts"
+    },
     "./address": {
       "types": "./src/address.ts",
       "default": "./src/address.ts"
@@ -265,6 +269,14 @@
     "./autoLendShareAnswer": {
       "types": "./src/autoLendShareAnswer.ts",
       "default": "./src/autoLendShareAnswer.ts"
+    },
+    "./lendBookAnswer": {
+      "types": "./src/lendBookAnswer.ts",
+      "default": "./src/lendBookAnswer.ts"
+    },
+    "./assetDepthAnswer": {
+      "types": "./src/assetDepthAnswer.ts",
+      "default": "./src/assetDepthAnswer.ts"
     },
     "./lenderOwnShareAnswer": {
       "types": "./src/lenderOwnShareAnswer.ts",

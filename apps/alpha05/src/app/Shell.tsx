@@ -15,6 +15,7 @@ import { FreshnessStamp } from '../shared/ui/FreshnessStamp';
 import { ControlIcon, PlaceIcon } from '../shared/ui/Icon';
 import { OutstandingTx } from '../shared/tx/OutstandingTx';
 import { AccountQueue } from '../shared/tx/AccountQueue';
+import { PasskeyConfirm } from '../shared/passkey/PasskeyConfirm';
 import { NAV_ADVANCED, NAV_BASIC } from '../routes/pageMap';
 
 /** The desktop panel's collapsed choice is remembered per browser (a
@@ -261,6 +262,7 @@ export function Shell() {
       </div>
       <div id="main">
         <TermsAtConnect />
+        <PasskeyConfirm />
         <OtherNetworksTerms />
         <OutstandingTx />
         <AccountQueue />

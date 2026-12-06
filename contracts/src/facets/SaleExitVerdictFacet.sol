@@ -193,10 +193,22 @@ contract SaleExitVerdictFacet {
 
         // #3760 — an advance against the position locks it: no sale, listing
         // or takeover until the advance is repaid and its money has reached
-        // the slot owner. It lifts only by repayment (no known time).
+        // the slot owner. It lifts only by repayment (no known time); where
+        // the money waits for a flagged slot owner, only when the flag clears,
+        // which is stated as its own refusal.
         if (LibAdvance.locked(s, loanId)) {
             _add(r, abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, loanId), 0);
             if (_full(r)) return _trim(r);
+            if (LibAdvance.waitsOnFlaggedPayee(s, loanId)) {
+                _add(
+                    r,
+                    abi.encodeWithSelector(
+                        LibAdvance.AdvancePayeeFlagged.selector, loanId, s.advances[loanId].slotOwner
+                    ),
+                    0
+                );
+                if (_full(r)) return _trim(r);
+            }
         }
 
         // Protected account mode — a locked or retired holder's position does

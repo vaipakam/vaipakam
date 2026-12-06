@@ -55,6 +55,8 @@ const CLASSIFICATION: Record<string, Classification> = {
   loans: EVENT_ROW,
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
+  auto_lend_slot: EVENT_ROW,
+  lending_balance: EVENT_ROW,
   swap_to_repay_intents: EVENT_ROW,
   prepay_listings: EVENT_ROW,
   loan_participants: EVENT_ROW,

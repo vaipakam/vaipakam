@@ -334,6 +334,10 @@ change in either direction, which is why it stopped being checked.
 
 1. **Records written and used up in the same call** (#3851). It is first
    because the rest of the gas work is measured against its shape.
+   _Amended 2026-12-02: this item is built before the tag, not in the pass
+   ([`SameCallLoanCreationDesign.md`](SameCallLoanCreationDesign.md)). It
+   changes what a fill writes and emits, so it is behaviour, and the
+   comparison against the tag must cover it._
 2. **Storage kept only for readers outside the contracts.** Report 5 gives
    the candidates. Each one is kept on chain only if contract code reads it,
    or if a party needs it to act without any index: a keeper finding work,
@@ -610,5 +614,5 @@ the interface at its end.
 | The interface document | No | When the reports exist |
 | The baseline record's generator and check, the tag-series rule, and the launch check's read of both (section 3.2) | No | Before the tag |
 | The tag `v0.9-pre-refactor` with its record, in both repositories | No | After the batch is pushed and tested, on the owner's go-ahead |
-| The pass: #3851, stored lists to events, facet layout, packing, events, errors | Yes | After the batch and its testing |
+| The pass: stored lists to events, facet layout, packing, events, errors (#3851 moved before the tag, 2026-12-02) | Yes | After the batch and its testing |
 | The freeze | No | At the end of the pass |

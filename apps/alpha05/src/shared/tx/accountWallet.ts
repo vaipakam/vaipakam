@@ -16,6 +16,8 @@ import type { Config } from 'wagmi';
 import { getAccount, getPublicClient, readContract, waitForTransactionReceipt } from 'wagmi/actions';
 import type { TransactionReceipt } from 'viem';
 import { ERC1271_ABI, awaitAccountSignature, gatewayRead, isPendingSignature, onChainRead, safeMessageUrl } from '@vaipakam/lib/accountSignature';
+import { PASSKEY_CONNECTOR_ID } from '../../chain/passkey/id';
+import { operationExecution, operationStatus, sentOperationOf } from '../../chain/passkey/tracker';
 
 type Hex = `0x${string}`;
 
@@ -87,6 +89,9 @@ export interface LogLike {
  * else from the first data word.
  */
 export function accountExecution(logs: readonly LogLike[], wallet: Hex, id: Hex): 'ran' | 'failed' | 'unrecorded' {
+  // #4203 — a passkey account's operation: the EntryPoint's own log for it.
+  const op = operationExecution(logs, wallet, id);
+  if (op !== null) return op;
   const want = id.toLowerCase();
   for (const l of logs) {
     if (l.address.toLowerCase() !== wallet.toLowerCase()) continue;
@@ -108,7 +113,39 @@ interface SafeSdkLike {
  *  send, so the id is recorded by the wallet that sent it even when the
  *  connection changes while the prompt is open. */
 export function sendsAccountTxIds(config: Config): boolean {
-  return getAccount(config).connector?.id === 'safe';
+  const id = getAccount(config).connector?.id;
+  return id === 'safe' || id === PASSKEY_CONNECTOR_ID;
+}
+
+/**
+ * #4203 — the reader for a passkey account's operations: the EntryPoint's
+ * log for the operation's hash, whoever sent it, until its validity window
+ * closes. An operation this page sent carries its window and search start
+ * from the send; any other (a reloaded page) is searched for over the recent
+ * blocks with no window known, so it stays waiting until its log is found.
+ */
+/** How far back an operation this page did not send is searched for. */
+const UNKNOWN_LOOKBACK = 2_000n;
+
+export function passkeyTxReader(config: Config): AccountTxReader {
+  return {
+    async status(id) {
+      const { address, chainId } = getAccount(config);
+      const known = sentOperationOf(id);
+      const client = getPublicClient(config, { chainId: known?.chainId ?? chainId });
+      if (!client) throw new Error('No network client for this network.');
+      let sent = known;
+      if (!sent) {
+        if (!address || chainId === undefined) throw new Error('No passkey account is connected.');
+        const head = await client.getBlockNumber();
+        sent = { chainId, account: address, validUntil: Number.MAX_SAFE_INTEGER, fromBlock: head > UNKNOWN_LOOKBACK ? head - UNKNOWN_LOOKBACK : 0n };
+      }
+      const s = await operationStatus(client, id, sent);
+      if (s.kind === 'included') return { kind: 'executed', hash: s.transactionHash };
+      if (s.kind === 'expired') return { kind: 'ended', reason: 'failed' };
+      return { kind: 'awaiting', confirmed: null, required: null };
+    },
+  };
 }
 
 /** The reader for the connected wallet when it is a Safe opened as a Safe
@@ -117,6 +154,7 @@ export function sendsAccountTxIds(config: Config): boolean {
  *  cannot follow the step", which keeps a sent step resumable. */
 export async function accountTxReader(config: Config): Promise<AccountTxReader | null> {
   const { connector } = getAccount(config);
+  if (connector?.id === PASSKEY_CONNECTOR_ID) return passkeyTxReader(config);
   if (!connector || connector.id !== 'safe') return null;
   const provider = (await connector.getProvider().catch(() => undefined)) as { sdk?: SafeSdkLike } | undefined;
   const sdk = provider?.sdk;
@@ -159,7 +197,7 @@ export class AccountWithoutCode extends Error {
  */
 export async function requireAccountCode(config: Config, chainId: number, account: Hex): Promise<void> {
   const { connector } = getAccount(config);
-  if (!connector || connector.id !== 'safe') return;
+  if (!connector || (connector.id !== 'safe' && connector.id !== PASSKEY_CONNECTOR_ID)) return;
   const client = getPublicClient(config, { chainId });
   if (!client) throw new AccountWithoutCode(chainId);
   if (walletKindFromCode(await client.getCode({ address: account })) !== 'contract') throw new AccountWithoutCode(chainId);

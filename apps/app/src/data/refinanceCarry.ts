@@ -84,11 +84,62 @@ export type CarriedSetting =
   | { kind: 'payInterest' }
   | { kind: 'repayAtDue'; leadSeconds: number }
   | { kind: 'exit'; changeWaitingFrom: bigint | null }
-  | { kind: 'extend'; minRateBps: number; maxRateBps: number; latestExpiry: bigint };
+  | {
+      kind: 'extend';
+      /** The limits as stored now. */
+      live: ExtendLimits;
+      /** A change waiting on them, from `at`, or null. It is in force once
+       *  due unless the owner's vault is locked (a lock cancels it), which
+       *  the card resolves with {@link extendInForce}. */
+      change: { at: bigint; next: ExtendLimits } | null;
+    };
+
+/** Renewal limits as they act on a loan: `on` only while enabled and written
+ *  by the owner's current manager (`LibSettingsLoosening.extendCapsOn`). */
+export interface ExtendLimits {
+  on: boolean;
+  minRateBps: number;
+  maxRateBps: number;
+  latestExpiry: bigint;
+}
+
+function extendLimits(caps: ExtendCapsView, manager: string): ExtendLimits {
+  return {
+    on: extendCapsOn(caps, manager),
+    minRateBps: Number(caps.minRateBps),
+    maxRateBps: Number(caps.maxRateBps),
+    latestExpiry: BigInt(caps.maxNewExpiry),
+  };
+}
+
+/**
+ * The renewal limits a gather would actually carry, read the way
+ * `LibStandingInstructions.extendCapsInForce` reads them: a waiting change
+ * applies once due, with no further write, unless the owner's vault is
+ * locked. `locked` null means the lock could not be read; a change that is
+ * already due is then reported as possibly applying (`dueUnread`), never
+ * silently dropped. `waiting` is a change still ahead, which will also act on
+ * the loan after it is added.
+ */
+export function extendInForce(
+  s: Extract<CarriedSetting, { kind: 'extend' }>,
+  nowSec: bigint,
+  locked: boolean | null,
+): { inForce: ExtendLimits; waiting: { at: bigint; next: ExtendLimits } | null; dueUnread: { at: bigint; next: ExtendLimits } | null } {
+  const ch = s.change;
+  if (ch === null) return { inForce: s.live, waiting: null, dueUnread: null };
+  if (BigInt(nowSec) < ch.at) return { inForce: s.live, waiting: ch, dueUnread: null };
+  if (locked === false) return { inForce: ch.next, waiting: null, dueUnread: null };
+  if (locked === true) return { inForce: s.live, waiting: null, dueUnread: null };
+  return { inForce: s.live, waiting: null, dueUnread: ch };
+}
 
 /** What the borrowing would switch on for a loan that joins it, in a fixed
- *  order. Empty when it carries no settings. */
-export function carriedSettings(b: BorrowingView): CarriedSetting[] {
+ *  order. Empty when it carries no settings. `manager` is the owner's
+ *  protection manager: renewal limits another wallet wrote do not act. A
+ *  waiting change to the renewal limits is listed with them, so limits that
+ *  are off now but switch on when the change applies are never hidden. */
+export function carriedSettings(b: BorrowingView, manager: string): CarriedSetting[] {
   const out: CarriedSetting[] = [];
   const exitSet = Number(b.exitLive.form) !== 0 || BigInt(b.exitPendingAt) !== 0n;
   if (exitSet) {
@@ -103,14 +154,10 @@ export function carriedSettings(b: BorrowingView): CarriedSetting[] {
   }
   if (b.instructions.payInterest) out.push({ kind: 'payInterest' });
   if (b.instructions.repayAtDue) out.push({ kind: 'repayAtDue', leadSeconds: Number(b.instructions.repayLeadSeconds) });
-  if (b.extendCaps.enabled) {
-    out.push({
-      kind: 'extend',
-      minRateBps: Number(b.extendCaps.minRateBps),
-      maxRateBps: Number(b.extendCaps.maxRateBps),
-      latestExpiry: BigInt(b.extendCaps.maxNewExpiry),
-    });
-  }
+  const live = extendLimits(b.extendCaps, manager);
+  const at = BigInt(b.extendCapsPendingAt);
+  const change = at !== 0n ? { at, next: extendLimits(b.extendCapsPending, manager) } : null;
+  if (live.on || (change !== null && change.next.on)) out.push({ kind: 'extend', live, change });
   return out;
 }
 
@@ -291,7 +338,10 @@ export type CarryState =
       kind: 'waiting';
       oldLoanId: bigint;
       borrowingId: bigint;
+      owner: Address;
       settings: CarriedSetting[];
+      /** Block time of the read. */
+      nowSec: bigint;
       effectiveAt: bigint;
       /** Chain time at the read had reached `effectiveAt`. */
       due: boolean;
@@ -339,13 +389,15 @@ export function carryState(i: CarryInputs): CarryState {
   ) {
     return { kind: 'pairDiffers', oldLoanId, borrowingId };
   }
-  const settings = carriedSettings(borrowing);
+  const settings = carriedSettings(borrowing, i.manager);
   if (BigInt(i.pending.borrowingId) === borrowingId) {
     return {
       kind: 'waiting',
       oldLoanId,
       borrowingId,
+      owner: borrowing.owner,
       settings,
+      nowSec: BigInt(i.chainNowSec),
       effectiveAt: BigInt(i.pending.effectiveAt),
       due: BigInt(i.chainNowSec) >= BigInt(i.pending.effectiveAt),
       tokenUnmoved: i.pending.tokenUnmoved,

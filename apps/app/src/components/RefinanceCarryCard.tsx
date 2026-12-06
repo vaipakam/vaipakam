@@ -31,9 +31,11 @@ import { formatBpsAsPercent, formatDate, formatDateTime, formatExactSpan } from 
 import { useProtectedAccount } from '../data/protectedAccount';
 import {
   carryQueryKey,
+  extendInForce,
   gatherLoosens,
   useRefinanceCarry,
   type CarriedSetting,
+  type ExtendLimits,
   type GatherCompare,
 } from '../data/refinanceCarry';
 
@@ -43,8 +45,20 @@ export function hfText(hf: bigint): string {
   return `${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, '0')}`;
 }
 
-/** One setting as a line of copy. */
-export function settingLine(s: CarriedSetting): string {
+/** Renewal limits as a phrase: their figures when on, else that they are off. */
+export function extendText(l: ExtendLimits): string {
+  const c = copy.refinanceCarry;
+  if (!l.on) return c.extendOff;
+  const min = formatBpsAsPercent(l.minRateBps);
+  const max = formatBpsAsPercent(l.maxRateBps);
+  return l.latestExpiry > 0n ? c.extendBy(min, max, formatDate(Number(l.latestExpiry))) : c.extend(min, max);
+}
+
+/** One setting as a line of copy, or null when it acts on nothing. Renewal
+ *  limits are stated as they would act on the loan now (`extendInForce`):
+ *  a waiting change that is already due counts once due unless a lock
+ *  cancelled it, so the line never quotes limits the gather would not carry. */
+export function settingLine(s: CarriedSetting, nowSec: bigint, locked: boolean | null): string | null {
   const c = copy.refinanceCarry;
   switch (s.kind) {
     case 'exit':
@@ -56,11 +70,24 @@ export function settingLine(s: CarriedSetting): string {
     case 'repayAtDue':
       return s.leadSeconds > 0 ? c.repayAtDue(formatExactSpan(s.leadSeconds)) : c.repayOnDue;
     case 'extend': {
-      const min = formatBpsAsPercent(s.minRateBps);
-      const max = formatBpsAsPercent(s.maxRateBps);
-      return s.latestExpiry > 0n ? c.extendBy(min, max, formatDate(Number(s.latestExpiry))) : c.extend(min, max);
+      const r = extendInForce(s, nowSec, locked);
+      if (r.inForce.on) return extendText(r.inForce);
+      // Off now, but a change that switches it on is waiting or may apply.
+      return r.waiting?.next.on || r.dueUnread?.next.on ? c.extendOffNow : null;
     }
   }
+}
+
+/** The note under the list for a change to the renewal limits: one that
+ *  will also act on the loan once it applies, or one already due whose lock
+ *  state could not be read. Null when there is none. */
+export function extendChangeNote(s: CarriedSetting, nowSec: bigint, locked: boolean | null): string | null {
+  if (s.kind !== 'extend') return null;
+  const c = copy.refinanceCarry;
+  const r = extendInForce(s, nowSec, locked);
+  if (r.waiting) return c.extendChange(formatDateTime(Number(r.waiting.at)), extendText(r.waiting.next));
+  if (r.dueUnread) return c.extendChangeUnread(formatDateTime(Number(r.dueUnread.at)), extendText(r.dueUnread.next));
+  return null;
 }
 
 /** Whether a gather into this borrowing waits a delay, from the owner's
@@ -109,7 +136,7 @@ export function RefinanceCarryCard({
   const queryClient = useQueryClient();
   const carry = useRefinanceCarry(loanId, lendingAsset, collateralAsset, true);
   const state = carry.data;
-  const owner = state?.kind === 'ready' ? state.owner : undefined;
+  const owner = state?.kind === 'ready' || state?.kind === 'waiting' ? state.owner : undefined;
   const protection = useProtectedAccount(owner);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -161,13 +188,20 @@ export function RefinanceCarryCard({
   } else if (state.kind === 'notOwner') {
     body = <p className="muted">{c.notOwner(state.oldLoanId.toString(), state.borrowingId.toString())}</p>;
   } else {
+    // The owner's vault lock decides whether a due change to the renewal
+    // limits is in force; null while unread (a deployment without protected
+    // mode has no lock).
+    const locked =
+      protection.data?.supported === false ? false : (protection.data?.record?.locked ?? null);
+    const nowSec = state.kind === 'ready' ? state.compare.nowSec : state.nowSec;
     const list = (
       <>
         <p>{c.listHead}</p>
         <ul data-testid="refi-carry-settings">
-          {state.settings.map((s) => (
-            <li key={s.kind}>{settingLine(s)}</li>
-          ))}
+          {state.settings.map((s) => {
+            const line = settingLine(s, nowSec, locked);
+            return line === null ? null : <li key={s.kind}>{line}</li>;
+          })}
         </ul>
         {state.settings.map((s) =>
           s.kind === 'exit' && s.changeWaitingFrom !== null ? (
@@ -176,6 +210,14 @@ export function RefinanceCarryCard({
             </p>
           ) : null,
         )}
+        {state.settings.map((s) => {
+          const note = extendChangeNote(s, nowSec, locked);
+          return note === null ? null : (
+            <p key="extendChange" className="field-hint" data-testid="refi-carry-extend-change">
+              {note}
+            </p>
+          );
+        })}
         <p className="field-hint">{c.reserves}</p>
       </>
     );

@@ -12,6 +12,9 @@ import type { Env } from '../src/env';
 import { CSV_COLUMNS, csvCell } from '../src/statement/csv';
 import { handleStatement, parseBound, parseParams } from '../src/statement/route';
 
+/** An open caller budget (#4157); the refusal cases replace it. */
+const OPEN = { limit: async () => ({ success: true }) };
+
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .filter((f) => f.endsWith('.sql'))
@@ -106,7 +109,7 @@ function setup() {
   // Prices: block 10 priced, block 200 refused.
   insert('statement_prices', { chain_id: CHAIN, block_number: 10, asset: USDC, status: 'priced', price: '100000000', price_decimals: 8, asset_decimals: 6, unit: 'USD', block_at: T0 });
   insert('statement_prices', { chain_id: CHAIN, block_number: 200, asset: USDC, status: 'refused', reason: 'StalePriceData', asset_decimals: 6, unit: 'USD', block_at: T0 + 30 * DAY });
-  const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+  const env = { DB: h.d1, STATEMENT_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
   return { env, event, insert };
 }
 
@@ -313,6 +316,19 @@ describe('GET /statements/{address}', () => {
     const page = (await (await get(env, `${base}&after=10:0`)).json()) as { rows: Row[]; totals: Row[] };
     expect(page.rows.map((r) => r.kind)).toEqual(['Principal returned', 'Interest received', 'Reward received']);
     expect(page.totals).toEqual(all.totals);
+  });
+
+  it('takes the caller budget first: a spent budget is 429, a missing or failing limiter 503 (#4157)', async () => {
+    const { env } = setup();
+    const qs = `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`;
+    const spent = { ...env, STATEMENT_RATELIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
+    const r = await get(spent, qs);
+    expect(r.status).toBe(429);
+    expect(((await r.json()) as { error: string }).error).toBe('rate-limited');
+    const missing = { ...env, STATEMENT_RATELIMIT: undefined } as unknown as Env;
+    expect((await get(missing, qs)).status).toBe(503);
+    const failing = { ...env, STATEMENT_RATELIMIT: { limit: async () => { throw new Error('down'); } } } as unknown as Env;
+    expect((await get(failing, qs)).status).toBe(503);
   });
 
   it('refuses by name a period over one year, a missing network and a bad address', async () => {

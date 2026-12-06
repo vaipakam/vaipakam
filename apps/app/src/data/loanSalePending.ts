@@ -30,8 +30,13 @@ import { fetchOffersByCreator } from './indexer';
 import { makePendingMarkerStore } from '../lib/pendingMarker';
 import { useActiveChain } from '../chain/useActiveChain';
 import { tipAware } from '../chain/railHealth';
-import { readPositionOwnerOn, readPositionRouteOn } from '../contracts/positionNft';
-import { boundOfferMoved, readLoanFlows, type FlowMoved } from './positionFlowMoved';
+import {
+  POSITION_ROUTE,
+  readPositionOwnerOn,
+  readPositionRouteDead,
+  readPositionRouteOn,
+} from '../contracts/positionNft';
+import { boundOfferMoved, chainRouteVerdict, readLoanFlows, type FlowMoved } from './positionFlowMoved';
 
 /** LibERC721.LockReason.EarlyWithdrawalSale. */
 export const LOCK_EARLY_WITHDRAWAL_SALE = 2;
@@ -230,10 +235,16 @@ export function useLoanSalePending(
     refetchInterval: tipAware('loanSalePending', 30_000, Boolean(readChain.wsUrl)),
     queryFn: async (): Promise<LoanSalePendingState> => {
       const diamond = readChain.diamondAddress;
-      const [lock, live, latestBlock, holder] = await Promise.all([
-        readPositionRouteOn(readClient!, diamond, BigInt(lenderTokenId!)) as Promise<number | bigint>,
+      // #4245 — the block is read first so the route read and the dead-route
+      // read below are pinned to it: a listing that completed or was
+      // cancelled after the route read would otherwise read as dead, as if
+      // its position had moved.
+      const latestBlock = await readClient!.getBlock({ blockTag: 'latest' });
+      const [lock, live, holder] = await Promise.all([
+        readPositionRouteOn(readClient!, diamond, BigInt(lenderTokenId!), latestBlock.number!) as Promise<
+          number | bigint
+        >,
         readLoanLive(readClient!, diamond, loanId),
-        readClient!.getBlock({ blockTag: 'latest' }),
         readPositionOwnerOn(readClient!, diamond, BigInt(lenderTokenId!))
           .catch(() => null) as Promise<string | null>,
       ]);
@@ -322,11 +333,21 @@ export function useLoanSalePending(
         }
       }
       const loanActive = live.status === LOAN_STATUS_ACTIVE;
+      // #4245 — the chain's own rule for the listing route the lock read
+      // just found; the indexer's verdict only when that read fails.
       const positionMoved: FlowMoved = !listed
         ? 'no'
-        : resolvedId !== null
-          ? boundOfferMoved(flows, 'loanSale', resolvedId).moved
-          : indexed.moved;
+        : await chainRouteVerdict(
+            () =>
+              readPositionRouteDead(
+                readClient!,
+                readChain.positionNft,
+                BigInt(lenderTokenId!),
+                POSITION_ROUTE.EarlyWithdrawalSale,
+                latestBlock.number!,
+              ),
+            resolvedId !== null ? boundOfferMoved(flows, 'loanSale', resolvedId).moved : indexed.moved,
+          );
       const { fillable, completable } = !listed || positionMoved === 'yes'
         ? { fillable: 'no' as const, completable: 'no' as const }
         : saleListingVerdicts({ loanActive, record, chainNow: latestBlock.timestamp });

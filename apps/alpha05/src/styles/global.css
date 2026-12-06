@@ -2509,3 +2509,25 @@ a.btn {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* #4204 — a private order's link and its scannable code. The code keeps a
+   white ground in either theme, so a camera reads it the same. */
+.private-link input[readonly] {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.85rem;
+}
+.private-link-qr {
+  display: block;
+  margin: 12px 0;
+  max-width: 100%;
+  height: auto;
+  background: #ffffff;
+  border-radius: 8px;
+}
+/* A wallet address in a sentence breaks anywhere rather than running off a
+   phone's edge. */
+.page.private p,
+.page.private dd {
+  overflow-wrap: anywhere;
+}
