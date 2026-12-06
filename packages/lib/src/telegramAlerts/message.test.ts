@@ -262,6 +262,8 @@ describe('the delayed change (#3797, #4028)', () => {
     expect(title).toBe('Vaipakam protected vault');
     const plain = renderTelegramAlert(parseAddressedAlert(changeOf('cosignOff', { by: null })) as AddressedAlert, ctx).text;
     expect(plain).not.toContain('asked by');
+    // An unknown requester is said, never left out (Codex #4265 r1).
+    expect(plain).toContain('This alert cannot say who asked for it: the record of this change does not name them.');
     expect(plain).toContain('lock the vault in the app: a lock ends it');
   });
 
@@ -290,6 +292,11 @@ describe('the delayed change (#3797, #4028)', () => {
         if (k === 'readyTopUp') expect(text, locale).toContain('1.5 USDC');
         if (k === 'exitLoosen') expect(text, locale).toContain('5');
       }
+      // Every locale states an unknown requester (Codex #4265 r1).
+      const known = renderTelegramAlert(parseAddressedAlert(changeOf('cosignOff')) as AddressedAlert, { ...ctx, locale }).text;
+      const unknown = renderTelegramAlert(parseAddressedAlert(changeOf('cosignOff', { by: null })) as AddressedAlert, { ...ctx, locale }).text;
+      expect(unknown.length, locale).toBeGreaterThan(known.length - OTHER.length);
+      expect(unknown, locale).not.toContain(OTHER.toLowerCase());
     }
   });
 });
