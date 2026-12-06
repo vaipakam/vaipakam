@@ -512,7 +512,6 @@ contract GlobalPauseLoanClockTest is SetupTest {
     ///      rate shortfall over runs to the moved maturity: past the original
     ///      one, nine days are left, not none.
     /// @custom:spec PLT-043 functional
-    /// @custom:spec PLT-043 extra
     function test_clock_interestTermRunsToTheMovedMaturity() public {
         uint256 loanId = _pausedTenDaysThenAt(DURATION_DAYS + 1);
         (, , uint256 maturity, ) = _deadlines(loanId);
@@ -630,7 +629,6 @@ contract GlobalPauseLoanClockTest is SetupTest {
     ///      days run out (and the rental closes) before the moved maturity.
     ///      The pause moved only the late-fee and default deadlines.
     /// @custom:spec PLT-043 functional
-    /// @custom:spec PLT-043 extra
     function test_clock_rentalUseEndsWithThePrepaidDays() public {
         uint256 rentalDays = 7;
         uint256 dailyFee = 10 ether;

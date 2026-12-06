@@ -183,7 +183,6 @@ contract TermsGateTest is SetupTest {
     /// Test 2: a maker who went stale after posting is refused at the fill;
     /// the offer stays on the book and fills once the maker accepts.
     /// @custom:spec PLT-072 functional
-    /// @custom:spec PLT-070 extra
     function test_Accept_RefusesAStaleMaker_OfferStaysOnTheBook() public {
         _v1();
         _accept(lender, 1, H1);
