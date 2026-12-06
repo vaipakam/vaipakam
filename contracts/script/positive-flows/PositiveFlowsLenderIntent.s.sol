@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {LenderIntentViewFacet} from "../../src/facets/LenderIntentViewFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../../src/libraries/LibMetricsTypes.sol";
 import {LibOfferMatch} from "../../src/libraries/LibOfferMatch.sol";
@@ -14,6 +15,7 @@ import {IntentPreviewFacet} from "../../src/facets/IntentPreviewFacet.sol";
 import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
@@ -73,9 +75,13 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
             "PF-074, PF-073");
     }
 
-    /// @dev Register, fund and post; then fill and carry on.
+    /// @dev Register, fund and post; a second hour's price checkpoint; then
+    ///      fill and carry on. A slot fill is refused unless the pair is calm
+    ///      against the last two HOURLY checkpoints (LibPairCalm, on by
+    ///      default for every slot), so the first two steps each write the
+    ///      hour's checkpoint and the next step waits for the next hour.
     function _stepCount(uint256) internal pure override returns (uint256) {
-        return 2;
+        return 3;
     }
 
     /// @dev The first step turns the intent switch on for the scenario when
@@ -94,11 +100,28 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
             if (!intentWasEnabled) _setIntentSwitch(true);
             if (index == 0) _openLifecycle();
             else _openRoll();
+            _checkpointThisHour();
             return;
         }
+        if (step == 1) return _checkpointThisHour();
+        _checkpointThisHour();
         if (index == 0) _intentLifecycle();
         else _intentRoll();
         if (_kept(SWITCH_WAS_ON) == 0) _setIntentSwitch(false);
+    }
+
+    /// @dev Writes this hour's price checkpoint for the pair (anyone may) and
+    ///      holds the next step until the next hour has begun. A stage run
+    ///      more than an hour late leaves an hour without a checkpoint, and
+    ///      the fill's preview then names it ({_fillFromIntent}).
+    function _checkpointThisHour() internal {
+        address[] memory assets = new address[](2);
+        assets[0] = address(usdc);
+        assets[1] = address(weth);
+        Signers.start(deployerSigner);
+        SaleFloorFacet(diamond).checkpointHourlyPrices(assets);
+        vm.stopBroadcast();
+        _nextStepNotBefore((block.timestamp / 1 hours + 1) * 1 hours + 1 minutes);
     }
 
     // ─── PF-070 / PF-073 / PF-071 / PF-072 ────────────────────────────────
@@ -207,7 +230,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     function _setIntentSwitch(bool enabled) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         LenderIntentFacet(diamond).setLenderIntentEnabled(enabled);
         vm.stopBroadcast();
         require(LenderIntentFacet(diamond).isLenderIntentEnabled() == enabled, "the intent switch should land");
@@ -233,14 +256,21 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         );
     }
 
+    /// @dev Adding takes the vault's free balance first and pulls only the
+    ///      rest from the wallet; the balance stays in the vault under a lien.
+    ///      So the wallet pays at most `amount`, what it pays lands in the
+    ///      vault, and the lending balance rises by exactly `amount`.
     function _fundIntent(uint256 amount) internal {
         uint256 walletBefore = usdc.balanceOf(lender);
+        uint256 vaultBefore = _vaultBalance(usdc, lender);
         uint256 capitalBefore = _intentCapital();
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amount);
         LendingBalanceFacet(diamond).addLendingBalance(address(usdc), amount);
         vm.stopBroadcast();
-        require(walletBefore - usdc.balanceOf(lender) == amount, "PF-070: adding should pull exactly the amount");
+        uint256 fromWallet = walletBefore - usdc.balanceOf(lender);
+        require(fromWallet <= amount && _vaultBalance(usdc, lender) - vaultBefore == fromWallet,
+            "PF-070: adding should pull from the wallet only what the vault's free balance lacked, into the vault");
         require(_intentCapital() == capitalBefore + amount, "PF-070: adding should raise the lending balance");
     }
 
@@ -271,6 +301,8 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         LibOfferMatch.IntentPreviewResult memory preview = IntentPreviewFacet(diamond).previewIntent(
             newLender, newLender, lender, address(usdc), address(weth), 0, requestId, amount
         );
+        require(preview.intentError != LibOfferMatch.IntentError.PairNoCheckpoint,
+            "PF-073: the pair lacks a price checkpoint in one of the last two hours (a stage ran more than an hour late)");
         require(preview.ok, "PF-073: the fill should preview clear");
 
         vm.startBroadcast(newLenderKey);

@@ -67,7 +67,8 @@ import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
  *         run one module at a time. Matching nonces show the transactions
  *         were mined, not that they succeeded: a transaction that reverts
  *         still uses its nonce. So both also read forge's own log of the
- *         stage's broadcast (`broadcast/<module>.s.sol/<chain>/stage-latest.json`),
+ *         stage's broadcast (`broadcast/<module>.s.sol/<chain>/stage-latest.json`, under
+ *         `FOUNDRY_BROADCAST` when that is set),
  *         tie it to the record by those nonces, and refuse unless every
  *         transaction in it has a receipt and every receipt is a success.
  *
@@ -323,6 +324,14 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
                 _selected[i] = bytes(_only).length == 0 || _eq(list[i].id, _only);
             }
             _deployFixture();
+            // The actors' risk access waits (PositiveFlowsBase
+            // {_prepareRiskAccess}): this stage ends with the fixture, and
+            // the scenarios' first steps run in the next one.
+            if (fixtureReadyAt > block.timestamp) {
+                _notBefore = fixtureReadyAt;
+                console.log("The fixture's risk access waits; the scenarios start in the next stage");
+                return _writeRecord(path, stageNo, list.length);
+            }
         } else {
             _checkRecord(json);
             require(!vm.parseJsonBool(json, ".finished"), string.concat(
@@ -468,10 +477,12 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     }
 
     /// @dev The most stages a run of the selected scenarios can take: the
-    ///      first, plus one per wait (every stage after the first takes the
-    ///      waiting scenario's next step).
+    ///      first, one more when the fixture's risk access waits, plus one
+    ///      per wait (every later stage takes the waiting scenario's next
+    ///      step). The fixture's stage is counted whether or not it waited,
+    ///      since a resumed stage cannot tell.
     function _maxStages(uint256 count) private view returns (uint256 n) {
-        n = 1;
+        n = 2;
         for (uint256 i = 0; i < count; i++) {
             if (_selected[i]) n += _stepCount(i) - 1;
         }
@@ -636,10 +647,14 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     }
 
     /// @dev Where forge logs this module's last `stage()` broadcast on this
-    ///      chain: `broadcast/<script file>/<chain id>/<function>-latest.json`,
-    ///      relative to `contracts/`. Each module lives in `<moduleName>.s.sol`.
+    ///      chain: `<broadcast folder>/<script file>/<chain id>/<function>-latest.json`.
+    ///      The folder is forge's own: `broadcast/` relative to `contracts/`,
+    ///      or `FOUNDRY_BROADCAST` when that is set (a deploy rehearsal points
+    ///      it into the run's scratch folder, #3896). Each module lives in
+    ///      `<moduleName>.s.sol`.
     function _stageBroadcastLog() private view returns (string memory) {
-        return string.concat("broadcast/", moduleName(), ".s.sol/", vm.toString(block.chainid), "/stage-latest.json");
+        string memory folder = vm.envOr("FOUNDRY_BROADCAST", string("broadcast"));
+        return string.concat(folder, "/", moduleName(), ".s.sol/", vm.toString(block.chainid), "/stage-latest.json");
     }
 
     function _freshRunRemedy() private view returns (string memory) {
@@ -715,7 +730,7 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     /// @dev Every account a stage may sign with, by the name a refusal uses.
     function _actors() private view returns (string[6] memory names, address[6] memory actors) {
         names = ["deployer", "admin", "lender", "borrower", "newLender", "newBorrower"];
-        actors = [vm.addr(deployerKey), admin, lender, borrower, newLender, newBorrower];
+        actors = [deployerSigner.addr, admin, lender, borrower, newLender, newBorrower];
     }
 
     /// @dev The wait between two steps: the longer of the minimum terms age

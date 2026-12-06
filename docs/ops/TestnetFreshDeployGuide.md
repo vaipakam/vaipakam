@@ -380,6 +380,24 @@ section 5 as exact commands. Run those commands from `contracts/`, with `.env`
 loaded and `script/lib/rehearsal.sh` sourced. A step the plan lists as
 `manual` has no command yet, and the rehearsal reports it as not covered.
 
+After the readback, the rehearsal runs the off-chain stack against the forks
+(#3894, #3896): it builds the indexer's local database from zero, then on
+each fork runs the real indexer pass and one tick of every keeper pass, armed
+as the desired file's keeper list says, and builds each Worker with its
+publish dry run. It needs the workspace installed (`pnpm install`). The
+report names every keeper pass that reaches a service off the fork as not
+rehearsed, and lists what the stage changed on the forks. A plan with no
+`abi-sync` step builds no bundle for these runners, so its verdict is never
+green.
+
+Then the smoke stage runs every staged positive-flow module on each fork. The
+deployer and the admin sign as their impersonated addresses; the four test
+actors get keys made for the run, which no log shows. Every wait of a flow
+moves every fork, so the run keeps one clock. The flows point the Diamond at
+their own mock tokens and prices, which is why they run last, after the
+readback and the off-chain stage. `RH_SMOKE_MODULES` narrows the list to look
+into one module; a narrowed run's verdict is never green.
+
 **The rehearsal gates the real deploy (#3896).** Keep the plan file the
 rehearsal ran. The contracts phase of a fresh deploy takes it with `--plan`
 and refuses unless a green verdict under `deployments/.forge-test/rehearsal/`

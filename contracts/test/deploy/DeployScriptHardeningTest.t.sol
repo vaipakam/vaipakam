@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {SlippageCensus} from "../../script/SlippageCensus.s.sol";
 import {RehearsalChain} from "../../script/lib/RehearsalChain.sol";
+import {LOCAL_NODE_MARKER} from "../../script/lib/ArtifactRoot.sol";
 
 /// @dev Calls the library from an external frame so `expectRevert` can see it.
 contract RehearsalChainHarness {
@@ -54,7 +55,18 @@ contract DeployScriptHardeningTest is Test {
         vm.expectRevert();
         h.check(); // a production chain, even when named
 
+        // A node carrying the local-node marker is a fork, whatever chain id
+        // it presents, production included (#3896): its flows stay on it.
         vm.setEnv("REHEARSAL_ALLOW_CHAIN_ID", "0");
+        vm.etch(LOCAL_NODE_MARKER, hex"fe76616970616b616d20653265206c6f63616c206e6f6465");
+        h.check();
+        vm.chainId(84532);
+        h.check();
+        // A marker with other code is not the marker.
+        vm.etch(LOCAL_NODE_MARKER, hex"fe");
+        vm.expectRevert();
+        h.check();
+        vm.etch(LOCAL_NODE_MARKER, "");
     }
 
     // ── SlippageCensus ────────────────────────────────────────────────

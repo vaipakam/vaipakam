@@ -4,12 +4,14 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {MockSanctionsList} from "../../test/mocks/MockSanctionsList.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
@@ -119,26 +121,26 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
             // The oracle the Diamond reads is the fixture's mock, which
             // anyone may set; it is read from the Diamond so unwind needs
             // nothing but the chain.
-            vm.startBroadcast(deployerKey);
+            Signers.start(deployerSigner);
             MockSanctionsList(ProfileFacet(diamond).getSanctionsOracle()).setFlagged(address(uint160(value)), false);
             vm.stopBroadcast();
             return;
         }
         if (_eq(name, ASSET_PAUSE)) {
-            vm.startBroadcast(adminKey);
+            Signers.start(adminSigner);
             AdminFacet(diamond).unpauseAsset(address(uint160(value)));
             vm.stopBroadcast();
             return;
         }
         if (_eq(name, GLOBAL_PAUSE)) {
-            vm.startBroadcast(adminKey);
+            Signers.start(adminSigner);
             AdminFacet(diamond).unpause();
             vm.stopBroadcast();
             return;
         }
         if (_eq(name, INITIATION_FEE)) {
             (uint256 treasuryBps,) = ConfigFacet(diamond).getFeesConfig();
-            vm.startBroadcast(adminKey);
+            Signers.start(adminSigner);
             ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(value));
             vm.stopBroadcast();
             return;
@@ -174,7 +176,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // Step 2: flag borrower on the sanctions oracle, recorded first so
         // an abandoned run can clear it.
         _toRestore(SANCTIONS_FLAG, uint256(uint160(borrower)));
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         sanctions.setFlagged(borrower, true);
         vm.stopBroadcast();
         console.log("Flagged borrower:", borrower);
@@ -212,7 +214,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // We don't try a fresh createOffer here — that adds noise and
         // an extra cooldown-gated offer to manage. The unflag tx itself
         // is the assertion; verify via view-call.
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         sanctions.setFlagged(borrower, false);
         vm.stopBroadcast();
         require(
@@ -232,7 +234,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // Step 1: admin pauses USDC, recorded first so an abandoned run can
         // unpause it.
         _toRestore(ASSET_PAUSE, uint256(uint160(address(usdc))));
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).pauseAsset(address(usdc));
         vm.stopBroadcast();
         require(
@@ -252,7 +254,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         console.log("createOffer on paused USDC refused with AssetPaused");
 
         // Step 3: admin unpauses; create succeeds.
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).unpauseAsset(address(usdc));
         vm.stopBroadcast();
         require(
@@ -278,7 +280,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     ///      from `lender`, then unpause and verify the action succeeds.
     function _globalPause() internal {
         _toRestore(GLOBAL_PAUSE, 1);
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).pause();
         vm.stopBroadcast();
         require(AdminFacet(diamond).paused(), "PF-322: paused() should be true");
@@ -293,7 +295,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         );
         console.log("createOffer refused with EnforcedPause while paused");
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).unpause();
         vm.stopBroadcast();
         require(!AdminFacet(diamond).paused(), "PF-322: paused() should be false");
@@ -372,7 +374,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         console.log("USDC held at the Diamond for the treasury:", held);
 
         uint256 adminBefore = usdc.balanceOf(admin);
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         TreasuryFacet(diamond).claimTreasuryFees(address(usdc), admin);
         vm.stopBroadcast();
         require(
@@ -483,7 +485,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // original is recorded first, so an abandoned run puts it back.
         uint256 newLifBps = originalLifBps + 10 <= FEE_CAP_BPS ? originalLifBps + 10 : originalLifBps - 10;
         _toRestore(INITIATION_FEE, originalLifBps);
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(newLifBps));
         vm.stopBroadcast();
         (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
@@ -511,7 +513,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // default" input other than 0, and the getter does not say which was
         // set).
         uint256 originalLifBps = _restoreValueOf(INITIATION_FEE);
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         ConfigFacet(diamond).setFeesConfig(uint16(treasuryBps), uint16(originalLifBps));
         vm.stopBroadcast();
         (, lifBps) = ConfigFacet(diamond).getFeesConfig();
@@ -519,11 +521,20 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     }
 
     /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT at `lifBps`, less the matcher's share, which goes
-    ///      back to the accepting borrower (the matcher on a direct accept).
-    ///      The round-trip borrower holds no VPFI, so no discount applies.
+    ///      LOAN_AMOUNT for the round trip's term at base rate `lifBps`, less
+    ///      the matcher's share, which goes back to the accepting borrower
+    ///      (the matcher on a direct accept). The fee is read from the
+    ///      Diamond's own quote (#3649, the rate by term), which must be the
+    ///      base rate for a term inside the base term; the matcher's share is
+    ///      {_matcherShareOf}. The
+    ///      round-trip borrower holds no VPFI, so no discount applies.
     function _netInitiationFee(uint256 lifBps) internal view returns (uint256) {
-        uint256 gross = (LOAN_AMOUNT * lifBps) / 10_000;
-        return gross - (gross * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+        (uint256 gross, uint256 rateBpsDown,) =
+            FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
+        (, uint256 baseTermDays,,) = FeeLevelsFacet(diamond).getLoanInitiationFeeTerms();
+        if (DURATION_DAYS <= baseTermDays) {
+            require(rateBpsDown == lifBps, "PF-324: the round trip's term should pay the base initiation rate");
+        }
+        return gross - _matcherShareOf(gross, LOAN_AMOUNT);
     }
 }

@@ -4,7 +4,9 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibRiskAccess} from "../../src/libraries/LibRiskAccess.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../../src/facets/OfferMatchFacet.sol";
@@ -74,6 +76,15 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
 
     function moduleName() public pure override returns (string memory) {
         return "PositiveFlowsMidpoints";
+    }
+
+    /// @dev The one illiquid pair this module opens: MID-E's ERC-721
+    ///      collateral. MID-F's rental tiers off its USDC prepay.
+    function _illiquidPairs() internal view override returns (LibRiskAccess.PairId[] memory pairs) {
+        pairs = new LibRiskAccess.PairId[](1);
+        pairs[0] = _erc20Pair(address(usdc), address(nft721));
+        pairs[0].collType = LibVaipakam.AssetType.ERC721;
+        pairs[0].collTokenId = BORROWER_NFT;
     }
 
     function scenarios() public pure override returns (Scenario[] memory list) {
@@ -253,7 +264,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         console.log("Filled offer:", filledOfferId, "loan:", loanId);
 
         uint256 rangeOfferId = _kept(RANGE_OFFER);
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         OfferMatchFacet(diamond).matchOffers(rangeOfferId, _kept(BORROWER_OFFER));
         vm.stopBroadcast();
 
@@ -382,7 +393,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         vm.startBroadcast(newBorrowerKey);
         address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(newBorrower);
         vm.stopBroadcast();
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         usdc.mint(vault, 50e6);
         vm.stopBroadcast();
 

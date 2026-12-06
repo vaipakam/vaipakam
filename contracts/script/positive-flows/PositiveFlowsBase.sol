@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Script} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {ERC20Mock} from "../../test/mocks/ERC20Mock.sol";
 import {ERC4907Mock} from "../../test/mocks/ERC4907Mock.sol";
@@ -11,6 +12,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "../../test/helpers/LibAcceptTestSigner.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {OfferAcceptFacet} from "../../src/facets/OfferAcceptFacet.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
@@ -21,16 +23,21 @@ import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardConfig} from "../lib/PriceGuardConfig.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
+import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
+import {LibRiskAccess} from "../../src/libraries/LibRiskAccess.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
-import {MockChainlinkRegistry, MockChainlinkFeed} from "../mocks/MockChainlinkRegistry.sol";
+import {MockChainlinkFeed, MockChainlinkPairFeed} from "../mocks/MockChainlinkRegistry.sol";
+import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
+import {TestnetFeedRegistration} from "../lib/TestnetFeedRegistration.sol";
 import {MockUniswapV3Factory, MockUniswapV3Pool} from "../mocks/MockUniswapV3.sol";
 import {Deployments} from "../lib/Deployments.sol";
 import {MockPoolPricing} from "../lib/MockPoolPricing.sol";
 import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
 import {RevertProbe} from "../lib/RevertProbe.sol";
 import {RehearsalChain} from "../lib/RehearsalChain.sol";
+import {Signers, Signer} from "../lib/Signers.sol";
 import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibPermit2} from "../../src/libraries/LibPermit2.sol";
@@ -87,7 +94,8 @@ import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPer
  *             N25 PF-230-floor  N26 PF-231
  *
  *         WHERE IT MAY RUN. The fixture re-points the target Diamond at mocks
- *         it deploys itself: the Chainlink registry and ETH/USD feed, the v3
+ *         it deploys itself: its USDC and ETH feeds (registered in the chain's own feed
+ *         registry), the v3
  *         factory, the PAA quote set, WETH, the sanctions oracle, and risk
  *         parameters for its own tokens. Scenarios also pause and unpause the
  *         Diamond and change its fee and treasury settings. Pointed at a
@@ -122,7 +130,8 @@ import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPer
  *         {PositiveFlowsTimed}'s longer waits (#3574). Every other module runs
  *         as a simulation (no `--broadcast`) until it is staged.
  *
- *         Env vars: DEPLOYER_PRIVATE_KEY, ADMIN_PRIVATE_KEY, ADMIN_ADDRESS,
+ *         Env vars: DEPLOYER_PRIVATE_KEY, ADMIN_PRIVATE_KEY, ADMIN_ADDRESS
+ *         (in a deploy rehearsal DEPLOYER_ADDRESS and ADMIN_ADDRESS, no key),
  *         LENDER_PRIVATE_KEY, LENDER_ADDRESS, BORROWER_PRIVATE_KEY,
  *         BORROWER_ADDRESS, NEW_LENDER_PRIVATE_KEY, NEW_LENDER_ADDRESS,
  *         NEW_BORROWER_PRIVATE_KEY, NEW_BORROWER_ADDRESS. Optional:
@@ -131,17 +140,21 @@ import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPer
  */
 abstract contract PositiveFlowsBase is Script {
     // ── Actors ──────────────────────────────────────────────────────────
-    // deployerKey funds nothing on the Diamond and holds no role after the
-    // handover; it deploys and mints the mocks. adminKey signs every
-    // role-gated call and funds the participants' gas.
+    // The deployer funds nothing on the Diamond and holds no role after the
+    // handover; it deploys and mints the mocks. The admin signs every
+    // role-gated call and funds the participants' gas. Both are roles, so
+    // they sign through {Signers}: with their keys on a local node or a live
+    // chain, and in a deploy rehearsal as their real addresses, which the
+    // fork has impersonated, with no key read (#3896). The other actors are
+    // test accounts whose keys are made for the run.
     address internal diamond;
     address internal admin;
     address internal lender;
     address internal borrower;
     address internal newLender;
     address internal newBorrower;
-    uint256 internal deployerKey;
-    uint256 internal adminKey;
+    Signer internal deployerSigner;
+    Signer internal adminSigner;
     uint256 internal lenderKey;
     uint256 internal borrowerKey;
     uint256 internal newLenderKey;
@@ -161,10 +174,21 @@ abstract contract PositiveFlowsBase is Script {
     /// @dev The mock USDC/WETH pool, kept so a feed move can re-price its spot
     ///      in the same step.
     MockUniswapV3Pool internal mockPoolRef;
-    /// @dev The mock feed registry and v3 factory the Diamond is pointed at,
-    ///      kept so {_pointDiamond} can point it at them again on attach.
-    MockChainlinkRegistry internal registryRef;
+    /// @dev The chain's own feed registry (#2880), where the flows register
+    ///      their mock feeds, and the mock v3 factory the Diamond is pointed
+    ///      at, kept so {_pointDiamond} can point it at them again on attach.
+    ///      The flows never use a mock registry: the price guard reads a
+    ///      registry's `epoch()`, which only the real one answers.
+    VaipakamFeedRegistry internal registryRef;
+    /// @dev The mock USDC/USD feed registered for this run's USDC.
+    address internal usdcFeedRef;
     MockUniswapV3Factory internal univ3Ref;
+
+    /// @dev The earliest time the fixture's actors may use the risk access
+    ///      they were given ({_prepareRiskAccess}): every scenario's first
+    ///      step waits for it. Zero, or a time already past, when nothing
+    ///      waits (the gate is off, or the chain's wait is zero).
+    uint256 internal fixtureReadyAt;
 
     /// @dev Every mock the fixture deploys, by address: what a staged run
     ///      records after its first stage and binds again in its second
@@ -202,7 +226,6 @@ abstract contract PositiveFlowsBase is Script {
     uint256 internal constant HANDOVER_DURATION_DAYS = DURATION_DAYS - 1;
     int256 internal constant USDC_PRICE_E8 = 1e8;     // $1.00
     int256 internal constant WETH_PRICE_E8 = 2000e8;  // $2000.00
-    address internal constant USD_DENOMINATION = 0x0000000000000000000000000000000000000348;
 
     // ── Scenario registry ───────────────────────────────────────────────
     /// @dev One scenario of a module.
@@ -256,6 +279,7 @@ abstract contract PositiveFlowsBase is Script {
 
         _beginModule("");
         _deployFixture();
+        _waitForFixture();
         return _runEach(only, _runScenario, "");
     }
 
@@ -328,9 +352,9 @@ abstract contract PositiveFlowsBase is Script {
     // ─── Setup ────────────────────────────────────────────────────────────
 
     function _loadEnv() internal {
-        deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
-        adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
-        admin = vm.envAddress("ADMIN_ADDRESS");
+        deployerSigner = Signers.role("DEPLOYER");
+        adminSigner = Signers.role("ADMIN");
+        admin = adminSigner.addr;
         lenderKey = vm.envUint("LENDER_PRIVATE_KEY");
         lender = vm.envAddress("LENDER_ADDRESS");
         borrowerKey = vm.envUint("BORROWER_PRIVATE_KEY");
@@ -356,6 +380,87 @@ abstract contract PositiveFlowsBase is Script {
     function _deployFixture() internal {
         _deployMocks();
         _pointDiamond();
+        _prepareRiskAccess();
+    }
+
+    /// @notice A one-pass run under `--broadcast` reached the fixture's risk
+    ///         access wait. A broadcast cannot wait; use the staged run. The
+    ///         first scenario step could run from `readyAt`.
+    error FixtureWaitNeedsStagedRun(uint256 readyAt);
+
+    /// @dev The one-pass run's stand-in for the fixture's wait: in a
+    ///      simulation the clock steps past it; under `--broadcast` it
+    ///      refuses before any scenario step is sent.
+    function _waitForFixture() private {
+        if (fixtureReadyAt <= block.timestamp) return;
+        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) revert FixtureWaitNeedsStagedRun(fixtureReadyAt);
+        vm.warp(fixtureReadyAt);
+        vm.roll(block.number + 1);
+    }
+
+    /// @dev The illiquid pairs this module's scenarios open, exactly as their
+    ///      offers name them (asset types and token ids included: a consent
+    ///      binds to the exact pair). Empty unless a module overrides it. A
+    ///      pair missing here fails its scenario with
+    ///      `IlliquidPairNotConsented` on a Diamond whose gate is on.
+    function _illiquidPairs() internal view virtual returns (LibRiskAccess.PairId[] memory) {
+        return new LibRiskAccess.PairId[](0);
+    }
+
+    /// @dev An ERC-20 pair, for {_illiquidPairs}.
+    function _erc20Pair(address lendAsset, address collAsset) internal pure returns (LibRiskAccess.PairId memory) {
+        return LibRiskAccess.PairId({
+            lendAsset: lendAsset,
+            lendType: LibVaipakam.AssetType.ERC20,
+            lendTokenId: 0,
+            collAsset: collAsset,
+            collType: LibVaipakam.AssetType.ERC20,
+            collTokenId: 0,
+            prepayAsset: address(0)
+        });
+    }
+
+    /// @dev On a Diamond whose risk access gate is on (#671; testnets switch
+    ///      it on), every actor starts at the blue-chip tier, so a scenario
+    ///      that opens an illiquid pair is refused (`RiskTierTooLow`). Each
+    ///      actor opts up to the illiquid tier and records a standing consent
+    ///      for each pair {_illiquidPairs} names, the way a user does in the
+    ///      app, from its own key. Both take effect only after the chain's
+    ///      wait (`getRiskAccessUnlockCooldown`), so this sets
+    ///      {fixtureReadyAt} and every scenario's first step waits for it.
+    ///      Only what is not already in force is written: a tier or consent
+    ///      still waiting is left alone (writing it again would restart its
+    ///      wait), and its time is bounded by now plus the wait. Nothing here
+    ///      is put back afterwards: an opt-up and a consent are the test
+    ///      wallets' own choices, not Diamond settings.
+    function _prepareRiskAccess() private {
+        LibRiskAccess.PairId[] memory pairs = _illiquidPairs();
+        if (pairs.length == 0 || !ConfigFacet(diamond).getRiskAccessGateEnabled()) return;
+        RiskAccessFacet ra = RiskAccessFacet(diamond);
+        uint8 illiquid = uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom);
+        uint256 waitUntil = block.timestamp + ra.getRiskAccessUnlockCooldown();
+        uint256[4] memory keys = [lenderKey, borrowerKey, newLenderKey, newBorrowerKey];
+        address[4] memory who = [lender, borrower, newLender, newBorrower];
+        for (uint256 a = 0; a < who.length; a++) {
+            vm.startBroadcast(keys[a]);
+            if (ra.getEffectiveRiskTier(who[a]) < illiquid) {
+                bool held = ra.getVaultRiskTier(who[a]) == illiquid
+                    && ra.getVaultRiskTierVersion(who[a]) >= ra.getCurrentRiskTermsVersion();
+                if (!held) ra.setVaultRiskTier(illiquid);
+                uint256 at = ra.getRiskTierUnlockAt(who[a]);
+                if (at > fixtureReadyAt) fixtureReadyAt = at;
+            }
+            for (uint256 i = 0; i < pairs.length; i++) {
+                if (ra.hasIlliquidPairConsent(who[a], pairs[i])) continue;
+                if (!ra.isPairConsentPending(who[a], pairs[i])) ra.setIlliquidPairConsent(pairs[i], true);
+                if (waitUntil > fixtureReadyAt) fixtureReadyAt = waitUntil;
+            }
+            vm.stopBroadcast();
+        }
+        console.log("Risk access: actors opted up to the illiquid tier with consent to", pairs.length, "pairs");
+        if (fixtureReadyAt > block.timestamp) {
+            console.log("  the first scenario step waits until (unix):", fixtureReadyAt);
+        }
     }
 
     /// @dev Binds the mocks a staged run's first stage deployed
@@ -374,7 +479,7 @@ abstract contract PositiveFlowsBase is Script {
         nft721 = ERC4907Mock(f.nft721);
         nft1155 = ERC1155RentableMock(f.nft1155);
         sanctions = MockSanctionsList(f.sanctions);
-        registryRef = MockChainlinkRegistry(f.registry);
+        registryRef = VaipakamFeedRegistry(f.registry);
         wethFeedRef = MockChainlinkFeed(f.wethFeed);
         univ3Ref = MockUniswapV3Factory(f.univ3);
         mockPoolRef = MockUniswapV3Pool(f.pool);
@@ -382,6 +487,9 @@ abstract contract PositiveFlowsBase is Script {
             require(_fixtureAddressAt(f, i).code.length != 0,
                 "positive flows: a recorded fixture address has no code on this chain");
         }
+        // The first stage registered its USDC feed; read it back.
+        usdcFeedRef = registryRef.getFeed(address(usdc), registryRef.USD());
+        require(usdcFeedRef != address(0), "positive flows: the first stage's USDC feed is not in the feed registry");
         console.log("Fixture attached: the first stage's mocks.");
         _pointDiamond();
     }
@@ -416,7 +524,7 @@ abstract contract PositiveFlowsBase is Script {
         // pre-check must see each token's CREATE before a later call
         // approves it, or it aborts with "transaction to address with no
         // code".
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         usdc = new ERC20Mock("Mock USDC", "mUSDC", 6);
         weth = new ERC20Mock("Mock WETH", "mWETH", 18);
         illiquidToken = new ERC20Mock("Illiquid Token", "ILLIQ", 18);
@@ -448,11 +556,14 @@ abstract contract PositiveFlowsBase is Script {
         illiquidLending.mint(lender, 10_000e18);
         illiquidLending.mint(borrower, 10_000e18);
 
-        registryRef = new MockChainlinkRegistry();
-        MockChainlinkFeed usdcFeed = new MockChainlinkFeed(USDC_PRICE_E8, 8);
-        wethFeedRef = new MockChainlinkFeed(WETH_PRICE_E8, 8);
-        registryRef.setFeed(address(usdc), USD_DENOMINATION, address(usdcFeed));
-        registryRef.setFeed(address(weth), USD_DENOMINATION, address(wethFeedRef));
+        registryRef = VaipakamFeedRegistry(Deployments.readFeedRegistryOptional());
+        require(
+            address(registryRef).code.length != 0,
+            "positive flows: no feedRegistry recorded for this chain - deploy the contracts phase first"
+        );
+        // Pair feeds: the registry checks each feed's `description()`.
+        usdcFeedRef = address(new MockChainlinkPairFeed(USDC_PRICE_E8, 8, "USDC / USD"));
+        wethFeedRef = new MockChainlinkPairFeed(WETH_PRICE_E8, 8, "ETH / USD");
 
         univ3Ref = new MockUniswapV3Factory();
         mockPoolRef = MockUniswapV3Pool(univ3Ref.createPool(
@@ -466,18 +577,28 @@ abstract contract PositiveFlowsBase is Script {
     ///      every participant's gas. Every write is idempotent.
     function _pointDiamond() private {
         // ── Role-gated config and gas (admin) ────────────────────────────
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         // 0.05 ETH covers a full module on an L2 or a local Anvil.
         _fundIfNeeded(lender, 0.05 ether);
         _fundIfNeeded(borrower, 0.05 ether);
         _fundIfNeeded(newLender, 0.05 ether);
         _fundIfNeeded(newBorrower, 0.05 ether);
 
-        // #3272 part 2 - the price guard holds the pricing config; the
-        // rehearsal chain's zero delay applies each entry at once.
+        // The feeds go into the chain's own feed registry (#2880) by an owner
+        // proposal executed at once (a testnet's delay is 0); a pair already
+        // on its feed is left out, so pointing again is a no-op.
+        {
+            TestnetFeedRegistration.Feed[] memory feeds = new TestnetFeedRegistration.Feed[](2);
+            feeds[0] = TestnetFeedRegistration.Feed(address(usdc), registryRef.USD(), usdcFeedRef, "USDC / USD");
+            feeds[1] = TestnetFeedRegistration.Feed(address(weth), registryRef.USD(), address(wethFeedRef), "ETH / USD");
+            TestnetFeedRegistration.register(registryRef, feeds);
+        }
+        // #3272 part 2 - the price guard holds the pricing config, keyed at
+        // deploy by this same registry's denominators; the chain's zero
+        // delay applies each entry at once.
         {
             PriceGuard guard = PriceGuardConfig.guardOf(diamond);
-            PriceGuardConfig.requireIdentity(guard, USD_DENOMINATION, address(0));
+            PriceGuardConfig.requireIdentity(guard, registryRef.USD(), registryRef.ETH());
             PriceGuardConfig.pointAt(guard, address(registryRef), address(weth), address(wethFeedRef));
         }
         OracleAdminFacet(diamond).setUniswapV3Factory(address(univ3Ref));
@@ -661,6 +782,16 @@ abstract contract PositiveFlowsBase is Script {
     ///      an accept's net principal, and the collateral or repayment a
     ///      close-out returns to a position's current holder. A check of what
     ///      a party received reads this.
+    /// @dev The matcher's share of an initiation fee `fee` charged on
+    ///      `principal`: its configured rate on the part of the fee above the
+    ///      treasury's floor (#3649), as the accept charge sizes it.
+    function _matcherShareOf(uint256 fee, uint256 principal) internal view returns (uint256) {
+        (uint256 floorBps,) = FeeLevelsFacet(diamond).getTreasuryFeeFloors();
+        uint256 floor = (principal * floorBps + 9_999) / 10_000;
+        uint256 above = fee > floor ? fee - floor : 0;
+        return (above * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+    }
+
     function _vaultBalance(ERC20Mock token, address who) internal view returns (uint256) {
         address vault = VaultFactoryFacet(diamond).getUserVaultAddress(who);
         return vault == address(0) ? 0 : token.balanceOf(vault);
@@ -669,6 +800,16 @@ abstract contract PositiveFlowsBase is Script {
     /// @dev `key` repays the whole USDC debt of `loanId`.
     function _repayInFull(uint256 key, uint256 loanId) internal {
         vm.startBroadcast(key);
+        _repayInFullBroadcasting(loanId);
+    }
+
+    /// @dev {_repayInFull} signed by a role (the admin as a third party).
+    function _repayInFull(Signer memory s, uint256 loanId) internal {
+        Signers.start(s);
+        _repayInFullBroadcasting(loanId);
+    }
+
+    function _repayInFullBroadcasting(uint256 loanId) private {
         uint256 repayAmt = RepayFacet(diamond).calculateRepaymentAmount(loanId);
         usdc.approve(diamond, _repayAllowance(loanId, repayAmt));
         RepayFacet(diamond).repayLoan(loanId);
@@ -713,14 +854,14 @@ abstract contract PositiveFlowsBase is Script {
         internal
         returns (FixedRateSwapAdapter adapter, LibSwap.AdapterCall[] memory route)
     {
-        vm.startBroadcast(deployerKey);
-        adapter = new FixedRateSwapAdapter(vm.addr(deployerKey), diamond);
+        Signers.start(deployerSigner);
+        adapter = new FixedRateSwapAdapter(deployerSigner.addr, diamond);
         // 1e18 WETH at WETH_PRICE_E8 (8 decimals) buys that many 6-decimal USDC.
         adapter.setRate(address(weth), address(usdc), uint256(WETH_PRICE_E8) * 1e6 / 1e8, 1e18);
         usdc.mint(address(adapter), 10 * LOAN_AMOUNT);
         vm.stopBroadcast();
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).addSwapAdapter(address(adapter));
         vm.stopBroadcast();
         address[] memory adapters = AdminFacet(diamond).getSwapAdapters();
@@ -752,7 +893,7 @@ abstract contract PositiveFlowsBase is Script {
     }
 
     function _removeFixedRateAdapter(FixedRateSwapAdapter adapter) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).removeSwapAdapter(address(adapter));
         vm.stopBroadcast();
     }

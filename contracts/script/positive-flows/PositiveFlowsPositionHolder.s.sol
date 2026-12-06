@@ -85,14 +85,15 @@ contract PositiveFlowsPositionHolder is PositiveFlowsStaged {
         );
         console.log("Borrower NFT transferred to newBorrower");
 
-        // A borrower-role action from a wallet that neither holds the NFT
-        // nor is an approved keeper for its holder is a keeper-authority
-        // refusal (LibAuth.requireKeeperFor).
+        // A preclose is the borrower position holder's alone (no keeper may
+        // start one, #3779), so the wallet that opened the loan but no longer
+        // holds its borrower NFT is refused as not the holder
+        // (LibAuth.requireBorrowerNftOwner).
         _requireRefused(
             borrower,
             abi.encodeWithSelector(PrecloseFacet.precloseDirect.selector, loanId),
-            abi.encodeWithSelector(IVaipakamErrors.KeeperAccessRequired.selector),
-            "PF-163: the opener should no longer be able to preclose (KeeperAccessRequired)"
+            abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector),
+            "PF-163: the opener should no longer be able to preclose (NotNFTOwner)"
         );
 
         // The close-out returns the collateral to the current holder's vault
