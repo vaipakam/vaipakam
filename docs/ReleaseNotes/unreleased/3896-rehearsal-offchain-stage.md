@@ -30,8 +30,21 @@ allowed by hand, and the flow runner treats such a node's waits as clock
 steps, through the rehearsal's own clock command when one is given, so every
 fork keeps one time.
 
+The flows were run on a local node carrying the marker, with the roles
+impersonated. That run found and fixed four gaps: the run's actor keys were
+cleared with every other key on entry, forge sends every transaction unsigned
+in this mode so the actors are now impersonated too, the flows registered
+their prices in a mock registry the price guard no longer accepts (they now use
+the chain's own feed registry, as the testnet rig does), and a staged module
+looked for forge's log of its last stage in the default folder rather than the
+run's. After the fixes, five of the eleven modules pass in full. The other six
+stop at one of their own checks, each written for an earlier rule (the
+matcher's share, the opening fee, where a sale's surplus goes, a refusal's
+error, an intent preview, a period's lender share); those flows are being
+brought up to date separately.
+
 Advances #3896. Still to come under that card: the cross-chain smoke (one
 reward day across chains and the platform token sent to a mirror and back)
 and the CI companion on bare local nodes. alpha05's subset is #3895.
 
-> Caveat: the off-chain stage needs the workspace installed; the forks themselves need each chain's RPC, so this was checked with the driver's stub tests, not against real forks.
+> Caveat: the off-chain stage needs the workspace installed; the forks themselves need each chain's RPC. The driver was checked with its stub tests, and the flows on one local marker node; a full rehearsal against real forks has not been run yet.
