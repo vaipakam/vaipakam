@@ -61,10 +61,13 @@ export interface PostureFacts {
   readyIdleSeconds: number | null;
   /** The protocol's idle bounds in seconds; null when unread. */
   readyIdleBounds: { min: number; max: number } | null;
-  /** The assets holding a Ready balance (effective or a pending top-up);
-   *  null when unread. `readyComplete` false when not every asset in the
+  /** The assets holding a settled Ready balance (counted now); null when
+   *  unread. `readyComplete` false when not every asset in the
    *  vault could be looked at. */
   readyHeld: readonly { asset: `0x${string}`; amount: bigint }[] | null;
+  /** Top-ups still waiting, per asset; null when unread. A release cannot
+   *  move one; only cancelling it does. */
+  readyPending: readonly { asset: `0x${string}`; amount: bigint }[] | null;
   readyComplete: boolean;
 }
 
@@ -117,6 +120,8 @@ export function presetMet(f: PostureFacts): PresetMet {
  *   the delay.
  * - `releaseReady`: move the Ready balance back to Protected (instant; the
  *   owner or a signer).
+ * - `cancelTopUp`: cancel a top-up still waiting (a release cannot move
+ *   it; the owner or a signer).
  * - `readyIdle`: set the Ready idle period to `seconds` (0 = no expiry);
  *   `waits` when the change is a lengthening or a switch-off.
  * - `unread`: a fact the step depends on could not be read. */
@@ -129,6 +134,7 @@ export type PresetStep =
   | { kind: 'cosignOff' }
   | { kind: 'readyIdle'; seconds: number; waits: boolean }
   | { kind: 'releaseReady' }
+  | { kind: 'cancelTopUp' }
   | { kind: 'unread' };
 
 /** Whether moving the idle period from `from` to `to` waits the delay
@@ -166,9 +172,10 @@ export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: 
   else if (target === 'maximum' && !f.requireCosign) steps.push({ kind: 'cosignOn' });
   else if (target !== 'maximum' && f.requireCosign) steps.push({ kind: 'cosignOff' });
   if (target === 'maximum') {
-    if (f.readyHeld === null) steps.push({ kind: 'unread' });
+    if (f.readyHeld === null || f.readyPending === null) steps.push({ kind: 'unread' });
     else {
       if (f.readyHeld.length > 0) steps.push({ kind: 'releaseReady' });
+      if (f.readyPending.length > 0) steps.push({ kind: 'cancelTopUp' });
       // An asset the vault list could not reach may still hold Ready.
       if (!f.readyComplete) steps.push({ kind: 'unread' });
     }
