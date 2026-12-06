@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionRevertedError, encodeAbiParameters, encodeErrorResult, encodeEventTopics, parseAbi, type Log } from 'viem';
-import { claimRecord, deliveryOutcome, inFinalNotice, isEoaStyle, VENUE_VAULT, venueLine, moreRemains, onlyMovesOn, pendingFromRevert, readsPartOfEntries, revertOf, soonestFrom, vpfiArrivals, type ExpiryPage } from './rewards';
+import { claimRecord, deliveryOutcome, FINAL_NOTICE_DAYS, inFinalNotice, readSoonestExpiry, isEoaStyle, VENUE_VAULT, venueLine, moreRemains, onlyMovesOn, pendingFromRevert, readsPartOfEntries, revertOf, soonestFrom, vpfiArrivals, type ExpiryPage } from './rewards';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const ME = '0x00000000000000000000000000000000000000a1' as const;
@@ -93,6 +93,63 @@ describe('soonestFrom', () => {
   it('marks a date found on a partial walk as possibly not the soonest', () => {
     expect(soonestFrom([page(700n, 200n, 900n)], false)).toEqual({ kind: 'date', at: 700, complete: false });
   });
+  it('skips entries with no countdown (dark, unstarted, forfeited, claimed, removed), which the lens reports as 0', () => {
+    expect(soonestFrom([page(0n, 200n, 600n), page(800n, 400n, 600n), page(0n, 600n, 600n)], true)).toEqual({ kind: 'date', at: 800, complete: true });
+    expect(soonestFrom([page(0n, 200n, 400n), page(0n, 400n, 400n)], true)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('readSoonestExpiry (#3208)', () => {
+  const diamond = '0x00000000000000000000000000000000000000d1' as const;
+  const account = '0x00000000000000000000000000000000000000a1' as const;
+  /** A stand-in client: the horizon, then one answer per page read, each
+   *  recording the offset it was asked from and the block it was read at. */
+  const fakeClient = (horizon: number, pages: ExpiryPage[]) => {
+    const offsets: bigint[] = [];
+    const blocks: bigint[] = [];
+    let i = 0;
+    const client = {
+      getBlockNumber: async () => 77n,
+      readContract: async (req: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
+        blocks.push(req.blockNumber ?? -1n);
+        if (req.functionName === 'getRewardClaimHorizonDays') return horizon;
+        offsets.push(req.args?.[1] as bigint);
+        const page = pages[i++];
+        if (!page) throw new Error('read past the last page');
+        return page;
+      },
+    };
+    return { client: client as unknown as Parameters<typeof readSoonestExpiry>[0], offsets, blocks };
+  };
+
+  it('is dark when the claim window is off on this chain, reading no page', async () => {
+    const f = fakeClient(0, []);
+    expect(await readSoonestExpiry(f.client, diamond, account)).toEqual({ kind: 'dark' });
+    expect(f.offsets).toEqual([]);
+  });
+  it('walks every page from each next offset at one block and keeps the soonest', async () => {
+    const f = fakeClient(30, [
+      [1n, 900n, 200n, 450n],
+      [2n, 0n, 400n, 450n],
+      [3n, 600n, 450n, 450n],
+    ]);
+    expect(await readSoonestExpiry(f.client, diamond, account)).toEqual({ kind: 'date', at: 600, complete: true });
+    expect(f.offsets).toEqual([0n, 200n, 400n]);
+    expect(new Set(f.blocks)).toEqual(new Set([77n]));
+  });
+  it('states a page that makes no progress before the total as incomplete, never as a silent early end', async () => {
+    const stuck = fakeClient(30, [
+      [1n, 0n, 200n, 900n],
+      [2n, 0n, 200n, 900n],
+    ]);
+    expect(await readSoonestExpiry(stuck.client, diamond, account)).toEqual({ kind: 'incomplete' });
+    expect(stuck.offsets).toEqual([0n, 200n]);
+    const dated = fakeClient(30, [
+      [1n, 500n, 200n, 900n],
+      [2n, 0n, 200n, 900n],
+    ]);
+    expect(await readSoonestExpiry(dated.client, diamond, account)).toEqual({ kind: 'date', at: 500, complete: false });
+  });
 });
 
 describe('moreRemains', () => {
@@ -138,6 +195,7 @@ describe('the claim window (#1787)', () => {
 
 describe('inFinalNotice', () => {
   it('is on within 90 days of the estimate and off before', () => {
+    expect(FINAL_NOTICE_DAYS).toBe(90);
     const now = 1_000_000;
     expect(inFinalNotice(now + 90 * 86_400, now)).toBe(true);
     expect(inFinalNotice(now + 90 * 86_400 + 1, now)).toBe(false);
