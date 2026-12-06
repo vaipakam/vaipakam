@@ -56,8 +56,16 @@ describe('passIsArmed — an armed pass announces itself', () => {
   });
 
   it('accepts a pass with no arming flag of its own', () => {
-    expect(passIsArmed(env(), 'autoLifecycle')).toBe(true);
-    expect(lines).toEqual(['[keeper] autoLifecycle start']);
+    expect(passIsArmed(env(), 'matcher')).toBe(true);
+    expect(lines).toEqual(['[keeper] matcher start']);
+  });
+});
+
+describe('the open loan-extension pass ships disarmed (#3934 K3)', () => {
+  it('does not run on a keeper that is merely armed', async () => {
+    const { runAutoLifecycle } = await import('../src/autoLifecycle');
+    await runAutoLifecycle(env(), { scheduledTimeMs: 0, deadlineMs: Date.now() + 1000 });
+    expect(lines).toEqual(['[keeper] autoLifecycle skipped: AUTO_EXTEND_ENABLED unset']);
   });
 });
 

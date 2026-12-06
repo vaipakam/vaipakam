@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError } from 'viem';
 import { LenderIntentFacetABI } from '@vaipakam/contracts/abis';
-import { readRollOwnerKinds, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
+import { readRollOwnerKinds, relendSlotKey, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
 import { multicallFromReads } from './helpers/multicallFromReads';
 
 /** An estimate that reverts with `errorName`, the way viem surfaces one. */
@@ -26,8 +26,12 @@ describe('roll estimate refusals (#2914)', () => {
     }
   });
 
-  it('marks an undelegated owner as unauthorized', () => {
-    expect(rollEstimateRefusal(revert('KeeperAccessRequired'))).toBe('unauthorized');
+  it('marks a slot that does not lend again what comes back (#3934 K3)', () => {
+    expect(rollEstimateRefusal(revert('RelendReturnsOff'))).toBe('relendOff');
+  });
+
+  it('no longer reads a keeper-access refusal as anything but a failure', () => {
+    expect(rollEstimateRefusal(revert('KeeperAccessRequired'))).toBe('failed');
   });
 
   it('reports any other failure as a failed estimate', () => {
@@ -42,6 +46,7 @@ describe('roll pass step per registry row (#3629)', () => {
     owner: '0x0000000000000000000000000000000000000001',
     lendingAsset: '0x0000000000000000000000000000000000000002',
     collateralAsset: '0x0000000000000000000000000000000000000003',
+    slot: 0,
     amount: 10n,
     open,
     held,
@@ -118,5 +123,30 @@ describe('roll pass owner kinds', () => {
       [BROKEN]: 'unread',
       [MUTE]: 'unread',
     });
+  });
+});
+
+describe('re-lend setting key per slot (#3934 K3)', () => {
+  const row = (owner: string, slot: number): RollableIntentLoan => ({
+    loanId: 1n,
+    owner: owner as `0x${string}`,
+    lendingAsset: '0x00000000000000000000000000000000000000Aa',
+    collateralAsset: '0x0000000000000000000000000000000000000003',
+    slot,
+    amount: 10n,
+    open: false,
+    held: 0n,
+  });
+
+  it('is the same for two loans of one slot, whatever the address case', () => {
+    expect(relendSlotKey(row('0x00000000000000000000000000000000000000Bb', 1))).toBe(
+      relendSlotKey(row('0x00000000000000000000000000000000000000bB', 1)),
+    );
+  });
+
+  it('differs between two slots of one owner and pair', () => {
+    expect(relendSlotKey(row('0x00000000000000000000000000000000000000bb', 0))).not.toBe(
+      relendSlotKey(row('0x00000000000000000000000000000000000000bb', 1)),
+    );
   });
 });
