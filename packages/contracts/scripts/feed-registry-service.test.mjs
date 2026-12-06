@@ -13,6 +13,7 @@ import {
   needsAlert,
   pendingFrom,
   planChains,
+  proposalLapsed,
   readConfig,
   refusedIndex,
   runChain,
@@ -38,7 +39,7 @@ const add = (token, feed, sym) => ({ base: token, quote: USD, kind: KIND.Price, 
 const chain = { id: 8453, name: 'Base', slug: 'base', registry: REGISTRY };
 
 /** Fake effects for one chain; `over` replaces any of them. */
-function effects({ bindings, entries = [], onChain = [], cache = { proposals: {} }, over = {} } = {}) {
+function effects({ bindings, entries = [], onChain = [], cache = { proposals: {} }, auth = {}, over = {} } = {}) {
   const sent = [];
   const e = {
     sent,
@@ -51,7 +52,9 @@ function effects({ bindings, entries = [], onChain = [], cache = { proposals: {}
     directory: async () => ({ bytes: Buffer.from(JSON.stringify(dirOf(bindings))) }),
     bindings: async () => ({ schema: 1, bindings, manual: [] }),
     entries: async () => entries,
-    proposals: async () => onChain,
+    proposals: async () => onChain.map((p) => ({ byOwner: false, generation: 0n, ...p })),
+    // Every proposer holds its role at generation 0 unless `auth` says otherwise.
+    authority: async (proposers) => new Map(proposers.map((a) => [a.toLowerCase(), { isOwner: false, isProposer: true, generation: 0n, ...auth[a.toLowerCase()] }])),
     scan: async () => cache,
     exposure: async (tokens) => new Map(tokens.map((t) => [t.toLowerCase(), { pledged: 0n, lent: 0n }])),
     simulatePropose: async () => {},
@@ -123,6 +126,43 @@ test("leaves another proposer's pending proposal alone and does not duplicate it
   const r = await run(fx);
   assert.equal(fx.sent.length, 0);
   assert.equal(r.covered[0].proposal, 4n);
+});
+
+test('a proposal whose proposer lost its authority covers nothing: its own is withdrawn and the pair proposed again (Codex #4260 r2)', async () => {
+  const bindings = [binding(TOK.A, FEED.a, 'AAA')];
+  const mine = [add(TOK.A, FEED.a, 'AAA')];
+  // Proposed at generation 0; the key was removed and appointed again since.
+  const onChain = [{ id: 7n, state: 1, proposer: ME, executableAt: 1_500n, changesHash: changesHash(abi, mine), generation: 0n }];
+  const fx = effects({ bindings, onChain, cache: { proposals: { 7: { proposer: ME, changes: mine } } }, auth: { [ME.toLowerCase()]: { generation: 1n } } });
+  const r = await run(fx);
+  assert.deepEqual(fx.sent.map((s) => [s.kind, s.args[0]]), [['withdraw', 7n], ['propose', fx.sent[1].args[0]]]);
+  assert.match(r.withdrawn[0].why, /lost the authority/);
+  assert.equal(fx.sent[1].args[0][0].feed, FEED.a);
+  assert.equal(r.executed.length, 0, 'a lapsed proposal is never executed');
+});
+
+test("another proposer's lapsed proposal is reported and does not cover its pair", async () => {
+  const bindings = [binding(TOK.A, FEED.a, 'AAA')];
+  // Removed as a proposer: still Pending on chain, never executable. Its list
+  // need not even be readable, since nothing is judged from it.
+  const onChain = [{ id: 8n, state: 1, proposer: OTHER, executableAt: 1_500n, changesHash: `0x${'0'.repeat(64)}` }];
+  const fx = effects({ bindings, onChain, auth: { [OTHER.toLowerCase()]: { isProposer: false } } });
+  const r = await run(fx);
+  assert.deepEqual(fx.sent.map((s) => s.kind), ['propose'], 'its pair is proposed; it is not withdrawn by this key');
+  assert.deepEqual(r.lapsed, [{ id: '8', proposer: OTHER }]);
+  assert.equal(r.covered.length, 0);
+  assert.match(summarize({ chains: { base: r } }), /set aside proposal 8 by .*can never execute/);
+});
+
+test('proposalLapsed: the role it proposed under and the generation must both still hold', () => {
+  const a = (o) => new Map([[ME.toLowerCase(), { isOwner: false, isProposer: true, generation: 2n, ...o }]]);
+  const p = { id: 1n, proposer: ME, byOwner: false, generation: 2n };
+  assert.equal(proposalLapsed(p, a()), false);
+  assert.equal(proposalLapsed(p, a({ generation: 3n })), true);
+  assert.equal(proposalLapsed(p, a({ isProposer: false })), true);
+  assert.equal(proposalLapsed({ ...p, byOwner: true }, a()), true, 'an owner proposal needs the proposer to still be owner');
+  assert.equal(proposalLapsed({ ...p, byOwner: true }, a({ isOwner: true })), false);
+  assert.throws(() => proposalLapsed({ ...p, proposer: OTHER }, a()), /was not read/);
 });
 
 test('proposes nothing when a pending proposal cannot be read from its event', async () => {
