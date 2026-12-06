@@ -81,6 +81,10 @@ interface IVaipakamErrors {
     ///      unset OR returned an error. Fail-safe: refuse to execute
     ///      until the oracle is reachable.
     error SanctionsOracleUnavailable();
+    /// @notice #3929 — `setSanctionsOracle` was given a non-zero address
+    ///         that does not answer a sanctions read (no code, a failed probe,
+    ///         or a return that is not one well-formed bool).
+    error SanctionsOracleInvalid(address oracle);
     /// @dev Stuck-token recovery: caller's vault is already locked
     ///      under a previously-recorded sanctioned-source ban; the
     ///      ban hasn't lifted (oracle still flags the source).

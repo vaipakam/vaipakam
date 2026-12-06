@@ -155,7 +155,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // A retired wallet funds nothing: what it deposited would be its
         // controller's to withdraw, never its own.
         LibProtectedAccount.requireManager(msg.sender);
@@ -281,7 +281,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         bytes calldata signature
     ) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // A replaced wallet lost every right over its account, adoption
         // included (an adoption from a flagged source would ban the vault).
         LibProtectedAccount.requireManager(msg.sender);
@@ -318,12 +318,16 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
             s.recoveryNonce[msg.sender] = nonce + 1;
         }
         if (sourceFlagged) {
-            // Returns rather than reverts so the ban persists. Registered in
-            // the confirmed-flagged registry too, from this authoritative
-            // read, so a later oracle outage cannot let the holder move a
-            // position (#1123).
+            // Returns rather than reverts so the ban persists. The ban is the
+            // vault's (keyed by the account, so it binds the owner wallet in
+            // force, VLT-173) and lasts while the SOURCE stays flagged: every
+            // read of the account folds the source in (`sanctionsStatus`).
+            // The SOURCE is registered in the confirmed-flagged registry from
+            // this authoritative read, so through a later oracle outage the
+            // account stays barred (`LibVaipakam.confirmedFlagged`), and a
+            // de-list clears it by the ordinary refresh of that source.
             s.vaultBannedSource[msg.sender] = declaredSource;
-            s.sanctionsConfirmedFlagged[msg.sender] = true;
+            s.sanctionsConfirmedFlagged[declaredSource] = true;
             emit VaultBannedFromAdoption(msg.sender, asset, declaredSource, tokenId, amount);
             return;
         }

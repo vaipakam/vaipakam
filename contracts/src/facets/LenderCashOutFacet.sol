@@ -340,7 +340,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
                 revert LibIntentFill.LenderIntentInactive();

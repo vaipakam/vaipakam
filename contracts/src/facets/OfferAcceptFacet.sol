@@ -983,21 +983,17 @@ contract OfferAcceptFacet is
         // posted the offer but was sanctioned before anyone matched.
         // No-op on chains where governance has not configured the
         // oracle address.
-        if (LibVaipakam.isSanctionedAddress(acceptor)) {
-            revert ProfileFacet.SanctionedAddress(acceptor);
-        }
-        if (LibVaipakam.isSanctionedAddress(offer.creator)) {
-            revert ProfileFacet.SanctionedAddress(offer.creator);
-        }
+        // PLT-065: the strict opening screen, so a set but unreadable
+        // screen refuses the accept rather than letting it through.
+        LibVaipakam.assertMayOpenScreen(acceptor);
+        LibVaipakam.assertMayOpenScreen(offer.creator);
         // #3744 — the creator side of the new loan is whoever holds the
         // offer's position token now: the borrower party of a borrower offer
         // (it takes the net principal, the fee discount and the screens) and
         // the holder of the creator-side position. A flagged holder makes the
         // offer unfillable.
         address creatorParty = LibOfferRefund.holder(offer);
-        if (creatorParty != offer.creator && LibVaipakam.isSanctionedAddress(creatorParty)) {
-            revert ProfileFacet.SanctionedAddress(creatorParty);
-        }
+        if (creatorParty != offer.creator) LibVaipakam.assertMayOpenScreen(creatorParty);
 
         // T-092 Phase 2b (#506) — re-check the borrower's per-loan
         // refinance caps at accept time. Caps may have been

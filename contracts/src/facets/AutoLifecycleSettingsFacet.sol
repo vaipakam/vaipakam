@@ -136,7 +136,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         // T-092 #508 — admin kill switch. While
         // `cfgAutoLendEnabled` is false, users may revoke (disable)
         // their consent but not opt IN. Existing `true` flags stay
@@ -165,7 +165,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         LibVaipakam.storageSlot().autoOptInOnNewLoan[msg.sender] = enabled;
         emit AutoOptInOnNewLoanChanged(msg.sender, enabled);
     }
@@ -181,7 +181,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         if (enabled) {
             // Cap sanity. maxNewExpiry == 0 is allowed when disabled
             // (it's just a marker); when enabled it must be a future
@@ -231,7 +231,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
@@ -305,7 +305,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint64 maxNewExpiry,
         uint256 maxExtensionFee
     ) external nonReentrant whenNotPaused returns (uint256 b) {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
@@ -381,7 +381,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();

@@ -173,7 +173,7 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         // exact thing the OFAC screen exists to prevent. The two
         // offer creators were already sanctions-checked at offer-
         // create time, so this single check covers the matcher.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) {
             // Master kill-switch: matching infra dormant until governance

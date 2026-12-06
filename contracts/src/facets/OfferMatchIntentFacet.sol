@@ -79,8 +79,8 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 counterpartyOfferId,
         uint256 fillAmount
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
-        LibVaipakam._assertNotSanctioned(msg.sender); // solver = LIF recipient
-        LibVaipakam._assertNotSanctioned(lender);
+        LibVaipakam.assertMayOpenScreen(msg.sender); // solver = LIF recipient
+        LibVaipakam.assertMayOpenScreen(lender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // Master gates: the matcher machinery (partialFillEnabled) + the
         // intent-path kill-switch. Both default off on a fresh deploy.

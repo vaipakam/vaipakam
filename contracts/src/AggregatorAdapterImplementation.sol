@@ -57,6 +57,10 @@ interface IVaipakamIntentSurface {
 
     function isSanctionedAddress(address who) external view returns (bool);
 
+    function getSanctionsOracle() external view returns (address);
+
+    function sanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
+
     function claimAsLender(uint256 loanId) external;
 
     function claimAsLenderWithRetry(
@@ -543,7 +547,7 @@ contract AggregatorAdapterImplementation is
         // `withdrawLendingBalance` gate only sees the clean adapter, so
         // screen the REAL principal here. Funds stay locked (not released to an
         // OFAC-listed wallet) until the screen clears.
-        _screenPrincipal();
+        _screenPrincipalForExit();
         // The adapter is its balance's own account, so it withdraws its own
         // capital (`account` = this adapter, which manages itself).
         IVaipakamIntentSurface(diamond).withdrawLendingBalance(address(this), asset(), assets);
@@ -585,11 +589,28 @@ contract AggregatorAdapterImplementation is
     ///      adapter (which knows the principal) is the only way to screen it —
     ///      the Diamond only ever sees `msg.sender == adapter` (always clean).
     function _screenPrincipal() private view {
-        if (
-            IVaipakamIntentSurface(diamond).isSanctionedAddress(
-                authorizedPrincipal
-            )
-        ) revert PrincipalSanctioned();
+        if (_openingBlocked(authorizedPrincipal)) revert PrincipalSanctioned();
+    }
+
+    /// @dev The fail-open screen for the principal's own withdrawal and sweeps:
+    ///      a flagged principal is refused, but an unreadable screen lets the
+    ///      capital out (PLT-065: a wallet's own withdrawal stays open).
+    function _screenPrincipalForExit() private view {
+        if (IVaipakamIntentSurface(diamond).isSanctionedAddress(authorizedPrincipal)) {
+            revert PrincipalSanctioned();
+        }
+    }
+
+    /// @dev PLT-065 — the Diamond's strict OPENING screen, read through its
+    ///      external views: refused when the screen is set and `who` is
+    ///      flagged OR the screen cannot be read. An unset screen passes. Used
+    ///      on every row that lends anew (fund, match, roll, re-fund); the
+    ///      withdrawal row keeps the fail-open read, so an outage never traps
+    ///      the principal's capital.
+    function _openingBlocked(address who) private view returns (bool) {
+        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
+        if (d.getSanctionsOracle() == address(0)) return false;
+        return d.sanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @notice Keeper/principal: fill this adapter's intent against an on-chain
@@ -731,9 +752,8 @@ contract AggregatorAdapterImplementation is
             // wound down / asset paused, skip the re-fund and leave the proceeds
             // sweepable by the principal. The CLAIM itself always ran above —
             // recovery is never blocked (Tier-2 close-out).
-            bool gatesOpen = !IVaipakamIntentSurface(diamond)
-                .isSanctionedAddress(authorizedPrincipal) &&
-                !IVaipakamIntentSurface(diamond).isSanctionedAddress(msg.sender) &&
+            bool gatesOpen = !_openingBlocked(authorizedPrincipal) &&
+                !_openingBlocked(msg.sender) &&
                 !_belowMandatoryFloor() &&
                 // #3734 / #3864 — the re-fund is new lending, so it needs the
                 // network open and the principal current on the Terms; the
@@ -766,7 +786,7 @@ contract AggregatorAdapterImplementation is
         // recovered value reached the adapter as the clean claimant, so the
         // Diamond's funds-out gate never saw the real principal; block release
         // to an OFAC-listed wallet here.
-        _screenPrincipal();
+        _screenPrincipalForExit();
         uint256 bal = IERC20(token).balanceOf(address(this));
         if (bal > 0) IERC20(token).safeTransfer(authorizedPrincipal, bal);
     }
@@ -783,7 +803,7 @@ contract AggregatorAdapterImplementation is
     function sweepNFTToPrincipal(address nft, uint256 tokenId) external {
         if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
         if (_isPositionNFT(nft)) revert CannotSweepProtocolNFT();
-        _screenPrincipal();
+        _screenPrincipalForExit();
         // #626 round-10 P3 — plain `transferFrom`, not `safeTransferFrom`: the
         // principal may be an aggregator CONTRACT without `onERC721Received`, and
         // a safe transfer would revert and strand the very NFT we're recovering.
@@ -875,7 +895,7 @@ contract AggregatorAdapterImplementation is
         if (d.paused()) return false;
         // #626 round-4 P2 — a sanctioned principal can't deposit (`_deposit`
         // reverts), so advertise 0.
-        if (d.isSanctionedAddress(authorizedPrincipal)) return false;
+        if (_openingBlocked(authorizedPrincipal)) return false;
         // #3734 / #3864 — funding is new lending: the network must be open
         // and the principal current on the Terms.
         if (!d.mayOpen(address(this))) return false;
@@ -933,8 +953,6 @@ contract AggregatorAdapterImplementation is
     ///      keeper here so a keeper that becomes sanctioned cannot originate new
     ///      adapter loans (a direct `matchIntent` call would reject it).
     function _screenCaller() private view {
-        if (IVaipakamIntentSurface(diamond).isSanctionedAddress(msg.sender)) {
-            revert PrincipalSanctioned();
-        }
+        if (_openingBlocked(msg.sender)) revert PrincipalSanctioned();
     }
 }

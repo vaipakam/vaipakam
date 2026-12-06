@@ -298,7 +298,7 @@ contract LenderIntentFacet is
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
         LibTiming.requireDeadline(validUntil);
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
 
@@ -698,8 +698,8 @@ contract LenderIntentFacet is
         // Proceeds are re-committed as new lending money for the owner (Tier-1,
         // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
         // acts on funds. Screen both.
-        LibVaipakam._assertNotSanctioned(io.owner);
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(io.owner);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
 
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // Only a clean full repay rolls.
@@ -912,8 +912,8 @@ contract LenderIntentFacet is
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
-        LibVaipakam._assertNotSanctioned(io.owner);
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(io.owner);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LenderIntentLoanNotRollable();
         if (loan.lender != io.owner || LibPositionNFT.ownerOf(loan.lenderTokenId) != io.owner) {

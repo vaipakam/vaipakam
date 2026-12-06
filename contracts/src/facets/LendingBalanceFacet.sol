@@ -77,7 +77,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         is current on the Terms on an open network (#3864), and the lending asset is not paused. A
     ///         collateral asset's pause is a matter for the slot and the fill.
     function addLendingBalance(address lendingAsset, uint256 amount) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();

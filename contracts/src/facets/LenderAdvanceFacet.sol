@@ -202,7 +202,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
                 revert AdvanceSlotInactive();
@@ -363,9 +363,12 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             _add(r, abi.encodeWithSelector(AdvancesDisabled.selector));
             if (_full(r)) return;
         }
-        if (LibVaipakam.isSanctionedAddress(caller)) {
-            _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller));
-            if (_full(r)) return;
+        {
+            bytes memory screen = LibVaipakam.openingScreenRefusal(caller);
+            if (screen.length != 0) {
+                _add(r, screen);
+                if (_full(r)) return;
+            }
         }
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = LibPositionNFT.holderOrZero(loan.lenderTokenId);
@@ -512,9 +515,12 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
                 _add(r, abi.encodeWithSelector(AdvanceSameParty.selector, slotOwner));
                 if (_full(r)) return p;
             }
-            if (LibVaipakam.isSanctionedAddress(slotOwner)) {
-                _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, slotOwner));
-                if (_full(r)) return p;
+            {
+                bytes memory screen = LibVaipakam.openingScreenRefusal(slotOwner);
+                if (screen.length != 0) {
+                    _add(r, screen);
+                    if (_full(r)) return p;
+                }
             }
             _try(r, abi.encodeCall(this.requireAdvanceParty, (slotOwner)));
             if (_full(r)) return p;

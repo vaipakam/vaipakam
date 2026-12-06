@@ -259,7 +259,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // owner as the other side.
         address acceptorOwner = LibOfferRefund.acceptorSideOwner(acceptor);
         if (acceptorOwner != acceptor) {
-            LibVaipakam._assertNotSanctioned(acceptorOwner);
+            LibVaipakam.assertMayOpenScreen(acceptorOwner);
             LibProtectedAccount.requireCanOpen(acceptorOwner);
         }
         if (acceptorOwner == offerHolder) revert SelfTradeForbidden(acceptorOwner);
