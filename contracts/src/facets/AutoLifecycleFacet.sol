@@ -9,8 +9,6 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
-import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -94,22 +92,14 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         holder (staleness fence). The new NFT owner must
     ///         explicitly re-set caps before a keeper can extend.
     error BothSideAutoExtendRequired();
-    /// @notice T-092 Phase 3 — the keeper-proposed rate falls
-    ///         outside `[lender.minRateBps, min(lender.maxRateBps,
-    ///         borrower.maxRateBps)]`.
+    /// @notice #3934 (K3) — the two sides' rate limits have no rate in
+    ///         common: the higher minimum is above the lower maximum.
     error AutoExtendRateOutOfBand();
-    /// @notice T-092 Phase 3 — the new loan end time exceeds the
-    ///         intersection of `borrower.maxNewExpiry` and
-    ///         `lender.maxNewExpiry`.
+    /// @notice #3934 (K3) — not one whole day fits before the earlier of
+    ///         the latest dates the two sides allow (and an intent loan's
+    ///         lend-until time, {LibIntentTerms.extensionBound}).
     error AutoExtendExpiryExceedsCap();
-    /// @notice #3618 follow-up — the loan was made by a standing lender intent
-    ///         whose owner still holds the lender position, and the new end
-    ///         falls after that intent's lend-until time
-    ///         ({LibIntentTerms.extensionBound}).
-    /// @param newEnd    The end the extension would give the loan.
-    /// @param lendUntil The intent's lend-until time.
-    error AutoExtendPastLendUntil(uint256 newEnd, uint64 lendUntil);
-    /// @notice T-092 Phase 3 — `newDurationDays` is zero or exceeds the
+    /// @notice T-092 Phase 3 — the term the rule gives exceeds the
     ///         protocol's `cfgMaxOfferDurationDays` ceiling. Mirrors
     ///         the duration bound `OfferCreateFacet` enforces on
     ///         fresh offers; without this an extension could bypass
@@ -134,11 +124,6 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param  newGraceEnd The grace end the proposed term would give.
     /// @param  graceEnd    The loan's grace end now.
     error ExtensionShortensGrace(uint256 newGraceEnd, uint256 graceEnd);
-    /// @notice T-092 Phase 3 — `block.timestamp + newDurationDays *
-    ///         1 days` overflows `uint64`. Without this check the
-    ///         explicit cast would silently truncate, letting a
-    ///         keeper-proposed duration wrap past the cap.
-    error AutoExtendEndTimeOverflow();
     /// @notice Codex round-4 P1 — loan is past its
     ///         `oldEndTime + gracePeriod(durationDays)` window, which
     ///         is the point at which `DefaultedFacet.triggerDefault`
@@ -257,18 +242,59 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
 
     // ─── extendLoanInPlace — T-092 Phase 3 (#503) executor ───────────
 
-    /// @notice Extend an active loan in place: roll `startTime` forward
-    ///         to `block.timestamp`, replace `interestRateBps` with
-    ///         `newRateBps`, and replace `durationDays` with
-    ///         `newDurationDays`. No NFT mint / burn — both position
-    ///         NFTs continue to represent the same loanId.
-    /// @dev    Auth: Tier-1 sanctions check on the keeper AND on both
-    ///         current NFT owners. `KEEPER_ACTION_EXTEND` bit gates
-    ///         the borrower-side call; the lender-side consent is
-    ///         carried by the lender's per-loan caps (a keeper-driven
-    ///         extend doesn't directly require a lender-side keeper
-    ///         bit since the lender's `autoExtendLenderCaps[loanId]`
-    ///         enablement IS their consent surface).
+    /// @notice #3934 (K3) — what an extension of a loan would be now: its
+    ///         rate and term by the one rule ({_plan}), and who it binds.
+    struct ExtensionPlan {
+        uint16 rateBps;
+        uint256 durationDays;
+        uint256 newEnd;
+        address borrowerHolder;
+        address lenderHolder;
+        uint256 maxExtensionFee;
+        bool automated;
+    }
+
+    /// @notice #3934 (K3) — the extension `caller` would run on `loanId` now:
+    ///         the new rate and term ({LibAutoExtend.ruleRate},
+    ///         {LibAutoExtend.ruleTermDays}) and, when it would refuse, the
+    ///         ABI-encoded custom error {extendLoanInPlace} raises (empty when
+    ///         it would run). Nothing the caller passes changes the rate or
+    ///         the term; `caller` only decides whether the run is the
+    ///         borrower's own (the platform switch does not apply) or an
+    ///         automated one. The global pause is not reported here.
+    function previewExtension(uint256 loanId, address caller)
+        external
+        view
+        returns (uint16 rateBps, uint256 durationDays, bytes memory refusal)
+    {
+        try AutoLifecycleFacet(address(this)).extensionPlan(loanId, caller) returns (ExtensionPlan memory p) {
+            return (p.rateBps, p.durationDays, "");
+        } catch (bytes memory reason) {
+            return (0, 0, reason);
+        }
+    }
+
+    /// @notice #3934 (K3) — the plan {previewExtension} reports, reverting
+    ///         with the refusal {extendLoanInPlace} would raise.
+    function extensionPlan(uint256 loanId, address caller) external view returns (ExtensionPlan memory) {
+        return _plan(LibVaipakam.storageSlot(), loanId, caller);
+    }
+
+    /// @notice Extend an active loan in place, by rule (#3934 K3): roll
+    ///         `startTime` forward to now, set the rate to the loan's own
+    ///         where it lies inside both sides' limits (else the midpoint of
+    ///         the range they share), and the term to the borrower's term
+    ///         after continuing, cut to the earlier latest date either side
+    ///         allows. No NFT mint / burn — both position NFTs continue to
+    ///         represent the same loanId.
+    /// @dev    Open to anyone (KeeperApprovalsReviewDesign decision 5):
+    ///         the caller chooses nothing, both sides' limits are the
+    ///         consent, and the step runs once per window (it moves the
+    ///         window). A run by anyone but the borrower-position holder's
+    ///         manager is automated: refused while the platform switch is
+    ///         off, and it skips a locked or replaced borrower account. No
+    ///         service-capacity charge (no keeper is named). Tier-1
+    ///         sanctions on the caller and both current holders.
     ///
     ///         Fund flow: accrued interest from `loan.startTime` to
     ///         `block.timestamp` is computed via
@@ -279,190 +305,21 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         vault / treasury per the standard interest accrual
     ///         policy.
     ///
-    ///         Keeper reward: paid via
+    ///         Keeper reward: an automated run is paid via
     ///         {LibKeeperReward.payVpfiReward} on the gas-based
     ///         housekeeping path. No matcher-style LIF kickback —
     ///         this isn't a "match" event, it's a lifecycle update.
-    function extendLoanInPlace(
-        uint256 loanId,
-        uint16 newRateBps,
-        uint256 newDurationDays
-    ) external nonReentrant whenNotPaused {
+    function extendLoanInPlace(uint256 loanId) external nonReentrant whenNotPaused {
         uint256 gasStart = gasleft();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-
-        // `startTime == 0` is a loan id never opened: its zero status reads
-        // as Active.
-        if (loan.startTime == 0 || loan.status != LibVaipakam.LoanStatus.Active) {
-            revert LoanNotActive();
-        }
-        // ERC20 principal only — NFT rentals would need a custody
-        // change conversation; out of scope for Phase 3.
-        if (loan.assetType != LibVaipakam.AssetType.ERC20) {
-            revert UnsupportedAssetTypeForExtend();
-        }
-        // #3887 — an extension opens a new term, so it is refused while
-        // either of the loan's assets is paused; the loan runs to its end and
-        // the usual close-out paths apply.
-        LibFacet.requireLoanAssetsNotPaused(loan);
-        // Mirrors RefinanceFacet's settle-first guard. A loan with an
-        // unsettled periodic interest cadence can't have its start
-        // time rolled forward without erasing the old lender's
-        // outstanding period claim.
-        if (loan.periodicInterestCadence !=
-            LibVaipakam.PeriodicInterestCadence.None) {
-            revert PeriodicCadenceMustSettleFirst();
-        }
-        // Codex round-1 P2 — block extension while a swap-to-repay
-        // intent has the loan's collateral committed. Mirrors the
-        // same guard used by RepayFacet / RefinanceFacet / PrecloseFacet
-        // / collateral-mutation paths.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
-        // #2407 — an extension rewrites the rate, term and accrual clock, and
-        // so the payoff a standing refinance request was priced against.
-        // Refused while a live request targets the loan, like the other
-        // borrower-consented changes to it; the borrower cancels it first.
-        LibRefinanceRequest.assertNone(loanId);
-        // Codex round-1 P2 — duration must be in
-        // `[1, cfgMaxOfferDurationDays()]`. Otherwise extension could
-        // bypass the long-duration interest-formula invariant that
-        // the duration cap exists to protect (OfferCreateFacet
-        // enforces the same bound on fresh offers).
-        uint256 maxDurationDays = LibVaipakam.cfgMaxOfferDurationDays();
-        if (
-            newDurationDays == 0 ||
-            (maxDurationDays != 0 && newDurationDays > maxDurationDays)
-        ) {
-            revert AutoExtendDurationOutOfRange();
-        }
-        // #2738 — the one extension window ({_extendWindow}): it opens
-        // AUTO_EXTEND_WINDOW before the effective maturity (and never inside
-        // the first day after the start, so accrual always lands before the
-        // start is reset) and closes at the grace end.
-        (uint256 windowOpensAt, uint256 graceEndNow) = _extendWindow(loan);
-        if (block.timestamp < windowOpensAt) revert AutoExtendWindowNotOpen(windowOpensAt);
-        // Codex round-4 P1 — refuse extension once the loan is past its
-        // grace end. At that point `DefaultedFacet.triggerDefault` is the
-        // lender's intended resolution and extension would let an
-        // authorised keeper salvage a defaultable state.
-        if (block.timestamp > graceEndNow) revert ExtensionGraceExpired();
-
-        // ── Auth: keeper-side bit + Tier-1 sanctions on all parties ──
-        // One verdict for "a keeper acted": it is charged here and rewarded
-        // below. The holder's manager (the holder, or its controller once a
-        // protected-account replacement retired it) is never a keeper.
-        bool keeperActed = LibAuth.requireKeeperFor(
-            LibVaipakam.KEEPER_ACTION_EXTEND,
-            loan,
-            /* lenderSide */ false
-        );
-        // #3175 (owner decision 2026-11-05, "Free borrower") — the admin
-        // auto-extend switch stops only the AUTOMATED extension, like the
-        // auto-refinance switch: a keeper acting for the borrower is refused
-        // while it is off, and the borrower-position holder extending
-        // directly (within both sides' caps) is never blocked by it. A
-        // defect in the extension itself is stopped by the global pause.
-        if (keeperActed && !s.protocolCfg.cfgAutoExtendEnabled) revert AutoExtendDisabled();
-        if (keeperActed) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
-        LibVaipakam.assertMayOpenScreen(msg.sender);
-        address borrowerNftOwner = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        address lenderNftOwner = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        LibVaipakam.assertMayOpenScreen(borrowerNftOwner);
-        LibVaipakam.assertMayOpenScreen(lenderNftOwner);
-        // #3734 / #3864 — an extension starts a new term, so it asks the
-        // opening rule (the network is open) and both sides must have
-        // accepted the Terms in force: the wallet that manages each position
-        // (its holder, or the holder's replacement once one retired it).
-        LibTerms.requireMayOpen(LibProtectedAccount.manager(borrowerNftOwner));
-        LibTerms.requireMayOpen(LibProtectedAccount.manager(lenderNftOwner));
-
-        // #3760 — never while an advance is open on the lender position: its
-        // repayment rests on the loan's due date (LenderCashOutDesign §6.5).
-        // Money already set aside for a closed advance waits for the slot
-        // owner whatever the due date, so it does not refuse the extension.
-        LibAdvance.requireNoOpenAdvance(s, loanId);
-
-        // ── Both-side cap consent + staleness fence ──────────────────
-        // Borrowing A ruling 2 — the borrower's limits are the borrowing's
-        // the loan counts in (so its holder is the borrowing's owner, and
-        // only the owner's manager can have written them). A keeper's step
-        // skips a locked or retired account (ruling 5); the manager acting
-        // directly is that account's own consent. Limits a former manager
-        // wrote (before a replacement) do not count.
-        LibVaipakam.BorrowerExtendLimits memory borrowerCaps = _borrowerLimits(s, loanId);
-        LibVaipakam.AutoExtendCaps storage lenderCaps =
-            s.autoExtendLenderCaps[loanId];
-        // A consent is fresh only while its setter still manages the holder,
-        // so a replacement voids the caps the retired wallet set, and a token
-        // that moved carries no consent of its new holder's. The setter
-        // stores `msg.sender` on every write, so an enabled cap always names
-        // one. The lender half is one of the three conditions the direct
-        // interest payment in `AutoExtendChargeFacet._routeInterest` rests on.
-        bool borrowerFresh = borrowerCaps.setter == LibProtectedAccount.manager(borrowerNftOwner) &&
-            (!keeperActed || !_accountHeld(borrowerNftOwner));
-        bool lenderFresh =
-            lenderCaps.setter == LibProtectedAccount.manager(lenderNftOwner);
-        if (
-            !borrowerCaps.enabled || !lenderCaps.enabled ||
-            !borrowerFresh || !lenderFresh
-        ) {
-            revert BothSideAutoExtendRequired();
-        }
-
-        // ── Cap intersection check ───────────────────────────────────
-        // Rate must satisfy `lender.minRateBps <= newRate <=
-        // min(lender.maxRateBps, borrower.maxRateBps)`. The lender's
-        // floor protects them from a keeper accepting a 0% extension;
-        // the borrower's ceiling protects them from a keeper
-        // accepting an above-market rate. The intersection guarantees
-        // both halves of consent bind.
-        uint16 ceiling = lenderCaps.maxRateBps < borrowerCaps.maxRateBps
-            ? lenderCaps.maxRateBps
-            : borrowerCaps.maxRateBps;
-        if (newRateBps < lenderCaps.minRateBps || newRateBps > ceiling) {
-            revert AutoExtendRateOutOfBand();
-        }
-        // Codex round-1 P1 — compare expiry as uint256 BEFORE casting
-        // down to uint64. Otherwise an arithmetically-overflowing
-        // `block.timestamp + newDurationDays * 1 days` would silently
-        // wrap past the cap.
-        uint256 newEndTimeUint = block.timestamp + newDurationDays * 1 days;
-        if (newEndTimeUint > type(uint64).max) {
-            revert AutoExtendEndTimeOverflow();
-        }
-        uint64 expiryCap = lenderCaps.maxNewExpiry < borrowerCaps.maxNewExpiry
-            ? lenderCaps.maxNewExpiry
-            : borrowerCaps.maxNewExpiry;
-        // Each side states an explicit latest date: an enabled cap always
-        // carries one (the setters refuse a past or zero date), and a zero
-        // here is a cap never set, never "no limit" (#3353 keeper scope).
-        if (expiryCap == 0 || newEndTimeUint > uint256(expiryCap)) {
-            revert AutoExtendExpiryExceedsCap();
-        }
-        // #3618 follow-up — an intent's lend-until time bounds an extension
-        // too, while the intent's owner still holds the lender position: the
-        // owner's caps alone could otherwise carry an intent loan past the
-        // date the money was lent until. The one rule is in LibIntentTerms.
-        {
-            uint64 lendUntil = LibIntentTerms.extensionBound(loan);
-            if (lendUntil != 0 && newEndTimeUint > lendUntil) {
-                revert AutoExtendPastLendUntil(newEndTimeUint, lendUntil);
-            }
-        }
-        // Codex round-4 P2 — refuse to SHORTEN the loan. Without
-        // this, a compromised keeper could pass `newDurationDays = 1`
-        // and turn the borrower's auto-extend consent into an early-
-        // maturity / default vector. An "extension" must strictly
-        // extend the loan's end time.
+        ExtensionPlan memory p = _plan(s, loanId, msg.sender);
+        uint16 newRateBps = p.rateBps;
+        uint256 newDurationDays = p.durationDays;
+        uint256 newEndTimeUint = p.newEnd;
+        address borrowerNftOwner = p.borrowerHolder;
+        address lenderNftOwner = p.lenderHolder;
         uint256 oldEndTime = LibLoanClock.maturity(loan);
-        if (newEndTimeUint <= oldEndTime) revert ExtensionMustExtend();
-        // #2738 — and never make it defaultable sooner. The new term starts
-        // now, so it carries no pause credit: its grace end is its end plus
-        // the grace its new duration earns, and that must not fall before
-        // the grace end the loan has today.
-        uint256 newGraceEnd = newEndTimeUint + LibVaipakam.gracePeriod(newDurationDays);
-        if (newGraceEnd < graceEndNow) revert ExtensionShortensGrace(newGraceEnd, graceEndNow);
 
         // ── The charge ───────────────────────────────────────────────
         // The closing window's interest plus any late fee (split between the
@@ -474,7 +331,7 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     AutoExtendChargeFacet.chargeExtension,
-                    (loanId, borrowerNftOwner, lenderNftOwner, newEndTimeUint, borrowerCaps.maxExtensionFee)
+                    (loanId, borrowerNftOwner, lenderNftOwner, newEndTimeUint, p.maxExtensionFee)
                 ),
                 bytes4(0)
             ),
@@ -604,13 +461,121 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // let a borrower drain the 2x gas multiplier in VPFI on every
         // self-driven extend. The auth verdict above decides it, so the
         // holder's controller is excluded by the same rule as the holder.
-        if (keeperActed) {
+        if (p.automated) {
             LibKeeperReward.payVpfiReward(
                 msg.sender,
                 keccak256("extendLoanInPlace"),
                 gasStart - gasleft()
             );
         }
+    }
+
+    /// @dev #3934 (K3) — the one extension rule: every check the executor
+    ///      makes before it charges, and the rate and term it applies.
+    ///      Reverts with the refusal by name; {previewExtension} reports it.
+    function _plan(LibVaipakam.Storage storage s, uint256 loanId, address caller)
+        private
+        view
+        returns (ExtensionPlan memory p)
+    {
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        // `startTime == 0` is a loan id never opened: its zero status reads
+        // as Active.
+        if (loan.startTime == 0 || loan.status != LibVaipakam.LoanStatus.Active) {
+            revert LoanNotActive();
+        }
+        // ERC20 principal only — NFT rentals would need a custody
+        // change conversation; out of scope for Phase 3.
+        if (loan.assetType != LibVaipakam.AssetType.ERC20) {
+            revert UnsupportedAssetTypeForExtend();
+        }
+        // #3887 — an extension opens a new term, so it is refused while
+        // either of the loan's assets is paused; the loan runs to its end and
+        // the usual close-out paths apply.
+        LibFacet.requireLoanAssetsNotPaused(loan);
+        // Mirrors RefinanceFacet's settle-first guard. A loan with an
+        // unsettled periodic interest cadence can't have its start
+        // time rolled forward without erasing the old lender's
+        // outstanding period claim.
+        if (loan.periodicInterestCadence != LibVaipakam.PeriodicInterestCadence.None) {
+            revert PeriodicCadenceMustSettleFirst();
+        }
+        // Codex round-1 P2 — block extension while a swap-to-repay intent has
+        // the loan's collateral committed.
+        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #2407 — refused while a live refinance request targets the loan.
+        LibRefinanceRequest.assertNone(loanId);
+        // #2738 — the one extension window ({_extendWindow}): it opens
+        // AUTO_EXTEND_WINDOW before the effective maturity and closes at the
+        // grace end, past which the default is the lender's resolution.
+        (uint256 windowOpensAt, uint256 graceEndNow) = _extendWindow(loan);
+        if (block.timestamp < windowOpensAt) revert AutoExtendWindowNotOpen(windowOpensAt);
+        if (block.timestamp > graceEndNow) revert ExtensionGraceExpired();
+
+        // ── Who runs it, and sanctions on every party ────────────────
+        p.borrowerHolder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        p.lenderHolder = LibPositionNFT.ownerOf(loan.lenderTokenId);
+        address borrowerManager = LibProtectedAccount.manager(p.borrowerHolder);
+        // #3175 (owner decision 2026-11-05, "Free borrower") — the admin
+        // switch stops only the AUTOMATED extension; the borrower-position
+        // holder's manager extending directly is never blocked by it.
+        p.automated = caller != address(this) && caller != borrowerManager;
+        if (p.automated && !s.protocolCfg.cfgAutoExtendEnabled) revert AutoExtendDisabled();
+        LibVaipakam.assertMayOpenScreen(caller);
+        LibVaipakam.assertMayOpenScreen(p.borrowerHolder);
+        LibVaipakam.assertMayOpenScreen(p.lenderHolder);
+        // #3734 / #3864 — an extension starts a new term, so it asks the
+        // opening rule and both sides' acceptance of the Terms in force.
+        LibTerms.requireMayOpen(borrowerManager);
+        LibTerms.requireMayOpen(LibProtectedAccount.manager(p.lenderHolder));
+        // #3760 — never while an advance is open on the lender position.
+        LibAdvance.requireNoOpenAdvance(s, loanId);
+
+        // ── Both-side consent and its staleness fence ────────────────
+        // Borrowing A ruling 2 — the borrower's limits are the borrowing's.
+        // An automated run skips a locked or retired account (ruling 5); the
+        // manager acting directly is that account's own consent. A consent
+        // counts only while its setter still manages the holder.
+        uint256 b = LibBorrowing.current(s, loanId);
+        LibVaipakam.BorrowerExtendLimits memory bc = _borrowerLimits(s, loanId);
+        LibVaipakam.AutoExtendCaps storage lc = s.autoExtendLenderCaps[loanId];
+        if (
+            !bc.enabled || !lc.enabled || bc.setter != borrowerManager
+                || (p.automated && _accountHeld(p.borrowerHolder))
+                || lc.setter != LibProtectedAccount.manager(p.lenderHolder)
+        ) revert BothSideAutoExtendRequired();
+        p.maxExtensionFee = bc.maxExtensionFee;
+
+        // ── The rate, by rule ────────────────────────────────────────
+        bool ok;
+        (ok, p.rateBps) = LibAutoExtend.ruleRate(
+            loan.interestRateBps, lc.minRateBps, lc.maxRateBps, bc.minRateBps, bc.maxRateBps
+        );
+        if (!ok) revert AutoExtendRateOutOfBand();
+
+        // ── The term, by rule ────────────────────────────────────────
+        // Each side states an explicit latest date (a zero is a cap never
+        // set, never "no limit"); an intent's lend-until time bounds it too
+        // while the intent's owner holds the lender position (#3618).
+        uint256 latest = lc.maxNewExpiry < bc.maxNewExpiry ? lc.maxNewExpiry : bc.maxNewExpiry;
+        {
+            uint64 lendUntil = LibIntentTerms.extensionBound(loan);
+            if (lendUntil != 0 && lendUntil < latest) latest = lendUntil;
+        }
+        (uint16 baseTerm,) = LibAutoExtend.termAfterContinuing(s.borrowings[b]);
+        p.durationDays = LibAutoExtend.ruleTermDays(block.timestamp, baseTerm, latest);
+        if (p.durationDays == 0) revert AutoExtendExpiryExceedsCap();
+        // Codex round-1 P2 — the duration bound fresh offers carry.
+        uint256 maxDurationDays = LibVaipakam.cfgMaxOfferDurationDays();
+        if (maxDurationDays != 0 && p.durationDays > maxDurationDays) revert AutoExtendDurationOutOfRange();
+        p.newEnd = block.timestamp + p.durationDays * LibVaipakam.ONE_DAY;
+        // Codex round-4 P2 — an extension must strictly extend the loan.
+        if (p.newEnd <= LibLoanClock.maturity(loan)) revert ExtensionMustExtend();
+        // #2738 — and never make it defaultable sooner: the new term carries
+        // no pause credit, so its grace end is its end plus the grace its new
+        // duration earns.
+        uint256 newGraceEnd = p.newEnd + LibVaipakam.gracePeriod(p.durationDays);
+        if (newGraceEnd < graceEndNow) revert ExtensionShortensGrace(newGraceEnd, graceEndNow);
     }
 
     /// @dev The borrower's extension limits in force for `loanId`: the
