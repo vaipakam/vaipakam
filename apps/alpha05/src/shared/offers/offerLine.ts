@@ -7,7 +7,7 @@
 import type { CopyAccess } from '../copy/useCopy';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import { assetAmount } from '../positions/assetAmount';
-import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { tokenAmount, type TokenMetaMap } from '../reads/tokenMeta';
 import { formatBps } from '../ui/format';
 
 type Hex = `0x${string}`;

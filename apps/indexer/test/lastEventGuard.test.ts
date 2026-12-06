@@ -128,6 +128,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   diag_legal_holds: BORN_OFF_CHAIN,
   diag_legal_hold_audit: BORN_OFF_CHAIN,
   user_thresholds: BORN_OFF_CHAIN,
+  view_links: BORN_OFF_CHAIN,
   notify_state: BORN_OFF_CHAIN,
   pre_grace_notify_state: BORN_OFF_CHAIN,
   telegram_links: BORN_OFF_CHAIN,

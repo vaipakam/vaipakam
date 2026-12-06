@@ -85,6 +85,11 @@
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
+ *   POST /view-links                        — owner → create a read-only
+ *                                             link (signed, #4207)
+ *   POST /view-links/list|withdraw          — owner → list or withdraw links
+ *                                             (signed)
+ *   POST /view-links/open                   — link holder → what a link shows
  *   POST /support/ticket                    — frontend → capture a support
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
@@ -187,6 +192,7 @@ import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
 import { AGENT_TICK_CADENCE_MINUTES } from './tickCadence';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
+import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
 import { chainProtectionReader, d1LocaleReader } from './alertChannelChange';
 import {
   applyDueChannelChanges,
@@ -549,6 +555,20 @@ const worker = {
     if (url.pathname === '/telegram/phrase' && req.method === 'GET') {
       return handleAlertPhraseStatus(url, resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #4207 — read-only access links: the owner's signed create, list and
+    // withdraw, and the open a link holder makes (see `viewLinks.ts`).
+    if (url.pathname === '/view-links' && req.method === 'POST') {
+      return handleCreateViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/list' && req.method === 'POST') {
+      return handleListViewLinks(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/withdraw' && req.method === 'POST') {
+      return handleWithdrawViewLinks(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/open' && req.method === 'POST') {
+      return handleOpenViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
     // #1040 phase 1 — support-ticket capture from the connected app support
     // widget (rate limit + validation inside the handler).
     if (url.pathname === '/support/ticket' && req.method === 'POST') {
@@ -693,6 +713,8 @@ export default {
 type CallerBudget =
   | 'ALERT_WRITE_RATELIMIT'
   | 'SUPPORT_TICKET_RATELIMIT'
+  | 'VIEW_LINK_WRITE_RATELIMIT'
+  | 'VIEW_LINK_OPEN_RATELIMIT'
   | 'QUOTE_1INCH_RATELIMIT'
   | 'INTENT_FUSION_POST_RATELIMIT'
   | 'OPENSEA_LISTING_RATELIMIT'
@@ -729,6 +751,12 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
     return 'ALERT_WRITE_RATELIMIT';
   }
   if (method === 'POST' && path === '/support/ticket') return 'SUPPORT_TICKET_RATELIMIT';
+  // #4207 — the owner's signed link requests share one budget; opening a
+  // link has its own, which bounds guessing at link secrets.
+  if (method === 'POST' && (path === '/view-links' || path === '/view-links/list' || path === '/view-links/withdraw')) {
+    return 'VIEW_LINK_WRITE_RATELIMIT';
+  }
+  if (method === 'POST' && path === '/view-links/open') return 'VIEW_LINK_OPEN_RATELIMIT';
   if (method === 'POST' && path === '/quote/1inch') return 'QUOTE_1INCH_RATELIMIT';
   if (method === 'POST' && path === '/intent/fusion/post') return 'INTENT_FUSION_POST_RATELIMIT';
   if (method === 'POST' && path === '/opensea/listing') return 'OPENSEA_LISTING_RATELIMIT';

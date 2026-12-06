@@ -12,6 +12,7 @@
     "failed_tx_range": "the failed-tx pass's checkpoints, gaps, audit windows and replaced ranges (#3918): statements about the chain's blocks and the record's completeness, not about a Diamond",
     "loan_orphans": "the operator's record of loan rows withdrawn because the chain had no such loan (#2197); each entry names the Diamond it is about and nothing reads it against live ids, and a replay cannot recreate it, so a redeploy must not erase it",
     "support_tickets": "durable user support requests (#1040); user content, and a ticket about a retired Diamond is still the user's ticket",
+    "view_links": "an owner's read-only access links (#4207): the owner's own record of whom they shared their address with; a redeploy must not withdraw anyone's links",
     "telegram_links": "user Telegram chat links, keyed by chain for the user's own subscriptions; a redeploy must not unlink anyone",
     "user_thresholds": "user-supplied HF alert thresholds, keyed by chain for the user's own alerts; the deploy script's purge excluded it by name for the same reason"
   }
